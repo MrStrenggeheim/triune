@@ -1,9 +1,10 @@
+# Modified for Triune.
 # Two real servers sharing Postgres and an artifact volume on one kind node.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: artifacts
-  namespace: omnigent-prototype
+  namespace: triune-prototype
 spec:
   # ReadWriteOnce works here because all pods share one kind node; use shared storage on multiple nodes.
   accessModes: [ReadWriteOnce]
@@ -14,8 +15,8 @@ spec:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: omnigent
-  namespace: omnigent-prototype
+  name: triune
+  namespace: triune-prototype
 spec:
   replicas: 2
   minReadySeconds: 10
@@ -25,24 +26,24 @@ spec:
       maxUnavailable: 0
   selector:
     matchLabels:
-      app: omnigent
+      app: triune
   template:
     metadata:
       labels:
-        app: omnigent
+        app: triune
     spec:
       terminationGracePeriodSeconds: 20
       containers:
-        - name: omnigent
-          image: omnigent-server:nginx-prototype
+        - name: triune
+          image: triune-server:nginx-prototype
           imagePullPolicy: Never
           envFrom:
             - secretRef:
                 name: database
           env:
-            - name: OMNIGENT_AUTH_ENABLED
+            - name: TRIUNE_AUTH_ENABLED
               value: "0"
-            - name: OMNIGENT_LOCAL_SINGLE_USER
+            - name: TRIUNE_LOCAL_SINGLE_USER
               value: "1"
           ports:
             - name: http
@@ -72,11 +73,11 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: omnigent
-  namespace: omnigent-prototype
+  name: triune
+  namespace: triune-prototype
 spec:
   selector:
-    app: omnigent
+    app: triune
   ports:
     - port: 8000
       targetPort: http

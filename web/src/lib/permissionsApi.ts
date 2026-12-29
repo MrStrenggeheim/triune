@@ -1,6 +1,7 @@
+// Modified for Triune.
 /**
  * Typed client for the `/v1/sessions/{id}/permissions` endpoints.
- * Mirrors `omnigent/server/routes/sessions.py` permission handlers.
+ * Mirrors `triune/server/routes/sessions.py` permission handlers.
  */
 
 import type { Conversation } from "@/hooks/useConversations";
@@ -9,7 +10,7 @@ import { authenticatedFetch } from "./identity";
 
 /**
  * Numeric permission level of the session owner. Mirrors
- * ``LEVEL_OWNER`` in ``omnigent/server/auth.py`` (READ=1, EDIT=2,
+ * ``LEVEL_OWNER`` in ``triune/server/auth.py`` (READ=1, EDIT=2,
  * MANAGE=3, OWNER=4).
  */
 export const LEVEL_OWNER = 4;
@@ -46,7 +47,7 @@ export function isOwnerLevel(level: number | null): boolean {
 
 /**
  * Numeric permission level required to mutate the session's shared
- * workspace. Mirrors ``LEVEL_EDIT`` in ``omnigent/server/auth.py``.
+ * workspace. Mirrors ``LEVEL_EDIT`` in ``triune/server/auth.py``.
  */
 export const LEVEL_EDIT = 2;
 

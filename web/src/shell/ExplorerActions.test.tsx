@@ -210,8 +210,8 @@ describe("Explorer actions", () => {
     };
     const onSearch = vi.fn();
     const onChange = vi.fn();
-    window.addEventListener("omnigent:open-content-search", onSearch);
-    window.addEventListener("omnigent:workspace-files-changed", onChange);
+    window.addEventListener("triune:open-content-search", onSearch);
+    window.addEventListener("triune:workspace-files-changed", onChange);
     try {
       setup({ workspace });
       await userEvent.click(screen.getByRole("button", { name: "More file actions" }));
@@ -241,8 +241,8 @@ describe("Explorer actions", () => {
         removed: [],
       });
     } finally {
-      window.removeEventListener("omnigent:open-content-search", onSearch);
-      window.removeEventListener("omnigent:workspace-files-changed", onChange);
+      window.removeEventListener("triune:open-content-search", onSearch);
+      window.removeEventListener("triune:workspace-files-changed", onChange);
     }
   });
 
@@ -289,7 +289,7 @@ describe("Explorer actions", () => {
 
   it("keeps header navigation and folder downloads scoped to the current folder", async () => {
     const search = vi.fn();
-    window.addEventListener("omnigent:open-content-search", search);
+    window.addEventListener("triune:open-content-search", search);
     setup();
     fireEvent.click(screen.getByRole("button", { name: "folder" }), { ctrlKey: true });
     await userEvent.click(screen.getByRole("button", { name: "More file actions" }));
@@ -306,7 +306,7 @@ describe("Explorer actions", () => {
     expect(
       screen.getByRole("menuitem", { name: "Download this folder as ZIP" }),
     ).toBeInTheDocument();
-    window.removeEventListener("omnigent:open-content-search", search);
+    window.removeEventListener("triune:open-content-search", search);
   });
 
   // TRIUNE-FULL-AUDIT-5b39f6f65bc675
@@ -323,7 +323,7 @@ describe("Explorer actions", () => {
   // TRIUNE-FULL-AUDIT-2028198accb9db
   it.skip("normalizes renamed paths in the event used to reconcile open tabs", async () => {
     const changed = vi.fn();
-    window.addEventListener("omnigent:workspace-files-changed", changed);
+    window.addEventListener("triune:workspace-files-changed", changed);
     setup();
     await rowMenu("a.txt");
     fireEvent.click(screen.getByRole("menuitem", { name: "Rename…" }));
@@ -340,7 +340,7 @@ describe("Explorer actions", () => {
       moves: [{ source: "src/a.txt", destination: "src/renamed.txt" }],
       removed: [],
     });
-    window.removeEventListener("omnigent:workspace-files-changed", changed);
+    window.removeEventListener("triune:workspace-files-changed", changed);
   });
 
   // TRIUNE-FULL-AUDIT-d201f0a130dea8
@@ -430,7 +430,7 @@ describe("Explorer actions", () => {
   // TRIUNE-FULL-AUDIT-019adb6850a2d0
   it.skip("disables mutations for read-only viewers and still offers folder search", async () => {
     const search = vi.fn();
-    window.addEventListener("omnigent:open-content-search", search);
+    window.addEventListener("triune:open-content-search", search);
     setup({ writable: false });
     expect(screen.getByRole("button", { name: "New file" })).toBeDisabled();
     await rowMenu("folder");
@@ -443,7 +443,7 @@ describe("Explorer actions", () => {
       conversationId: "test",
       location: "src/folder",
     });
-    window.removeEventListener("omnigent:open-content-search", search);
+    window.removeEventListener("triune:open-content-search", search);
   });
 
   it("lists and restores recoverable deletions", async () => {

@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { showToast } from "@/components/ui/toast";
 import { writeOpenLinksInApp } from "@/lib/linkOpenPreferences";
@@ -15,7 +16,7 @@ let unsubscribe: () => void;
 beforeEach(() => {
   openOrNavigate = vi.fn().mockResolvedValue({ ok: true });
   Object.assign(window, {
-    omnigentDesktop: { kind: "electron", browserOpenOrNavigate: openOrNavigate },
+    triuneDesktop: { kind: "electron", browserOpenOrNavigate: openOrNavigate },
   });
   vi.spyOn(window, "open").mockReturnValue(null);
   vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -28,7 +29,7 @@ afterEach(() => {
   unsubscribe();
   vi.restoreAllMocks();
   vi.mocked(showToast).mockReset();
-  delete (window as { omnigentDesktop?: unknown }).omnigentDesktop;
+  delete (window as { triuneDesktop?: unknown }).triuneDesktop;
   window.localStorage.clear();
 });
 

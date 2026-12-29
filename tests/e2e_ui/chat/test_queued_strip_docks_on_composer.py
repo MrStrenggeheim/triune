@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: the queued/steer strip docks onto the composer stack.
 
 Regression test for the steer bar floating detached above the composer.
@@ -49,7 +50,7 @@ def test_queued_strip_attaches_to_composer(
     base_url, session_id = seeded_session
     context = browser.new_context(
         color_scheme="light",
-        record_video_dir=os.environ.get("OMNIGENT_E2E_RECORD_DIR"),
+        record_video_dir=os.environ.get("TRIUNE_E2E_RECORD_DIR"),
     )
     page = context.new_page()
 

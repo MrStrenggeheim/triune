@@ -1,4 +1,5 @@
-"""Tests for :mod:`omnigent.onboarding.sandboxes.modal`."""
+# Modified for Triune.
+"""Tests for :mod:`triune.onboarding.sandboxes.modal`."""
 
 from __future__ import annotations
 
@@ -11,9 +12,8 @@ from pathlib import Path
 import click
 import pytest
 
-from omnigent.onboarding.sandboxes.base import SandboxCapabilityError
-from omnigent.onboarding.sandboxes.modal import (
-    DEFAULT_HOST_IMAGE,
+from triune.onboarding.sandboxes.base import SandboxCapabilityError
+from triune.onboarding.sandboxes.modal import (
     HOST_IMAGE_ENV_VAR,
     MAX_SANDBOX_LIFETIME_S,
     MODAL_APP_NAME,
@@ -215,7 +215,7 @@ class _FakeImage:
     Recorder for a ``modal.Image.from_registry`` definition.
 
     :param tag: The registry image reference, e.g.
-        ``"ghcr.io/omnigent-ai/omnigent-host:latest"``.
+        ``"registry.example.test/triune-host:v1"``.
     :param secret: Registry-credentials secret, or ``None`` for an
         anonymous pull.
     """
@@ -251,6 +251,7 @@ def _install_fake_modal(monkeypatch: pytest.MonkeyPatch) -> _FakeModalState:
         the test).
     :returns: The state object the fake records into.
     """
+    monkeypatch.setenv(HOST_IMAGE_ENV_VAR, "registry.example.test/triune-host:v1")
     state = _FakeModalState()
 
     class _App:
@@ -360,7 +361,7 @@ def test_prepare_raises_with_install_hint_when_sdk_missing(
     monkeypatch.setitem(sys.modules, "modal", None)
     with pytest.raises(click.ClickException) as exc:
         ModalSandboxLauncher().prepare()
-    assert "omnigent[modal]" in str(exc.value)
+    assert "triune[modal]" in str(exc.value)
     assert "modal token new" in str(exc.value)
 
 
@@ -411,6 +412,16 @@ def test_prepare_accepts_token_file(monkeypatch: pytest.MonkeyPatch, tmp_path: P
 # ── provision / attach / keep_alive ─────────────────────────
 
 
+def test_provision_requires_host_image(monkeypatch: pytest.MonkeyPatch) -> None:
+    state = _install_fake_modal(monkeypatch)
+    monkeypatch.delenv(HOST_IMAGE_ENV_VAR)
+    with pytest.raises(
+        click.ClickException, match="Configure the sandbox image or set TRIUNE_MODAL_HOST_IMAGE"
+    ):
+        ModalSandboxLauncher().provision("missing-image")
+    assert not state.create_calls
+
+
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9e651b99c762b1"
 )
@@ -420,13 +431,10 @@ def test_provision_creates_max_lifetime_sandbox_under_shared_app(
     """
     Provision must create the sandbox under the shared auto-created
     App, at Modal's 24h maximum lifetime, with a hold-open entrypoint
-    and the official prebaked host image — and label it via tags (names
+    and the configured host image — and label it via tags (names
     must be unique per App, so the label can't be the sandbox name).
     """
     state = _install_fake_modal(monkeypatch)
-    # The ambient environment must not leak overrides into the
-    # default-image assertion below.
-    monkeypatch.delenv(HOST_IMAGE_ENV_VAR, raising=False)
     monkeypatch.delenv(REGISTRY_SECRET_ENV_VAR, raising=False)
     sandbox_id = ModalSandboxLauncher().provision("my-host")
 
@@ -438,13 +446,10 @@ def test_provision_creates_max_lifetime_sandbox_under_shared_app(
     assert create.timeout == MAX_SANDBOX_LIFETIME_S
     # The app handle from lookup must flow into create.
     assert create.app is state.app
-    # Image: the official prebaked host image (omnigent + git/tmux
-    # baked in — sandbox creation must not pay an in-sandbox dependency
-    # install), pulled anonymously by default.
-    assert create.image.tag == DEFAULT_HOST_IMAGE
+    assert create.image.tag == "registry.example.test/triune-host:v1"
     assert create.image.secret is None
     assert sandbox_id == "sb-new-1"
-    assert state.sandboxes[sandbox_id].tags == {"omnigent-name": "my-host"}
+    assert state.sandboxes[sandbox_id].tags == {"triune-name": "my-host"}
 
 
 @pytest.mark.skipif(
@@ -452,15 +457,14 @@ def test_provision_creates_max_lifetime_sandbox_under_shared_app(
 )
 def test_provision_honors_image_override_env_var(monkeypatch: pytest.MonkeyPatch) -> None:
     """
-    OMNIGENT_MODAL_HOST_IMAGE must replace the default image ref —
-    it's the escape hatch for org-internal copies of the host image.
+    TRIUNE_MODAL_HOST_IMAGE selects the deployment's registry image.
     """
     state = _install_fake_modal(monkeypatch)
-    monkeypatch.setenv(HOST_IMAGE_ENV_VAR, "ghcr.io/acme/omnigent-host:sha-abc1234")
+    monkeypatch.setenv(HOST_IMAGE_ENV_VAR, "ghcr.io/acme/triune-host:sha-abc1234")
     monkeypatch.delenv(REGISTRY_SECRET_ENV_VAR, raising=False)
     ModalSandboxLauncher().provision("my-host")
 
-    assert state.create_calls[0].image.tag == "ghcr.io/acme/omnigent-host:sha-abc1234"
+    assert state.create_calls[0].image.tag == "ghcr.io/acme/triune-host:sha-abc1234"
 
 
 @pytest.mark.skipif(
@@ -470,12 +474,11 @@ def test_provision_passes_registry_secret_for_private_pulls(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """
-    OMNIGENT_MODAL_REGISTRY_SECRET must thread the named Modal secret
+    TRIUNE_MODAL_REGISTRY_SECRET must thread the named Modal secret
     into the image pull — without it, a private host image fails with
     an unauthorized pull at sandbox start.
     """
     state = _install_fake_modal(monkeypatch)
-    monkeypatch.delenv(HOST_IMAGE_ENV_VAR, raising=False)
     monkeypatch.setenv(REGISTRY_SECRET_ENV_VAR, "ghcr-pull")
     ModalSandboxLauncher().provision("my-host")
 
@@ -669,7 +672,7 @@ def test_exec_foreground_records_pid_and_streams_output(
     # The cleanup exec on normal exit pops this next process.
     sandbox.exec_queue.append(_FakeProcess())
 
-    returncode = ModalSandboxLauncher().exec_foreground("sb-1", "omnigent host --server u")
+    returncode = ModalSandboxLauncher().exec_foreground("sb-1", "triune host --server u")
 
     assert returncode == 0
     call = sandbox.exec_calls[0]
@@ -681,7 +684,7 @@ def test_exec_foreground_records_pid_and_streams_output(
     assert "echo $$ > /tmp/oa-foreground-" in remote and "/pid" in remote
     assert "TERM=xterm-256color" in remote
     # `exec` keeps the recorded pid across the swap to the real command.
-    assert "exec omnigent host --server u" in remote
+    assert "exec triune host --server u" in remote
     # Output reached the local terminal.
     assert "host-output" in capsys.readouterr().out
     # A normal exit cleans up the run dir so it isn't orphaned in /tmp.
@@ -701,7 +704,7 @@ def test_exec_foreground_kills_remote_on_interrupt(monkeypatch: pytest.MonkeyPat
     sandbox.exec_queue.append(_FakeProcess(wait_raises=KeyboardInterrupt()))
 
     with pytest.raises(KeyboardInterrupt):
-        ModalSandboxLauncher().exec_foreground("sb-1", "omnigent host --server u")
+        ModalSandboxLauncher().exec_foreground("sb-1", "triune host --server u")
 
     # Second exec is the kill, addressed via the recorded pidfile. The pid is
     # validated as numeric before being signalled, and the dir is cleaned up.
@@ -719,7 +722,7 @@ def test_exec_foreground_kills_remote_on_interrupt(monkeypatch: pytest.MonkeyPat
 )
 def test_wheel_install_command_overlays_baked_install() -> None:
     """
-    The prebaked host image carries omnigent at the same 0.1.0
+    The prebaked host image carries triune at the same 0.1.0
     version, so the overlay must --force-reinstall (pip would otherwise
     see the version satisfied and silently keep the baked code) and
     --no-deps (the dependency tree is baked; reinstalling it would
@@ -745,7 +748,7 @@ def test_provision_explicit_image_overrides_env_and_gets_secret(
     not silently fall back to an anonymous pull.
     """
     state = _install_fake_modal(monkeypatch)
-    monkeypatch.setenv(HOST_IMAGE_ENV_VAR, "ghcr.io/acme/omnigent-host:env")
+    monkeypatch.setenv(HOST_IMAGE_ENV_VAR, "ghcr.io/acme/triune-host:env")
     monkeypatch.setenv(REGISTRY_SECRET_ENV_VAR, "ghcr-pull")
     ModalSandboxLauncher(image="docker.io/me/custom-host:latest").provision("my-host")
 
@@ -768,10 +771,10 @@ def test_provision_injects_configured_sandbox_secrets(
     """
     state = _install_fake_modal(monkeypatch)
     monkeypatch.delenv(SANDBOX_SECRETS_ENV_VAR, raising=False)
-    ModalSandboxLauncher(secrets=["omnigent-llm", "gateway-extras"]).provision("my-host")
+    ModalSandboxLauncher(secrets=["triune-llm", "gateway-extras"]).provision("my-host")
 
     assert state.create_calls[0].secrets == [
-        _FakeSecret(name="omnigent-llm"),
+        _FakeSecret(name="triune-llm"),
         _FakeSecret(name="gateway-extras"),
     ]
 
@@ -783,16 +786,16 @@ def test_provision_resolves_sandbox_secrets_env_var(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """
-    Without constructor names, OMNIGENT_MODAL_SANDBOX_SECRETS
+    Without constructor names, TRIUNE_MODAL_SANDBOX_SECRETS
     (comma-separated, whitespace tolerated) supplies the workload
     secrets — the CLI flow's path to the same feature.
     """
     state = _install_fake_modal(monkeypatch)
-    monkeypatch.setenv(SANDBOX_SECRETS_ENV_VAR, "omnigent-llm, extra-creds")
+    monkeypatch.setenv(SANDBOX_SECRETS_ENV_VAR, "triune-llm, extra-creds")
     ModalSandboxLauncher().provision("my-host")
 
     assert state.create_calls[0].secrets == [
-        _FakeSecret(name="omnigent-llm"),
+        _FakeSecret(name="triune-llm"),
         _FakeSecret(name="extra-creds"),
     ]
 

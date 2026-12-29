@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Compatibility checks for the OpenAI Agents SDK dependency pair."""
 
 import os

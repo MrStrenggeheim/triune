@@ -1,4 +1,5 @@
 # Where tests belong
+<!-- Modified for Triune. -->
 
 Start with the nearby tests for the production component or user journey. Extend
 an existing scenario and reuse its setup when that expresses the behavior clearly.
@@ -7,18 +8,18 @@ The directories below also determine fixture inheritance and CI selection.
 | Behavior under test | Location | Execution boundary |
 | --- | --- | --- |
 | Harness adapter configuration, hooks, bridges, forwarding | `harnesses/<adapter>/` | Default pytest suite; may include local processes |
-| Shared native infrastructure in `omnigent/native/` | `native/` | Default pytest suite |
+| Shared native infrastructure in `triune/native/` | `native/` | Default pytest suite |
 | Runtime scaffold, process manager, policies | `runtime/` | Default suite; directory fixtures isolate ambient discovery |
 | Runner and server components | `runner/`, `server/` | Default suite; `server/integration/` includes mock-provider integration |
 | CLI, stores, SDKs and other components | Existing owning directory | Follow nearby fixtures and production ownership |
 | Server/runner/CLI journeys | `e2e/` | Explicit pytest target; inspect fixture and provider prerequisites |
 | Per-harness journeys | `integration/` | Explicit target; mock mode or authorized real credentials |
-| Built SPA with mocked backend contracts | `browser_ui/<feature>/` | Browser lane; no Omnigent server/runner |
+| Built SPA with mocked backend contracts | `browser_ui/<feature>/` | Browser lane; no Triune server/runner |
 | Browser journeys through the real server/runner | `e2e_ui/<feature>/` | Browser E2E lane |
 | Deployed-app journeys | `e2e_live/` | Explicit live-app target |
 
 Frontend component tests remain colocated under `web/`. Harness adapter tests
-mirror `omnigent/harnesses/<adapter>/`; `runtime/harnesses/` owns the runtime
+mirror `triune/harnesses/<adapter>/`; `runtime/harnesses/` owns the runtime
 scaffold, not every test whose name contains "harness". A filename containing
 `integration` or `e2e` alone does not determine its execution requirements.
 
@@ -38,19 +39,19 @@ examples, including ownership and configuration limits.
 ## Temporary test audit
 
 Run `python3 dev/test_audit.py status` from the repository root to check the December 2026 audit inventory.
-The inventory covers 19,148 marked declarations in 1,718 files.
+The inventory covers 18,762 marked declarations in 1,681 files.
 Of these, 76 run by default and remain active in both audit modes.
 For a single Python run, set `TRIUNE_RUN_REVIEWED_TESTS=1` without editing any tests.
 
-Use `python3 dev/test_audit.py enable` to activate the other 19,072 declarations.
+Use `python3 dev/test_audit.py enable` to activate the other 18,686 declarations.
 Use `python3 dev/test_audit.py disable` to restore the checked-in defaults.
 Changes stay unstaged.
 The tool checks the digest of all path and marker pairs before writing and rejects duplicate IDs, skipped defaults and partial switches.
 If a check fails, review the affected declarations and their history before updating the inventory or the `DEFAULT_ENABLED` list.
 
-The reconciliation from `9ca352a46` accounts for 197 removed markers across 24 commits.
-Deleted files accounted for 90 markers, and 107 came from surviving files with retired, moved, rewritten or enabled tests.
-The reconciliation commit lists counts and reasons by source change.
+The rename and retirement of obsolete workflows moved 188 marker references and removed 365 markers relative to `e324ad67e`.
+Retiring the unused web mascot removed eight more markers, and the private setup path accounted for another 13.
+All 76 default-enabled cases retain their identities.
 
 ## Moving or splitting existing tests
 

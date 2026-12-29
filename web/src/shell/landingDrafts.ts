@@ -5,7 +5,7 @@ import { showToast } from "@/components/ui/toast";
 import { attachmentKey } from "@/lib/attachments";
 import { isMessageItem, type ConversationItem } from "@/lib/conversationItems";
 import { getBasePath } from "@/lib/basePath";
-import { getOmnigentServerIdentity } from "@/lib/host";
+import { getTriuneServerIdentity } from "@/lib/host";
 import { authenticatedFetch, getCurrentUserId } from "@/lib/identity";
 import { CLIENT_CREATE_TOKEN_LABEL } from "@/lib/tempConversationId";
 import type { SessionListWireItem } from "@/lib/sessionListCache";
@@ -98,12 +98,12 @@ export function landingDraftKey(draft: LandingDraft): string {
 
 function landingDraftScope(id?: string, singleUser = false): string | null {
   const user = getCurrentUserId();
-  const server = getOmnigentServerIdentity();
+  const server = getTriuneServerIdentity();
   if ((!user && !singleUser) || !server) return null;
-  let tab = sessionStorage.getItem("omnigent.landingDraftTab");
+  let tab = sessionStorage.getItem("triune.landingDraftTab");
   if (!tab) {
     tab = randomUUID();
-    sessionStorage.setItem("omnigent.landingDraftTab", tab);
+    sessionStorage.setItem("triune.landingDraftTab", tab);
   }
   // The legacy key identifies a standalone root deployment only.
   if (user && server === location.origin && !getBasePath())

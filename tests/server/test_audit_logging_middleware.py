@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the server request audit-logging helpers.
 
 Covers the two pieces the ``_record_server_metrics`` middleware and the
@@ -15,8 +16,8 @@ import pytest
 from fastapi import FastAPI
 from starlette.requests import Request
 
-from omnigent import debug_logging as dl
-from omnigent.server.app import _resolve_audit_route
+from triune import debug_logging as dl
+from triune.server.app import _resolve_audit_route
 
 
 def _app() -> FastAPI:
@@ -87,7 +88,7 @@ def test_resolve_audit_route_unmatched() -> None:
 def test_emit_audit_event_is_noop_when_sink_disabled() -> None:
     # Gated on the debug sink: with no sink, building/emitting is skipped
     # entirely, so nothing reaches the audit logger.
-    from omnigent.server.app import _emit_audit_event
+    from triune.server.app import _emit_audit_event
 
     captured: list[logging.LogRecord] = []
 
@@ -112,7 +113,7 @@ def test_emit_audit_event_is_noop_when_sink_disabled() -> None:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b21cf1ac1d88f0"
 )
 def test_emit_audit_event_ships_operation_and_phase(monkeypatch: pytest.MonkeyPatch) -> None:
-    from omnigent.server.app import _emit_audit_event
+    from triune.server.app import _emit_audit_event
 
     monkeypatch.setattr(dl.DebugLogHandler, "_FLUSH_WAIT", 0.01)
     monkeypatch.setattr(dl, "_active_sink", None)
@@ -160,7 +161,7 @@ def test_handler_audit_attrs_ride_the_envelope_end_event(
     # finally. This is the propagation the whole enrich mechanism relies on.
     from fastapi.testclient import TestClient
 
-    from omnigent.server.app import _emit_audit_event, _resolve_audit_route
+    from triune.server.app import _emit_audit_event, _resolve_audit_route
 
     monkeypatch.setattr(dl.DebugLogHandler, "_FLUSH_WAIT", 0.01)
     monkeypatch.setattr(dl, "_active_sink", None)
@@ -224,7 +225,7 @@ def test_suppressed_request_emits_no_row(monkeypatch: pytest.MonkeyPatch) -> Non
     # produces exactly one end row (no start row for post_event).
     from fastapi.testclient import TestClient
 
-    from omnigent.server.app import _emit_audit_event, _resolve_audit_route
+    from triune.server.app import _emit_audit_event, _resolve_audit_route
 
     monkeypatch.setattr(dl.DebugLogHandler, "_FLUSH_WAIT", 0.01)
     monkeypatch.setattr(dl, "_active_sink", None)
@@ -303,7 +304,7 @@ def test_reserved_attr_keys_never_crash_and_session_id_binds(
     # row carries it in the session_id column even on a route with no path id.
     from fastapi.testclient import TestClient
 
-    from omnigent.server.app import _emit_audit_event, _resolve_audit_route
+    from triune.server.app import _emit_audit_event, _resolve_audit_route
 
     monkeypatch.setattr(dl.DebugLogHandler, "_FLUSH_WAIT", 0.01)
     monkeypatch.setattr(dl, "_active_sink", None)

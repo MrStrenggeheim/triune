@@ -1,3 +1,4 @@
+# Modified for Triune.
 name: Dependabot Auto-merge
 
 on:
@@ -12,7 +13,7 @@ concurrency:
 
 jobs:
   evaluate:
-    if: github.repository == 'omnigent-ai/omnigent'
+    if: github.repository == 'MrStrenggeheim/triune' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -48,10 +49,10 @@ jobs:
         if: vars.DEPENDABOT_AUTOMERGE_MODE == 'merge'
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
-          app-id: ${{ vars.OMNIGENT_BOT_APP_ID }}
-          private-key: ${{ secrets.OMNIGENT_BOT_APP_KEY }}
+          app-id: ${{ vars.TRIUNE_BOT_APP_ID }}
+          private-key: ${{ secrets.TRIUNE_BOT_APP_KEY }}
           owner: ${{ github.repository_owner }}
-          repositories: omnigent
+          repositories: ${{ github.event.repository.name }}
           permission-contents: write
           permission-pull-requests: write
           permission-workflows: write

@@ -2,7 +2,7 @@
 import { messageSearchSource } from "./messageSearchSource";
 import { questionReceiptBlock } from "./questionBatches";
 import { attachmentsFromContent } from "./chatAttachments";
-// Mirrors sdks/python-client/omnigent_client/_stream.py.
+// Mirrors sdks/python-client/triune_client/_stream.py.
 //
 // Hand-ported. When _stream.py changes, update this file and add or
 // extend the matching case in blockStream.test.ts. See web/README.md
@@ -167,7 +167,7 @@ interface ReducerState {
   // TWICE on the SSE stream: once inline from
   // `_dispatch_action_required` (the moment the dispatch returns)
   // and once from the `response.completed` flush in
-  // `_translate_omnigent_event`. Without this, the result panel renders
+  // `_translate_triune_event`. Without this, the result panel renders
   // twice. Per-response scope, same rationale as `seenCallIds`.
   seenResultCallIds: Set<string>;
 
@@ -521,11 +521,11 @@ function* processEvent(state: ReducerState, event: StreamEvent): Generator<AnyBl
       // emitted as the inner SDK parses the `tool_use` block, and a
       // post-stream action_required event emitted when the SDK
       // invokes the MCP-server handler. The adapter
-      // (omnigent/runtime/harnesses/_executor_adapter.py) threads
+      // (triune/runtime/harnesses/_executor_adapter.py) threads
       // the SDK's `tool_use_id` through both so they share a callId;
       // this block keeps the first occurrence (the inline render)
       // and drops the second so the renderer doesn't draw the call
-      // line twice. See designs/RUN_OMNIGENT_REPL_PARITY.md.
+      // line twice. See designs/RUN_TRIUNE_REPL_PARITY.md.
       //
       // Non-MCP paths emit exactly one ToolCall per callId, so the
       // second-arrival branch never fires for them.
@@ -626,8 +626,8 @@ function* processEvent(state: ReducerState, event: StreamEvent): Generator<AnyBl
 
     // ── Native tools ────────────────────────────────
     case "native_tool_call": {
-      const attachments = Array.isArray(event.data.omnigent_attachments)
-        ? attachmentsFromContent(event.data.omnigent_attachments)
+      const attachments = Array.isArray(event.data.triune_attachments)
+        ? attachmentsFromContent(event.data.triune_attachments)
         : [];
       if (attachments.length)
         yield {
@@ -1084,7 +1084,7 @@ function* processEvent(state: ReducerState, event: StreamEvent): Generator<AnyBl
 /**
  * Consumes a stream of typed events and emits semantic stream blocks.
  *
- * Mirrors `omnigent_client._stream.BlockStream`. The reducer is a
+ * Mirrors `triune_client._stream.BlockStream`. The reducer is a
  * stateful state machine — flush thresholds for incremental text and
  * reasoning, dedup sets for tool calls and results, pending-tool
  * sweeping, and reasoning↔text closure on tool calls and terminal

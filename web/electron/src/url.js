@@ -3,7 +3,7 @@
 //
 // Loaded by both the Electron main process (`require("./url")` in
 // `src/main.js`) and the bundled setup page (`<script src="../src/url.js">` in
-// `setup/index.html`, where it publishes `window.omnigentUrl`). One copy keeps
+// `setup/index.html`, where it publishes `window.triuneUrl`). One copy keeps
 // the two from drifting — the setup page's plain-http warning and the main
 // process's navigation must agree on what a bare URL means.
 //
@@ -14,7 +14,7 @@
   if (typeof module === "object" && module.exports) {
     module.exports = api;
   }
-  root.omnigentUrl = api;
+  root.triuneUrl = api;
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   "use strict";
 
@@ -85,7 +85,7 @@
 
   /**
    * Normalize persisted recent-server targets for the setup-page picker. The
-   * stored target may include an internal mount such as `/omnigent`; the picker
+   * stored target may include an internal mount such as `/triune`; the picker
    * shows and reconnects through the user-facing root URL instead. Invalid and
    * duplicate entries are omitted.
    *
@@ -154,8 +154,8 @@
     return url.protocol === "http:" && !LOCAL_HOSTS.has(url.hostname);
   }
 
-  /** Path where the Omnigent SPA is mounted in a Databricks workspace. */
-  const WORKSPACE_UI_PATH = "/omnigent";
+  /** Path where the Triune SPA is mounted in a Databricks workspace. */
+  const WORKSPACE_UI_PATH = "/triune";
 
   /**
    * Domains that serve Databricks workspaces. Databricks Apps are deliberately
@@ -204,11 +204,7 @@
     return url.toString();
   }
 
-  const WORKSPACE_API_PATHS = new Set([
-    "/api/2.0/omnigent",
-    // Databricks keeps this plural route for older clients.
-    "/api/2.0/omnigents",
-  ]);
+  const WORKSPACE_API_PATH = "/api/2.0/triune";
 
   /**
    * Upgrade saved Databricks HTTP URLs and map API mounts to the browser UI.
@@ -232,7 +228,7 @@
     if (!isDatabricksWorkspaceHost(url.hostname)) return rawUrl;
     const upgraded = upgradeWorkspaceProtocol(url);
     const pathWithoutTrailingSlash = url.pathname.replace(/\/+$/, "");
-    if (!WORKSPACE_API_PATHS.has(pathWithoutTrailingSlash)) {
+    if (pathWithoutTrailingSlash !== WORKSPACE_API_PATH) {
       return upgraded ? url.toString() : rawUrl;
     }
     url.pathname = WORKSPACE_UI_PATH;
@@ -241,7 +237,7 @@
 
   /**
    * True when a server URL is hosted by Databricks — a workspace domain
-   * (workspace-mounted Omnigent) or a Databricks App. Https-only: a local or
+   * (workspace-mounted Triune) or a Databricks App. Https-only: a local or
    * self-hosted server is never "Databricks-managed", whatever its hostname
    * claims. This scopes internal desktop features to managed servers.
    *
@@ -287,14 +283,14 @@
   const WORKSPACE_PROBE_TIMEOUT_MS = 8000;
 
   /**
-   * Expand a bare Databricks workspace URL to its Omnigent web-UI mount.
+   * Expand a bare Databricks workspace URL to its Triune web-UI mount.
    *
-   * Mirrors the omni CLI's behavioral detection
-   * (``omnigent/cli.py:_workspace_api_server_url``): rather than match
+   * Mirrors the triune CLI's behavioral detection
+   * (``triune/cli.py:_workspace_api_server_url``): rather than match
    * hostnames, probe the URL and adopt the mount only when the host answers
    * like a Databricks workspace — a response carrying the ``server: databricks``
    * header. URLs that already carry a path, or aren't https, are returned
-   * untouched WITHOUT a probe, so a user who pastes the full ``…/omnigent``
+   * untouched WITHOUT a probe, so a user who pastes the full ``…/triune``
    * URL (or connects to any non-workspace server) is never second-guessed.
    *
    * The CLI appends the API mount because it's an API client; the desktop shell
@@ -350,7 +346,7 @@
    * Path of the server's version manifest (RFC 8615 well-known URI). Served
    * unauthed so the shell can read it before the SPA loads / any login.
    */
-  const WELL_KNOWN_MANIFEST_PATH = "/.well-known/omnigent.json";
+  const WELL_KNOWN_MANIFEST_PATH = "/.well-known/triune.json";
 
   /**
    * The manifest a pre-manifest server implies: every server older than the
@@ -369,7 +365,7 @@
 
   /** Sign-in modes a server may name in its manifest's `auth.mode`. */
   const MANIFEST_AUTH_MODES = new Set(["oidc", "accounts", "header", "custom", "none"]);
-  /** The only session cookies an Omnigent server sets. */
+  /** The only session cookies a Triune server sets. */
   const SESSION_COOKIE_NAMES = new Set(["__Host-ap_session", "ap_session"]);
   /** Longest server name the shell displays, in characters. */
   const MAX_SERVER_NAME_LENGTH = 64;

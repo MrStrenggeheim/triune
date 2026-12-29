@@ -1,21 +1,22 @@
-"""``omnigent login`` must detect accounts auth even under an env proxy.
+# Modified for Triune.
+"""``triune login`` must detect accounts auth even under an env proxy.
 
 An accounts-mode server
 answers unauthenticated ``GET /v1/me`` with ``401 {"login_url": "/login"}``,
-and ``omnigent login`` routes on that payload to the username/password flow.
+and ``triune login`` routes on that payload to the username/password flow.
 But the login command runs its probe with plain httpx that honors
 ``HTTP(S)_PROXY``, so when the machine carries a proxy and the server host is
 not in ``NO_PROXY`` the proxy's own answer (an unconditional 403 here) replaces
 the server's 401 payload. Login then silently falls into the OIDC ticket flow
 and dies on ``POST /auth/cli-login`` with the misleading "Is the server running
-with OMNIGENT_AUTH_PROVIDER=oidc?" error -- even though ``omnigent diagnose``
+with TRIUNE_AUTH_PROVIDER=oidc?" error -- even though ``triune diagnose``
 (which probes with ``trust_env=False``) reports accounts auth on the same host.
 
 Loopback traffic must never be routed through a proxy (``is_loopback_url`` /
 ``_trust_env_for``), so login must still detect accounts auth, prompt for
 credentials, and complete. This drives the real journey: a real
-``omnigent server`` accounts subprocess, a deny-all env proxy, and the real
-``omnigent login`` command on a PTY.
+``triune server`` accounts subprocess, a deny-all env proxy, and the real
+``triune login`` command on a PTY.
 
 Usage::
 
@@ -70,7 +71,7 @@ def deny_all_proxy() -> Iterator[str]:
 
     Models a corporate proxy that refuses the target host: any client that
     routes login traffic through the environment proxy sees this 403 instead
-    of the omnigent server's real responses.
+    of the triune server's real responses.
     """
 
     class _DenyAll(BaseHTTPRequestHandler):
@@ -99,7 +100,7 @@ def deny_all_proxy() -> Iterator[str]:
 
 @pytest.fixture()
 def accounts_server(tmp_path: Path) -> Iterator[str]:
-    """Run a real ``omnigent server`` subprocess with accounts auth enabled."""
+    """Run a real ``triune server`` subprocess with accounts auth enabled."""
     port = find_free_port()
     base_url = f"http://127.0.0.1:{port}"
     artifact_dir = tmp_path / "artifacts"
@@ -107,12 +108,12 @@ def accounts_server(tmp_path: Path) -> Iterator[str]:
     log_path = tmp_path / "server.log"
 
     env = {**os.environ}
-    env["OMNIGENT_AUTH_PROVIDER"] = "accounts"
-    env["OMNIGENT_ACCOUNTS_COOKIE_SECRET"] = _COOKIE_SECRET_HEX
-    env["OMNIGENT_ACCOUNTS_BASE_URL"] = base_url
-    env["OMNIGENT_ACCOUNTS_INIT_ADMIN_USERNAME"] = _ADMIN_USERNAME
-    env["OMNIGENT_ACCOUNTS_INIT_ADMIN_PASSWORD"] = _ADMIN_PASSWORD
-    env.pop("OMNIGENT_OIDC_ISSUER", None)
+    env["TRIUNE_AUTH_PROVIDER"] = "accounts"
+    env["TRIUNE_ACCOUNTS_COOKIE_SECRET"] = _COOKIE_SECRET_HEX
+    env["TRIUNE_ACCOUNTS_BASE_URL"] = base_url
+    env["TRIUNE_ACCOUNTS_INIT_ADMIN_USERNAME"] = _ADMIN_USERNAME
+    env["TRIUNE_ACCOUNTS_INIT_ADMIN_PASSWORD"] = _ADMIN_PASSWORD
+    env.pop("TRIUNE_OIDC_ISSUER", None)
     apply_server_env(env, _REPO_ROOT)
 
     log_handle = open(log_path, "w")  # noqa: SIM115 -- handle lives for the subprocess
@@ -120,7 +121,7 @@ def accounts_server(tmp_path: Path) -> Iterator[str]:
         [
             server_executable(),
             "-m",
-            "omnigent.cli",
+            "triune.cli",
             "server",
             "--port",
             str(port),
@@ -165,7 +166,7 @@ def test_login_detects_accounts_auth_despite_proxy_env(
 
     child = pexpect.spawn(
         sys.executable,
-        ["-m", "omnigent.cli", "login", accounts_server],
+        ["-m", "triune.cli", "login", accounts_server],
         env=env,
         cwd=str(_REPO_ROOT),
         encoding="utf-8",
@@ -175,7 +176,7 @@ def test_login_detects_accounts_auth_despite_proxy_env(
         index = child.expect(["Username", "auth/cli-login", pexpect.EOF])
         if index != 0:
             pytest.fail(
-                "omnigent login misdetected the accounts server and fell into "
+                "triune login misdetected the accounts server and fell into "
                 "the OIDC ticket flow instead of prompting for username/"
                 f"password. Output:\n{child.before}"
             )

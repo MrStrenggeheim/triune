@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { resolveChatWorkspace } from "@/hooks/useWorkbenchSelection";
 import { AGENT_TERMINAL_IDS, createTerminal, terminalDisplayLabel } from "@/hooks/useTerminals";
 import { authenticatedFetch } from "@/lib/identity";

@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Keep Shiki core and engines together to avoid initialization cycles.
 // Leave language, theme and WASM data behind their dynamic imports.
 export function shikiManualChunk(id: string): string | undefined {

@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { afterEach, describe, expect, it } from "vitest";
 import { setEmbedRoot, setEmbedScopeRoot } from "./host";
 import {
@@ -12,7 +13,7 @@ import {
   writeThemePalette,
 } from "./themePalette";
 
-const STORAGE_KEY = "omnigent:ui-theme-palette";
+const STORAGE_KEY = "triune:ui-theme-palette";
 
 type Rgb = [number, number, number];
 
@@ -142,7 +143,7 @@ describe("themePalette", () => {
   // TRIUNE-FULL-AUDIT-3cbe21adff554f
   it.skip("guards known vs unknown palette ids", () => {
     expect(isThemePalette("github")).toBe(true);
-    expect(isThemePalette("omni")).toBe(true);
+    expect(isThemePalette("triune")).toBe(true);
     expect(isThemePalette("nord")).toBe(true);
     expect(isThemePalette("solarized")).toBe(true);
     expect(isThemePalette("nope")).toBe(false);
@@ -167,14 +168,14 @@ describe("themePalette", () => {
   });
 
   // TRIUNE-FULL-AUDIT-408089843b0314
-  it.skip("applies the violet default and retains explicit legacy Omni tokens", () => {
+  it.skip("applies the violet default and retains explicit legacy Triune tokens", () => {
     applyThemePalette("github");
     expect(document.documentElement.getAttribute("data-theme")).toBe("github");
     applyThemePalette(DEFAULT_PALETTE);
     expect(document.documentElement.getAttribute("data-theme")).toBe("violet");
-    writeThemePalette("omni");
-    expect(readThemePalette()).toBe("omni");
-    expect(localStorage.getItem(STORAGE_KEY)).toBe(JSON.stringify("omni"));
+    writeThemePalette("triune");
+    expect(readThemePalette()).toBe("triune");
+    expect(localStorage.getItem(STORAGE_KEY)).toBe(JSON.stringify("triune"));
     applyThemePalette(readThemePalette());
     expect(document.documentElement.hasAttribute("data-theme")).toBe(false);
   });
@@ -249,12 +250,12 @@ describe("themePalette", () => {
   });
 
   // TRIUNE-FULL-AUDIT-992649d848e07f
-  it.skip("keeps Omnigent's text selection on the brand tint, not the neutral primary", () => {
-    const omni = PALETTES.find((palette) => palette.id === "omni")!;
-    expect(omni.tokens.light.selectionBackground).toBe("rgba(240, 1, 150, 0.1)");
-    expect(omni.tokens.light.selectionForeground).toBe("#651249");
-    expect(omni.tokens.dark.selectionBackground).toBe("rgba(240, 1, 150, 0.15)");
-    expect(omni.tokens.dark.selectionForeground).toBe("#f9a8d4");
+  it.skip("keeps Triune's text selection on the brand tint, not the neutral primary", () => {
+    const triune = PALETTES.find((palette) => palette.id === "triune")!;
+    expect(triune.tokens.light.selectionBackground).toBe("rgba(240, 1, 150, 0.1)");
+    expect(triune.tokens.light.selectionForeground).toBe("#651249");
+    expect(triune.tokens.dark.selectionBackground).toBe("rgba(240, 1, 150, 0.15)");
+    expect(triune.tokens.dark.selectionForeground).toBe("#f9a8d4");
   });
 
   // TRIUNE-FULL-AUDIT-f6b5934ba62b77

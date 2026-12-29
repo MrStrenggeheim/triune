@@ -1,4 +1,5 @@
 # Independent workspaces
+<!-- Modified for Triune. -->
 
 The right panel follows the active chat's workspace; its folder row scopes Files, Changes, Search, PRs and new manual terminals.
 Resource identity and terminal lifetime remain independent of chat lifetime.
@@ -33,7 +34,7 @@ Follow [Unified workspace](unified-workspace.md) for those entry points; older r
 
 ## Driving it with the repro environment
 
-Preconditions: use the isolated [verification environment](skills/verify-omnigent/SKILL.md), a real isolated host and temporary folders; no live inference is required.
+Preconditions: use the isolated [verification environment](skills/verify-triune/SKILL.md), a real isolated host and temporary folders; no live inference is required.
 
 - SPA chat switching, editor identity and target-correct CRUD: `tests/e2e_ui/files/test_workbench_ownership.py::test_spa_chat_switch_follows_chat_workspace_for_editor_and_crud`.
 - Visible quick controls, independent comparison preferences and reload: `tests/e2e_ui/files/test_workbench_ownership.py::test_workspace_restores_search_and_hidden_controls_without_coupling_comparisons`.

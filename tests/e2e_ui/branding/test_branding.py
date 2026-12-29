@@ -88,7 +88,7 @@ def test_custom_branding_reshapes_the_landing(page: Page, live_server: str) -> N
     )
 
     # The credit shows because branding is set.
-    expect(page.get_by_test_id("powered-by-omnigent")).to_be_visible()
+    expect(page.get_by_test_id("powered-by-triune")).to_be_visible()
 
 
 @pytest.mark.skipif(
@@ -107,7 +107,7 @@ def test_empty_heading_hides_the_hero_line(page: Page, live_server: str) -> None
     # Neither the custom nor the built-in default heading appears.
     expect(page.get_by_text("What should we build?")).to_have_count(0)
     # The landing did load branded (credit present), so this is a real hide.
-    expect(page.get_by_test_id("powered-by-omnigent")).to_be_visible()
+    expect(page.get_by_test_id("powered-by-triune")).to_be_visible()
 
 
 @pytest.mark.skipif(
@@ -124,7 +124,7 @@ def test_powered_by_false_hides_the_credit(page: Page, live_server: str) -> None
     _open_landing(page, base_url)
 
     expect(page.get_by_role("heading", name="Acme Corp")).to_be_visible()
-    expect(page.get_by_test_id("powered-by-omnigent")).to_have_count(0)
+    expect(page.get_by_test_id("powered-by-triune")).to_have_count(0)
 
 
 @pytest.mark.skipif(
@@ -140,4 +140,4 @@ def test_unbranded_keeps_defaults_and_hides_credit(page: Page, live_server: str)
     expect(
         page.get_by_role("banner", name="Application").get_by_text("Triune", exact=True)
     ).to_be_visible()
-    expect(page.get_by_test_id("powered-by-omnigent")).to_have_count(0)
+    expect(page.get_by_test_id("powered-by-triune")).to_have_count(0)

@@ -5,7 +5,7 @@
 // Clone (the shared ForkSessionForm).
 //
 // What we lock:
-//   1. host_offline owner → `omnigent host` (no --resume / YAML),
+//   1. host_offline owner → `triune host` (no --resume / YAML),
 //      Reconnect tab is the default.
 //   2. host_offline non-owner → no command at all (only the owner can
 //      reach the host machine), Clone tab is the default.
@@ -132,7 +132,7 @@ describe("buildReconnectCommand", () => {
   });
 
   it("emits `triune devin --resume` for a devin-native local_stranded session", () => {
-    // Every native wrapper resumes through its own verb; `omnigent run` cannot
+    // Every native wrapper resumes through its own verb; `triune run` cannot
     // resume one at all, which is what this used to suggest.
     const cmd = buildReconnectCommand({
       conversationId: "conv_devin1",

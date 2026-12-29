@@ -34,12 +34,12 @@ describe("ServerSelectStep", () => {
     render(
       <ServerSelectStep
         {...baseProps}
-        recentServers={["https://omni.example/", "https://plain.example/"]}
-        serverNames={{ "https://omni.example": "Acme Engineering" }}
+        recentServers={["https://triune.example/", "https://plain.example/"]}
+        serverNames={{ "https://triune.example": "Acme Engineering" }}
         onConnect={vi.fn()}
       />,
     );
-    expect(screen.getByText("Acme Engineering (omni.example)")).toBeInTheDocument();
+    expect(screen.getByText("Acme Engineering (triune.example)")).toBeInTheDocument();
     expect(screen.getByText("plain.example")).toBeInTheDocument();
   });
 
@@ -61,9 +61,9 @@ describe("ServerSelectStep", () => {
     render(
       <ServerSelectStep
         {...baseProps}
-        managedServers={["https://omni.example/"]}
-        managedServerNames={{ "https://omni.example/": "Engineering" }}
-        serverNames={{ "https://omni.example": "Self-chosen" }}
+        managedServers={["https://triune.example/"]}
+        managedServerNames={{ "https://triune.example/": "Engineering" }}
+        serverNames={{ "https://triune.example": "Self-chosen" }}
         onConnect={vi.fn()}
       />,
     );

@@ -1,8 +1,9 @@
+# Modified for Triune.
 """Local word-count tool (e2e fixture, primitive str arg)."""
 
 from __future__ import annotations
 
-from omnigent_client.tools import tool
+from triune_client.tools import tool
 
 
 @tool

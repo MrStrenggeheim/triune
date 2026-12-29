@@ -1,10 +1,11 @@
+# Modified for Triune.
 """Tests for LocalArtifactStore."""
 
 from __future__ import annotations
 
 import pytest
 
-from omnigent.stores.artifact_store.local import LocalArtifactStore
+from triune.stores.artifact_store.local import LocalArtifactStore
 
 
 @pytest.fixture()

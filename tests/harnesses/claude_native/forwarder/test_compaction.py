@@ -10,8 +10,8 @@ from typing import Any
 import httpx
 import pytest
 
-from omnigent.harnesses.claude_native import forwarder
-from omnigent.harnesses.claude_native.bridge import PaneSignals, record_hook_event
+from triune.harnesses.claude_native import forwarder
+from triune.harnesses.claude_native.bridge import PaneSignals, record_hook_event
 
 _CLAUDE_SESSION = "00000000-0000-4000-8000-000000000041"
 _SUMMARY = "This session is being continued from a previous conversation. Scripted summary."

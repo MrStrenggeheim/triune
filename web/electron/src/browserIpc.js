@@ -11,7 +11,6 @@
 const crypto = require("node:crypto");
 const { buildBrowserActionScript } = require("./browserActionScript.mjs");
 const chromeCookieStoreModule = require("./chromeCookieStore");
-const { decodeLegacyBrowserAction } = require("./browserLegacyAction");
 const { buildDesignModeScript } = require("./designModeScript");
 
 // Max age of a real native input event for a design-mode submit marker to be
@@ -225,9 +224,9 @@ function attachNavListeners({ conversationId, webContents, send }) {
 // the agent via the normal chat path (no backend route — pure client affordance).
 // The injected script (can't require electron) reports back over `console.log`
 // markers, which the console listener below forwards to the owning renderer:
-//   __omni_<nonce>_element_select__<json>         element clicked, popup shown
-//   __omni_<nonce>_element_prompt_submit__<json>  user pressed Send / Enter
-//   __omni_<nonce>_element_dismiss__              user pressed × / Escape
+//   __triune_<nonce>_element_select__<json>         element clicked, popup shown
+//   __triune_<nonce>_element_prompt_submit__<json>  user pressed Send / Enter
+//   __triune_<nonce>_element_dismiss__              user pressed × / Escape
 //
 // SECURITY (console.log is a main-world back-channel a hostile top page could
 // forge, so two layers):
@@ -251,9 +250,9 @@ function attachNavListeners({ conversationId, webContents, send }) {
  * @returns {(event: unknown, level: unknown, message: unknown) => void}
  */
 function makeDesignModeConsoleHandler(conversationId, entry, send, nonce, gestureState) {
-  const SELECT = `__omni_${nonce}_element_select__`;
-  const SUBMIT = `__omni_${nonce}_element_prompt_submit__`;
-  const DISMISS = `__omni_${nonce}_element_dismiss__`;
+  const SELECT = `__triune_${nonce}_element_select__`;
+  const SUBMIT = `__triune_${nonce}_element_prompt_submit__`;
+  const DISMISS = `__triune_${nonce}_element_dismiss__`;
   return (_event, _level, message) => {
     // The webContents may be destroyed mid-callback during teardown; bail
     // rather than fire against a dead object.
@@ -330,7 +329,7 @@ function makeDesignModeInputHandler(gestureState) {
 }
 
 /**
- * Register every `omnigent:browser-*` IPC handler. Idempotent per process is
+ * Register every `triune:browser-*` IPC handler. Idempotent per process is
  * NOT guaranteed — call exactly once from main.js's registerIpc.
  *
  * @param {object} deps
@@ -382,7 +381,7 @@ function registerBrowserIpc({
   // Open (create-if-absent) or navigate a conversation's view, and measure it
   // into place. `force` reloads even on the same URL (agent "bring me back"
   // intent). Returns the registry's structured `{ ok, created, error }`.
-  ipcMain.handle("omnigent:browser-open-or-navigate", async (event, args) => {
+  ipcMain.handle("triune:browser-open-or-navigate", async (event, args) => {
     const g = gateRegistry(event);
     if (g.error) return { ok: false, error: g.error };
     const { conversationId, url, bounds, opts } = args ?? {};
@@ -417,7 +416,7 @@ function registerBrowserIpc({
 
   // Attach the named conversation's view to the host window (detaching the
   // previous active one), or detach everything when conversationId is null.
-  ipcMain.handle("omnigent:browser-set-active", (event, args) => {
+  ipcMain.handle("triune:browser-set-active", (event, args) => {
     const g = gateRegistry(event);
     if (g.error) return { ok: false, error: g.error };
     const conversationId = args?.conversationId ?? null;
@@ -428,7 +427,7 @@ function registerBrowserIpc({
   // Hide/show the active view in place while a DOM overlay is open. The native
   // view always paints above the renderer, so z-index can't put a dialog/menu/
   // tooltip over it — the renderer ref-counts open overlays and toggles this.
-  ipcMain.handle("omnigent:browser-set-suppressed", (event, args) => {
+  ipcMain.handle("triune:browser-set-suppressed", (event, args) => {
     const g = gateRegistry(event);
     if (g.error) return { ok: false, error: g.error };
     const r = g.registry.setSuppressed(!!args?.suppressed);
@@ -437,21 +436,21 @@ function registerBrowserIpc({
 
   // Intercept embedded-page Ctrl+Tab only while a compatible renderer is
   // subscribed; older server UIs must retain ownership of the shortcut.
-  ipcMain.handle("omnigent:browser-set-recent-session-switch-supported", (event, args) => {
+  ipcMain.handle("triune:browser-set-recent-session-switch-supported", (event, args) => {
     const g = gateRegistry(event);
     if (g.error) return { ok: false, error: g.error };
     return g.registry.setRecentSessionSwitchSupported(!!args?.supported);
   });
 
   // A supported renderer can still decline the gesture when no sessions exist.
-  ipcMain.handle("omnigent:browser-cancel-recent-session-switch", (event) => {
+  ipcMain.handle("triune:browser-cancel-recent-session-switch", (event) => {
     const g = gateRegistry(event);
     if (g.error) return { ok: false, error: g.error };
     return g.registry.cancelRecentSessionSwitch();
   });
 
   // Reposition the active conversation's view to freshly-measured bounds.
-  ipcMain.handle("omnigent:browser-resize", (event, args) => {
+  ipcMain.handle("triune:browser-resize", (event, args) => {
     const g = gateRegistry(event);
     if (g.error) return { ok: false, error: g.error };
     const { conversationId, bounds } = args ?? {};
@@ -465,7 +464,7 @@ function registerBrowserIpc({
   });
 
   // Capture the conversation's view as a base64 PNG.
-  ipcMain.handle("omnigent:browser-screenshot", async (event, args) => {
+  ipcMain.handle("triune:browser-screenshot", async (event, args) => {
     const g = gateRegistry(event);
     if (g.error) return { ok: false, error: g.error };
     const { conversationId } = args ?? {};
@@ -480,32 +479,25 @@ function registerBrowserIpc({
     }
   });
 
-  // Both transports converge on main-owned scripts and the same sender gate.
-  async function performBrowserAction(event, args, legacy = false) {
+  ipcMain.handle("triune:browser-perform-action", async (event, args) => {
     const g = gateRegistry(event);
     if (g.error) return { ok: false, error: g.error };
     const { conversationId } = args ?? {};
     const entry = g.registry.get(conversationId);
     if (!entry) return { ok: false, error: "No browser view" };
     try {
-      const { action, params } = legacy ? decodeLegacyBrowserAction(args?.js) : (args ?? {});
+      const { action, params } = args ?? {};
       const js = buildBrowserActionScript(action, params);
       const result = await entry.view.webContents.executeJavaScript(js, false);
       return { ok: true, result: typeof result === "string" ? result : JSON.stringify(result) };
     } catch (e) {
       return { ok: false, error: e && e.message ? e.message : String(e) };
     }
-  }
-  ipcMain.handle("omnigent:browser-perform-action", (event, args) =>
-    performBrowserAction(event, args),
-  );
-  ipcMain.handle("omnigent:browser-execute", (event, args) =>
-    performBrowserAction(event, args, true),
-  );
+  });
 
   // Whether a view currently exists for a conversation. Lets a (re)mounting
   // pane re-attach an already-created view without waiting for a create event.
-  ipcMain.handle("omnigent:browser-has-view", (event, args) => {
+  ipcMain.handle("triune:browser-has-view", (event, args) => {
     const g = gateRegistry(event);
     if (g.error) return { exists: false };
     const { conversationId } = args ?? {};
@@ -519,7 +511,7 @@ function registerBrowserIpc({
   });
 
   // Destroy the conversation's view (explicit close — unmount only detaches).
-  ipcMain.handle("omnigent:browser-close", (event, args) => {
+  ipcMain.handle("triune:browser-close", (event, args) => {
     const g = gateRegistry(event);
     if (g.error) return { ok: false, error: g.error };
     const { conversationId, reason } = args ?? {};
@@ -531,7 +523,7 @@ function registerBrowserIpc({
   // Back / forward / reload. Each returns fresh nav-state so the caller updates
   // button-disabled immediately without waiting for the did-navigate event.
 
-  ipcMain.handle("omnigent:browser-go-back", (event, args) => {
+  ipcMain.handle("triune:browser-go-back", (event, args) => {
     const g = gateRegistry(event);
     if (g.error) return { ok: false, error: g.error };
     const entry = g.registry.get(args?.conversationId);
@@ -540,7 +532,7 @@ function registerBrowserIpc({
     return { ok: true, ...readNavState(entry.view.webContents) };
   });
 
-  ipcMain.handle("omnigent:browser-go-forward", (event, args) => {
+  ipcMain.handle("triune:browser-go-forward", (event, args) => {
     const g = gateRegistry(event);
     if (g.error) return { ok: false, error: g.error };
     const entry = g.registry.get(args?.conversationId);
@@ -549,7 +541,7 @@ function registerBrowserIpc({
     return { ok: true, ...readNavState(entry.view.webContents) };
   });
 
-  ipcMain.handle("omnigent:browser-reload", (event, args) => {
+  ipcMain.handle("triune:browser-reload", (event, args) => {
     const g = gateRegistry(event);
     if (g.error) return { ok: false, error: g.error };
     const entry = g.registry.get(args?.conversationId);
@@ -565,7 +557,7 @@ function registerBrowserIpc({
   // ── Toolbar: DevTools toggle ─────────────────────────────────────────────
   // Toggle DevTools docked 'bottom' — it shares the view's bounds, so the
   // syncBounds loop already covers it and Chromium splits page + devtools.
-  ipcMain.handle("omnigent:open-browser-devtools", (event, args) => {
+  ipcMain.handle("triune:open-browser-devtools", (event, args) => {
     const g = gateRegistry(event);
     if (g.error) return { ok: false, error: g.error };
     const entry = g.registry.get(args?.conversationId);
@@ -588,7 +580,7 @@ function registerBrowserIpc({
   // popup. Listeners are stored per-entry (and detached by the registry's
   // close()) so a late background-conversation marker can't leak into another UI.
 
-  ipcMain.handle("omnigent:browser-enable-design-mode", async (event, args) => {
+  ipcMain.handle("triune:browser-enable-design-mode", async (event, args) => {
     const g = gateRegistry(event);
     if (g.error) return { ok: false, error: g.error };
     const { conversationId } = args ?? {};
@@ -624,7 +616,7 @@ function registerBrowserIpc({
     }
   });
 
-  ipcMain.handle("omnigent:browser-disable-design-mode", async (event, args) => {
+  ipcMain.handle("triune:browser-disable-design-mode", async (event, args) => {
     const g = gateRegistry(event);
     if (g.error) return { ok: false, error: g.error };
     const { conversationId } = args ?? {};
@@ -633,7 +625,7 @@ function registerBrowserIpc({
     detachDesignModeListeners(entry);
     try {
       await entry.view.webContents.executeJavaScript(
-        "window.__omniDisableDesignMode && window.__omniDisableDesignMode()",
+        "window.__triuneDisableDesignMode && window.__triuneDisableDesignMode()",
       );
     } catch {
       /* destroyed */
@@ -660,7 +652,7 @@ function registerBrowserIpc({
     return { host: parsed.hostname };
   };
 
-  ipcMain.handle("omnigent:browser-chrome-cookie-preview", async (event, args) => {
+  ipcMain.handle("triune:browser-chrome-cookie-preview", async (event, args) => {
     const g = gateRegistry(event);
     if (g.error) return { ok: false, error: g.error };
     if (platform !== "darwin") {
@@ -677,7 +669,7 @@ function registerBrowserIpc({
     }
   });
 
-  ipcMain.handle("omnigent:browser-chrome-cookie-import", async (event, args) => {
+  ipcMain.handle("triune:browser-chrome-cookie-import", async (event, args) => {
     const g = gateRegistry(event);
     if (g.error) return { ok: false, error: g.error };
     if (platform !== "darwin") {
@@ -763,7 +755,7 @@ function registerBrowserIpc({
   // Forward a submit's result envelope into the page for green/red feedback.
   // `id` matches the page's submitId so a late callback can't paint over a fresh
   // popup. Fields are defensively coerced before crossing back into the page.
-  ipcMain.handle("omnigent:browser-signal-design-result", async (event, payload) => {
+  ipcMain.handle("triune:browser-signal-design-result", async (event, payload) => {
     const g = gateRegistry(event);
     if (g.error) return { ok: false, error: g.error };
     if (!payload || typeof payload !== "object") return { ok: false, error: "bad payload" };
@@ -776,7 +768,7 @@ function registerBrowserIpc({
     };
     try {
       await entry.view.webContents.executeJavaScript(
-        `window.__omniOnDesignResult && window.__omniOnDesignResult(${JSON.stringify(safe)})`,
+        `window.__triuneOnDesignResult && window.__triuneOnDesignResult(${JSON.stringify(safe)})`,
       );
       return { ok: true };
     } catch (e) {

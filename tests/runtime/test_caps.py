@@ -1,4 +1,5 @@
-"""Tests for omnigent.runtime.caps."""
+# Modified for Triune.
+"""Tests for triune.runtime.caps."""
 
 from __future__ import annotations
 
@@ -9,10 +10,10 @@ from unittest.mock import Mock, sentinel
 
 import pytest
 
-from omnigent import runtime, terminals
-from omnigent.runtime import _globals
-from omnigent.runtime.caps import RuntimeCaps
-from omnigent.spec.types import ExecutorSpec
+from triune import runtime, terminals
+from triune.runtime import _globals
+from triune.runtime.caps import RuntimeCaps
+from triune.spec.types import ExecutorSpec
 
 
 class _ObservedLock:

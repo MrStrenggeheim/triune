@@ -1,7 +1,7 @@
 // Triune additions: PolyForm Noncommercial 1.0.0; see LICENSING.md.
 import type { Host } from "@/hooks/useHosts";
 import { getBasePath } from "@/lib/basePath";
-import { getOmnigentServerIdentity } from "@/lib/host";
+import { getTriuneServerIdentity } from "@/lib/host";
 import { authenticatedFetch } from "@/lib/identity";
 import { ApiError, apiErrorFromResponse, sessionMetadataAuthority } from "@/lib/sessionsApi";
 import { readResourceViewState, writeResourceViewState } from "@/lib/resourceViewStorage";
@@ -55,7 +55,7 @@ export function harnessAccountSwitchError(error: Error, machineName: string) {
   return "Couldn’t confirm the account change. Check the machine connection and try again.";
 }
 
-const STORAGE_PREFIX = "omnigent:harness-account:";
+const STORAGE_PREFIX = "triune:harness-account:";
 
 export function harnessAccountStorageKey(kind: string, ...scope: string[]) {
   return STORAGE_PREFIX + JSON.stringify([kind, ...scope]);
@@ -74,7 +74,7 @@ export function preferredHarnessAccountKey(
   hostId: string | null | undefined,
   harness: string | null | undefined,
 ) {
-  const server = getOmnigentServerIdentity();
+  const server = getTriuneServerIdentity();
   return server && viewerId && hostId && harness
     ? harnessAccountStorageKey("preferred", server, getBasePath(), viewerId, hostId, harness)
     : null;

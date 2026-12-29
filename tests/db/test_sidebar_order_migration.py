@@ -8,9 +8,9 @@ import sqlalchemy as sa
 from alembic import command
 from alembic.config import Config
 
-import omnigent.db
-from omnigent.db.sidebar_order import SIDEBAR_ORDER_INDEX
-from omnigent.db.utils import get_or_create_conversation_engine
+import triune.db
+from triune.db.sidebar_order import SIDEBAR_ORDER_INDEX
+from triune.db.utils import get_or_create_conversation_engine
 
 
 @pytest.mark.parametrize("split", [False, True])
@@ -19,9 +19,7 @@ def test_migration_seeds_sidebar_order_from_existing_updated_at(
 ) -> None:
     uri = f"sqlite:///{tmp_path / 'chat.db'}"
     config = Config()
-    config.set_main_option(
-        "script_location", str(Path(omnigent.db.__file__).parent / "migrations")
-    )
+    config.set_main_option("script_location", str(Path(triune.db.__file__).parent / "migrations"))
     config.set_main_option("sqlalchemy.url", uri)
     command.upgrade(config, "ab3b4c5d6e7f")
     engine = sa.create_engine(uri)

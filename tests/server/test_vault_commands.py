@@ -10,9 +10,9 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from pydantic import ValidationError
 
-from omnigent.inner.egress.ca import ensure_ca
-from omnigent.inner.egress.certs import HostCertCache
-from omnigent.server.vault_commands import (
+from triune.inner.egress.ca import ensure_ca
+from triune.inner.egress.certs import HostCertCache
+from triune.server.vault_commands import (
     CommandError,
     Operation,
     available,
@@ -20,7 +20,7 @@ from omnigent.server.vault_commands import (
     execute,
     executor,
 )
-from omnigent.server.vault_commands.models import CommandRequest, CommandResult
+from triune.server.vault_commands.models import CommandRequest, CommandResult
 
 _TOKEN = "fixture-token-1234"
 _URL = "https://docs.example.test/summary"

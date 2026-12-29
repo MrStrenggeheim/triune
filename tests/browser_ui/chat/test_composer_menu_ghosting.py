@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Composer menus over a long transcript must not let its text ghost through in dark mode.
 
 Built-in dark palettes make ``bg-popover`` translucent, so the ``/`` and ``@`` menus need a

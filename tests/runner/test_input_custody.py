@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-from omnigent.runner.input_custody import InputCustody
+from triune.runner.input_custody import InputCustody
 
 S = "session"
 

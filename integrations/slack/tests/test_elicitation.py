@@ -1,21 +1,22 @@
+# Modified for Triune.
 from __future__ import annotations
 
 import logging
 from typing import Any
 
-from omnigent_slack.approvals import ElicitationCoordinator, Verdict
-from omnigent_slack.elicitation import (
+from triune_slack.approvals import ElicitationCoordinator, Verdict
+from triune_slack.elicitation import (
     ElicitationController,
     ElicitationTurnState,
     PendingElicitation,
 )
-from omnigent_slack.events import ElicitationRequest
-from omnigent_slack.models import SlackTurn, ThreadKey
+from triune_slack.events import ElicitationRequest
+from triune_slack.models import SlackTurn, ThreadKey
 
 _KEY = ThreadKey(team_id="T1", channel_id="C1", thread_ts="100.1")
 
 
-class _RecordingOmnigent:
+class _RecordingTriune:
     """Records resolve_elicitation calls; optionally fails the decline POST."""
 
     def __init__(self, *, fail_resolve: bool = False) -> None:
@@ -50,7 +51,7 @@ def _controller() -> ElicitationController:
 
     return ElicitationController(
         ElicitationCoordinator(),
-        server_url="http://omnigent.test",
+        server_url="http://triune.test",
         post_reply=_post_reply,
         logger=logging.getLogger("test.elicitation"),
     )
@@ -79,50 +80,50 @@ async def test_finish_pending_declines_when_timeout_decline_post_failed() -> Non
     # the server parked (timed_out=True AND delivery_failed=True). finish_pending
     # must still re-decline to release the park — timed_out must not mask
     # delivery_failed and skip the release, or the session wedges.
-    omnigent = _RecordingOmnigent()
+    triune = _RecordingTriune()
     controller = _controller()
     turn = _turn()
     state = ElicitationTurnState()
     state.pending["el_1"] = _pending(timed_out=True, delivery_failed=True)
 
-    await controller.finish_pending(omnigent, turn, state)  # type: ignore[arg-type]
+    await controller.finish_pending(triune, turn, state)  # type: ignore[arg-type]
 
     # The park was released with a best-effort decline.
-    assert omnigent.resolve_calls == [("conv_1", "el_1", False)]
+    assert triune.resolve_calls == [("conv_1", "el_1", False)]
 
 
 async def test_finish_pending_no_redecline_when_timeout_decline_succeeded() -> None:
     # A clean timeout (decline POST landed) must NOT be re-declined — the park is
     # already released; a second POST would be wasteful.
-    omnigent = _RecordingOmnigent()
+    triune = _RecordingTriune()
     controller = _controller()
     state = ElicitationTurnState()
     state.pending["el_1"] = _pending(timed_out=True)
 
-    await controller.finish_pending(omnigent, _turn(), state)  # type: ignore[arg-type]
+    await controller.finish_pending(triune, _turn(), state)  # type: ignore[arg-type]
 
-    assert omnigent.resolve_calls == []
+    assert triune.resolve_calls == []
 
 
 async def test_finish_pending_declines_unanswered() -> None:
     # A card left genuinely unanswered (server still parked) is declined.
-    omnigent = _RecordingOmnigent()
+    triune = _RecordingTriune()
     controller = _controller()
     state = ElicitationTurnState()
     state.pending["el_1"] = _pending()
 
-    await controller.finish_pending(omnigent, _turn(), state)  # type: ignore[arg-type]
+    await controller.finish_pending(triune, _turn(), state)  # type: ignore[arg-type]
 
-    assert omnigent.resolve_calls == [("conv_1", "el_1", False)]
+    assert triune.resolve_calls == [("conv_1", "el_1", False)]
 
 
 async def test_finish_pending_no_redecline_when_verdict_delivered() -> None:
     # A delivered verdict already released the park — no re-decline.
-    omnigent = _RecordingOmnigent()
+    triune = _RecordingTriune()
     controller = _controller()
     state = ElicitationTurnState()
     state.pending["el_1"] = _pending(verdict=Verdict(accepted=True))
 
-    await controller.finish_pending(omnigent, _turn(), state)  # type: ignore[arg-type]
+    await controller.finish_pending(triune, _turn(), state)  # type: ignore[arg-type]
 
-    assert omnigent.resolve_calls == []
+    assert triune.resolve_calls == []

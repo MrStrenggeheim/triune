@@ -1,4 +1,5 @@
-"""Extended tests for database utilities (omnigent/db/utils.py).
+# Modified for Triune.
+"""Extended tests for database utilities (triune/db/utils.py).
 
 Covers public utilities NOT already tested in test_utils.py:
 - normalize_database_url
@@ -22,9 +23,9 @@ from pathlib import Path
 import pytest
 from sqlalchemy import event, text
 
-from omnigent.db.db_models import SqlUser
-from omnigent.db.query_context import current_query_name, query_name_scope
-from omnigent.db.utils import (
+from triune.db.db_models import SqlUser
+from triune.db.query_context import current_query_name, query_name_scope
+from triune.db.utils import (
     _ITEM_TYPES,
     clear_engine_cache,
     delete_fts_by_conversation,
@@ -176,7 +177,7 @@ class TestManagedSessionMaker:
         engine = get_or_create_engine(db_uri)
         managed = make_named_managed_session_maker(
             engine,
-            query_name_prefix="omnigent.test_store",
+            query_name_prefix="triune.test_store",
         )
         observed_names: list[str | None] = []
 
@@ -198,7 +199,7 @@ class TestManagedSessionMaker:
         finally:
             event.remove(engine, "before_cursor_execute", capture_name)
 
-        assert observed_names == ["omnigent.test_store.insert_user"]
+        assert observed_names == ["triune.test_store.insert_user"]
         assert current_query_name() is None
 
     @pytest.mark.skipif(
@@ -208,15 +209,15 @@ class TestManagedSessionMaker:
         engine = get_or_create_engine(db_uri)
         managed = make_named_managed_session_maker(
             engine,
-            query_name_prefix="omnigent.test_store",
+            query_name_prefix="triune.test_store",
         )
 
         with managed("outer_operation") as session:
-            assert current_query_name() == "omnigent.test_store.outer_operation"
-            with query_name_scope("omnigent.test_store.inner_query"):
+            assert current_query_name() == "triune.test_store.outer_operation"
+            with query_name_scope("triune.test_store.inner_query"):
                 session.execute(text("SELECT 1"))
-                assert current_query_name() == "omnigent.test_store.inner_query"
-            assert current_query_name() == "omnigent.test_store.outer_operation"
+                assert current_query_name() == "triune.test_store.inner_query"
+            assert current_query_name() == "triune.test_store.outer_operation"
 
         assert current_query_name() is None
 
@@ -230,7 +231,7 @@ class TestManagedSessionMaker:
 
         managed = make_named_managed_session_maker(
             engine,
-            query_name_prefix="omnigent.test_store",
+            query_name_prefix="triune.test_store",
         )
         with pytest.raises(ValueError, match="query_name must not be empty"):
             with managed(" "):

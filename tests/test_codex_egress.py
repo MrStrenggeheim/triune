@@ -1,10 +1,11 @@
+# Modified for Triune.
 """Classification of Codex egress failures the launcher names and Codex only retries."""
 
 from __future__ import annotations
 
 import pytest
 
-from omnigent.harnesses.codex_egress import (
+from triune.harnesses.codex_egress import (
     CERTIFICATE_REMEDIATION,
     certificate_failure_message,
     connection_retry_detail,

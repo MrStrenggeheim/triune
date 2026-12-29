@@ -19,30 +19,30 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from omnigent.entities import DEFAULT_ENVIRONMENT_ID
-from omnigent.entities.session_resources import (
+from tests.runner.conftest import _FakeProcessManager, _ScriptedHarnessClient
+from tests.runner.helpers import NullServerClient, make_test_terminal_instance
+from triune.entities import DEFAULT_ENVIRONMENT_ID
+from triune.entities.session_resources import (
     SessionResourceView,
     default_environment_resource,
     environment_safety_metadata,
     terminal_resource_id,
     terminal_resource_view,
 )
-from omnigent.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec, TerminalEnvSpec
-from omnigent.inner.os_env import EditEntry, OpResult, OSEnvironment, create_os_environment
-from omnigent.inner.terminal import TerminalInstance
-from omnigent.runner import create_runner_app
-from omnigent.runner import resource_registry as resource_registry_mod
-from omnigent.runner.resource_registry import (
+from triune.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec, TerminalEnvSpec
+from triune.inner.os_env import EditEntry, OpResult, OSEnvironment, create_os_environment
+from triune.inner.terminal import TerminalInstance
+from triune.runner import create_runner_app
+from triune.runner import resource_registry as resource_registry_mod
+from triune.runner.resource_registry import (
     _CLAUDE_NATIVE_STATUS_IDLE_THRESHOLD_SECONDS,
     _CLAUDE_NATIVE_STATUS_POLL_INTERVAL_SECONDS,
     _TERMINAL_ACTIVITY_EMIT_MIN_INTERVAL_SECONDS,
     CLAUDE_NATIVE_TERMINAL_ROLE,
     SessionResourceRegistry,
 )
-from omnigent.spec.types import AgentSpec, ExecutorSpec
-from omnigent.terminals import TerminalListEntry, TerminalRegistry
-from tests.runner.conftest import _FakeProcessManager, _ScriptedHarnessClient
-from tests.runner.helpers import NullServerClient, make_test_terminal_instance
+from triune.spec.types import AgentSpec, ExecutorSpec
+from triune.terminals import TerminalListEntry, TerminalRegistry
 
 
 @dataclass
@@ -881,7 +881,7 @@ async def test_get_terminal_by_id_returns_404_when_tmux_exited(
     """
     GET verifies live tmux state instead of trusting a stale flag.
 
-    This is the signal ``omnigent claude`` uses after its attach
+    This is the signal ``triune claude`` uses after its attach
     WebSocket closes cleanly. If this endpoint returns 200 after the
     command's tmux server has exited, the native wrapper treats normal
     Claude exit as a server bounce and reconnects forever.
@@ -918,7 +918,7 @@ async def test_transfer_terminal_moves_resource_without_closing(
 
     This catches the ``/clear`` bug class where moving ownership would
     accidentally close tmux or leave the runner registry keyed under
-    the old conversation, making the new Omnigent conversation unable to
+    the old conversation, making the new Triune conversation unable to
     attach to the still-running Claude pane.
     """
     source = registry.get("conv_abc", "bash", "s1")
@@ -1066,7 +1066,7 @@ async def test_create_terminal_uses_runner_workspace_as_default_cwd(
     """
     Runner-created terminals default to the local runner workspace.
 
-    This is the resource endpoint used by ``omnigent claude``. The
+    This is the resource endpoint used by ``triune claude``. The
     request body intentionally avoids embedding the client's cwd, so
     the runner must supply its own workspace default before launching
     tmux.
@@ -1165,10 +1165,10 @@ async def test_create_terminal_threads_agent_parent_os_env_through(
     ``TerminalEnvSpec`` from the body with **no** sandbox at all,
     so every REST-launched terminal ran completely outside the
     agent's configured sandbox — operator/API callers (e.g. the
-    ``omnigent claude`` wrapper) could spawn an unsandboxed
+    ``triune claude`` wrapper) could spawn an unsandboxed
     terminal in a session whose YAML declared an egress allow-list.
     """
-    from omnigent.inner.datamodel import AgentDef, OSEnvSandboxSpec, OSEnvSpec
+    from triune.inner.datamodel import AgentDef, OSEnvSandboxSpec, OSEnvSpec
 
     workspace = tmp_path / "workspace"
     workspace.mkdir()
@@ -1245,7 +1245,7 @@ async def test_create_terminal_uses_declared_terminal_spec_over_body(
     could spawn the YAML-declared terminal name with a completely
     different command.
     """
-    from omnigent.inner.datamodel import (
+    from triune.inner.datamodel import (
         AgentDef,
         OSEnvSandboxSpec,
         OSEnvSpec,
@@ -1323,8 +1323,8 @@ async def test_create_terminal_rejects_unavailable_native_shell(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A mixed-version request cannot silently substitute another shell."""
-    from omnigent.inner.datamodel import AgentDef
-    from omnigent.native.native_coding_agents import (
+    from triune.inner.datamodel import AgentDef
+    from triune.native.native_coding_agents import (
         CLAUDE_NATIVE_AGENT_NAME,
         native_shell_terminal_specs,
     )
@@ -1335,7 +1335,7 @@ async def test_create_terminal_rejects_unavailable_native_shell(
     fish.chmod(0o755)
     monkeypatch.setenv("SHELL", str(fish))
     monkeypatch.setattr("shutil.which", lambda _name: None)
-    monkeypatch.setattr("omnigent._platform._INTERACTIVE_SHELL_DIRS", ())
+    monkeypatch.setattr("triune._platform._INTERACTIVE_SHELL_DIRS", ())
 
     agent = AgentDef(
         name=CLAUDE_NATIVE_AGENT_NAME,
@@ -1393,7 +1393,7 @@ async def test_create_terminal_resolves_declared_placeholder_cwd_to_workspace(
 ) -> None:
     """A UI-created shell whose declared spec has a placeholder cwd
     (``.``) launches in the session workspace, not the runner's
-    process cwd (the dir ``omni host`` ran in).
+    process cwd (the dir ``triune host`` ran in).
 
     The declared-terminal branch previously passed ``cwd: .`` through
     unresolved, so ``create_terminal_instance`` fell back to
@@ -1401,7 +1401,7 @@ async def test_create_terminal_resolves_declared_placeholder_cwd_to_workspace(
     workspace must be baked into the launched spec (never via
     ``cwd_override``, which the stub asserts stays ``None``).
     """
-    from omnigent.inner.datamodel import (
+    from triune.inner.datamodel import (
         AgentDef,
         OSEnvSandboxSpec,
         OSEnvSpec,
@@ -1484,9 +1484,9 @@ async def test_create_terminal_publishes_bridge_tmux_target(
     the terminal existed, but the launch request failed with a 500
     while trying to write ``tmux.json``.
     """
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "claude-native"
+        "triune.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "claude-native"
     )
 
     resp = await client.post(
@@ -1503,7 +1503,7 @@ async def test_create_terminal_publishes_bridge_tmux_target(
     )
 
     assert resp.status_code == 200
-    from omnigent.harnesses.claude_native.bridge import bridge_dir_for_conversation_id
+    from triune.harnesses.claude_native.bridge import bridge_dir_for_conversation_id
 
     derived = bridge_dir_for_conversation_id("conv_abc")
     payload = json.loads((derived / "tmux.json").read_text(encoding="utf-8"))
@@ -1525,9 +1525,9 @@ async def test_create_terminal_ignores_client_supplied_bridge_path(
     below win, and ``tmux.json`` (which carries a live tmux socket)
     would land under it instead of the session-derived directory.
     """
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "claude-native"
+        "triune.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "claude-native"
     )
 
     attacker_path = tmp_path / "attacker-controlled-dir"
@@ -1548,7 +1548,7 @@ async def test_create_terminal_ignores_client_supplied_bridge_path(
 
     assert resp.status_code == 200
     assert not (attacker_path / "tmux.json").exists()
-    from omnigent.harnesses.claude_native.bridge import bridge_dir_for_conversation_id
+    from triune.harnesses.claude_native.bridge import bridge_dir_for_conversation_id
 
     derived = bridge_dir_for_conversation_id("conv_abc")
     assert (derived / "tmux.json").exists()
@@ -2076,7 +2076,7 @@ async def test_concurrent_resource_reads_share_one_session_snapshot(
 ) -> None:
     """A startup burst of concurrent resource reads resolves the
     session's spec through one ``GET /v1/sessions/{id}`` and one bundle
-    resolution, instead of each request stampeding the Omnigent server.
+    resolution, instead of each request stampeding the Triune server.
 
     Reproduces the observed runner-startup burst: dozens of paired
     ``GET /sessions/{id}`` + ``agent/contents`` requests in one second.
@@ -2106,7 +2106,7 @@ async def test_concurrent_resource_reads_share_one_session_snapshot(
 
     async def _server_handler(request: httpx.Request) -> httpx.Response:
         """
-        Stub Omnigent server that blocks + counts the session snapshot fetch.
+        Stub Triune server that blocks + counts the session snapshot fetch.
 
         :param request: Outbound request from the runner.
         :returns: The session snapshot (after release) for the session
@@ -2147,7 +2147,7 @@ async def test_concurrent_resource_reads_share_one_session_snapshot(
         return AgentSpec(
             spec_version=1,
             name="burst-agent",
-            executor=ExecutorSpec(type="omnigent", config={"harness": "runner-test-default"}),
+            executor=ExecutorSpec(type="triune", config={"harness": "runner-test-default"}),
         )
 
     server_client = httpx.AsyncClient(
@@ -2220,7 +2220,7 @@ async def test_failed_session_snapshot_is_not_cached_and_retries(
 
     async def _server_handler(request: httpx.Request) -> httpx.Response:
         """
-        Stub Omnigent server: fail the first snapshot, succeed afterward.
+        Stub Triune server: fail the first snapshot, succeed afterward.
 
         :param request: Outbound request from the runner.
         :returns: 503 on the first session GET, then the real snapshot.
@@ -2250,7 +2250,7 @@ async def test_failed_session_snapshot_is_not_cached_and_retries(
         return AgentSpec(
             spec_version=1,
             name="retry-agent",
-            executor=ExecutorSpec(type="omnigent", config={"harness": "runner-test-default"}),
+            executor=ExecutorSpec(type="triune", config={"harness": "runner-test-default"}),
         )
 
     server_client = httpx.AsyncClient(
@@ -2271,7 +2271,7 @@ async def test_failed_session_snapshot_is_not_cached_and_retries(
         await server_client.aclose()
 
     # First read hit the 503 snapshot → spec resolution raised
-    # OmnigentError → the endpoint returned a non-200 error response.
+    # TriuneError → the endpoint returned a non-200 error response.
     assert first.status_code != 200
     # Second read refetched the (now 200) snapshot and resolved → 200.
     assert second.status_code == 200
@@ -2316,7 +2316,7 @@ async def test_unbound_agent_snapshot_is_not_cached_and_retries(
 
     async def _server_handler(request: httpx.Request) -> httpx.Response:
         """
-        Stub Omnigent server: 200 with no agent_id first, then the bound one.
+        Stub Triune server: 200 with no agent_id first, then the bound one.
 
         :param request: Outbound request from the runner.
         :returns: A 200 snapshot lacking ``agent_id`` on the first
@@ -2349,7 +2349,7 @@ async def test_unbound_agent_snapshot_is_not_cached_and_retries(
         return AgentSpec(
             spec_version=1,
             name="late-bind-agent",
-            executor=ExecutorSpec(type="omnigent", config={"harness": "runner-test-default"}),
+            executor=ExecutorSpec(type="triune", config={"harness": "runner-test-default"}),
         )
 
     server_client = httpx.AsyncClient(
@@ -2453,7 +2453,7 @@ async def test_failed_snapshot_does_not_latch_session_workspace(
 
     async def _server_handler(request: httpx.Request) -> httpx.Response:
         """
-        Stub Omnigent server: fail every snapshot until it is reachable.
+        Stub Triune server: fail every snapshot until it is reachable.
 
         :param request: Outbound request from the runner.
         :returns: 503 while unreachable, then the bound snapshot naming
@@ -2600,7 +2600,7 @@ async def test_claude_terminal_ensure_concurrent_calls_create_once(
         return fake_view
 
     monkeypatch.setattr(
-        "omnigent.runner.native.orchestration._auto_create_claude_terminal", fake_auto_create
+        "triune.runner.native.orchestration._auto_create_claude_terminal", fake_auto_create
     )
 
     async def fake_get_terminal_resource(
@@ -2706,7 +2706,7 @@ async def test_failed_snapshot_does_not_pin_workspace_cache_to_none(
     ``_resolve_session_fs_registry`` → ``_session_workspace_value`` — the
     only path (besides ``_ensure_session_registered``) that reads this cache.
     """
-    import omnigent.runtime.filesystem_registry as filesystem_registry_mod
+    import triune.runtime.filesystem_registry as filesystem_registry_mod
 
     conv = "conv_workspace_retry"
     runner_ws = tmp_path / "runner-workspace"
@@ -2717,7 +2717,7 @@ async def test_failed_snapshot_does_not_pin_workspace_cache_to_none(
     snapshot_count = 0
 
     async def _server_handler(request: httpx.Request) -> httpx.Response:
-        """Stub Omnigent server: fail the first session snapshot fetch,
+        """Stub Triune server: fail the first session snapshot fetch,
         then report the session's real workspace on every fetch after."""
         nonlocal snapshot_count
         if request.method == "GET" and request.url.path == f"/v1/sessions/{conv}":
@@ -2857,7 +2857,7 @@ async def test_reset_state_discards_a_snapshot_fill_already_in_flight(
         return AgentSpec(
             spec_version=1,
             name=f"spec-for-{agent_id}",
-            executor=ExecutorSpec(type="omnigent", config={"harness": "runner-test-default"}),
+            executor=ExecutorSpec(type="triune", config={"harness": "runner-test-default"}),
         )
 
     server_client = httpx.AsyncClient(
@@ -2912,9 +2912,9 @@ async def test_observe_dead_terminal_evicts_only_that_instance(tmp_path: Path) -
     """
     import threading
 
-    from omnigent.runner.resource_registry import TerminalLifecycle
-    from omnigent.terminals import TerminalRegistry
-    from omnigent.terminals.registry import TerminalExitedDuringLaunch
+    from triune.runner.resource_registry import TerminalLifecycle
+    from triune.terminals import TerminalRegistry
+    from triune.terminals.registry import TerminalExitedDuringLaunch
 
     class _Terminal(TerminalInstance):
         closed: bool = False
@@ -2981,8 +2981,8 @@ async def test_terminal_exit_cleanup_evicts_only_the_exited_instance(tmp_path: P
     """
     import threading
 
-    from omnigent.runner.resource_registry import TerminalLifecycle
-    from omnigent.terminals import TerminalRegistry
+    from triune.runner.resource_registry import TerminalLifecycle
+    from triune.terminals import TerminalRegistry
 
     class _Terminal(TerminalInstance):
         closed: bool = False
@@ -3035,7 +3035,7 @@ async def test_terminal_exit_cleanup_evicts_only_the_exited_instance(tmp_path: P
 async def test_pr_resources_follow_folder_scope_and_reject_escape(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from omnigent.runner import pr_resource
+    from triune.runner import pr_resource
 
     workspace = tmp_path / "workspace"
     workspace.mkdir()

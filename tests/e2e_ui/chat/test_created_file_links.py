@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E coverage for links to files created on an out-of-process runner."""
 
 from __future__ import annotations
@@ -66,7 +67,7 @@ def created_file_session(
     mock_llm_server_url: str,
 ) -> Iterator[tuple[str, str, str, str]]:
     """Create an isolated runner-bound session for a file-writing turn."""
-    ws = Path(tempfile.mkdtemp(prefix="omnigent-e2e-created-file-links-"))
+    ws = Path(tempfile.mkdtemp(prefix="triune-e2e-created-file-links-"))
     name = f"created_file_probe_{uuid.uuid4().hex[:8]}"
     model = f"created-file-probe-{uuid.uuid4().hex[:8]}"
 

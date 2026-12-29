@@ -1,3 +1,4 @@
+// Modified for Triune.
 pluginManagement {
     repositories {
         google()
@@ -14,5 +15,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Omnigent"
+rootProject.name = "Triune"
 include(":app")

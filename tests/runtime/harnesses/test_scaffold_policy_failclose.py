@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Regression for phase-aware policy-evaluation timeout.
 
 NON-EDIT guard: the scaffold's ``TurnContext.evaluate_policy``
@@ -15,8 +16,8 @@ import asyncio
 
 import pytest
 
-import omnigent.runtime.harnesses._scaffold as scaffold
-from omnigent.runtime.harnesses._scaffold import TurnContext
+import triune.runtime.harnesses._scaffold as scaffold
+from triune.runtime.harnesses._scaffold import TurnContext
 
 
 def _ctx() -> TurnContext:

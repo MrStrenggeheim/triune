@@ -1,4 +1,5 @@
 # Preferences and config defaults
+<!-- Modified for Triune. -->
 
 Users can save local model and harness defaults, override them for a project,
 and choose how an individual session runs. Native startup arguments also come
@@ -104,7 +105,7 @@ Compare the model selector with the composer at rest, hover each one and use Tab
 On a phone, tap the model selector and confirm its options open.
 Choose a default harness, save a supported model in its settings and open a fresh chat outside a project to check both defaults.
 
-**PWA installation:** install from the configured home path; the explicit manifest preserves that canonical address, including `/omnigent` without a trailing slash.
+**PWA installation:** install from the configured home path; the explicit manifest preserves that canonical address, including `/triune` without a trailing slash.
 Verify its processed identity, launch URL, scope and icon responses from home and deep chat routes with `tests/server/integration/test_base_path.py`.
 Existing browser-profile identity and an installed enclosing portal may require separate manual checks; correcting Triune does not change another app's scope.
 
@@ -187,7 +188,7 @@ shared repro instance. For the linked browser/native recipes, follow their
 **Local defaults and launch (own environment):**
 
 ```sh
-uv run --no-sync pytest tests/e2e/omnigent/test_config_defaults_e2e.py --reruns 0 -q
+uv run --no-sync pytest tests/e2e/triune/test_config_defaults_e2e.py --reruns 0 -q
 ```
 
 This verifies config write/list/unset across processes, rejection of an unknown
@@ -218,7 +219,7 @@ uv run --no-sync pytest tests/test_config.py tests/test_harness_startup_config.p
 **Configuration copy (own environment, real CLI and HTTP server):**
 
 ```sh
-uv run --no-sync pytest tests/e2e/omnigent/test_shared_preferences_e2e.py \
+uv run --no-sync pytest tests/e2e/triune/test_shared_preferences_e2e.py \
   -k configuration --reruns 0 -q
 uv run --no-sync pytest tests/test_configuration_profile.py \
   tests/server/test_preference_requests.py --reruns 0 -q
@@ -233,8 +234,8 @@ one-time prompts and noninteractive no-network startup. Managed authentication,
 external launcher startup and plugin housekeeping require that launcher's
 integration recipe.
 
-For a human check, use temporary homes and `OMNIGENT_CONFIG_HOME` directories
-against an isolated enabled server. Strip ambient `OMNIGENT_*` and `DATABRICKS_*`
+For a human check, use temporary homes and `TRIUNE_CONFIG_HOME` directories
+against an isolated enabled server. Strip ambient `TRIUNE_*` and `DATABRICKS_*`
 settings and use a private harness temp root. Record the exact source revision,
 interpreter, server identity/auth mode and database; use synthetic settings.
 
@@ -282,11 +283,11 @@ each user entry point.
 **Shared operations (own environment, real server processes):**
 
 ```sh
-uv run --no-sync pytest tests/e2e/omnigent/test_shared_preferences_e2e.py --reruns 0 -q -rs
+uv run --no-sync pytest tests/e2e/triune/test_shared_preferences_e2e.py --reruns 0 -q -rs
 ```
 
 This drives two isolated CLI servers sharing a SQLite database through actual
-HTTP requests (or another isolated backend via `OMNIGENT_TEST_DB_URI`). It checks
+HTTP requests (or another isolated backend via `TRIUNE_TEST_DB_URI`). It checks
 conflicting edits, explicit resolution, retries, deletion, and persistence after
 restart. Key/value and authentication matrices stay in the store and route tests.
 It also walks small pages across replicas, resumes a cursor after restart,
@@ -295,7 +296,7 @@ or duplicated preferences.
 No services or providers are mocked; no model is called. This verifies the local
 self-hosted API, not managed deployment or actual native application of preferences.
 The store matrix can also run on PostgreSQL, MySQL, and CockroachDB when
-`OMNIGENT_TEST_DB_URI` names an isolated backend. CI's external-database lanes
+`TRIUNE_TEST_DB_URI` names an isolated backend. CI's external-database lanes
 run `tests/stores`; the real-process test is an explicit run on those backends:
 
 ```sh
@@ -363,7 +364,7 @@ Verify Customize lists Hosts, Harnesses, Connectors, Skills, Plugins, Vault and 
 Check the selected machine, harness and access restrictions in `tests/browser_ui/chat/test_harness_settings_journeys.py::test_customize_inventory_preserves_machine_harness_and_access`.
 Fresh servers enable harness setup and custom agents by default.
 Installing a harness still requires confirmation and account access still requires authorization.
-With `OMNIGENT_FEATURES=-harness_install,-custom_agents_settings_ui`, verify the installer and Custom agents are unavailable while the other pages remain accessible.
+With `TRIUNE_FEATURES=-harness_install,-custom_agents_settings_ui`, verify the installer and Custom agents are unavailable while the other pages remain accessible.
 
 ### Vault
 
@@ -454,7 +455,7 @@ In Codex, request an operation by name and confirm the selected tool is found ev
 - `config list` displays user and project defaults under their file paths;
   seeing both rows does not mean both values are active.
 - Server-stored project defaults used by the new-session composer are separate
-  from local `.omnigent/config.yaml`. The stubbed browser requests in
+  from local `.triune/config.yaml`. The stubbed browser requests in
   `tests/e2e_ui/start_session/test_project_config_prefill.py` exercise the former,
   not reading host YAML or syncing workspace preferences. The model and effort
   defaults are `project-session-defaults` in [the composer map](./composer.md).

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """End-to-end Windows native-readiness coverage for the new-session picker."""
 
 from __future__ import annotations
@@ -19,8 +20,16 @@ import httpx
 import pytest
 from playwright.async_api import Route, async_playwright, expect
 
-import omnigent
-from omnigent.host.frames import (
+import triune
+from tests._helpers.async_thread import run_in_fresh_loop as _run_in_fresh_loop
+from tests._helpers.picker_routes import OWN_AGENTS
+from tests.e2e_ui.start_session.helpers import (
+    commit_landing_workspace_picker,
+    landing_agent_row,
+    open_landing_harness_list,
+    open_landing_workspace_picker,
+)
+from triune.host.frames import (
     HostCreateDirFrame,
     HostCreateDirResultFrame,
     HostDetectCredentialsFrame,
@@ -37,19 +46,11 @@ from omnigent.host.frames import (
     decode_host_frame,
     encode_host_frame,
 )
-from omnigent.runner.transports.ws_tunnel.frames import (
+from triune.runner.transports.ws_tunnel.frames import (
     PingFrame,
     PongFrame,
     decode_frame,
     encode_frame,
-)
-from tests._helpers.async_thread import run_in_fresh_loop as _run_in_fresh_loop
-from tests._helpers.picker_routes import OWN_AGENTS
-from tests.e2e_ui.start_session.helpers import (
-    commit_landing_workspace_picker,
-    landing_agent_row,
-    open_landing_harness_list,
-    open_landing_workspace_picker,
 )
 
 _AGENT_ID = "ag_claude_native_e2e"
@@ -67,12 +68,12 @@ _BROKEN_PRECONDITION_REASONS = frozenset({"binary-missing", "needs-auth", "versi
 _READINESS_PROBE_SOURCE = """
 import json, os
 import platform as platform_mod
-import omnigent._platform as omni_platform
+import triune._platform as triune_platform
 
 if os.environ.get("SIMULATE_WINDOWS") == "1":
-    omni_platform.IS_WINDOWS = True
+    triune_platform.IS_WINDOWS = True
     platform_mod.system = lambda: "Windows"
-import omnigent.onboarding.harness_readiness as readiness
+import triune.onboarding.harness_readiness as readiness
 if os.environ.get("SIMULATE_WINDOWS") == "1" and hasattr(readiness, "IS_WINDOWS"):
     readiness.IS_WINDOWS = True
 print(json.dumps(readiness.configured_harness_map()))
@@ -116,9 +117,9 @@ def _daemon_readiness_map(*, simulate_windows: bool, credentialed: bool) -> dict
             and not key.upper().endswith("_API_KEY")
         }
         env["HOME"] = str(home)
-        env["OMNIGENT_CONFIG_HOME"] = str(config_home)
+        env["TRIUNE_CONFIG_HOME"] = str(config_home)
         # Force the subprocess to import this checkout rather than another editable install.
-        repo_root = Path(omnigent.__file__).resolve().parent.parent
+        repo_root = Path(triune.__file__).resolve().parent.parent
         existing_pythonpath = env.get("PYTHONPATH", "")
         env["PYTHONPATH"] = (
             f"{repo_root}{os.pathsep}{existing_pythonpath}"
@@ -270,7 +271,7 @@ async def _register_routes(page: Any) -> None:
 async def _open_picker_on_host(page: Any, base_url: str, host_id: str) -> None:
     """Open the landing agent picker with the fake host selected."""
     await page.add_init_script(
-        "window.localStorage.setItem('omnigent:recent-workspaces', "
+        "window.localStorage.setItem('triune:recent-workspaces', "
         + json.dumps(json.dumps({host_id: [_WIN_WORKSPACE]}))
         + ");"
     )

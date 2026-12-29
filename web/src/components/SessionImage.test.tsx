@@ -14,12 +14,12 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as HostModule from "@/lib/host";
 
-const getOmnigentHostConfig = vi.fn();
+const getTriuneHostConfig = vi.fn();
 const authenticatedFetch = vi.fn();
 
 vi.mock("@/lib/host", async (importOriginal) => ({
   ...(await importOriginal<typeof HostModule>()),
-  getOmnigentHostConfig: () => getOmnigentHostConfig(),
+  getTriuneHostConfig: () => getTriuneHostConfig(),
 }));
 
 vi.mock("@/lib/identity", () => ({
@@ -64,7 +64,7 @@ afterEach(() => {
 
 describe("SessionImage (standalone, no host fetcher)", () => {
   beforeEach(() => {
-    getOmnigentHostConfig.mockReturnValue({ fetcher: undefined });
+    getTriuneHostConfig.mockReturnValue({ fetcher: undefined });
   });
 
   // TRIUNE-FULL-AUDIT-37f9af2a0dc175
@@ -124,7 +124,7 @@ describe("SessionImage (standalone, no host fetcher)", () => {
 
 describe("SessionImage (embedded, host fetcher present)", () => {
   beforeEach(() => {
-    getOmnigentHostConfig.mockReturnValue({ fetcher: () => {} });
+    getTriuneHostConfig.mockReturnValue({ fetcher: () => {} });
   });
 
   // TRIUNE-FULL-AUDIT-6925992cf9aa43

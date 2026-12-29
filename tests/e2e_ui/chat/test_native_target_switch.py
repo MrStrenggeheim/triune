@@ -9,7 +9,6 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import Browser, Locator, expect
 
-from omnigent.server.execution_defaults import CODEX_ARGS
 from tests._helpers.browser import user_page
 from tests._helpers.session import send_user_text
 from tests.e2e.conftest import _mock_llm_server_process, configure_mock_llm, get_mock_requests
@@ -19,6 +18,7 @@ from tests.e2e.test_host_codex_native_e2e import _codex_native_agent_id, _poll_f
 from tests.e2e.test_native_harness_switch import native_switch_stack
 from tests.e2e_ui.conftest import _BUILD_OUTPUT
 from tests.helpers.ui_configuration import validate_native_claude_mock_routing
+from triune.server.execution_defaults import CODEX_ARGS
 
 
 @pytest.mark.posix_only
@@ -26,8 +26,8 @@ from tests.helpers.ui_configuration import validate_native_claude_mock_routing
 def test_idle_picker_round_trip_and_fork(
     browser: Browser, tmp_path: Path, claude_managed_settings: None
 ) -> None:
-    dist = Path(os.environ.get("OMNIGENT_WEB_UI_DIST", _BUILD_OUTPUT)).resolve()
-    assert (dist / "index.html").is_file(), "Build the SPA or set OMNIGENT_WEB_UI_DIST"
+    dist = Path(os.environ.get("TRIUNE_WEB_UI_DIST", _BUILD_OUTPUT)).resolve()
+    assert (dist / "index.html").is_file(), "Build the SPA or set TRIUNE_WEB_UI_DIST"
     reviewer = tmp_path / "review.yaml"
     reviewer.write_text(
         "name: release-review\nprompt: Review this release.\nexecutor:\n  harness: claude-native\n"
@@ -46,7 +46,7 @@ def test_idle_picker_round_trip_and_fork(
             ) as (client, host, workspace),
             user_page(
                 browser,
-                headers={"x-omnigent-background-session-titles": "off"},
+                headers={"x-triune-background-session-titles": "off"},
                 viewport={"width": 1440, "height": 940},
             ) as page,
         ):

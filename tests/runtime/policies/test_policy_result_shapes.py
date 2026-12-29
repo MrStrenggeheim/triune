@@ -1,3 +1,4 @@
+# Modified for Triune.
 """
 PolicyResult shape tests — dataclass invariants.
 
@@ -13,8 +14,8 @@ from dataclasses import FrozenInstanceError
 
 import pytest
 
-from omnigent.policies.types import EvaluationContext, PolicyResult
-from omnigent.spec.types import (
+from triune.policies.types import EvaluationContext, PolicyResult
+from triune.spec.types import (
     Phase,
     PolicyAction,
 )

@@ -531,7 +531,7 @@ function SetupStepRow({
   } else if (isInstall && update) {
     detail = `Update the installed version on ${host?.name}.`;
   } else if (
-    /(?:omni|omnigent|triune) setup/i.test(step.detail) ||
+    /\btriune setup/i.test(step.detail) ||
     (isInstall && !showInstall && step.action === "install" && !command)
   ) {
     detail = `Install ${label} on ${host?.name} and configure its provider credentials.`;

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the benchmark corpus seeder's bulk-insert fast path.
 
 The seeder has two write strategies selected by dialect:
@@ -21,9 +22,9 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.engine.url import make_url
 
-from omnigent.db.utils import get_or_create_engine
-from omnigent.server.auth import LEVEL_OWNER, RESERVED_USER_LOCAL
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.db.utils import get_or_create_engine
+from triune.server.auth import LEVEL_OWNER, RESERVED_USER_LOCAL
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 
 # ── helpers ──────────────────────────────────────────────────
 
@@ -86,7 +87,7 @@ def _membership_counts(engine):
         s_by_cid = {cid: _s_of(t) for cid, t in convs}
         rows = conn.execute(
             text(
-                "SELECT id, project_id FROM omnigent_conversation_metadata "
+                "SELECT id, project_id FROM triune_conversation_metadata "
                 "WHERE project_id IS NOT NULL"
             )
         ).all()
@@ -101,7 +102,7 @@ def _membership_counts(engine):
 )
 def test_seed_fast_path_row_counts_and_read_path(tmp_path: Path) -> None:
     """The fast path writes every table the store path would, listable as "local"."""
-    from dev.benchmarks.omnigent import seed as seed_mod
+    from dev.benchmarks.triune import seed as seed_mod
 
     db_uri = f"sqlite:///{tmp_path / 'fast.db'}"
 
@@ -115,7 +116,7 @@ def test_seed_fast_path_row_counts_and_read_path(tmp_path: Path) -> None:
     assert _count(engine, "conversation_items") == 500
     assert _count(engine, "conversation_items_fts") == 500
     assert _count(engine, "agents") == 50
-    assert _count(engine, "omnigent_conversation_metadata") == 50
+    assert _count(engine, "triune_conversation_metadata") == 50
     assert _count(engine, "session_permissions") == 50
     assert _count(engine, "users") == 1
     assert _count(engine, "conversation_labels") == 1
@@ -125,9 +126,7 @@ def test_seed_fast_path_row_counts_and_read_path(tmp_path: Path) -> None:
         # 30 of 50 sessions filed (0.6), spread round-robin across 5 projects,
         # each owned by "local"; the other 20 stay unfiled (project_id IS NULL).
         filed = conn.execute(
-            text(
-                "SELECT COUNT(*) FROM omnigent_conversation_metadata WHERE project_id IS NOT NULL"
-            )
+            text("SELECT COUNT(*) FROM triune_conversation_metadata WHERE project_id IS NOT NULL")
         ).scalar_one()
         assert filed == 30
         owners = conn.execute(text("SELECT DISTINCT user_id FROM projects")).all()
@@ -135,7 +134,7 @@ def test_seed_fast_path_row_counts_and_read_path(tmp_path: Path) -> None:
         # Round-robin: each of the 5 projects holds 30/5 = 6 sessions.
         per_project = conn.execute(
             text(
-                "SELECT project_id, COUNT(*) FROM omnigent_conversation_metadata "
+                "SELECT project_id, COUNT(*) FROM triune_conversation_metadata "
                 "WHERE project_id IS NOT NULL GROUP BY project_id"
             )
         ).all()
@@ -154,8 +153,7 @@ def test_seed_fast_path_row_counts_and_read_path(tmp_path: Path) -> None:
         # agent kind = session (2), metadata kind = default (1), archived = 0.
         assert {r[0] for r in conn.execute(text("SELECT kind FROM agents")).all()} == {2}
         assert {
-            r[0]
-            for r in conn.execute(text("SELECT kind FROM omnigent_conversation_metadata")).all()
+            r[0] for r in conn.execute(text("SELECT kind FROM triune_conversation_metadata")).all()
         } == {1}
         assert {r[0] for r in conn.execute(text("SELECT archived FROM conversations")).all()} == {
             0
@@ -202,7 +200,7 @@ def test_seed_fast_path_corpus_matches_store_path(tmp_path: Path) -> None:
     project ids ARE deterministic (derived from the index), so project rows and
     per-project membership counts are compared directly.
     """
-    from dev.benchmarks.omnigent import seed as seed_mod
+    from dev.benchmarks.triune import seed as seed_mod
 
     cfg = {
         "sessions": 50,
@@ -225,7 +223,7 @@ def test_seed_fast_path_corpus_matches_store_path(tmp_path: Path) -> None:
         "conversation_items",
         "conversation_items_fts",
         "agents",
-        "omnigent_conversation_metadata",
+        "triune_conversation_metadata",
         "session_permissions",
         "users",
         "conversation_labels",
@@ -252,18 +250,18 @@ def test_seed_fast_path_corpus_matches_store_path(tmp_path: Path) -> None:
 def test_seed_slow_path_non_sqlite() -> None:
     """The store-API loop remains the path on non-SQLite dialects.
 
-    Skipped unless ``OMNIGENT_BENCH_NONSQLITE_URI`` points at a real non-SQLite
+    Skipped unless ``TRIUNE_BENCH_NONSQLITE_URI`` points at a real non-SQLite
     DB (e.g. the nightly Postgres benchmark). The fast path is SQLite-only, so
     this guards the fallback the nightly run relies on.
     """
-    uri = os.environ.get("OMNIGENT_BENCH_NONSQLITE_URI")
+    uri = os.environ.get("TRIUNE_BENCH_NONSQLITE_URI")
     if not uri:
         pytest.skip(
-            "set OMNIGENT_BENCH_NONSQLITE_URI to a non-SQLite URI to exercise the slow seed path"
+            "set TRIUNE_BENCH_NONSQLITE_URI to a non-SQLite URI to exercise the slow seed path"
         )
     assert make_url(uri).get_backend_name() != "sqlite"
 
-    from dev.benchmarks.omnigent import seed as seed_mod
+    from dev.benchmarks.triune import seed as seed_mod
 
     # --reseed so the count assertion holds against a DB that may already have a corpus.
     created = seed_mod.seed(uri, sessions=20, items_per_session=5, reseed=True)

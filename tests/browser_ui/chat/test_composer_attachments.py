@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Browser contracts for attachment chips, rejection, recovery, and file drops.
 
 These checks exercise real file inputs and DataTransfer events. Upload failure

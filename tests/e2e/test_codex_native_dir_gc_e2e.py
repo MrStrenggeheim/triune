@@ -1,6 +1,7 @@
+# Modified for Triune.
 """E2E regression test for Codex bridge retention after unclean death.
 
-Per-session codex-native directories under ``~/.omnigent/codex-native/`` are
+Per-session codex-native directories under ``~/.triune/codex-native/`` are
 created when a host-bound ``codex-native-ui`` session launches. A session whose
 host/runner dies uncleanly leaves bridge credentials, sockets, and hook state
 behind alongside the ``codex-home`` rollout that Codex needs to resume the
@@ -14,7 +15,7 @@ survives intact, then age its activity and restart again to verify expiration.
 
 Run::
 
-    OMNIGENT_E2E_CODEX_NATIVE=1 \
+    TRIUNE_E2E_CODEX_NATIVE=1 \
     .venv/bin/python -m pytest tests/e2e/test_codex_native_dir_gc_e2e.py -v
 """
 
@@ -32,10 +33,10 @@ import httpx
 import psutil
 import pytest
 
-from omnigent.harnesses.codex_native import bridge as codex_native_bridge
-from omnigent.native.native_coding_agents import CODEX_NATIVE_AGENT_NAME
 from tests._helpers.compat import apply_runner_env, compat_runner_cwd, runner_executable
 from tests.e2e.helpers import POLL_INTERVAL_S
+from triune.harnesses.codex_native import bridge as codex_native_bridge
+from triune.native.native_coding_agents import CODEX_NATIVE_AGENT_NAME
 
 # How long the host gets to reclaim an expired bridge after restart.
 _GC_GRACE_S = 90.0
@@ -48,7 +49,7 @@ def _spawn_host_daemon(
     live_server: str,
 ) -> subprocess.Popen[bytes]:
     """
-    Spawn an ``omnigent host`` daemon bound to the test server.
+    Spawn an ``triune host`` daemon bound to the test server.
 
     :param home_dir: Isolated home containing only this test's bridge state.
     :param log_path: File that captures the daemon's stderr.
@@ -66,7 +67,7 @@ def _spawn_host_daemon(
             [
                 runner_executable(),
                 "-m",
-                "omnigent.host._daemon_entry",
+                "triune.host._daemon_entry",
                 "--server",
                 live_server,
             ],
@@ -175,10 +176,8 @@ def _expire_codex_bridge_activity(bridge_dir: Path) -> None:
 
 
 @pytest.mark.skipif(
-    os.environ.get("OMNIGENT_E2E_CODEX_NATIVE") != "1" or shutil.which("codex") is None,
-    reason=(
-        "codex-native dir GC e2e needs `codex` on PATH and OMNIGENT_E2E_CODEX_NATIVE=1 to run"
-    ),
+    os.environ.get("TRIUNE_E2E_CODEX_NATIVE") != "1" or shutil.which("codex") is None,
+    reason=("codex-native dir GC e2e needs `codex` on PATH and TRIUNE_E2E_CODEX_NATIVE=1 to run"),
 )
 def test_host_restart_retains_recent_codex_bridge_then_reclaims_it(
     live_server: str,
@@ -190,7 +189,7 @@ def test_host_restart_retains_recent_codex_bridge_then_reclaims_it(
     An unclean host death retains recent state and later reclaims it whole.
 
     Journey: connect host -> create a codex-native session (its per-session
-    dir appears under ``~/.omnigent/codex-native/``) -> SIGKILL the host
+    dir appears under ``~/.triune/codex-native/``) -> SIGKILL the host
     daemon and its runner tree (crash) -> restart the host -> the recent bridge
     remains intact -> crash again, age it past retention, and restart -> the
     old bridge is removed wholesale.
@@ -202,7 +201,7 @@ def test_host_restart_retains_recent_codex_bridge_then_reclaims_it(
     monkeypatch.setattr(
         codex_native_bridge,
         "_BRIDGE_ROOT",
-        home_dir / ".omnigent" / "codex-native",
+        home_dir / ".triune" / "codex-native",
     )
 
     daemon_a_log = tmp_path / "host-daemon-a.log"
@@ -233,7 +232,7 @@ def test_host_restart_retains_recent_codex_bridge_then_reclaims_it(
 
         # The runner prepares the per-session bridge dir (keyed on the
         # session id unless rotated — a fresh session is un-rotated) under
-        # ~/.omnigent/codex-native/<sha256(session_id)[:32]>.
+        # ~/.triune/codex-native/<sha256(session_id)[:32]>.
         session_dir = codex_native_bridge.bridge_dir_for_bridge_id(session_id)
         deadline = time.monotonic() + 120.0
         while time.monotonic() < deadline and not session_dir.is_dir():

@@ -1,3 +1,4 @@
+# Modified for Triune.
 name: Benchmark (release)
 
 # Benchmarks a release candidate against the previous stable release on ONE
@@ -5,7 +6,7 @@ name: Benchmark (release)
 # up to ~1.5x run to run, so baseline and candidate on separate runners report
 # machine noise as regressions; sharing a VM (and its neighbours) cancels that.
 #
-# Called by release.yml before the cut. Also dispatchable for an ad-hoc
+# Called by release.yml for readiness checks. Also dispatchable for an ad-hoc
 # comparison (e.g. an A/A noise check with baseline_ref == candidate_ref), and
 # runs on PRs that edit this file so a change is exercised before a release.
 
@@ -53,11 +54,16 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
+  gate:
+    uses: ./.github/workflows/security-gate.yml
+
   benchmark:
+    needs: gate
     name: Baseline vs candidate (sqlite, same runner)
-    if: github.repository == 'omnigent-ai/omnigent'
+    if: github.repository == 'MrStrenggeheim/triune'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     # Job-level so a release.yml caller never shares its `release` group; keyed
@@ -71,7 +77,7 @@ jobs:
       complete: ${{ steps.compare.outputs.complete }}
       unmeasured: ${{ steps.compare.outputs.unmeasured }}
     env:
-      OMNIGENT_SKIP_WEB_UI: "true"
+      TRIUNE_SKIP_WEB_UI: "true"
       UV_INDEX_URL: https://pypi.org/simple
       PIP_INDEX_URL: https://pypi.org/simple
     steps:
@@ -84,13 +90,24 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "$BASELINE_REF" ]; then
-            BASELINE_REF=$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=20" \
-              --jq '[.[] | select(.prerelease == false and .draft == false)] | .[0].tag_name // empty')
+            # Pre-cutover releases lack the runtime and benchmark paths used below.
+            releases=$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=20" \
+              --jq '.[] | select(.prerelease == false and .draft == false) | .tag_name')
+            while IFS= read -r tag; do
+              [[ "$tag" =~ ^triune-v[0-9]+\.[0-9]+\.[0-9]+$ ]] || continue
+              runtime=$(gh api "repos/${GITHUB_REPOSITORY}/git/trees/$tag" \
+                --jq 'any(.tree[]; .path == "triune" and .type == "tree")')
+              [[ "$runtime" == true || "$runtime" == false ]] || exit 1
+              if [[ "$runtime" == true ]]; then
+                BASELINE_REF=$tag
+                break
+              fi
+            done <<< "$releases"
           fi
           echo "candidate=${CANDIDATE_REF}" >> "$GITHUB_OUTPUT"
           echo "baseline=${BASELINE_REF}" >> "$GITHUB_OUTPUT"
           if [ -z "$BASELINE_REF" ]; then
-            echo "No previous stable release found — benchmarking the candidate alone." \
+            echo "No compatible stable release found — benchmarking the candidate alone." \
               | tee -a "$GITHUB_STEP_SUMMARY"
           else
             echo "Baseline \`${BASELINE_REF}\` vs candidate \`${CANDIDATE_REF}\`." \
@@ -126,8 +143,7 @@ jobs:
           python-version-file: "candidate/.python-version"
 
       - name: Set up uv
-        # Neither checkout is at the workspace root, so use the pinned action.
-        uses: omnigent-ai/omnigent/.github/actions/setup-uv@25521b2eb074b11ebe51fe5e3eaeb494e20101eb # self-contained setup
+        uses: ./candidate/.github/actions/setup-uv
         with:
           enable-cache: true
 
@@ -147,7 +163,7 @@ jobs:
       - name: Seed corpus at the baseline schema
         working-directory: ${{ steps.refs.outputs.baseline != '' && 'baseline' || 'candidate' }}
         run: |
-          uv run --no-sync dev/benchmarks/omnigent/seed.py \
+          uv run --no-sync dev/benchmarks/triune/seed.py \
             --database-uri "sqlite:///bench.db" \
             --sessions 5000 --items-per-session 200
 
@@ -160,7 +176,7 @@ jobs:
       - name: Migrate the candidate corpus
         working-directory: candidate
         run: |
-          uv run --no-sync omni debug db-upgrade "sqlite:///bench.db"
+          uv run --no-sync triune debug db-upgrade "sqlite:///bench.db"
           echo "Candidate corpus migrated to its schema head." | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Run baseline and candidate concurrently
@@ -172,12 +188,12 @@ jobs:
           if [ -n "$BASELINE_REF" ]; then sides=(baseline candidate); fi
           pids=()
           for side in "${sides[@]}"; do
-            # Own HOME per side: cli_startup runs `omnigent stop`, which would
-            # otherwise tear down the other side's daemons via ~/.omnigent.
+            # Own HOME per side: cli_startup runs `triune stop`, which would
+            # otherwise tear down the other side's daemons via ~/.triune.
             mkdir -p "$RUNNER_TEMP/home-$side"
             (
               cd "$side" &&
-              HOME="$RUNNER_TEMP/home-$side" uv run --no-sync dev/benchmarks/omnigent/run.py \
+              HOME="$RUNNER_TEMP/home-$side" uv run --no-sync dev/benchmarks/triune/run.py \
                 --database-uri "sqlite:///bench.db" \
                 --iterations 100 --runs 3 \
                 --output "$GITHUB_WORKSPACE/$side.json"
@@ -209,7 +225,7 @@ jobs:
           # An older candidate's compare.py predates it (and --threshold-p95), so
           # it keeps the 100% it was tuned for.
           thresholds=(--threshold 1.0)
-          if uv run --no-sync dev/benchmarks/omnigent/compare.py --help | grep -q -- '--threshold-p95'; then
+          if uv run --no-sync dev/benchmarks/triune/compare.py --help | grep -q -- '--threshold-p95'; then
             thresholds=(--threshold "$P50_THRESHOLD" --threshold-p95 "$P95_THRESHOLD")
           fi
           require=()
@@ -217,7 +233,7 @@ jobs:
             require=(--require "$REQUIRE_JOURNEYS" --output-json ../comparison.json)
           fi
           set +e
-          uv run --no-sync dev/benchmarks/omnigent/compare.py \
+          uv run --no-sync dev/benchmarks/triune/compare.py \
             --baseline ../baseline.json \
             --candidate ../candidate.json \
             "${thresholds[@]}" \
@@ -262,7 +278,7 @@ jobs:
               echo "### Benchmark: REGRESSION DETECTED ✗"
               echo ""
               echo "> A regression exceeding the threshold was found."
-              echo "> In a release run, **benchmark-approve** awaits maintainer sign-off before the cut proceeds."
+              echo "> Review the comparison before retrying release readiness."
             fi
             echo ""
             cat comparison.md 2>/dev/null || echo "_No comparison report generated._"

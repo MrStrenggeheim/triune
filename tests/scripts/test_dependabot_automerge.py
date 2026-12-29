@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Exercise the trusted CLI against simulated GitHub/PyPI service boundaries."""
 
 from __future__ import annotations
@@ -1490,10 +1491,20 @@ def test_action_evidence_does_not_extend_to_unmapped_publishers(
 ):
     api, evaluate = evaluate_fixture
     files = {}
-    for name in ("docker-build.yml", "oss-publish-images.yml"):
+    for name in ("docker-build.yml", "unmapped-publisher.yml"):
         path = f".github/workflows/{name}"
-        old = (ROOT / path).read_text()
         pin = "c3c9e263c25d99ce0380d002d59b67737d91b0dc"
+        old = (
+            (ROOT / path).read_text()
+            if name == "docker-build.yml"
+            else f"""on: push
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: docker/build-push-action@{pin}
+"""
+        )
         new = old.replace(f"docker/build-push-action@{pin}", f"{action}@{'2' * 40}")
         old = old.replace("docker/build-push-action@", action + "@")
         assert old != new
@@ -1916,11 +1927,9 @@ def test_dependency_readiness_workflow_covers_evidence_and_authorization_events(
     ):
         assert parser_step["continue-on-error"]
     evidence_step = next(s for s in steps if s.get("id") == "dependency")
-    for flag in [
-        "--trusted-author 'omni-resolve-agent[bot]'",
-        "--trusted-successor 'omni-resolve-agent[bot]'",
-    ]:
-        assert flag in approval_step["run"] and flag in evidence_step["run"]
+    for step in (approval_step, evidence_step):
+        assert "--trusted-author" not in step["run"]
+        assert "--trusted-successor" not in step["run"]
 
 
 @pytest.mark.parametrize("entry", ["approval", "readiness"])
@@ -2021,6 +2030,7 @@ def test_worker_bounds_readiness_dispatch_for_each_head(tmp_path, api, condition
         s for s in workflow["jobs"]["evaluate"]["steps"] if s.get("id") == "merge-token"
     )
     assert mint_token["with"]["permission-actions"] == "write"
+    assert mint_token["with"]["repositories"] == "${{ github.event.repository.name }}"
     readiness = yaml.safe_load((ROOT / ".github/workflows/merge-ready.yml").read_text())
     assert "format('Merge Ready #{0} ({1})', inputs.pr, inputs.sha)" in readiness["run-name"]
 
@@ -2067,8 +2077,11 @@ def test_worker_refreshes_only_green_stale_candidates(tmp_path, api, condition):
         "jobs": {"gate": {"uses": "./.github/workflows/security-gate.yml"}},
     }
     gate = (ROOT / ".github/workflows/security-gate.yml").read_text()
-    optional = yaml.safe_load((ROOT / ".github/workflows/release-omnigent.yml").read_text())
-    optional["on"] = optional.pop(True)
+    optional = {
+        "on": {"pull_request": {}},
+        "permissions": {"contents": "read", "id-token": "write"},
+        "jobs": {"publish": {"runs-on": "ubuntu-latest", "steps": [{"run": "true"}]}},
+    }
     optional["on"]["pull_request"]["paths"] = (
         ["uv.lock"] if condition == "optional_oidc" else ["release-only.txt"]
     )
@@ -2078,7 +2091,7 @@ def test_worker_refreshes_only_green_stale_candidates(tmp_path, api, condition):
         "uv.lock": (LOCK, LOCK.replace("0.15.1", "0.15.2")),
         ".github/workflows/ci.yml": (yaml.safe_dump(workflow), yaml.safe_dump(workflow)),
         ".github/workflows/security-gate.yml": (gate, gate),
-        ".github/workflows/release-omnigent.yml": (
+        ".github/workflows/fixture-oidc.yml": (
             yaml.safe_dump(optional),
             yaml.safe_dump(optional),
         ),
@@ -2221,7 +2234,7 @@ def test_worker_refreshes_only_green_stale_candidates(tmp_path, api, condition):
         "report": "CI did not test the current PR head and base",
         "approval_pending": "Waiting for Maintainer Approval",
         "approval_unrecoverable": "Approval refresh retry limit reached",
-        "optional_oidc": "release-omnigent.yml: privileged or unknown permissions",
+        "optional_oidc": "fixture-oidc.yml: privileged or unknown permissions",
         "reusable_oidc": "security-gate.yml: privileged or unknown permissions",
         "main_oidc": "ci.yml: privileged or unknown permissions",
         "workflow_inventory": "Workflow inventory is incomplete",
@@ -2242,8 +2255,20 @@ def test_shared_checkout_refresh_cannot_enable_release_oidc(tmp_path, expanded_u
         )
         for path, pair in api["files"].items()
     }
-    release = (ROOT / ".github/workflows/release-omnigent.yml").read_text()
-    files[".github/workflows/release-omnigent.yml"] = tuple(
+    release = """name: Publish
+on:
+  pull_request:
+    paths: [".github/workflows/fixture-oidc.yml"]
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+"""
+    files[".github/workflows/fixture-oidc.yml"] = tuple(
         re.sub(r"actions/checkout@[a-f0-9]{40}", f"actions/checkout@{pin * 40}", release)
         for pin in ("1", "2")
     )
@@ -2259,7 +2284,7 @@ def test_shared_checkout_refresh_cannot_enable_release_oidc(tmp_path, expanded_u
     process, calls = run_cli(tmp_path, api, mode="merge", sweep=True)
     assert process.returncode == 0, process.stderr
     assert "eligible (actions/checkout==4.2.0)" in process.stdout
-    assert "release-omnigent.yml: privileged or unknown permissions" in process.stdout
+    assert "fixture-oidc.yml: privileged or unknown permissions" in process.stdout
     assert not any(call[:3] == ["api", "--method", "PUT"] for call in calls)
     assert not any(call[:2] == ["pr", "merge"] for call in calls)
 

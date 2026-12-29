@@ -1,13 +1,14 @@
+# Modified for Triune.
 """Regression tests: opencode-native MCP entries must not inherit the 60 s default.
 
 The bug: opencode's MCP client defaults to a 60 s SDK timeout for every tool call.
-Omnigent's relay budget is 300 s (_TOOL_CALL_TIMEOUT_S).  Any relayed tool call
+Triune's relay budget is 300 s (_TOOL_CALL_TIMEOUT_S).  Any relayed tool call
 longer than 60 s (long shell, large search, blocking sub-agent, approval wait) is
 killed by opencode with "MCP error -32001: Request timed out" even though the
 relay is willing to wait.
 
 Root causes (three independent gaps):
-  1. ``build_opencode_omnigent_mcp_server`` never writes a ``timeout`` key into
+  1. ``build_opencode_triune_mcp_server`` never writes a ``timeout`` key into
      the generated MCP entry, so opencode uses the SDK default of 60 s.
   2. ``build_opencode_mcp_block`` never propagates ``MCPServerConfig.timeout``
      into the generated entry, so a spec author also cannot configure around it.
@@ -27,20 +28,20 @@ from types import SimpleNamespace as N
 
 import pytest
 
-import omnigent.harnesses.claude_native.bridge as claude_native_bridge
-from omnigent.harnesses.opencode_native.provider import (
+import triune.harnesses.claude_native.bridge as claude_native_bridge
+from triune.harnesses.opencode_native.provider import (
     build_opencode_mcp_block,
-    build_opencode_omnigent_mcp_server,
+    build_opencode_triune_mcp_server,
 )
 
 # ---------------------------------------------------------------------------
-# Facet 1: build_opencode_omnigent_mcp_server must emit a timeout large enough
+# Facet 1: build_opencode_triune_mcp_server must emit a timeout large enough
 # to cover the relay's own _TOOL_CALL_TIMEOUT_S budget (300 s).
 # ---------------------------------------------------------------------------
 
 
-def test_build_omnigent_mcp_server_emits_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The generated opencode MCP entry for Omnigent must include an explicit
+def test_build_triune_mcp_server_emits_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The generated opencode MCP entry for Triune must include an explicit
     ``timeout`` so opencode's MCP client does not fall back to the 60 s SDK
     default and kill in-flight relayed tool calls.
 
@@ -52,11 +53,11 @@ def test_build_omnigent_mcp_server_emits_timeout(monkeypatch: pytest.MonkeyPatch
         "build_mcp_config",
         lambda bridge_dir, *, python_executable=None: {
             "mcpServers": {
-                "omnigent": {
+                "triune": {
                     "command": "/usr/bin/python3",
                     "args": [
                         "-m",
-                        "omnigent.harnesses.claude_native.bridge",
+                        "triune.harnesses.claude_native.bridge",
                         "serve-mcp",
                         "--bridge-dir",
                         str(bridge_dir),
@@ -67,12 +68,12 @@ def test_build_omnigent_mcp_server_emits_timeout(monkeypatch: pytest.MonkeyPatch
         },
     )
 
-    block = build_opencode_omnigent_mcp_server(Path("/tmp/bridge-mcp-timeout"))
-    entry = block["omnigent"]
+    block = build_opencode_triune_mcp_server(Path("/tmp/bridge-mcp-timeout"))
+    entry = block["triune"]
 
     # The entry MUST carry an explicit timeout to override opencode's 60 s default.
     assert "timeout" in entry, (
-        "build_opencode_omnigent_mcp_server did not emit a 'timeout' key in the MCP "
+        "build_opencode_triune_mcp_server did not emit a 'timeout' key in the MCP "
         "entry; opencode will fall back to its 60 s SDK default and kill any relayed "
         "tool call that runs longer than 60 s"
     )
@@ -103,7 +104,7 @@ def test_build_mcp_block_propagates_server_timeout() -> None:
     call budgets.
 
     Without this, there is no user-side workaround for the 60 s client default
-    for declared (non-Omnigent) MCP servers either.
+    for declared (non-Triune) MCP servers either.
     """
     servers = [
         N(

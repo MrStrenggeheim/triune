@@ -1,6 +1,7 @@
-# Database migrations require approval from any one of these owners.
-/omnigent/db/migrations/ @Edwinhe03 @aravind-segu @dbczumar @bbqiu
-/omnigent/db/alembic.ini @Edwinhe03 @aravind-segu @dbczumar @bbqiu
+# Database migrations require approval from the project owner.
+/triune/db/migrations/ @MrStrenggeheim
+/triune/db/alembic.ini @MrStrenggeheim
 
 # Keep changes to the approval policy subject to the same review.
-/.github/CODEOWNERS @Edwinhe03 @aravind-segu @dbczumar @bbqiu
+/.github/CODEOWNERS @MrStrenggeheim
+/.github/MAINTAINER @MrStrenggeheim

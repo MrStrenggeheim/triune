@@ -1,4 +1,5 @@
 # Automations (scheduled tasks)
+<!-- Modified for Triune. -->
 
 An automation is a saved instruction that fires an agent session on a recurring schedule. Each firing creates a real session, bound to an agent, that runs a stored prompt -- so "triage new issues every weekday at 9" or "summarize yesterday's alerts each morning" runs without anyone at the keyboard.
 

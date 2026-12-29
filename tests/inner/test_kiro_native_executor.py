@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the Kiro native executor scaffold."""
 
 from __future__ import annotations
@@ -7,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.inner.executor import ExecutorError, TurnComplete
-from omnigent.inner.kiro_native_executor import KiroNativeExecutor
+from triune.inner.executor import ExecutorError, TurnComplete
+from triune.inner.kiro_native_executor import KiroNativeExecutor
 
 
 @pytest.mark.skipif(
@@ -33,7 +34,7 @@ async def test_kiro_native_executor_injects_latest_user_message(
     def _fake_inject(bridge_dir: Path, *, content: str) -> None:
         injected.append((bridge_dir, content))
 
-    monkeypatch.setattr("omnigent.inner.kiro_native_executor.inject_user_message", _fake_inject)
+    monkeypatch.setattr("triune.inner.kiro_native_executor.inject_user_message", _fake_inject)
     executor = KiroNativeExecutor(bridge_dir=tmp_path)
 
     events = [
@@ -66,7 +67,7 @@ async def test_kiro_native_executor_surfaces_injection_failure(
         del bridge_dir, content
         raise RuntimeError("kiro terminal is no longer running")
 
-    monkeypatch.setattr("omnigent.inner.kiro_native_executor.inject_user_message", _fail_inject)
+    monkeypatch.setattr("triune.inner.kiro_native_executor.inject_user_message", _fail_inject)
     executor = KiroNativeExecutor(bridge_dir=tmp_path)
 
     events = [
@@ -83,7 +84,7 @@ async def test_kiro_native_executor_surfaces_injection_failure(
 )
 def test_kiro_native_executor_requires_bridge_env(monkeypatch: pytest.MonkeyPatch) -> None:
     """The harness process must receive the Kiro bridge dir env."""
-    from omnigent.harnesses.kiro_native.bridge import KIRO_NATIVE_BRIDGE_DIR_ENV_VAR
+    from triune.harnesses.kiro_native.bridge import KIRO_NATIVE_BRIDGE_DIR_ENV_VAR
 
     monkeypatch.delenv(KIRO_NATIVE_BRIDGE_DIR_ENV_VAR, raising=False)
 

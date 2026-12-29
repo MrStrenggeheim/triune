@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Failure error pills render as clear English, not a raw code + log blob.
 
 A harness launch/turn failure persists an ``error`` transcript item. Before,
@@ -70,8 +71,8 @@ def _seed_error_item(
     :param remediation: Optional next step shown in the expanded body.
     :raises RuntimeError: If the server under test isn't one we spawned.
     """
-    from omnigent.entities import ErrorData, NewConversationItem
-    from omnigent.stores.conversation_store.sqlalchemy_store import (
+    from triune.entities import ErrorData, NewConversationItem
+    from triune.stores.conversation_store.sqlalchemy_store import (
         SqlAlchemyConversationStore,
     )
 
@@ -160,7 +161,7 @@ def test_provider_auth_recovery_command_copies_to_clipboard(
                 "code": "PROVIDER_AUTH_REQUIRED",
                 "message": "Your Databricks model credential is unavailable or expired.",
                 "title": "Sign in to continue",
-                "cause": "Omnigent could not obtain a model credential for this session.",
+                "cause": "Triune could not obtain a model credential for this session.",
                 "remediation": "ucode configure",
             },
         },

@@ -1,5 +1,6 @@
+# Modified for Triune.
 """
-Tests for :class:`omnigent.runtime.harnesses.process_manager.HarnessProcessManager`.
+Tests for :class:`triune.runtime.harnesses.process_manager.HarnessProcessManager`.
 
 Covers the lifecycle / behavior surface defined by §Process
 management of ``designs/SERVER_HARNESS_CONTRACT.md``: lazy spawn,
@@ -12,7 +13,7 @@ runner subprocess. End-to-end with real uvicorn rather than a mock
 because the spawn handshake (waiting for the socket to appear) is
 what's most likely to break.
 
-Tests intentionally use a short tmp parent dir (``/tmp/omnigent-tests-...``)
+Tests intentionally use a short tmp parent dir (``/tmp/triune-tests-...``)
 rather than pytest's :data:`tmp_path` because macOS's
 ``AF_UNIX`` socket path limit is ~104 chars and pytest's
 per-test temp dirs (under ``/private/var/folders/...``) push the
@@ -40,10 +41,10 @@ from pathlib import Path
 import httpx
 import pytest
 
-from omnigent.native.owner_claim import current_pid_namespace, read_owner_claim, write_owner_claim
-from omnigent.runtime.harnesses import _HARNESS_MODULES
-from omnigent.runtime.harnesses.paths import resolve_harness_tmp_parent
-from omnigent.runtime.harnesses.process_manager import (
+from triune.native.owner_claim import current_pid_namespace, read_owner_claim, write_owner_claim
+from triune.runtime.harnesses import _HARNESS_MODULES
+from triune.runtime.harnesses.paths import resolve_harness_tmp_parent
+from triune.runtime.harnesses.process_manager import (
     _AP_PID_FILE,
     _TMP_PARENT_ENV_VAR,
     HarnessProcessManager,
@@ -85,7 +86,7 @@ def short_tmp_parent() -> Iterator[Path]:
     macOS limits AF_UNIX socket paths to ~104 characters; pytest's
     :data:`tmp_path` resolves to ``/private/var/folders/...``
     which already eats most of that budget. Use a short
-    ``/tmp/omni-pm-<short_uuid>`` parent when possible, falling
+    ``/tmp/triune-pm-<short_uuid>`` parent when possible, falling
     back to :func:`tempfile.gettempdir` for sandboxes where the
     host's real ``/tmp`` is not writable.
     """
@@ -96,7 +97,7 @@ def short_tmp_parent() -> Iterator[Path]:
 
     last_error: OSError | None = None
     for root in roots:
-        parent = root / f"omni-pm-{uuid.uuid4().hex[:8]}"
+        parent = root / f"triune-pm-{uuid.uuid4().hex[:8]}"
         try:
             parent.mkdir(mode=0o700)
         except OSError as exc:
@@ -158,7 +159,7 @@ async def test_start_creates_instance_dir_with_sentinel(
     """start() creates the per-AP-instance dir and writes AP_PID.
 
     The sentinel is what the orphan sweep keys off; without it,
-    a subsequent Omnigent boot can't tell live instances from dead.
+    a subsequent Triune boot can't tell live instances from dead.
     """
     await manager.start()
     try:
@@ -166,7 +167,7 @@ async def test_start_creates_instance_dir_with_sentinel(
         sentinel = manager.instance_dir / _AP_PID_FILE
         assert sentinel.exists()
         # The recorded owner is this process in this PID namespace — proves the
-        # sweep on a sibling Omnigent boot would correctly identify us as alive.
+        # sweep on a sibling Triune boot would correctly identify us as alive.
         claim = read_owner_claim(manager.instance_dir, filename=_AP_PID_FILE)
         assert claim is not None
         assert claim.pid == os.getpid()
@@ -250,17 +251,17 @@ def test_default_tmp_parent_is_per_uid_on_posix(
 ) -> None:
     """The default socket root is namespaced per Unix uid.
 
-    A shared ``/tmp/omnigent`` breaks multi-user hosts: the first
+    A shared ``/tmp/triune`` breaks multi-user hosts: the first
     user's runner creates it ``0700`` and every other user's runner
     then dies in ``_sweep_orphans`` stat()ing foreign instance dirs.
     The POSIX default must carry the uid so each user gets a private
-    parent. Regression guard against the pre-fix bare ``/tmp/omnigent``.
+    parent. Regression guard against the pre-fix bare ``/tmp/triune``.
     """
     monkeypatch.delenv(_TMP_PARENT_ENV_VAR, raising=False)
     parent = _default_tmp_parent()
-    assert parent == Path(f"/tmp/omnigent-{os.getuid()}")
+    assert parent == Path(f"/tmp/triune-{os.getuid()}")
     # The shared parent that locked out other users must be gone.
-    assert parent != Path("/tmp/omnigent")
+    assert parent != Path("/tmp/triune")
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Symlink path is POSIX-only.")
@@ -394,7 +395,7 @@ async def test_get_client_emits_harness_started_event(
     """
     await manager.start()
     try:
-        with caplog.at_level(logging.INFO, logger="omnigent.runtime.harnesses.process_manager"):
+        with caplog.at_level(logging.INFO, logger="triune.runtime.harnesses.process_manager"):
             await manager.get_client("conv_a", _TEST_HARNESS_NAME)
         started = [
             r for r in caplog.records if getattr(r, "event_name", None) == "harness_started"
@@ -537,7 +538,7 @@ async def test_release_reaps_term_resistant_process_when_graceful_wait_is_cancel
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A cancelled graceful wait still force-kills and reaps a real child."""
-    from omnigent.runtime.harnesses import process_manager as process_manager_module
+    from triune.runtime.harnesses import process_manager as process_manager_module
 
     class _Client:
         async def aclose(self) -> None:
@@ -626,7 +627,7 @@ async def test_release_reaps_process_when_teardown_is_cancelled(
     cancel_stage: str,
 ) -> None:
     """Cancellation during force wait or client close still cleans up."""
-    from omnigent.runtime.harnesses import process_manager as process_manager_module
+    from triune.runtime.harnesses import process_manager as process_manager_module
 
     class _BlockingProcess:
         pid = 424242
@@ -1360,7 +1361,7 @@ async def test_idle_reaper_disabled_when_timeout_zero(
     register_test_harness: None,
     short_tmp_parent: Path,
 ) -> None:
-    """A non-positive idle window disables reaping (``OMNIGENT_HARNESS_IDLE_TIMEOUT_S=0``).
+    """A non-positive idle window disables reaping (``TRIUNE_HARNESS_IDLE_TIMEOUT_S=0``).
 
     Regression: ``0`` must mean "never reap", not "reap everything". Without the
     ``idle_timeout_s <= 0`` guard the reaper computes ``cutoff = now - 0 == now``,
@@ -1387,10 +1388,10 @@ async def test_idle_reaper_disabled_when_timeout_zero(
         await fast.shutdown()
 
 
-async def test_orphan_sweep_removes_dead_omnigent_dirs(
+async def test_orphan_sweep_removes_dead_triune_dirs(
     short_tmp_parent: Path,
 ) -> None:
-    """A sibling Omnigent dir with a non-running PID gets cleaned.
+    """A sibling Triune dir with a non-running PID gets cleaned.
 
     Plants a fake AP-instance dir under tmp_parent with an
     AP_PID sentinel pointing at a non-running PID, then boots a
@@ -1440,10 +1441,10 @@ async def test_orphan_sweep_judges_a_dead_looking_owner_only_from_its_namespace(
     assert claimed_dir.exists() is (owner_namespace == "foreign")
 
 
-async def test_orphan_sweep_preserves_live_omnigent_dirs(
+async def test_orphan_sweep_preserves_live_triune_dirs(
     short_tmp_parent: Path,
 ) -> None:
-    """A sibling Omnigent dir with a live PID is left alone.
+    """A sibling Triune dir with a live PID is left alone.
 
     Plants a fake AP-instance dir whose AP_PID sentinel points at
     *this test process* (which is live by definition). The
@@ -1458,7 +1459,7 @@ async def test_orphan_sweep_preserves_live_omnigent_dirs(
     fresh = HarnessProcessManager(tmp_parent=short_tmp_parent)
     await fresh.start()
     try:
-        # If sweep removed the sibling, a concurrent Omnigent would
+        # If sweep removed the sibling, a concurrent Triune would
         # have its dir deleted out from under it — exactly the
         # bug the live-PID check is meant to prevent.
         assert sibling_dir.exists()
@@ -1503,7 +1504,7 @@ async def test_orphan_sweep_from_another_pid_namespace_keeps_a_live_harness(
 
         sweep = (
             "import asyncio, pathlib, sys\n"
-            "from omnigent.runtime.harnesses.process_manager import "
+            "from triune.runtime.harnesses.process_manager import "
             "sweep_orphaned_harness_processes\n"
             "asyncio.run(sweep_orphaned_harness_processes(tmp_parent=pathlib.Path(sys.argv[1])))\n"
         )
@@ -1744,10 +1745,10 @@ async def test_get_client_env_override_propagates_to_subprocess(
 ) -> None:
     """``get_client(env=...)`` threads env vars into the spawned subprocess.
 
-    Verifies the v1 spec-config flow: Omnigent passes per-spec env vars
+    Verifies the v1 spec-config flow: Triune passes per-spec env vars
     via ``env`` to ``get_client``, and the spawned subprocess
     sees them in its own ``os.environ``. Without this propagation,
-    Omnigent would have to mutate its own ``os.environ`` (which races
+    Triune would have to mutate its own ``os.environ`` (which races
     across concurrent conversations with different specs).
     """
     await manager.start()
@@ -1836,7 +1837,7 @@ async def test_runner_subprocess_exits_on_sigterm(
     """A harness runner exits promptly after a plain SIGTERM.
 
     This catches the failure mode where ``pkill`` left
-    ``omnigent.runtime.harnesses._runner`` processes alive because
+    ``triune.runtime.harnesses._runner`` processes alive because
     shutdown never reached uvicorn's normal exit path.
     """
     await manager.start()
@@ -1875,8 +1876,8 @@ async def test_runner_subprocess_exits_when_spawning_parent_exits(
         import asyncio
         import os
         import pathlib
-        from omnigent.runtime.harnesses import _HARNESS_MODULES
-        from omnigent.runtime.harnesses.process_manager import HarnessProcessManager
+        from triune.runtime.harnesses import _HARNESS_MODULES
+        from triune.runtime.harnesses.process_manager import HarnessProcessManager
 
         async def main():
             _HARNESS_MODULES[{_TEST_HARNESS_NAME!r}] = {_TEST_HARNESS_MODULE!r}
@@ -1921,12 +1922,12 @@ async def test_runner_subprocess_hard_exits_when_sigterm_shutdown_wedges(
     The fixture starts a background task that ignores cancellation,
     which prevents uvicorn's graceful shutdown from reaching lifespan
     teardown. This exercises the fallback for plain
-    ``pkill -f omnigent.runtime.harnesses._runner``: the runner
+    ``pkill -f triune.runtime.harnesses._runner``: the runner
     should not remain alive forever just because graceful shutdown is
     stuck.
     """
-    monkeypatch.setenv("OMNIGENT_HARNESS_SHUTDOWN_TIMEOUT_S", "0.2")
-    monkeypatch.setenv("OMNIGENT_HARNESS_HARD_EXIT_TIMEOUT_S", "0.5")
+    monkeypatch.setenv("TRIUNE_HARNESS_SHUTDOWN_TIMEOUT_S", "0.2")
+    monkeypatch.setenv("TRIUNE_HARNESS_HARD_EXIT_TIMEOUT_S", "0.5")
     await manager.start()
     try:
         client = await manager.get_client("conv_stuck_sigterm", _TEST_HARNESS_NAME)
@@ -1950,7 +1951,7 @@ async def test_orphan_sweep_escalates_to_sigkill(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Orphan sweep SIGKILLs runners that survive SIGTERM."""
-    from omnigent.runtime.harnesses import process_manager as pm_mod
+    from triune.runtime.harnesses import process_manager as pm_mod
 
     killed: list[tuple[int, signal.Signals]] = []
     calls = 0
@@ -1991,7 +1992,7 @@ async def test_orphan_sweep_escalates_to_sigkill(
 async def test_cancel_during_zygote_fork_keeps_reply_and_reaps_child(
     manager: HarnessProcessManager, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from omnigent.runtime.harnesses._harness_zygote_client import HarnessZygoteClient
+    from triune.runtime.harnesses._harness_zygote_client import HarnessZygoteClient
 
     left, right = socket.socketpair()
     client = HarnessZygoteClient(left.detach())
@@ -2048,7 +2049,7 @@ async def test_mid_spawn_cancellation_reaps_subprocess(
     to leak it — unregistered, so ``release()`` no-ops and the idle
     reaper never sees it.
     """
-    from omnigent.runtime.harnesses import process_manager as pm_mod
+    from triune.runtime.harnesses import process_manager as pm_mod
 
     await manager.start()
     try:
@@ -2102,7 +2103,7 @@ async def test_mid_spawn_double_cancellation_still_reaps(
     is shielded, so the process is still collected and the task
     still ends cancelled.
     """
-    from omnigent.runtime.harnesses import process_manager as pm_mod
+    from triune.runtime.harnesses import process_manager as pm_mod
 
     await manager.start()
     try:
@@ -2176,7 +2177,7 @@ async def test_release_during_spawn_leaves_no_live_process(
     owned. Barriers pin the race: release is queued while bind is gated,
     then bind completes so both sides settle under the shared spawn lock.
     """
-    from omnigent.runtime.harnesses import process_manager as pm_mod
+    from triune.runtime.harnesses import process_manager as pm_mod
 
     await manager.start()
     get_task: asyncio.Task[object] | None = None
@@ -2248,7 +2249,7 @@ async def test_release_invalidates_queued_get_client(
     leaving ``has_session`` True after release. B must fail; a fresh
     ``get_client`` after release may still respawn.
     """
-    from omnigent.runtime.harnesses import process_manager as pm_mod
+    from triune.runtime.harnesses import process_manager as pm_mod
 
     await manager.start()
     get_a: asyncio.Task[object] | None = None
@@ -2334,7 +2335,7 @@ async def test_shutdown_during_spawn_leaves_no_live_process(
     Barriers pin the race; after both settle there must be no process,
     socket, or ``_entries`` record.
     """
-    from omnigent.runtime.harnesses import process_manager as pm_mod
+    from triune.runtime.harnesses import process_manager as pm_mod
 
     await manager.start()
     get_task: asyncio.Task[object] | None = None

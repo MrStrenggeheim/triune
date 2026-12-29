@@ -16,12 +16,12 @@ from unittest.mock import AsyncMock, patch
 import httpx
 import pytest
 
-from omnigent.harnesses.codex_native import bridge
-from omnigent.harnesses.codex_native import forwarder as fwd
-from omnigent.harnesses.codex_native.app_server import CodexAppServerResponseError
 from tests.harnesses.codex_native.forwarder._support import (
     _RecordingClient,
 )
+from triune.harnesses.codex_native import bridge
+from triune.harnesses.codex_native import forwarder as fwd
+from triune.harnesses.codex_native.app_server import CodexAppServerResponseError
 
 # ---------------------------------------------------------------------------
 # _thread_started_is_ephemeral
@@ -122,7 +122,7 @@ async def test_identity_correlated_native_input_echo_is_suppressed_exactly_once(
     state = fwd._CodexForwarderState()
     assert state.expect_native_input_echo(
         correlation_id="dispatch-1",
-        native_client_id="omnigent-input:dispatch-1",
+        native_client_id="triune-input:dispatch-1",
     )
     params = {
         "threadId": "thread-child",
@@ -130,7 +130,7 @@ async def test_identity_correlated_native_input_echo_is_suppressed_exactly_once(
         "item": {
             "type": "userMessage",
             "id": "native-echo",
-            "clientId": "omnigent-input:dispatch-1",
+            "clientId": "triune-input:dispatch-1",
             "content": [{"type": "text", "text": "Original parent handoff"}],
         },
     }
@@ -151,14 +151,14 @@ async def test_identity_correlated_native_input_echo_is_suppressed_exactly_once(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("client_id", [None, "omnigent-input:different-submission"])
+@pytest.mark.parametrize("client_id", [None, "triune-input:different-submission"])
 async def test_identical_text_without_native_identity_is_preserved(client_id: str | None) -> None:
     client = _RecordingClient()
     state = fwd._CodexForwarderState()
     assert not state.expect_native_input_echo(correlation_id="dispatch-1")
     assert state.expect_native_input_echo(
         correlation_id="dispatch-1",
-        native_client_id="omnigent-input:dispatch-1",
+        native_client_id="triune-input:dispatch-1",
     )
     params = {
         "threadId": "thread-child",

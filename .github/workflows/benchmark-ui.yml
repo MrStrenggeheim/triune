@@ -1,3 +1,4 @@
+# Modified for Triune.
 name: Benchmark (UI)
 
 on:
@@ -22,7 +23,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  OMNIGENT_SKIP_WEB_UI: "true"
+  TRIUNE_SKIP_WEB_UI: "true"
   UV_INDEX_URL: https://pypi.org/simple
   PIP_INDEX_URL: https://pypi.org/simple
 
@@ -70,7 +71,7 @@ jobs:
             echo "ui=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          pattern='^(web/|omnigent/|dev/benchmarks/|tests/(benchmarks|browser_ui|_helpers)/|\.github/actions/setup-(pnpm|uv)/|(\.github/workflows/benchmark-ui\.yml|package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|pyproject\.toml|uv\.lock|\.python-version)$)'
+          pattern='^(web/|triune/|dev/benchmarks/|tests/(benchmarks|browser_ui|_helpers)/|\.github/actions/setup-(pnpm|uv)/|(\.github/workflows/benchmark-ui\.yml|package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|pyproject\.toml|uv\.lock|\.python-version)$)'
           if grep -qE "$pattern" <<< "$files"; then
             echo "ui=true" >> "$GITHUB_OUTPUT"
           else

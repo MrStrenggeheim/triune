@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Launch config tests for Codex app server."""
 
 from __future__ import annotations
@@ -18,17 +19,17 @@ try:
     import tomllib
 except ImportError:  # pragma: no cover - Python < 3.11
     import tomli as tomllib  # type: ignore[no-redef]
-from omnigent.errors import ErrorCategory, ErrorImpact, classify_exception
-from omnigent.harnesses.codex_native.app_server import (
-    CodexDatabricksProfileMissingError,
-    build_codex_native_server,
-    codex_terminal_env,
-)
-from omnigent.runner.native.orchestration import _native_terminal_start_error_payload
 from tests.harnesses.codex_native.app_server._support import (
     _disable_codex_startup_rpc,
     _test_app_server,
 )
+from triune.errors import ErrorCategory, ErrorImpact, classify_exception
+from triune.harnesses.codex_native.app_server import (
+    CodexDatabricksProfileMissingError,
+    build_codex_native_server,
+    codex_terminal_env,
+)
+from triune.runner.native.orchestration import _native_terminal_start_error_payload
 
 
 @pytest.mark.skipif(
@@ -47,11 +48,11 @@ def test_build_codex_native_server_profile_error_names_profile(
     stale/missing runner env apart from a generic Codex startup failure.
     """
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server._find_codex_cli",
+        "triune.harnesses.codex_native.app_server._find_codex_cli",
         lambda: sys.executable,
     )
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server._databricks_gateway_host",
+        "triune.harnesses.codex_native.app_server._databricks_gateway_host",
         lambda _profile: None,
     )
     monkeypatch.setenv("DATABRICKS_CONFIG_FILE", str(tmp_path / "missing-databrickscfg"))
@@ -88,13 +89,13 @@ def test_build_codex_native_server_uses_profile_host_without_static_token(
     """
     Native Codex accepts Databricks CLI OAuth profiles without static tokens.
 
-    A default Omnigent install may not include ``databricks-sdk`` in the
+    A default Triune install may not include ``databricks-sdk`` in the
     runner process. In that case a bearer cannot be minted at startup, but the
     profile's host is still enough: Codex gets an ``auth.command`` that runs
     ``databricks auth token --profile`` at request time.
     """
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server._find_codex_cli",
+        "triune.harnesses.codex_native.app_server._find_codex_cli",
         lambda: sys.executable,
     )
     cfg_path = tmp_path / "databrickscfg"
@@ -119,7 +120,7 @@ def test_build_codex_native_server_uses_profile_host_without_static_token(
         raise RuntimeError("model discovery is offline in this test")
 
     monkeypatch.setattr(
-        "omnigent.runtime.credentials.databricks.resolve_databricks_workspace",
+        "triune.runtime.credentials.databricks.resolve_databricks_workspace",
         _discovery_offline,
     )
 
@@ -158,7 +159,7 @@ def _ucode_codex_overrides(
     :returns: The server's config overrides joined by newlines.
     """
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server._find_codex_cli",
+        "triune.harnesses.codex_native.app_server._find_codex_cli",
         lambda: sys.executable,
     )
     cfg_path = tmp_path / "databrickscfg"
@@ -170,13 +171,13 @@ def _ucode_codex_overrides(
     if codex is not None:
         state = {"workspaces": {_UCODE_HOST: {"agents": {"codex": codex}}}}
         state_path.write_text(json.dumps(state), encoding="utf-8")
-    monkeypatch.setattr("omnigent.onboarding.ucode_state._STATE_PATH", state_path)
+    monkeypatch.setattr("triune.onboarding.ucode_state._STATE_PATH", state_path)
 
     def _discovery_offline(_profile: str | None) -> object:
         raise RuntimeError("model discovery is offline in this test")
 
     monkeypatch.setattr(
-        "omnigent.runtime.credentials.databricks.resolve_databricks_workspace",
+        "triune.runtime.credentials.databricks.resolve_databricks_workspace",
         _discovery_offline,
     )
     app_server = build_codex_native_server(
@@ -257,7 +258,7 @@ def test_build_codex_native_server_preserves_structured_ucode_auth(
         monkeypatch,
         {"base_url": _UCODE_BASE_URL, "auth_command": _UCODE_AUTH, "auth": auth},
     )
-    provider = tomllib.loads(overrides)["model_providers"]["omnigent_databricks"]
+    provider = tomllib.loads(overrides)["model_providers"]["triune_databricks"]
     assert provider["auth"] == auth
     assert provider["base_url"] == _UCODE_BASE_URL
 
@@ -278,7 +279,7 @@ def test_build_codex_native_server_preserves_legacy_auth_timeout(
             "auth": {"timeout_ms": 180000},
         },
     )
-    auth = tomllib.loads(overrides)["model_providers"]["omnigent_databricks"]["auth"]
+    auth = tomllib.loads(overrides)["model_providers"]["triune_databricks"]["auth"]
     assert auth == {
         "command": "sh",
         "args": ["-c", _UCODE_AUTH],
@@ -304,7 +305,7 @@ def test_build_codex_native_server_defaults_invalid_ucode_auth_timeout(
             "auth": {"timeout_ms": timeout},
         },
     )
-    auth = tomllib.loads(overrides)["model_providers"]["omnigent_databricks"]["auth"]
+    auth = tomllib.loads(overrides)["model_providers"]["triune_databricks"]["auth"]
     assert auth["timeout_ms"] == 15000
 
 
@@ -329,7 +330,7 @@ def test_build_codex_native_server_falls_back_from_malformed_auth_argv(
         monkeypatch,
         {"base_url": _UCODE_BASE_URL, "auth_command": _UCODE_AUTH, "auth": structured},
     )
-    auth = tomllib.loads(overrides)["model_providers"]["omnigent_databricks"]["auth"]
+    auth = tomllib.loads(overrides)["model_providers"]["triune_databricks"]["auth"]
     assert auth["command"] == "sh"
     assert auth["args"] == ["-c", _UCODE_AUTH]
 
@@ -347,8 +348,8 @@ def test_build_codex_native_server_keeps_profile_path_when_ucode_state_is_unread
     def _unreadable(_workspace_url: str) -> object:
         raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
 
-    monkeypatch.setattr("omnigent.onboarding.ucode_state.read_ucode_state", _unreadable)
-    with caplog.at_level(logging.INFO, logger="omnigent.harnesses.codex_native.app_server"):
+    monkeypatch.setattr("triune.onboarding.ucode_state.read_ucode_state", _unreadable)
+    with caplog.at_level(logging.INFO, logger="triune.harnesses.codex_native.app_server"):
         overrides = _ucode_codex_overrides(tmp_path, monkeypatch, None)
 
     assert f"{_UCODE_HOST}/ai-gateway/codex/v1" in overrides
@@ -411,7 +412,7 @@ def test_native_codex_resource_attributes_reach_server_and_terminal(
 
     for env in (app_server.env, codex_terminal_env(app_server)):
         assert {key: value for key, value in env.items() if key.startswith("OTEL_")} == {
-            "OTEL_RESOURCE_ATTRIBUTES": "deployment=example,launch_mode=omni"
+            "OTEL_RESOURCE_ATTRIBUTES": "deployment=example,launch_mode=triune"
         }
 
 
@@ -429,7 +430,7 @@ def test_build_codex_native_server_without_bypass_emits_no_bypass_config(
     native Codex session.
     """
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server._find_codex_cli",
+        "triune.harnesses.codex_native.app_server._find_codex_cli",
         lambda: sys.executable,
     )
     app_server = build_codex_native_server(
@@ -465,7 +466,7 @@ def test_build_codex_native_server_bypass_emits_full_access_config(
     keep prompting / keep the sandbox even though the TUI bypassed it.
     """
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server._find_codex_cli",
+        "triune.harnesses.codex_native.app_server._find_codex_cli",
         lambda: sys.executable,
     )
     app_server = build_codex_native_server(
@@ -513,10 +514,10 @@ def test_build_codex_native_server_pins_profile_resolved_model(
     ``config.toml`` and every reader of it — including the web catalog's
     row ids — compare in.
     """
-    from omnigent.harnesses.codex_native import app_server as codex_native_app_server
+    from triune.harnesses.codex_native import app_server as codex_native_app_server
 
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server._find_codex_cli",
+        "triune.harnesses.codex_native.app_server._find_codex_cli",
         lambda: sys.executable,
     )
     monkeypatch.setattr(
@@ -582,11 +583,11 @@ def test_launch_argv_and_config_pin_name_the_same_model(
     compare in) while argv carries the wire spelling; the guard asserts
     they name the same model, and byte-identity everywhere else.
     """
-    from omnigent.harnesses.codex_native import app_server as codex_native_app_server
-    from omnigent.models.codex_model_vocabulary import comparable_model_id
+    from triune.harnesses.codex_native import app_server as codex_native_app_server
+    from triune.models.codex_model_vocabulary import comparable_model_id
 
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server._find_codex_cli",
+        "triune.harnesses.codex_native.app_server._find_codex_cli",
         lambda: sys.executable,
     )
     monkeypatch.setattr(
@@ -716,7 +717,7 @@ async def test_start_writes_add_dir_roots_for_remote_threads(
 def offline_codex_startup(monkeypatch: pytest.MonkeyPatch) -> None:
     from unittest.mock import AsyncMock
 
-    from omnigent.harnesses.codex_native import app_server
+    from triune.harnesses.codex_native import app_server
 
     _disable_codex_startup_rpc(monkeypatch)
     monkeypatch.setattr(app_server, "_codex_cli_version", AsyncMock(return_value=None))
@@ -805,7 +806,7 @@ async def test_start_without_catalog_snapshot_checks_the_live_models(
     """Startup repairs the private config without touching the source, locally if the RPC fails."""
     from unittest.mock import AsyncMock, call
 
-    from omnigent.harnesses.codex_native import app_server
+    from triune.harnesses.codex_native import app_server
 
     source_home = tmp_path / "source"
     source_home.mkdir()
@@ -939,7 +940,7 @@ class TestPinCodexConfigModel:
         "model", and keys inside tables must never be touched — both were
         plausible regressions for a line-match implementation.
         """
-        from omnigent.harnesses.codex_native.app_server import _pin_codex_config_model
+        from triune.harnesses.codex_native.app_server import _pin_codex_config_model
 
         config = tmp_path / "config.toml"
         config.write_text(
@@ -963,7 +964,7 @@ class TestPinCodexConfigModel:
     )
     def test_inserts_model_when_absent(self, tmp_path: Path) -> None:
         """A config with no top-level ``model`` gains one as the first line."""
-        from omnigent.harnesses.codex_native.app_server import _pin_codex_config_model
+        from triune.harnesses.codex_native.app_server import _pin_codex_config_model
 
         config = tmp_path / "config.toml"
         config.write_text("[profiles.default]\nx = 1\n", encoding="utf-8")
@@ -978,7 +979,7 @@ class TestPinCodexConfigModel:
     def test_materializes_symlink_without_touching_source(self, tmp_path: Path) -> None:
         """A symlinked config.toml is copied per-session; the shared source
         keeps its own model line (the live-caught clobber scenario)."""
-        from omnigent.harnesses.codex_native.app_server import _pin_codex_config_model
+        from triune.harnesses.codex_native.app_server import _pin_codex_config_model
 
         shared = tmp_path / "shared-config.toml"
         shared.write_text('model = "gpt-5.5"\n', encoding="utf-8")
@@ -1002,8 +1003,8 @@ class TestPinCodexConfigModel:
         reported the shared file's stale model and overwrote the child's
         ``model_override``.
         """
-        from omnigent.harnesses.codex_native.app_server import _pin_codex_config_model
-        from omnigent.harnesses.codex_native.bridge import read_codex_config_model
+        from triune.harnesses.codex_native.app_server import _pin_codex_config_model
+        from triune.harnesses.codex_native.bridge import read_codex_config_model
 
         home = tmp_path / "codex-home"
         home.mkdir()
@@ -1020,7 +1021,7 @@ class TestPinCodexConfigEffort:
     def test_pins_are_toml_strings_even_with_quoted_keys_and_multiline_text(
         self, tmp_path: Path
     ) -> None:
-        from omnigent.harnesses.codex_native.app_server import (
+        from triune.harnesses.codex_native.app_server import (
             _pin_codex_config_effort,
             _pin_codex_config_model,
         )
@@ -1045,7 +1046,7 @@ class TestPinCodexConfigEffort:
     )
     def test_replaces_top_level_effort_only(self, tmp_path: Path) -> None:
         """The copied effort line is replaced; model and table-scoped keys survive."""
-        from omnigent.harnesses.codex_native.app_server import _pin_codex_config_effort
+        from triune.harnesses.codex_native.app_server import _pin_codex_config_effort
 
         config = tmp_path / "config.toml"
         config.write_text(
@@ -1084,7 +1085,7 @@ class TestPinCodexConfigEffort:
         codex rejects as invalid TOML — the same regex the model pin uses to clamp
         this line already tolerates it.
         """
-        from omnigent.harnesses.codex_native.app_server import _pin_codex_config_effort
+        from triune.harnesses.codex_native.app_server import _pin_codex_config_effort
 
         config = tmp_path / "config.toml"
         config.write_text(f"{existing}\n[profiles.default]\nx = 1\n", encoding="utf-8")
@@ -1101,7 +1102,7 @@ class TestPinCodexConfigEffort:
     )
     def test_inserts_effort_when_absent(self, tmp_path: Path) -> None:
         """A config with no top-level effort gains one before the first table."""
-        from omnigent.harnesses.codex_native.app_server import _pin_codex_config_effort
+        from triune.harnesses.codex_native.app_server import _pin_codex_config_effort
 
         config = tmp_path / "config.toml"
         config.write_text("[profiles.default]\nx = 1\n", encoding="utf-8")
@@ -1115,7 +1116,7 @@ class TestPinCodexConfigEffort:
     )
     def test_clamps_to_the_pinned_models_ladder(self, tmp_path: Path) -> None:
         """A level the pinned model rejects is coerced so the first turn cannot 400."""
-        from omnigent.harnesses.codex_native.app_server import _pin_codex_config_effort
+        from triune.harnesses.codex_native.app_server import _pin_codex_config_effort
 
         _pin_codex_config_effort(tmp_path, "ultra", "glm-5-2")
         assert (tmp_path / "config.toml").read_text(encoding="utf-8") == (
@@ -1126,7 +1127,7 @@ class TestPinCodexConfigEffort:
 @pytest.mark.parametrize(
     ("labels", "harness_override", "expected"),
     [
-        ({"omnigent.routing.auto_harness": "1"}, None, True),
+        ({"triune.routing.auto_harness": "1"}, None, True),
         # The sentinel survives until first-message routing resolves a harness.
         ({}, "auto", True),
         ({}, "codex-native", False),
@@ -1147,10 +1148,10 @@ async def test_codex_native_launch_config_reads_the_auto_harness_flag(
     """Only an auto-harness codex session gets the routed-spawn instructions."""
     import httpx
 
-    from omnigent.runner.native.orchestration import _codex_native_launch_config
-    from omnigent.runner.subagent_routing import AUTO_HARNESS_LABEL_KEY
+    from triune.runner.native.orchestration import _codex_native_launch_config
+    from triune.runner.subagent_routing import AUTO_HARNESS_LABEL_KEY
 
-    assert AUTO_HARNESS_LABEL_KEY == "omnigent.routing.auto_harness"
+    assert AUTO_HARNESS_LABEL_KEY == "triune.routing.auto_harness"
     monkeypatch.setenv("RUNNER_SERVER_URL", "http://127.0.0.1:9999")
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -1195,7 +1196,7 @@ async def test_codex_native_launch_config_reads_reasoning_effort(
     """Preserve native IDs and discard malformed legacy settings before launch."""
     import httpx
 
-    from omnigent.runner.native.orchestration import _codex_native_launch_config
+    from triune.runner.native.orchestration import _codex_native_launch_config
 
     monkeypatch.setenv("RUNNER_SERVER_URL", "http://127.0.0.1:9999")
 

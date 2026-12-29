@@ -1,3 +1,4 @@
+# Modified for Triune.
 """End-to-end: a headless codex-native sub-agent must not die in the startup timeout.
 
 Polly's bundled codex sub-agent (``examples/polly/agents/codex/config.yaml``,
@@ -15,7 +16,7 @@ so the cross-vendor review never runs (runner log: "Codex TUI never started
 a thread for conv_...; chat will not forward").
 
 This drives the real stack — server subprocess, real
-``omnigent.runner._entry`` runner, real codex CLI — through the exact
+``triune.runner._entry`` runner, real codex CLI — through the exact
 sub-agent shape Polly ships (a spec with ``harness: codex-native`` +
 ``yolo: true``) and asserts the first turn does NOT die in the thread-start
 timeout. While the bug is live the test fails on that timeout error; after a
@@ -50,7 +51,7 @@ name: codex
 description: Codex coding sub-agent (Polly cross-vendor reviewer shape).
 
 executor:
-  type: omnigent
+  type: triune
   config:
     harness: codex-native
     yolo: true
@@ -95,7 +96,7 @@ def credential_less_codex_rig(
     """Server + runner whose environment has no routable Codex credential.
 
     Empty ``CODEX_HOME`` (Codex not logged in) and empty
-    ``OMNIGENT_CONFIG_HOME`` (no provider configured for the codex harness):
+    ``TRIUNE_CONFIG_HOME`` (no provider configured for the codex harness):
     the launch router resolves to "Codex CLI login" with nothing to show at
     a headless terminal — the routing state in which the reported timeout
     fires.
@@ -117,8 +118,8 @@ def credential_less_codex_rig(
         if key in {"PATH", "LANG", "LC_ALL", "TMPDIR", "SSL_CERT_FILE", "SSL_CERT_DIR"}
     }
     env = {
-        "OMNIGENT_CONFIG_HOME": str(config_home),
-        "OMNIGENT_CODEX_NATIVE_STATE_DIR": str(state_dir),
+        "TRIUNE_CONFIG_HOME": str(config_home),
+        "TRIUNE_CODEX_NATIVE_STATE_DIR": str(state_dir),
         "CODEX_HOME": str(codex_home),
     }
     with server_runner(
@@ -131,7 +132,7 @@ def credential_less_codex_rig(
         wait_ready=False,
     ) as stack:
         # Preserve cwd fallback: this rig has no runner-wide workspace.
-        stack.start_runner(cwd=_REPO_ROOT, env={**env, "OMNIGENT_RUNNER_WORKSPACE": None})
+        stack.start_runner(cwd=_REPO_ROOT, env={**env, "TRIUNE_RUNNER_WORKSPACE": None})
         yield stack.base_url, stack.runner_id, stack.log_path("runner")
 
 

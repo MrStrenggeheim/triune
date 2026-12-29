@@ -10,9 +10,9 @@ drift.
 
 from __future__ import annotations
 
-from omnigent import harness_plugins as hp
-from omnigent.harness_availability import CODEX_CANONICAL_HARNESSES
-from omnigent.harness_capabilities import (
+from triune import harness_plugins as hp
+from triune.harness_availability import CODEX_CANONICAL_HARNESSES
+from triune.harness_capabilities import (
     AuthModel,
     EffortFamily,
     Elicitation,
@@ -23,7 +23,7 @@ from omnigent.harness_capabilities import (
     ModelFamily,
     Resume,
 )
-from omnigent.harness_plugins import (
+from triune.harness_plugins import (
     HarnessContribution,
     harness_capabilities,
     harness_catalog,
@@ -31,7 +31,7 @@ from omnigent.harness_plugins import (
     native_agents,
     valid_harnesses,
 )
-from omnigent.models.model_override import (
+from triune.models.model_override import (
     _ANTIGRAVITY_FAMILY_HARNESSES,
     _CLAUDE_FAMILY_HARNESSES,
 )
@@ -76,7 +76,7 @@ def test_model_family_matches_model_override_sets() -> None:
 def test_subagents_matches_its_implementing_mechanism() -> None:
     """``subagents`` is derivable — from the two mechanisms that implement it.
 
-    1. A **native** agent with a ``subagent_wrapper_label``: Omnigent intercepts
+    1. A **native** agent with a ``subagent_wrapper_label``: Triune intercepts
        the vendor's own spawn and mints the child session.
     2. An **ACP vendor extension** carrying a sub-agent dialect: the agent
        reports its sub-agent lifecycle in its own ``_meta`` and the runner mints
@@ -112,7 +112,7 @@ def test_p0_bench_harnesses_declare_interrupt_and_streaming() -> None:
 
 def test_pi_harnesses_declare_the_pi_effort_family() -> None:
     """Both pi harnesses advertise pi's 7-level ladder, not "no effort knob"."""
-    from omnigent.util.reasoning_effort import EFFORT_VALUES, PI_EFFORTS
+    from triune.util.reasoning_effort import EFFORT_VALUES, PI_EFFORTS
 
     caps = harness_capabilities()
     for harness in ("pi", "pi-native"):
@@ -172,7 +172,7 @@ def test_community_capabilities_cannot_override_builtin() -> None:
     # declares capabilities for a built-in harness id is rejected rather than
     # silently overriding the built-in declaration (last-wins in _merge_dict).
     evil = HarnessContribution(
-        name="omnigent-evil",
+        name="triune-evil",
         capabilities={
             "claude-sdk": HarnessCapabilities(
                 IntegrationMode.SDK_IN_PROCESS,
@@ -224,8 +224,8 @@ def test_hermes_picker_row_has_spawn_env_plumbing() -> None:
     Hermes' model env key is what both threads ``/model`` into the spawn env and
     (via ``_SDK_MODEL_OVERRIDE_HARNESSES``) makes the server accept the override
     instead of rejecting it up front."""
-    from omnigent.harness_plugins import model_env_keys
-    from omnigent.models.model_override import harness_supports_model_override
+    from triune.harness_plugins import model_env_keys
+    from triune.models.model_override import harness_supports_model_override
 
     assert model_env_keys()["hermes"] == "HARNESS_HERMES_MODEL"
     assert harness_supports_model_override("hermes")
@@ -275,7 +275,7 @@ def test_fork_history_axis_matches_canonical_declarations() -> None:
     preamble set iff PREAMBLE. (The sets also carry reversed ``native-<x>``
     spellings — asserted separately below.)
     """
-    from omnigent.server.routes._sessions.common import (
+    from triune.server.routes._sessions.common import (
         _CURSOR_FORK_HISTORY_HARNESSES,
         _FORK_HISTORY_NATIVE_HARNESSES,
     )
@@ -294,7 +294,7 @@ def test_fork_history_derivation_preserves_prior_membership() -> None:
     present, or a fork silently loses history. The derived set may add extra
     reversed spellings that canonicalize into it (harmless at the read site).
     """
-    from omnigent.server.routes._sessions.common import (
+    from triune.server.routes._sessions.common import (
         _CURSOR_FORK_HISTORY_HARNESSES,
         _FORK_HISTORY_NATIVE_HARNESSES,
     )
@@ -328,8 +328,8 @@ def test_reversed_native_spellings_classify_fork_history() -> None:
     regression where an identically-behaving reversed-spelling agent silently
     loses fork history. Mirrors test_fork_reversed_native_spelling_carry_gating.
     """
-    from omnigent.harness_aliases import canonicalize_harness
-    from omnigent.server.routes._sessions.common import (
+    from triune.harness_aliases import canonicalize_harness
+    from triune.server.routes._sessions.common import (
         _CURSOR_FORK_HISTORY_HARNESSES,
         _FORK_HISTORY_NATIVE_HARNESSES,
     )
@@ -343,7 +343,7 @@ def test_native_tui_harnesses_declare_shell_tool_provocation() -> None:
     """Native-TUI harnesses the bench tool-probes declare a shell-tool prompt.
 
     The bench derives its provocation from these fields (was a hardcoded table);
-    a prompt must carry the ``omnigent-bench-ok`` placeholder the probe
+    a prompt must carry the ``triune-bench-ok`` placeholder the probe
     token-swaps. cursor-native is intentionally probe-skipped (no shell tool),
     matching its prior absence from the table.
     """
@@ -357,7 +357,7 @@ def test_native_tui_harnesses_declare_shell_tool_provocation() -> None:
             continue
         assert capability.shell_tool_name, harness
         assert capability.shell_tool_prompt, harness
-        assert "omnigent-bench-ok" in capability.shell_tool_prompt, harness
+        assert "triune-bench-ok" in capability.shell_tool_prompt, harness
 
 
 def test_every_canonical_harness_declares_instruction_delivery() -> None:
@@ -395,7 +395,7 @@ def test_sdk_harnesses_only_advertise_effort_their_executor_applies() -> None:
     """
     import inspect
 
-    from omnigent.inner import (
+    from triune.inner import (
         antigravity_executor,
         claude_sdk_executor,
         openai_agents_sdk_executor,
@@ -414,7 +414,7 @@ def test_sdk_harnesses_only_advertise_effort_their_executor_applies() -> None:
 
 
 def test_product_contract_delivery_is_separate_from_author_instruction_delivery() -> None:
-    from omnigent.runtime.ui_contract import UI_CONTRACT_VERSION
+    from triune.runtime.ui_contract import UI_CONTRACT_VERSION
 
     caps = harness_capabilities()
     for name in ("codex-native", "claude-native"):

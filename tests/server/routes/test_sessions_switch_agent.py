@@ -1,3 +1,4 @@
+# Modified for Triune.
 # Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
 """``POST /v1/sessions/{id}/switch-agent``: in-place switches between native harnesses.
 
@@ -22,11 +23,11 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
-from omnigent.codex_approval_modes import CODEX_NEXT_TURN_LABEL
-from omnigent.db.utils import builtin_agent_id, get_or_create_engine
-from omnigent.entities import MessageData, NewConversationItem, ResourceEventData
-from omnigent.errors import ErrorCode, OmnigentError
-from omnigent.host.frames import (
+from triune.codex_approval_modes import CODEX_NEXT_TURN_LABEL
+from triune.db.utils import builtin_agent_id, get_or_create_engine
+from triune.entities import MessageData, NewConversationItem, ResourceEventData
+from triune.errors import ErrorCode, TriuneError
+from triune.host.frames import (
     CAP_HARNESS_ACCOUNTS,
     CAP_REFRESH_HARNESSES,
     HostLaunchRunnerFrame,
@@ -34,34 +35,34 @@ from omnigent.host.frames import (
     HostStopRunnerFrame,
     decode_host_frame,
 )
-from omnigent.native.native_coding_agents import (
+from triune.native.native_coding_agents import (
     CLAUDE_NATIVE_AGENT_NAME,
     CODEX_NATIVE_AGENT_NAME,
     native_coding_agent_for_agent_name,
 )
-from omnigent.runner.identity import (
+from triune.runner.identity import (
     RUNNER_TUNNEL_TOKEN_HEADER,
     SWITCH_BRIDGE_HEADER,
     token_bound_runner_id,
 )
-from omnigent.runtime import session_stream
-from omnigent.runtime.agent_cache import AgentCache
-from omnigent.server.app import _ensure_default_native_agents
-from omnigent.server.auth import LEVEL_EDIT, LEVEL_OWNER, UnifiedAuthProvider
-from omnigent.server.execution_defaults import CODEX_ARGS
-from omnigent.server.host_registry import HostRegistry
-from omnigent.server.message_queue_store import MessageQueueStore
-from omnigent.server.native_switch import approval_after_switch, recover_host_switches
-from omnigent.server.routes._host_launch import resolve_host_launch
-from omnigent.server.routes._sessions.orchestration import _mark_dispatch_in_flight
-from omnigent.server.routes.sessions import create_sessions_router
-from omnigent.server.session_harness_accounts import HARNESS_ACCOUNT_LABEL
-from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
-from omnigent.stores.artifact_store.local import LocalArtifactStore
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
-from omnigent.stores.harness_identity_store import Profile
-from omnigent.stores.host_store import HostStore
-from omnigent.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
+from triune.runtime import session_stream
+from triune.runtime.agent_cache import AgentCache
+from triune.server.app import _ensure_default_native_agents
+from triune.server.auth import LEVEL_EDIT, LEVEL_OWNER, UnifiedAuthProvider
+from triune.server.execution_defaults import CODEX_ARGS
+from triune.server.host_registry import HostRegistry
+from triune.server.message_queue_store import MessageQueueStore
+from triune.server.native_switch import approval_after_switch, recover_host_switches
+from triune.server.routes._host_launch import resolve_host_launch
+from triune.server.routes._sessions.orchestration import _mark_dispatch_in_flight
+from triune.server.routes.sessions import create_sessions_router
+from triune.server.session_harness_accounts import HARNESS_ACCOUNT_LABEL
+from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
+from triune.stores.artifact_store.local import LocalArtifactStore
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.stores.harness_identity_store import Profile
+from triune.stores.host_store import HostStore
+from triune.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
 
 _OWNER = {"X-Forwarded-Email": "owner@example.test"}
 _EDITOR = {"X-Forwarded-Email": "editor@example.test"}
@@ -70,7 +71,7 @@ _CLAUDE = builtin_agent_id(CLAUDE_NATIVE_AGENT_NAME)
 _CODEX = builtin_agent_id(CODEX_NATIVE_AGENT_NAME)
 _ACCOUNT_ID = "a" * 32
 _WORKSPACE = "/fixture"
-_CLAUDE_MODE = "omnigent.claude_native.permission_mode"
+_CLAUDE_MODE = "triune.claude_native.permission_mode"
 
 
 @dataclass
@@ -151,7 +152,7 @@ class _Lab:
         with get_or_create_engine(self.db_uri).connect() as connection:
             rows = connection.execute(
                 text(
-                    "SELECT workspace_transition FROM omnigent_conversation_metadata"
+                    "SELECT workspace_transition FROM triune_conversation_metadata"
                     " WHERE workspace_transition IS NOT NULL"
                 )
             ).scalars()
@@ -164,7 +165,7 @@ class _Lab:
         headers = {**_OWNER, RUNNER_TUNNEL_TOKEN_HEADER: self.machine.tokens[conv.runner_id]}
         if proof:
             harness = conv.harness_override.replace("-", "_")
-            headers[SWITCH_BRIDGE_HEADER] = conv.labels[f"omnigent.{harness}.bridge_id"]
+            headers[SWITCH_BRIDGE_HEADER] = conv.labels[f"triune.{harness}.bridge_id"]
         return await self.client.patch(
             self.path, headers=headers, json={"external_session_id": native_id}
         )
@@ -211,7 +212,7 @@ async def lab(
         agent_id=_CODEX,
         host_id=host_id,
         workspace=_WORKSPACE,
-        labels={**codex.presentation_labels, "omnigent.codex_native.bridge_id": "original-bridge"},
+        labels={**codex.presentation_labels, "triune.codex_native.bridge_id": "original-bridge"},
         terminal_launch_args=["--sandbox", "read-only"],
     )
     store.append(session.id, [_message("user", "remember 42"), _message("assistant", "ok")])
@@ -262,7 +263,7 @@ async def lab(
         require_mcp_registry_support=lambda _conv: None,
     )
     monkeypatch.setattr(
-        "omnigent.server.routes.hosts._proxy_refresh_harnesses",
+        "triune.server.routes.hosts._proxy_refresh_harnesses",
         AsyncMock(
             return_value={
                 "status": "ok",
@@ -286,9 +287,9 @@ async def lab(
             store.set_labels(_session_id, {_CLAUDE_MODE: current.terminal_launch_args[-1]})
         return connection
 
-    monkeypatch.setattr("omnigent.server.host_transition.require_destination_ready", start_runner)
+    monkeypatch.setattr("triune.server.host_transition.require_destination_ready", start_runner)
     monkeypatch.setattr(
-        "omnigent.server.routes.sessions.routes_core._ensure_runner_relay_ready",
+        "triune.server.routes.sessions.routes_core._ensure_runner_relay_ready",
         AsyncMock(return_value=SimpleNamespace(task=SimpleNamespace(done=lambda: False))),
     )
 
@@ -309,8 +310,8 @@ async def lab(
         prefix="/v1",
     )
 
-    @app.exception_handler(OmnigentError)
-    async def app_error(request: Request, exc: OmnigentError) -> JSONResponse:
+    @app.exception_handler(TriuneError)
+    async def app_error(request: Request, exc: TriuneError) -> JSONResponse:
         body = {"error": {"code": exc.code, "message": exc.message}}
         return JSONResponse(body, status_code=exc.http_status)
 
@@ -333,8 +334,8 @@ async def test_native_clear_keeps_the_running_login(
     lab: _Lab, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, adapter: str, named: bool
 ) -> None:
     """Run the native adapters against real create, bind, transfer and detach routes."""
-    from omnigent.harnesses.claude_native import bridge, forwarder
-    from omnigent.harnesses.codex_native.forwarder import _create_thread_replacement_session
+    from triune.harnesses.claude_native import bridge, forwarder
+    from triune.harnesses.codex_native.forwarder import _create_thread_replacement_session
 
     provider = adapter.split("-")[0]
     if provider == "claude":
@@ -390,7 +391,7 @@ async def test_native_clear_keeps_the_running_login(
         "/v1/sessions",
         json={
             "agent_id": old.agent_id,
-            "labels": {f"omnigent.{provider}_native.bridge_id": old.id},
+            "labels": {f"triune.{provider}_native.bridge_id": old.id},
         },
     )
     assert ordinary.status_code == 400
@@ -405,7 +406,7 @@ async def test_native_clear_keeps_the_running_login(
     terminal = f"terminal_{provider}_main"
     transfer = AsyncMock(return_value=httpx.Response(200, json={"id": terminal}))
     monkeypatch.setattr(
-        "omnigent.server.routes.sessions.routes_resources._get_runner_client_for_resource_access",
+        "triune.server.routes.sessions.routes_resources._get_runner_client_for_resource_access",
         AsyncMock(return_value=SimpleNamespace(post=transfer)),
     )
     before = [item.id for item in lab.store.list_items(old.id).data]
@@ -425,7 +426,7 @@ async def test_native_clear_keeps_the_running_login(
         if adapter == "claude-hook":
             from fastapi.testclient import TestClient
 
-            from omnigent.harnesses.claude_native import hook
+            from triune.harnesses.claude_native import hook
 
             with TestClient(lab.app, headers=dict(lab.client.headers)) as client:
                 new_id = hook._create_clear_replacement_session(
@@ -460,7 +461,7 @@ async def test_native_clear_keeps_the_running_login(
     assert (
         lab.chat().runner_id is None and lab.chat().external_session_id == old.external_session_id
     )
-    bridge_key = f"omnigent.{provider}_native.bridge_id"
+    bridge_key = f"triune.{provider}_native.bridge_id"
     assert new.labels[bridge_key] == old.labels[bridge_key]
     assert lab.chat().labels[bridge_key] != new.labels[bridge_key]
     assert lab.chat().labels.get(HARNESS_ACCOUNT_LABEL) == new.labels.get(HARNESS_ACCOUNT_LABEL)
@@ -472,8 +473,8 @@ async def test_native_clear_keeps_the_running_login(
         403,
         404,
     )
-    from omnigent.runner.session_init_protocol import build_runner_session_init_payload
-    from omnigent.server.routes._sessions.helpers import _launch_runner_on_host_impl
+    from triune.runner.session_init_protocol import build_runner_session_init_payload
+    from triune.server.routes._sessions.helpers import _launch_runner_on_host_impl
 
     lab.machine.running.remove(old.runner_id)
     stopped = lab.store.clear_runner_id(new_id)
@@ -493,13 +494,13 @@ async def test_native_clear_keeps_the_running_login(
 
 
 async def test_native_clear_requires_the_original_owner_runner_and_executor(lab: _Lab) -> None:
-    from omnigent.native._native_supersession import NATIVE_ROTATION_SOURCE_HEADER
+    from triune.native._native_supersession import NATIVE_ROTATION_SOURCE_HEADER
 
     lab.store.set_labels(lab.session_id, {HARNESS_ACCOUNT_LABEL: _ACCOUNT_ID})
     old = lab.chat()
     before = lab.store.list_items(old.id).data
     proof = {NATIVE_ROTATION_SOURCE_HEADER: old.id, RUNNER_TUNNEL_TOKEN_HEADER: "original-token"}
-    labels = {"omnigent.codex_native.bridge_id": "original-bridge"}
+    labels = {"triune.codex_native.bridge_id": "original-bridge"}
     body = {"agent_id": old.agent_id, "labels": labels}
     lab.router.runner_is_online = lambda rid: rid in lab.machine.running
     lab.router.runner_owner = lambda rid: _OWNER["X-Forwarded-Email"]
@@ -509,7 +510,7 @@ async def test_native_clear_requires_the_original_owner_runner_and_executor(lab:
         (_STRANGER | proof, {}, 403),
         (_OWNER | proof | {RUNNER_TUNNEL_TOKEN_HEADER: "retired"}, {}, 403),
         (_OWNER | proof, {"agent_id": _CLAUDE}, 409),
-        (_OWNER | proof, {"labels": {"omnigent.codex_native.bridge_id": "other"}}, 400),
+        (_OWNER | proof, {"labels": {"triune.codex_native.bridge_id": "other"}}, 400),
         (_OWNER | proof, {"terminal_launch_args": ["--approve-for-me"]}, 400),
         (_OWNER | proof, {"harness_account_id": "b" * 32}, 400),
         (_OWNER | proof, {"harness_override": "claude-native"}, 400),
@@ -532,7 +533,7 @@ async def test_native_clear_requires_the_original_owner_runner_and_executor(lab:
 async def test_native_clear_cannot_detach_a_replacement_runner(
     lab: _Lab, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from omnigent.native._native_supersession import NATIVE_ROTATION_SOURCE_HEADER
+    from triune.native._native_supersession import NATIVE_ROTATION_SOURCE_HEADER
 
     lab.store.set_labels(lab.session_id, {HARNESS_ACCOUNT_LABEL: _ACCOUNT_ID})
     replace = lab.store.replace_runner_id
@@ -550,18 +551,18 @@ async def test_native_clear_cannot_detach_a_replacement_runner(
             NATIVE_ROTATION_SOURCE_HEADER: lab.session_id,
             RUNNER_TUNNEL_TOKEN_HEADER: "original-token",
         },
-        json={"runner_id": "", "labels": {"omnigent.codex_native.bridge_id": "stale"}},
+        json={"runner_id": "", "labels": {"triune.codex_native.bridge_id": "stale"}},
     )
     assert response.status_code == 409, response.text
     assert lab.chat().runner_id == new_runner
-    assert lab.chat().labels["omnigent.codex_native.bridge_id"] == "original-bridge"
+    assert lab.chat().labels["triune.codex_native.bridge_id"] == "original-bridge"
 
 
 async def test_native_clear_refuses_a_profile_switch_during_creation(
     lab: _Lab, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    from omnigent.harnesses.codex_native.forwarder import _create_thread_replacement_session
-    from omnigent.server import execution_defaults
+    from triune.harnesses.codex_native.forwarder import _create_thread_replacement_session
+    from triune.server import execution_defaults
 
     lab.client.headers.update({**_OWNER, RUNNER_TUNNEL_TOKEN_HEADER: "original-token"})
     lab.router.runner_is_online = lambda rid: rid in lab.machine.running
@@ -596,8 +597,8 @@ def _assert_original(lab: _Lab) -> None:
     assert conv.external_session_id == "original-thread"
     assert conv.model_override == "gpt-original" and conv.reasoning_effort == "high"
     assert conv.terminal_launch_args == ["--sandbox", "read-only"]
-    assert conv.labels["omnigent.codex_native.bridge_id"] == "original-bridge"
-    assert "omnigent.claude_native.bridge_id" not in conv.labels
+    assert conv.labels["triune.codex_native.bridge_id"] == "original-bridge"
+    assert "triune.claude_native.bridge_id" not in conv.labels
     assert conv.runner_id is None and conv.workspace_transition is None
     assert lab.raw_transition() is None
 
@@ -607,7 +608,7 @@ async def test_switch_there_and_back_keeps_the_chat_and_rebuilds_its_recording(
 ) -> None:
     before = [item.id for item in lab.store.list_items(lab.session_id).data]
     original_runner = lab.chat().runner_id
-    connector = "omnigent.mcp_service.mail"
+    connector = "triune.mcp_service.mail"
     lab.store.set_labels(lab.session_id, {connector: "1"})
     lab.store.update_conversation(lab.session_id, codex_service_tier="priority")
 
@@ -630,14 +631,14 @@ async def test_switch_there_and_back_keeps_the_chat_and_rebuilds_its_recording(
     # Choices that only fit the previous harness do not reach the new one.
     assert conv.model_override is None and conv.reasoning_effort is None
     assert conv.codex_service_tier is None and connector not in conv.labels
-    assert "omnigent.codex_native.bridge_id" not in conv.labels
+    assert "triune.codex_native.bridge_id" not in conv.labels
     assert [item.id for item in lab.store.list_items(lab.session_id).data] == before
     assert original_runner not in lab.machine.running
     assert lab.machine.running == {conv.runner_id}
     [launch] = lab.machine.launches
     assert (launch.harness, launch.harness_account_id) == ("claude-native", _ACCOUNT_ID)
 
-    first_bridge = conv.labels["omnigent.claude_native.bridge_id"]
+    first_bridge = conv.labels["triune.claude_native.bridge_id"]
     assert (await lab.switch(_CODEX)).status_code == 200
     returned = lab.chat()
     assert returned.codex_service_tier == "default" and returned.model_override is None
@@ -645,7 +646,7 @@ async def test_switch_there_and_back_keeps_the_chat_and_rebuilds_its_recording(
     assert (await lab.switch(_CLAUDE)).status_code == 200
     conv = lab.chat()
     assert HARNESS_ACCOUNT_LABEL not in conv.labels
-    assert conv.labels["omnigent.claude_native.bridge_id"] != first_bridge
+    assert conv.labels["triune.claude_native.bridge_id"] != first_bridge
 
 
 async def test_read_only_chat_starts_read_only_in_each_harness(lab: _Lab) -> None:
@@ -670,7 +671,7 @@ async def test_switch_requires_the_selected_claude_mode(
     lab.machine.report_mode = False
     if fault == "silent":
         monkeypatch.setattr(
-            "omnigent.server.routes._sessions.common._HOST_RELAUNCH_RUNNER_CONNECT_TIMEOUT_S", 0
+            "triune.server.routes._sessions.common._HOST_RELAUNCH_RUNNER_CONNECT_TIMEOUT_S", 0
         )
     else:
 
@@ -811,7 +812,7 @@ async def test_broader_target_needs_consent_and_a_refusal_changes_nothing(lab: _
     lab.store.update_conversation(
         lab.session_id, terminal_launch_args=["--permission-mode", "default"]
     )
-    lab.store.set_labels(lab.session_id, {"omnigent.claude_native.permission_mode": "default"})
+    lab.store.set_labels(lab.session_id, {"triune.claude_native.permission_mode": "default"})
     before, items = lab.chat(), lab.store.list_items(lab.session_id).data
     launches = list(lab.machine.launches)
 
@@ -850,7 +851,7 @@ async def test_fork_into_the_other_harness_follows_the_same_rule(lab: _Lab) -> N
     profile = {"host_id": lab.host_id, "harness": "claude-native", "account_id": _ACCOUNT_ID}
     named = forked(await fork(_CLAUDE, harness_account=profile))
     assert named.host_id is None and named.runner_id is None
-    assert named.labels["omnigent.fork.account_host_id"] == lab.host_id
+    assert named.labels["triune.fork.account_host_id"] == lab.host_id
     assert named.labels[HARNESS_ACCOUNT_LABEL] == _ACCOUNT_ID
     assert HARNESS_ACCOUNT_LABEL not in lab.chat().labels
     owner = _OWNER["X-Forwarded-Email"]
@@ -868,7 +869,7 @@ async def test_fork_into_the_other_harness_follows_the_same_rule(lab: _Lab) -> N
                 conversation_store=lab.store,
                 permission_store=None,
             )
-        except OmnigentError as exc:
+        except TriuneError as exc:
             assert machine == other_host and exc.code == ErrorCode.CONFLICT
         else:
             assert target.host.host_id == machine == lab.host_id
@@ -928,7 +929,7 @@ def test_codex_chat_moves_to_a_claude_mode_that_asks(
     labels = {} if reported is None else {CODEX_NEXT_TURN_LABEL: reported}
     chat: Any = SimpleNamespace(labels=labels, terminal_launch_args=args)
     assert approval_after_switch(chat, "claude-native") == (expected, False)
-    chat.labels["omnigent.codex_native.collaboration_mode"] = "plan"
+    chat.labels["triune.codex_native.collaboration_mode"] = "plan"
     assert approval_after_switch(chat, "claude-native") == ("plan", False)
 
 
@@ -950,7 +951,7 @@ def test_codex_chat_moves_to_a_claude_mode_that_asks(
 def test_claude_chat_that_asks_or_limits_tools_needs_consent_for_codex(
     reported: str | None, args: list[str] | None, expected: tuple[str | None, bool]
 ) -> None:
-    labels = {} if reported is None else {"omnigent.claude_native.permission_mode": reported}
+    labels = {} if reported is None else {"triune.claude_native.permission_mode": reported}
     chat: Any = SimpleNamespace(labels=labels, terminal_launch_args=args)
     assert approval_after_switch(chat, "codex-native") == expected
 
@@ -1023,9 +1024,9 @@ async def _browser_binding(client: httpx.AsyncClient, path: str) -> str | None:
 async def test_offline_browser_queue_keeps_the_editors_target(
     lab: _Lab, target: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from omnigent.server.auth import LEVEL_READ
     from tests.server.integration.test_message_queue import message
     from tests.server.integration.test_sessions_web_send_stable_id import _stub_runner
+    from triune.server.auth import LEVEL_READ
 
     editor_id = _EDITOR["X-Forwarded-Email"]
     permissions = SqlAlchemyPermissionStore(lab.db_uri)
@@ -1041,7 +1042,7 @@ async def test_offline_browser_queue_keeps_the_editors_target(
             "X-Triune-Expected-Host-Id": lab.host_id,
             "X-Triune-Expected-Queue-Binding": captured,
             "Idempotency-Key": draft["stableId"],
-            "x-omnigent-hold-when-host-offline": "on",
+            "x-triune-hold-when-host-offline": "on",
         }
         events = f"{lab.path}/events"
         permissions.grant(editor_id, lab.session_id, LEVEL_READ)
@@ -1067,7 +1068,7 @@ async def test_offline_browser_queue_keeps_the_editors_target(
 
         calls: list[dict[str, Any]] = []
         runner = _stub_runner(monkeypatch, calls)
-        relay_ready = "omnigent.server.routes.sessions._ensure_runner_relay_ready"
+        relay_ready = "triune.server.routes.sessions._ensure_runner_relay_ready"
         monkeypatch.setattr(relay_ready, AsyncMock())
         try:
             stale = await editor.post(events, headers=headers, json=draft["event"])
@@ -1101,9 +1102,9 @@ async def test_invalid_stored_login_is_an_explicit_null_browser_target(lab: _Lab
 async def test_suspended_editor_draft_survives_owner_switch(
     lab: _Lab, target: str, immediate: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from omnigent.server.message_queue import QueuedStartupInputs, execution_scope
-    from omnigent.server.routes.message_queue import create_message_queue_router
     from tests.server.integration.test_message_queue import message
+    from triune.server.message_queue import QueuedStartupInputs, execution_scope
+    from triune.server.routes.message_queue import create_message_queue_router
 
     permissions = SqlAlchemyPermissionStore(lab.db_uri)
     startup = QueuedStartupInputs(lab.store, lab.app.state.host_registry)
@@ -1335,7 +1336,7 @@ async def test_stale_snapshots_and_generations_cannot_settle(lab: _Lab) -> None:
         )
 
     lab.store.update_conversation(lab.session_id, reasoning_effort="low")
-    with pytest.raises(OmnigentError, match="Chat changed"):
+    with pytest.raises(TriuneError, match="Chat changed"):
         write("reserve", "1" * 32, "runner-1", stale)
     lab.store.update_conversation(lab.session_id, reasoning_effort="high")
 
@@ -1347,17 +1348,17 @@ async def test_stale_snapshots_and_generations_cannot_settle(lab: _Lab) -> None:
         ("confirm", "1" * 32, "runner-2"),
         ("confirm", "1" * 32, "runner-1"),  # no native recording yet
     ):
-        with pytest.raises(OmnigentError, match="Chat changed"):
+        with pytest.raises(TriuneError, match="Chat changed"):
             write(phase, operation, runner)
     for operation, runner in (("2" * 32, "runner-1"), ("1" * 32, "runner-2")):
-        with pytest.raises(OmnigentError, match="Chat changed"):
+        with pytest.raises(TriuneError, match="Chat changed"):
             lab.store.restore_native_switch(
                 lab.session_id, operation_id=operation, runner_id=runner
             )
     lab.store.set_external_session_id(lab.session_id, "rebuilt")
     write("confirm", "1" * 32, "runner-1", source)
     # A rollback arriving after confirmation must not undo the accepted switch.
-    with pytest.raises(OmnigentError, match="Chat changed"):
+    with pytest.raises(TriuneError, match="Chat changed"):
         lab.store.restore_native_switch(
             lab.session_id, operation_id="1" * 32, runner_id="runner-1"
         )

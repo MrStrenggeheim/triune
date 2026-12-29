@@ -15,15 +15,15 @@ from alembic.operations import Operations
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.schema import CreateIndex
 
-from omnigent.db.db_models import SqlConversationItem, SqlConversationLabel
-from omnigent.db.utils import _build_alembic_config
-from omnigent.stores.conversation_store.schema import (
+from triune.db.db_models import SqlConversationItem, SqlConversationLabel
+from triune.db.utils import _build_alembic_config
+from triune.stores.conversation_store.schema import (
     ensure_activity_label_index,
     ensure_pending_input_index,
 )
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 
-_MIGRATION = "omnigent.db.migrations.versions.bq1a2b3c4d5e_index_conversation_labels_by_value"
+_MIGRATION = "triune.db.migrations.versions.bq1a2b3c4d5e_index_conversation_labels_by_value"
 _INDEX = "ix_conversation_labels_key_value"
 _COLUMNS = ["workspace_id", "key", "value", "conversation_id"]
 
@@ -105,7 +105,7 @@ def test_existing_split_database_recovers_missing_index(tmp_path: Path) -> None:
     [
         (_MIGRATION, SqlConversationLabel, _INDEX, ensure_activity_label_index),
         (
-            "omnigent.db.migrations.versions.pq1a2b3c4d5e_index_pending_conversation_inputs",
+            "triune.db.migrations.versions.pq1a2b3c4d5e_index_pending_conversation_inputs",
             SqlConversationItem,
             "ix_conversation_items_pending_position",
             ensure_pending_input_index,

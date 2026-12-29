@@ -11,17 +11,17 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from omnigent.host import harness_accounts as accounts
-from omnigent.host import workbench_terminals
-from omnigent.host.connect import HostProcess, _build_runner_env
-from omnigent.host.frames import (
+from triune.host import harness_accounts as accounts
+from triune.host import workbench_terminals
+from triune.host.connect import HostProcess, _build_runner_env
+from triune.host.frames import (
     HostLaunchRunnerFrame,
     HostStopRunnerFrame,
     HostTerminalRequestFrame,
     decode_host_frame,
 )
-from omnigent.host.identity import HostIdentity
-from omnigent.onboarding import harness_install
+from triune.host.identity import HostIdentity
+from triune.onboarding import harness_install
 
 pytestmark = pytest.mark.skipif(
     sys.platform != "linux", reason="Managed profile storage is Linux-only"
@@ -358,7 +358,7 @@ async def test_default_check_publishes_before_reply(monkeypatch, before, login, 
     host._replace_capabilities(
         {"claude-native": before, "native-claude": before, "claude-sdk": False}, {}
     )
-    monkeypatch.setattr("omnigent.host.connect.claude_provider_configured", lambda: provider)
+    monkeypatch.setattr("triune.host.connect.claude_provider_configured", lambda: provider)
 
     def check(env):
         if login is None:
@@ -407,8 +407,8 @@ async def test_logout_only_selected_subscription(tmp_path, monkeypatch, slug, ma
     other = write_fixture(sibling / credential)
     marker = write_fixture(home / "history")
     monkeypatch.setattr(harness_install, "ui_login_binary", lambda name: f"/synthetic/{name}")
-    monkeypatch.setattr("omnigent.host.connect.harness_launch_readiness", lambda _: "needs-auth")
-    monkeypatch.setattr("omnigent.host.connect.claude_provider_configured", lambda: False)
+    monkeypatch.setattr("triune.host.connect.harness_launch_readiness", lambda _: "needs-auth")
+    monkeypatch.setattr("triune.host.connect.claude_provider_configured", lambda: False)
     calls = []
 
     def run(argv, *, env, cwd, **kwargs):
@@ -595,17 +595,17 @@ async def test_named_runner_uses_trusted_environment_and_holds_lease(
     harness = "codex-native"
     account_id = accounts.create_harness_account(harness, "Selected")["id"]
     home = accounts.profile_home(harness, account_id)
-    monkeypatch.setenv("OMNIGENT_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / "ambient"))
     monkeypatch.setenv("OPENAI_API_KEY", "ambient-fixture")
-    monkeypatch.setenv("OMNIGENT_RUNNER_ENV_PASSTHROUGH", accounts.ACCOUNT_ENV)
+    monkeypatch.setenv("TRIUNE_RUNNER_ENV_PASSTHROUGH", accounts.ACCOUNT_ENV)
     monkeypatch.setenv(accounts.ACCOUNT_ENV, "untrusted-env")
     ambient = _build_runner_env(
         {
             "OPENAI_API_KEY": "ambient-fixture",
             "CODEX_HOME": "ambient",
             accounts.ACCOUNT_ENV: "untrusted-env",
-            "OMNIGENT_RUNNER_ENV_PASSTHROUGH": accounts.ACCOUNT_ENV,
+            "TRIUNE_RUNNER_ENV_PASSTHROUGH": accounts.ACCOUNT_ENV,
         },
         server_url="http://localhost:8000",
         runner_id="synthetic",
@@ -621,7 +621,7 @@ async def test_named_runner_uses_trusted_environment_and_holds_lease(
 
     monkeypatch.setattr(asyncio, "to_thread", immediate)
     monkeypatch.setattr(harness_install, "required_cli_readiness", lambda _harness: True)
-    monkeypatch.setattr("omnigent.host.connect.harness_launch_readiness", lambda _: True)
+    monkeypatch.setattr("triune.host.connect.harness_launch_readiness", lambda _: True)
     host = HostProcess(HostIdentity("host_synthetic", "Test"), "http://localhost:8000")
     monkeypatch.setattr(host, "_current_auth_token", lambda **_kwargs: None)
     invoked = []
@@ -674,7 +674,7 @@ async def test_named_runner_uses_trusted_environment_and_holds_lease(
 @pytest.mark.parametrize("op", ["harness_accounts", "claude_login", "harness_login"])
 @pytest.mark.parametrize("error_type", [FileNotFoundError, ValueError, OSError])
 async def test_named_account_errors_use_public_messages(tmp_path, monkeypatch, op, error_type):
-    monkeypatch.setenv("OMNIGENT_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_DATA_DIR", str(tmp_path))
     host = HostProcess(HostIdentity("host_synthetic", "Test"), "http://localhost:8000")
     private_error = error_type("/synthetic/private/profile.json token-fixture")
     host_request = AsyncMock(side_effect=private_error)

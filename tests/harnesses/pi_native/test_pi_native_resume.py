@@ -1,8 +1,8 @@
 """Tests for pi-native fork/resume session rebuild.
 
-Covers the Omnigent-items -> Pi session JSONL converter, the safe-id guard,
+Covers the Triune-items -> Pi session JSONL converter, the safe-id guard,
 the resume-file path resolution, and the end-to-end
-``ensure_local_pi_resume_session`` (mocked Omnigent items endpoint).
+``ensure_local_pi_resume_session`` (mocked Triune items endpoint).
 """
 
 # Modified for Triune.
@@ -18,7 +18,7 @@ from typing import Any
 import httpx
 import pytest
 
-from omnigent.harnesses.pi_native.resume import (
+from triune.harnesses.pi_native.resume import (
     ensure_local_pi_resume_session,
     fetch_all_session_items_for_pi_resume,
     is_safe_pi_session_id,
@@ -27,7 +27,7 @@ from omnigent.harnesses.pi_native.resume import (
     pi_session_records_from_session_items,
     write_pi_session_records,
 )
-from omnigent.harnesses.resume_policy import ResumeUnavailable
+from triune.harnesses.resume_policy import ResumeUnavailable
 
 _EXTERNAL_ID = "019efdb8-54c8-7c02-be27-875eb2620635"
 
@@ -161,12 +161,12 @@ def test_assistant_message_has_required_metadata() -> None:
         session_id="conv_abc",
         external_session_id=_EXTERNAL_ID,
         cwd=Path("/repo"),
-        provider="omnigent",
+        provider="triune",
     )
     msg = records[1]["message"]
     assert msg["role"] == "assistant"
     assert msg["content"] == [{"type": "text", "text": "ok"}]
-    assert msg["provider"] == "omnigent"
+    assert msg["provider"] == "triune"
     # per-item model wins over the default
     assert msg["model"] == "some-model"
     assert msg["stopReason"] == "stop"
@@ -780,7 +780,7 @@ async def test_ensure_local_pi_resume_session_rejects_unsafe_id(tmp_path: Path) 
 async def test_unavailable_server_leaves_native_file_untouched(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from omnigent.harnesses.pi_native import bridge
+    from triune.harnesses.pi_native import bridge
 
     root = tmp_path / "pi-native"
     bridge_dir = root / "session"
@@ -796,7 +796,7 @@ async def test_unavailable_server_leaves_native_file_untouched(
     )
     existing.write_text(native_history, encoding="utf-8")
     monkeypatch.setattr(bridge, "_BRIDGE_ROOT", root)
-    monkeypatch.setattr("omnigent.inner.terminal._process_alive", lambda _pid: False)
+    monkeypatch.setattr("triune.inner.terminal._process_alive", lambda _pid: False)
     assert bridge.prune_orphaned_bridge_dirs() == 0
 
     def boom(_request: httpx.Request) -> httpx.Response:

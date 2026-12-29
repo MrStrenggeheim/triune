@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: a chat file link citing a position targets the cited line.
 
 Regression guard for "file links do not target the exact change": a
@@ -79,7 +80,7 @@ def _agent_bundle(cwd: str) -> bytes:
     Mirrors the executor block of the conftest test agent so the strict
     validator accepts it; the model is never invoked (the assistant bubble is
     seeded via ``external_assistant_message``). The ``*.yaml`` arcname routes
-    the bundle through the omnigent compat adapter, matching the conftest
+    the bundle through the triune compat adapter, matching the conftest
     helpers.
 
     :param cwd: Absolute workspace directory the runner should use as root.
@@ -128,7 +129,7 @@ def cited_line_session(
     :param runner_id: Token-bound runner id to bind the session to.
     :returns: ``(base_url, session_id)``.
     """
-    ws = Path(tempfile.mkdtemp(prefix="omnigent-e2e-ui-cited-line-"))
+    ws = Path(tempfile.mkdtemp(prefix="triune-e2e-ui-cited-line-"))
     (ws / "src").mkdir()
     (ws / _FILE_REL).write_text(_module_source())
 

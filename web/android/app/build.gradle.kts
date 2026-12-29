@@ -1,34 +1,83 @@
+// Modified for Triune.
+import com.google.gson.stream.JsonReader
+import com.google.gson.stream.JsonToken
 import org.gradle.api.tasks.Exec
-import java.io.File
-import java.net.HttpURLConnection
-import java.net.InetSocketAddress
-import java.net.Socket
+import org.gradle.api.tasks.Sync
 import java.net.URI
 import java.nio.file.Files
-import java.nio.file.Path
 import java.util.Properties
 import java.util.concurrent.TimeUnit
 
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.play.publisher)
 }
 
-// Release signing credentials come from a gitignored keystore.properties (local
-// dev) or, failing that, environment variables (CI). Absent both, the release
-// signing config is skipped so debug builds still work without the keystore.
-val keystorePropsFile = rootProject.file("keystore.properties")
+val repositoryRoot = rootProject.projectDir.parentFile.parentFile
+val mobileSite = repositoryRoot.resolve("web/platform-assets/mobile-site.json")
+val sitePresent =
+    mobileSite.isFile &&
+        listOf(mobileSite, mobileSite.parentFile, mobileSite.parentFile.parentFile)
+            .none { Files.isSymbolicLink(it.toPath()) }
+
+// Require the single public setting before reading any signing material.
+fun hasPublicSite(file: File): Boolean {
+    val base =
+        try {
+            JsonReader(file.reader()).use {
+                it.beginObject()
+                if (it.nextName() != "baseURL" || it.peek() != JsonToken.STRING) return false
+                val value = it.nextString()
+                it.endObject()
+                if (it.peek() != JsonToken.END_DOCUMENT) return false
+                value
+            }
+        } catch (_: Exception) {
+            return false
+        }
+    if (base.length > "https://".length + 253 + "/triune".length) return false
+    val label = "[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+    val site = Regex("""https://((?:$label\.)+[A-Za-z]{2,63})/triune""")
+    val host = site.matchEntire(base)?.groupValues?.get(1) ?: return false
+    val suffix = host.substringAfterLast('.').lowercase()
+    val reserved =
+        setOf(
+            "alt",
+            "arpa",
+            "example",
+            "home",
+            "internal",
+            "invalid",
+            "lan",
+            "local",
+            "localhost",
+            "onion",
+            "test",
+        )
+    return suffix !in reserved
+}
+
+// Signing requires an explicit request even on a workstation with keys installed.
+val signRelease = providers.gradleProperty("triuneSignRelease").orNull == "true"
+if (signRelease) {
+    require(sitePresent && hasPublicSite(mobileSite)) {
+        "Configure a public HTTPS baseURL in web/platform-assets/mobile-site.json before signing."
+    }
+}
 val keystoreProps =
     Properties().apply {
-        if (keystorePropsFile.exists()) keystorePropsFile.inputStream().use { load(it) }
+        val file = rootProject.file("keystore.properties")
+        if (signRelease && file.exists()) file.inputStream().use { load(it) }
     }
 
 fun signingValue(
     propKey: String,
     envKey: String,
-): String? = keystoreProps.getProperty(propKey) ?: System.getenv(envKey)
-
-val storeFilePath = signingValue("storeFile", "OMNIGENT_KEYSTORE_FILE")
+): String =
+    requireNotNull(
+        (keystoreProps.getProperty(propKey) ?: System.getenv(envKey))?.ifBlank { null },
+    ) {
+        "Missing Triune upload key property $propKey"
+    }
 
 // Version is overridable at build time so release builds can be stamped without
 // editing this file: ./gradlew bundleRelease -PversionCode=10 -PversionName=0.2.0
@@ -36,33 +85,67 @@ val storeFilePath = signingValue("storeFile", "OMNIGENT_KEYSTORE_FILE")
 fun buildProperty(key: String): String? =
     (project.findProperty(key) as? String)?.takeIf { it.isNotBlank() }
 
-val appVersionCode = buildProperty("versionCode")?.toIntOrNull() ?: 9
-val appVersionName = buildProperty("versionName") ?: "0.1.3"
-// The public first-party Databricks client the desktop and iOS apps use too.
-val databricksOAuthClientId = buildProperty("databricksOAuthClientId") ?: "omnigent"
-val databricksOAuthRedirectUrl =
-    buildProperty("databricksOAuthRedirectUrl") ?: "ai.omnigent.android://mobile-redirect"
-val databricksOAuthRedirectUri = URI(databricksOAuthRedirectUrl)
-require(
-    (
-        databricksOAuthRedirectUri.scheme == "https" &&
-            !databricksOAuthRedirectUri.host.isNullOrBlank() &&
-            !databricksOAuthRedirectUri.path.isNullOrBlank()
-    ) ||
-        databricksOAuthRedirectUrl == "ai.omnigent.android://mobile-redirect",
-) {
-    "databricksOAuthRedirectUrl must be an HTTPS URL with a host and path or the Android private callback"
+val triuneAppId = "io.github.mrstrenggeheim.triune.android"
+val appVersionCode = buildProperty("versionCode")?.toInt() ?: 1
+require(appVersionCode in 1..2100000000) { "Android versionCode must be in 1..2100000000." }
+val appVersionName = buildProperty("versionName") ?: "0.2.0"
+
+// Workspace OAuth is opt-in. The manifest needs a syntactically valid scheme even
+// when the workspace receiver is disabled.
+val databricksOAuthClientId = buildProperty("databricksOAuthClientId").orEmpty()
+val databricksOAuthRedirectUrl = buildProperty("databricksOAuthRedirectUrl").orEmpty()
+val workspaceEnabled = databricksOAuthClientId.isNotEmpty()
+require(workspaceEnabled == databricksOAuthRedirectUrl.isNotEmpty()) {
+    "Supply both the registered Databricks public client ID and its redirect URL, or neither."
+}
+val privateRedirect = "$triuneAppId://mobile-redirect"
+val databricksOAuthRedirectUri = URI(databricksOAuthRedirectUrl.ifEmpty { privateRedirect })
+if (workspaceEnabled) {
+    require(databricksOAuthClientId.none { it.isWhitespace() || it.isISOControl() })
+    with(databricksOAuthRedirectUri) {
+        require(
+            databricksOAuthRedirectUrl == privateRedirect ||
+                (
+                    scheme == "https" && !host.isNullOrBlank() && !path.isNullOrBlank() &&
+                        port in listOf(-1, 443) && rawUserInfo == null &&
+                        rawQuery == null && rawFragment == null
+                ),
+        ) { "Use the registered Android private callback or an HTTPS app link with a path." }
+    }
 }
 
 fun quotedBuildConfig(value: String): String =
     "\"${value.replace("\\", "\\\\").replace("\"", "\\\"")}\""
 
+// Copy verbatim from the checkout so every APK and bundle carries the same notices.
+val distributionAssets = layout.buildDirectory.dir("generated/triuneAssets")
+val stageDistributionLicenses =
+    tasks.register<Sync>("stageDistributionLicenses") {
+        if (sitePresent) from(mobileSite)
+        from(repositoryRoot) {
+            include("LICENSE", "NOTICE", "LICENSING.md", "MODIFICATIONS.md", "LICENSES/**")
+            into("legal")
+        }
+        listOf(
+            repositoryRoot.resolve("LICENSE"),
+            repositoryRoot.resolve("NOTICE"),
+            repositoryRoot.resolve("LICENSING.md"),
+            repositoryRoot.resolve("MODIFICATIONS.md"),
+            repositoryRoot.resolve("LICENSES/Apache-2.0.txt"),
+            repositoryRoot.resolve("LICENSES/Bundled-notices.txt"),
+            repositoryRoot.resolve("LICENSES/PolyForm-Noncommercial-1.0.0.txt"),
+            repositoryRoot.resolve("LICENSES/Triune-changes.txt"),
+        ).forEach { inputs.file(it) }
+        into(distributionAssets)
+    }
+
 android {
-    namespace = "ai.omnigent.android"
+    namespace = triuneAppId
+    sourceSets.getByName("main").assets.directories += distributionAssets.get().asFile.absolutePath
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "ai.omnigent.android"
+        applicationId = triuneAppId
         minSdk = 28
         targetSdk = 36
         versionCode = appVersionCode
@@ -77,6 +160,7 @@ android {
             "DATABRICKS_OAUTH_REDIRECT_URL",
             quotedBuildConfig(databricksOAuthRedirectUrl),
         )
+        manifestPlaceholders["workspaceEnabled"] = workspaceEnabled.toString()
         manifestPlaceholders["databricksOAuthRedirectScheme"] =
             databricksOAuthRedirectUri.scheme
         manifestPlaceholders["databricksOAuthRedirectHost"] =
@@ -92,18 +176,25 @@ android {
     }
 
     signingConfigs {
-        if (storeFilePath != null) {
+        if (signRelease) {
             create("release") {
-                storeFile = file(storeFilePath)
-                storePassword = signingValue("storePassword", "OMNIGENT_KEYSTORE_PASSWORD")
-                keyAlias = signingValue("keyAlias", "OMNIGENT_KEY_ALIAS")
-                keyPassword = signingValue("keyPassword", "OMNIGENT_KEY_PASSWORD")
+                storeFile = rootProject.file(signingValue("storeFile", "TRIUNE_KEYSTORE_FILE"))
+                storePassword = signingValue("storePassword", "TRIUNE_KEYSTORE_PASSWORD")
+                keyAlias = signingValue("keyAlias", "TRIUNE_KEY_ALIAS")
+                keyPassword = signingValue("keyPassword", "TRIUNE_KEY_PASSWORD")
             }
         }
     }
 
     buildTypes {
+        debug {
+            buildConfigField("boolean", "STORE_RELEASE", "false")
+        }
         release {
+            buildConfigField("boolean", "STORE_RELEASE", "true")
+            manifestPlaceholders["workspaceEnabled"] = "false"
+            buildConfigField("String", "DATABRICKS_OAUTH_CLIENT_ID", quotedBuildConfig(""))
+            buildConfigField("String", "DATABRICKS_OAUTH_REDIRECT_URL", quotedBuildConfig(""))
             signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = false
             proguardFiles(
@@ -148,26 +239,7 @@ android {
     }
 }
 
-// Gradle Play Publisher: `./gradlew publishReleaseBundle` builds the signed AAB
-// and uploads it to the internal track. The service-account JSON is a secret —
-// point PLAY_SERVICE_ACCOUNT_JSON at it, or drop it at web/android/
-// play-credentials.json (both gitignored). Publish tasks only run when the file
-// is present; without it the config is inert so ordinary builds are unaffected.
-val playCredentialsFile =
-    (System.getenv("PLAY_SERVICE_ACCOUNT_JSON")?.let { file(it) })
-        ?: rootProject.file("play-credentials.json")
-
-play {
-    enabled.set(playCredentialsFile.exists())
-    if (playCredentialsFile.exists()) {
-        serviceAccountCredentials.set(playCredentialsFile)
-    }
-    track.set("internal")
-    defaultToAppBundles.set(true)
-    // First upload of any new version code must clear review; fail fast rather
-    // than hang if Google hasn't finished processing a prior upload.
-    releaseStatus.set(com.github.triplet.gradle.androidpublisher.ReleaseStatus.COMPLETED)
-}
+tasks.named("preBuild").configure { dependsOn(stageDistributionLicenses) }
 
 dependencies {
     implementation(libs.androidx.core.ktx)
@@ -179,10 +251,7 @@ dependencies {
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
 
-    // Instrumented (androidTest) screenshot tests. Run via connectedDebugAndroidTest
-    // against a device/emulator; see the `recordScreenshots` Gradle task. UI Automator
-    // is the capture mechanism (UiDevice.takeScreenshot(File)); espresso + runner/rules
-    // provide the ActivityScenario/JUnit harness.
+    // Run the synthetic Debug preview only through recordScreenshots.
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.rules)
     androidTestImplementation(libs.androidx.test.ext.junit)
@@ -190,28 +259,13 @@ dependencies {
     androidTestImplementation(libs.uiautomator)
 }
 
-// Local development helpers — these delegate to adb so they work with physical
-// devices or any running emulator.
-//
-// Resolve adb from the configured Android SDK directory rather than relying on
-// it being on PATH: the Gradle daemon is long-lived and may have been started
-// from an environment whose PATH doesn't include platform-tools (e.g. homebrew's
-// android-commandlinetools), which makes a bare `commandLine("adb", ...)` fail
-// with "A problem occurred starting process 'command 'adb''". AGP's own tasks
-// (installDebug, etc.) resolve adb from the SDK internally, so we do the same.
-val adbPath =
-    androidComponents
-        .sdkComponents
-        .sdkDirectory
-        .get()
-        .asFile
-        .resolve("platform-tools/adb")
-        .absolutePath
+// Resolve the SDK's adb only when a device task runs.
+val adbPath = androidComponents.sdkComponents.adb.map { it.asFile.absolutePath }
 
 tasks.register<Exec>("listDevices") {
     description = "List attached Android devices/emulators"
     group = "install"
-    commandLine(adbPath, "devices", "-l")
+    doFirst { commandLine(adbPath.get(), "devices", "-l") }
 }
 
 tasks.register("runDebug") {
@@ -220,12 +274,12 @@ tasks.register("runDebug") {
     dependsOn("installDebug")
     doLast {
         ProcessBuilder(
-            adbPath,
+            adbPath.get(),
             "shell",
             "am",
             "start",
             "-n",
-            "ai.omnigent.android/.MainActivity",
+            "$triuneAppId/.MainActivity",
         ).inheritIO().start().waitFor()
     }
 }
@@ -233,458 +287,129 @@ tasks.register("runDebug") {
 tasks.register<Exec>("reverseProxy") {
     description = "Forward local port 8000 to the Android device/emulator (adb reverse)"
     group = "install"
-    commandLine(adbPath, "reverse", "tcp:8000", "tcp:8000")
+    doFirst { commandLine(adbPath.get(), "reverse", "tcp:8000", "tcp:8000") }
 }
 
-// ---------------------------------------------------------------------------
-// Screenshot capture (instrumented, on-device)
-//
-// `recordScreenshots` is the one-shot entry point: it verifies the Vite dev
-// server is reachable on localhost:5173, wires `adb reverse tcp:5173 tcp:5173`
-// so the device's `localhost:5173` resolves to the host (works on both emulator
-// and USB-attached physical devices — no --host 0.0.0.0 / LAN IP needed),
-// builds+installs the androidTest APK, runs the screenshot test(s), then pulls
-// the captured PNGs into app/build/screenshots/. The test itself
-// (ScreenshotTest) seeds ServerStore with http://localhost:5173 and captures
-// via UiDevice.takeScreenshot.
-//
-// Note: the app's DEFAULT_DEBUG_SERVER / `reverseProxy` task target port 8000,
-// but the actual Vite dev server is 5173 (see web/README.md). This screenshot
-// flow uses the real port and its own reverse mapping rather than coupling to
-// those stale 8000 values.
-//
-// Requires exactly one attached device. Run from web/android:
-//
-//   ./gradlew recordScreenshots
-//   open app/build/screenshots/home.png
-//
-// The Vite dev server is managed automatically: `startWebDevServer` launches it
-// (if one isn't already up) and `stopWebDevServer` tears it down. So you don't
-// need a separate `npm run dev` terminal — just run `recordScreenshots`.
-// ---------------------------------------------------------------------------
-
-/** Local Vite dev-server URL the device will reach via `adb reverse`. Must match
- *  the URL ScreenshotTest seeds into ServerStore and the cleartext allowlist in
- *  app/src/debug/res/xml/network_security_config.xml (localhost is permitted,
- *  any port). 5173 is Vite's default per web/README.md. Override the port with
- *  -PvitePort=… and host with -PviteHost=… . */
-private val screenshotVitePort =
-    (project.findProperty("vitePort") as? String)?.toIntOrNull() ?: 5173
-private val screenshotViteHost = (project.findProperty("viteHost") as? String) ?: "127.0.0.1"
-private val screenshotServerUrl = "http://localhost:$screenshotVitePort"
-private val screenshotHostPort = screenshotVitePort
-
-/** On-device path the instrumented test writes PNGs to (app external-files dir;
- *  pulled by `recordScreenshots` before the app is uninstalled). */
-private val localScreenshotsDir =
-    layout.buildDirectory
-        .dir("screenshots")
-        .get()
-        .asFile
-
-/** The web/ project (sibling of web/android/) — where Vite lives. */
-private val webDir = rootProject.projectDir.parentFile
-
-/** The vite CLI entry launched directly via `node` (avoids spawning `npm`/
- *  `pnpm`, whose grandchild vite process is hard to kill reliably). */
-private val viteEntry = File(webDir, "node_modules/vite/bin/vite.js")
-
-/** Backend (omnigent server) port — Vite proxies /v1 here (OMNIGENT_URL default
- *  is http://localhost:6767 per web/vite.config.ts). Override with -PbackendPort=. */
-private val screenshotBackendPort =
-    (project.findProperty("backendPort") as? String)?.toIntOrNull() ?: 6767
-
-/** The agent YAML to pre-register so POST /v1/sessions has an agent_id. Override
- *  with -PagentSpec=. */
-private val screenshotAgentSpec =
-    (project.findProperty("agentSpec") as? String)
-        ?: "examples/kimi_hello.yaml"
-
-/** The demo user message seeded into the session so `session.png` has content. */
-private val screenshotDemoPrompt =
-    "Can you list the files in the current directory and explain what this project does?"
-
-tasks.register<Exec>("reverseScreenshotPort") {
-    description =
-        "Forward local Vite port $screenshotHostPort to the device (adb reverse) for screenshot tests"
-    group = "verification"
-    commandLine(adbPath, "reverse", "tcp:$screenshotHostPort", "tcp:$screenshotHostPort")
-}
-
-/** Polls 127.0.0.1:$port until a TCP connection succeeds (Vite is ready) or the
- *  timeout elapses. Vite's first build can take a few seconds. */
-private fun waitForPort(
-    host: String,
-    port: Int,
-    timeoutMs: Long,
-): Boolean {
-    val deadline = System.currentTimeMillis() + timeoutMs
-    while (System.currentTimeMillis() < deadline) {
-        try {
-            Socket().use { it.connect(InetSocketAddress(host, port), 1000) }
-            return true
-        } catch (e: Exception) {
-            Thread.sleep(250)
-        }
-    }
-    return false
-}
-
-/** The dev-server process we started (null if we reused an existing server or
- *  haven't started one). Kept in a top-level var so `stopWebDevServer` — a
- *  separate task in the same build — can reach it. */
-private var devServerProcess: Process? = null
-private var devServerStartedByUs = false
-
-/** The backend (omnigent server) process we started. */
-private var backendProcess: Process? = null
-private var backendTempDir: Path? = null
-
-/** The session id created by seedDemoSession (passed to the `session` screen). */
-private var seededSessionId: String? = null
-
-// Ensures web/node_modules is installed before launching Vite. Uses `npm`
-// (the repo's canonical manager per web/README.md + package-lock.json); skip
-// if node_modules already exists. Override with -PwebPackageManager=… .
-tasks.register<Exec>("installWebDeps") {
-    description = "Run npm install in web/ if node_modules is missing (prereq for the dev server)"
-    group = "verification"
-    onlyIf { !File(webDir, "node_modules").exists() }
-    val pm = (project.findProperty("webPackageManager") as? String) ?: "npm"
-    workingDir = webDir
-    commandLine(pm, "install")
-}
-
-tasks.register("startWebDevServer") {
-    description = "Start the Vite dev server (or reuse an existing one) for screenshot capture"
-    group = "verification"
-    dependsOn("installWebDeps")
-    doLast {
-        // Reuse an already-running server on the IPv4 loopback — adb reverse
-        // forwards to 127.0.0.1, so the server must be reachable there. A default
-        // `npm run dev` binds IPv6 `::1` only on macOS and would NOT be reached;
-        // in that case we start our own with --host 127.0.0.1.
-        fun alive(host: String) =
-            try {
-                Socket().use {
-                    it.connect(InetSocketAddress(host, screenshotVitePort), 1000)
-                    true
-                }
-            } catch (e: Exception) {
-                false
-            }
-        if (alive("127.0.0.1")) {
-            logger.lifecycle(
-                "recordScreenshots: reusing existing dev server on 127.0.0.1:$screenshotVitePort",
-            )
-            return@doLast
-        }
-        if (!viteEntry.exists()) {
-            throw GradleException(
-                "Vite entry not found at ${viteEntry.absolutePath}. Run `npm install` in web/ first.",
-            )
-        }
-        val pb =
-            ProcessBuilder(
-                "node",
-                viteEntry.absolutePath,
-                "--host",
-                screenshotViteHost,
-                "--port",
-                screenshotVitePort.toString(),
-            ).directory(webDir)
-                .redirectErrorStream(true)
-        // Inherit env (the Gradle daemon's PATH includes node via nvm). Pipe stdout
-        // so Vite's logs don't flood the build output; on failure we dump them.
-        devServerProcess = pb.start()
-        devServerStartedByUs = true
-        logger.lifecycle(
-            "recordScreenshots: starting Vite dev server on $screenshotViteHost:$screenshotVitePort ...",
-        )
-        if (!waitForPort(screenshotViteHost, screenshotVitePort, 60_000)) {
-            val log = devServerProcess!!.inputStream.readBytes().toString(Charsets.UTF_8)
-            devServerProcess?.destroyForcibly()
-            devServerProcess = null
-            devServerStartedByUs = false
-            throw GradleException(
-                "Vite dev server didn't become ready on $screenshotViteHost:" +
-                    "$screenshotVitePort within 60s.\n" +
-                    "Vite output:\n$log",
-            )
-        }
-        logger.lifecycle(
-            "recordScreenshots: dev server ready on $screenshotViteHost:$screenshotVitePort",
-        )
-    }
-}
-
-tasks.register("stopWebDevServer") {
-    description = "Stop the Vite dev server started by startWebDevServer (no-op if reused)"
-    group = "verification"
-    doLast {
-        val p = devServerProcess
-        if (p == null || !devServerStartedByUs) {
-            logger.lifecycle(
-                "recordScreenshots: dev server was reused or never started — nothing to stop",
-            )
-            return@doLast
-        }
-        // Kill the whole process tree: vite spawns esbuild/rollup workers as
-        // children; destroyForcibly on the parent alone orphans them.
-        p.descendants().forEach { runCatching { it.destroyForcibly() } }
-        runCatching { p.destroyForcibly() }
-        p.waitFor(3, TimeUnit.SECONDS)
-        devServerProcess = null
-        devServerStartedByUs = false
-        logger.lifecycle("recordScreenshots: dev server stopped")
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Backend (omnigent server) — isolated, in a temp dir, no auth.
-//
-// `startBackendServer` launches `omnigent server` with OMNIGENT_DATA_DIR /
-// OMNIGENT_CONFIG_HOME pointed at a throwaway mktemp dir so it never touches
-// the user's real ~/.omnigent. On loopback it's single-user (no login wall).
-// Vite proxies /v1 to this backend (OMNIGENT_URL default = localhost:6767),
-// so the SPA in the WebView gets real data — populated session list + a
-// session page with content. `seedDemoSession` creates a session with a user
-// message via POST /v1/sessions; `stopBackendServer` tears it down + cleans
-// the temp dir.
-// ---------------------------------------------------------------------------
-
-tasks.register("startBackendServer") {
-    description =
-        "Start an isolated omnigent backend server (temp data dir, no auth) for real SPA data"
-    group = "verification"
-    doLast {
-        // Reuse an already-running backend on the configured port.
-        if (waitForPort("127.0.0.1", screenshotBackendPort, 0)) {
-            logger.lifecycle(
-                "recordScreenshots: reusing existing backend on 127.0.0.1:$screenshotBackendPort",
-            )
-            return@doLast
-        }
-        backendTempDir = Files.createTempDirectory("omnigent-screenshot")
-        val dataDir = backendTempDir!!.resolve("data").toFile().apply { mkdirs() }
-        val configDir = backendTempDir!!.resolve("config").toFile().apply { mkdirs() }
-        val artifactsDir = backendTempDir!!.resolve("artifacts").toFile().apply { mkdirs() }
-        val dbUri = "sqlite:///${dataDir.absolutePath}/chat.db"
-        // Resolve the agent spec relative to the repo root (parent of web/).
-        val agentSpecFile = File(rootProject.projectDir.parentFile, screenshotAgentSpec)
-        val agentArg =
-            if (agentSpecFile.exists()) {
-                listOf(
-                    "--agent",
-                    agentSpecFile.absolutePath,
-                )
-            } else {
-                emptyList()
-            }
-        val pb =
-            ProcessBuilder(
-                "omnigent",
-                "server",
-                "--host",
-                "127.0.0.1",
-                "--port",
-                screenshotBackendPort.toString(),
-                "--database-uri",
-                dbUri,
-                "--artifact-location",
-                artifactsDir.absolutePath,
-                *agentArg.toTypedArray(),
-            ).directory(rootProject.projectDir.parentFile)
-                .redirectErrorStream(true)
-        pb.environment()["OMNIGENT_DATA_DIR"] = dataDir.absolutePath
-        pb.environment()["OMNIGENT_CONFIG_HOME"] = configDir.absolutePath
-        pb.environment()["OMNIGENT_DATABASE_URI"] = dbUri
-        backendProcess = pb.start()
-        logger.lifecycle(
-            "recordScreenshots: starting backend on 127.0.0.1:$screenshotBackendPort (data dir: $backendTempDir) ...",
-        )
-        if (!waitForPort("127.0.0.1", screenshotBackendPort, 30_000)) {
-            val log = backendProcess!!.inputStream.readBytes().toString(Charsets.UTF_8)
-            backendProcess?.destroyForcibly()
-            backendProcess = null
-            throw GradleException(
-                "Backend didn't become ready on :$screenshotBackendPort within 30s.\nOutput:\n$log",
-            )
-        }
-        logger.lifecycle("recordScreenshots: backend ready on 127.0.0.1:$screenshotBackendPort")
-    }
-}
-
-tasks.register("seedDemoSession") {
-    description =
-        "Create a session with a user message on the backend so the session screenshot has content"
-    group = "verification"
-    dependsOn("startBackendServer")
-    doLast {
-        val baseUrl = "http://127.0.0.1:$screenshotBackendPort"
-        // Find a registered agent id (the --agent flag pre-registered one).
-        val agentsJson = URI(baseUrl + "/v1/agents").toURL().readText()
-        // Agent IDs may or may not have an "ag_" prefix depending on source;
-        // just grab the first id from the list.
-        val agentId =
-            Regex(""""id":\s*"([^"]+)"""").find(agentsJson)?.groupValues?.get(1)
-                ?: throw GradleException("No agent found on the backend at $baseUrl/v1/agents")
-        // Create a session with an initial user message.
-        val body =
-            """{"agent_id":"$agentId","initial_items":[{"type":"message",""""" +
-                """"data":{"role":"user","content":[{"type":"input_text",""""" +
-                """"text":"$screenshotDemoPrompt"}]}]}}]}"""
-        val conn = (URI(baseUrl + "/v1/sessions").toURL().openConnection() as HttpURLConnection)
-        conn.requestMethod = "POST"
-        conn.setRequestProperty("Content-Type", "application/json")
-        conn.doOutput = true
-        conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-        val resp = conn.inputStream.bufferedReader().use { it.readText() }
-        seededSessionId = Regex(""""id":\s*"([^"]+)"""").find(resp)?.groupValues?.get(1)
-            ?: throw GradleException("Failed to create session. Response: $resp")
-        logger.lifecycle(
-            "recordScreenshots: created demo session $seededSessionId (agent=$agentId)",
-        )
-    }
-}
-
-tasks.register("stopBackendServer") {
-    description = "Stop the isolated backend server and clean its temp dir"
-    group = "verification"
-    doLast {
-        backendProcess?.let { p ->
-            p.descendants().forEach { runCatching { it.destroyForcibly() } }
-            runCatching { p.destroyForcibly() }
-            p.waitFor(3, TimeUnit.SECONDS)
-        }
-        backendProcess = null
-        backendTempDir?.let {
-            runCatching {
-                Files.walk(it).sorted(reverseOrder()).forEach { f ->
-                    runCatching { Files.deleteIfExists(f) }
-                }
-            }
-        }
-        backendTempDir = null
-        logger.lifecycle("recordScreenshots: backend stopped + temp dir cleaned")
-    }
-}
-
-/** Application id of the app under test. */
-private val screenshotAppId = "ai.omnigent.android"
-
-/** Test component (test package / instrumentation runner) for `am instrument`. */
-private val screenshotTestComponent =
-    "$screenshotAppId.test/androidx.test.runner.AndroidJUnitRunner"
-
+// Assemble only. AGP's install tasks can target every connected device.
 tasks.register("recordScreenshots") {
-    description =
-        "Capture the server-select + home + session-list + session screens into app/build/screenshots"
+    description = "Capture synthetic Debug previews on a dedicated Android emulator"
     group = "verification"
-    dependsOn("installDebug")
-    dependsOn("installDebugAndroidTest")
-    dependsOn("startBackendServer")
-    dependsOn("seedDemoSession")
-    dependsOn("startWebDevServer")
-    dependsOn("reverseScreenshotPort")
-    finalizedBy("stopWebDevServer")
-    finalizedBy("stopBackendServer")
+    dependsOn("assembleDebug", "assembleDebugAndroidTest")
+    val emulator = providers.gradleProperty("screenshotEmulator")
+    val buildDir = layout.buildDirectory
+    val python = repositoryRoot.resolve(".venv/bin/python")
+    val review = repositoryRoot.resolve("deploy/mobile-review/review.py")
+
     doLast {
-        localScreenshotsDir.mkdirs()
-        // The session id to deep-link to. Prefer the one seeded by seedDemoSession;
-        // fall back to -PsessionId=… then to a placeholder (empty session chrome).
-        val sessionId =
-            seededSessionId
-                ?: (project.findProperty("sessionId") as? String).orEmpty()
-        val screens =
-            linkedMapOf(
-                "server_select" to "",
-                "home" to "",
-                "session_list" to "",
-                "session" to sessionId,
-            )
-        val reportDir =
-            layout.buildDirectory
-                .dir("screenshots-instrumentation")
-                .get()
-                .asFile
-        reportDir.mkdirs()
-        for ((screen, sid) in screens) {
-            logger.lifecycle("recordScreenshots: capturing screen=$screen ...")
-            // Per-screen device prep: pm clear so launch routes to ConnectActivity,
-            // and pre-grant POST_NOTIFICATIONS to suppress the runtime dialog.
-            ProcessBuilder(adbPath, "shell", "pm", "clear", screenshotAppId)
-                .inheritIO()
-                .start()
-                .waitFor()
-            ProcessBuilder(
-                adbPath,
-                "shell",
-                "pm",
-                "grant",
-                screenshotAppId,
-                "android.permission.POST_NOTIFICATIONS",
-            ).inheritIO().start().waitFor()
-            // pm clear stops the app process; give the system a moment to settle
-            // before am instrument starts a fresh one, else the instrumentation
-            // can race with the process shutdown and crash.
-            Thread.sleep(1_000)
-            // Run the single test method, parameterized by screen (+sessionId).
-            val instrumentLog = File(reportDir, "instrument-$screen.log")
-            val instrumentArgs =
-                mutableListOf(
-                    adbPath,
+        val serial = emulator.orNull.orEmpty()
+        require(serial.matches(Regex("emulator-[0-9]+"))) {
+            "Select a fresh disposable emulator with -PscreenshotEmulator=emulator-<number>"
+        }
+        check(python.canExecute() && review.isFile) { "Sync the project .venv for mobile review" }
+        val output = temporaryDir.resolve("adb.log")
+
+        fun adb(vararg args: String): String {
+            val command =
+                ProcessBuilder(adbPath.get(), "-s", serial, *args)
+                    .redirectErrorStream(true)
+                    .redirectOutput(output)
+                    .start()
+            if (!command.waitFor(90, TimeUnit.SECONDS)) {
+                command.destroyForcibly()
+                error("Timed out running adb ${args.first()}")
+            }
+            val result = output.readText().trim()
+            check(command.exitValue() == 0) { "adb ${args.first()} failed: $result" }
+            return result
+        }
+
+        check(adb("shell", "getprop", "ro.kernel.qemu") == "1") { "Emulator required" }
+        check(adb("shell", "pm", "list", "packages", "-u", triuneAppId).isEmpty()) {
+            "Use a fresh emulator without Triune or its test package"
+        }
+        val apk = buildDir.dir("outputs/apk").get().asFile
+
+        fun install(
+            name: String,
+            path: String,
+        ): AutoCloseable {
+            // -R refuses replacement even if another install raced the preflight.
+            val result = adb("install", "-t", "-R", apk.resolve(path).absolutePath)
+            check(result.endsWith("Success")) { "Install failed for $name: $result" }
+            return AutoCloseable { adb("uninstall", name) }
+        }
+
+        fun capture(port: Int) {
+            val result =
+                adb(
                     "shell",
                     "am",
                     "instrument",
                     "-w",
-                    "-r",
                     "-e",
                     "class",
-                    "ai.omnigent.android.ScreenshotTest",
+                    "$triuneAppId.ScreenshotTest",
                     "-e",
-                    "screen",
-                    screen,
-                    "-e",
-                    "serverUrl",
-                    screenshotServerUrl,
+                    "previewPort",
+                    port.toString(),
+                    "$triuneAppId.test/androidx.test.runner.AndroidJUnitRunner",
                 )
-            if (sid.isNotEmpty()) {
-                instrumentArgs.addAll(listOf("-e", "sessionId", sid))
+            check("OK (1 test)" in result) { "Preview test failed: $result" }
+            val source = "/sdcard/Android/data/$triuneAppId/files/preview-screenshots"
+            val previews = buildDir.dir("preview-screenshots").get().asFile
+            previews.mkdirs()
+            val run = Files.createTempDirectory(previews.toPath(), "debug-").toFile()
+            for (file in listOf("01-setup.png", "02-chat.png")) {
+                val target = run.resolve(file)
+                adb("pull", "$source/$file", target.absolutePath)
+                check(target.length() > 0) { "Missing preview $file" }
             }
-            instrumentArgs.add(screenshotTestComponent)
-            ProcessBuilder(instrumentArgs)
-                .redirectOutput(instrumentLog)
-                .redirectError(instrumentLog)
+            logger.lifecycle("Synthetic Debug previews saved in $run")
+        }
+
+        // Only accept the address printed after our own fixture binds its socket.
+        val log = temporaryDir.resolve("review.log")
+        val server =
+            ProcessBuilder(python.absolutePath, "-IB", review.absolutePath)
+                .directory(repositoryRoot)
+                .apply {
+                    environment().clear()
+                    environment()["HOME"] = temporaryDir.absolutePath
+                    environment()["PATH"] = "/usr/bin:/bin"
+                }.redirectErrorStream(true)
+                .redirectOutput(log)
                 .start()
-                .waitFor()
-            val log = instrumentLog.readText()
-            val failures =
-                Regex("INSTRUMENTATION_RESULT: failures=(\\d+)")
-                    .find(log)
+        try {
+            val address = Regex("Triune synthetic demo · open http://127[.]0[.]0[.]1:([0-9]+)/")
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
+            while (server.isAlive && log.length() == 0L && System.nanoTime() < deadline) {
+                Thread.sleep(100)
+            }
+            val port =
+                address
+                    .find(log.readText())
                     ?.groupValues
                     ?.get(1)
-                    ?.toIntOrNull() ?: 0
-            if (failures > 0 || !log.contains("OK (1 test)")) {
-                throw GradleException(
-                    "Screenshot test failed for screen=$screen.\nInstrumentation output:\n$log",
-                )
+                    ?.toInt()
+            check(server.isAlive && port != null && port in 10000..65535) {
+                "Isolated mobile demo failed to start. Check the compiled SPA and $log"
             }
-            // Pull this screen's PNG while the app is still installed (am
-            // instrument, unlike connectedDebugAndroidTest, doesn't uninstall).
-            val src = "/sdcard/Android/data/$screenshotAppId/files/screenshots/$screen.png"
-            val outFile = File(localScreenshotsDir, "$screen.png")
-            ProcessBuilder(adbPath, "pull", src, outFile.absolutePath)
-                .inheritIO()
-                .start()
-                .waitFor()
-            if (!outFile.exists() || outFile.length() == 0L) {
-                throw GradleException("No screenshot pulled for screen=$screen from $src.")
+            val socket = "tcp:$port"
+            adb("reverse", "--no-rebind", socket, socket)
+            try {
+                install(triuneAppId, "debug/app-debug.apk").use {
+                    val testApk = "androidTest/debug/app-debug-androidTest.apk"
+                    install("$triuneAppId.test", testApk).use {
+                        check(server.isAlive) { "Mobile demo exited before capture" }
+                        capture(port)
+                    }
+                }
+            } finally {
+                adb("reverse", "--remove", socket)
             }
-            logger.lifecycle("recordScreenshots: saved ${outFile.name} (${outFile.length()} bytes)")
+        } finally {
+            server.destroy()
+            if (!server.waitFor(5, TimeUnit.SECONDS)) server.destroyForcibly()
         }
-        logger.lifecycle(
-            "recordScreenshots: done — ${screens.size} screenshots in ${localScreenshotsDir.absolutePath}",
-        )
     }
 }

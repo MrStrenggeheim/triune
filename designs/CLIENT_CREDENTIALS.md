@@ -1,4 +1,5 @@
 # Machine Auth — Client Credentials Grant (RFC 6749 §4.4)
+<!-- Modified for Triune. -->
 
 > **IMPLEMENTED.**
 >
@@ -6,15 +7,15 @@
 > path-scoped access token acting as a fixed machine principal. No browser, no
 > per-user consent, no polling — the client *is* the resource owner.
 >
-> Server: `omnigent/server/routes/client_credentials.py` (the grant handler,
+> Server: `triune/server/routes/client_credentials.py` (the grant handler,
 > the `MachineClientConfig` env registry, and the principal guards). It owns
 > no route: `create_oauth_token_router` in
-> `omnigent/server/routes/device_auth.py` owns the app's one
+> `triune/server/routes/device_auth.py` owns the app's one
 > `POST /oauth/token` and dispatches to this grant by `grant_type`. It reuses
 > `mint_delegated_token` / `DELEGATED_SCOPE` from that same module, the scope
-> enforcement in `omnigent/server/auth.py` (`delegated_path_allowed`), and the
+> enforcement in `triune/server/auth.py` (`delegated_path_allowed`), and the
 > response helpers + sliding-window throttle both grants share in
-> `omnigent/server/routes/_oauth.py`. Wired in `omnigent/server/app.py`,
+> `triune/server/routes/_oauth.py`. Wired in `triune/server/app.py`,
 > **opt-in and default-off**: the handler is built only when a machine client
 > is configured and its principal is vetted, and only in the cookie-based auth
 > modes (`oidc` and `accounts`). Unconfigured, `client_credentials` exchanges
@@ -42,8 +43,8 @@ audit trail, no way to distinguish it from a human session).
 
 | RFC 6749 role        | Here                                            |
 |----------------------|-------------------------------------------------|
-| Authorization Server | Omnigent server (`POST /oauth/token`)           |
-| Resource Server      | Omnigent server (existing `/v1/**` APIs)        |
+| Authorization Server | Triune server (`POST /oauth/token`)           |
+| Resource Server      | Triune server (existing `/v1/**` APIs)        |
 | Client               | The headless process, holding the client secret |
 | Resource Owner       | The client itself — no third party              |
 
@@ -55,16 +56,16 @@ case covers "this deployment has an automation identity".
 
 | Variable | Meaning |
 |----------|---------|
-| `OMNIGENT_MACHINE_CLIENT_ID` | The client identifier presented at the token endpoint. An operator-chosen label: nothing allocates it, and it has no charset or length validation. That is fine per RFC 6749 §2.2 — `client_id` is public and not a secret — but it means **all the security rests on the secret below**, not on the id being hard to guess. |
-| `OMNIGENT_MACHINE_CLIENT_SECRET_HASH` | The client secret in **stored form only** — its `hash_secret` digest (HMAC-SHA256 keyed by `cookie_secret`, so 64 hex characters). The raw secret never reaches the server's config, and a value that is not that digest's shape is refused at startup rather than 401ing forever. Generate the secret with `secrets.token_urlsafe(32)` or equivalent: because only the digest is configured, the server cannot measure the secret's entropy, so that part is operator discipline — see row 3 of the threat table for the half that *is* enforced. |
-| `OMNIGENT_MACHINE_SUB` | The machine principal the minted token acts as (the `sub` claim). Must be a distinct, non-admin identity. |
-| `OMNIGENT_MACHINE_TOKEN_TTL` | Access-token lifetime in seconds (default 3600, and **capped** at 3600). |
+| `TRIUNE_MACHINE_CLIENT_ID` | The client identifier presented at the token endpoint. An operator-chosen label: nothing allocates it, and it has no charset or length validation. That is fine per RFC 6749 §2.2 — `client_id` is public and not a secret — but it means **all the security rests on the secret below**, not on the id being hard to guess. |
+| `TRIUNE_MACHINE_CLIENT_SECRET_HASH` | The client secret in **stored form only** — its `hash_secret` digest (HMAC-SHA256 keyed by `cookie_secret`, so 64 hex characters). The raw secret never reaches the server's config, and a value that is not that digest's shape is refused at startup rather than 401ing forever. Generate the secret with `secrets.token_urlsafe(32)` or equivalent: because only the digest is configured, the server cannot measure the secret's entropy, so that part is operator discipline — see row 3 of the threat table for the half that *is* enforced. |
+| `TRIUNE_MACHINE_SUB` | The machine principal the minted token acts as (the `sub` claim). Must be a distinct, non-admin identity. |
+| `TRIUNE_MACHINE_TOKEN_TTL` | Access-token lifetime in seconds (default 3600, and **capped** at 3600). |
 
 All three of the first group must be set to enable the grant, or all unset to
 leave it off. **All unset is the default and builds no handler**, so a
 `client_credentials` exchange answers `unsupported_grant_type` — the config is
 the opt-in, and no other flag turns this grant on. (The device grant needs a
-separate `OMNIGENT_DEVICE_GRANT_ENABLED` because its endpoints are useful with
+separate `TRIUNE_DEVICE_GRANT_ENABLED` because its endpoints are useful with
 zero config; this grant has nothing to serve without a configured client.)
 
 Anything else — two of three, a malformed secret hash, a reserved principal,
@@ -79,7 +80,7 @@ parsed and never validated: a fully misconfigured one is silently inert. That
 is the one place this grant does fail quiet. It is the same shape as the device
 grant, whose flag is likewise ignored in header mode (neither mode can mint,
 since header auth has no server-held signing key), but an operator who sets
-`OMNIGENT_MACHINE_*` under header auth gets no signal at all.
+`TRIUNE_MACHINE_*` under header auth gets no signal at all.
 
 The TTL ceiling is enforced, not advised: expiry is this grant's only
 revocation (below), so the TTL is the whole bound on a stolen token. 3600s
@@ -95,17 +96,17 @@ the refresh machinery and the store-backed revocation to match.
 
 Generate the secret, then configure only its digest. `hash_secret` is
 HMAC-SHA256 keyed by the hex-decoded `cookie_secret`, so the digest depends on
-the server's `OMNIGENT_ACCOUNTS_COOKIE_SECRET` (or the OIDC equivalent):
+the server's `TRIUNE_ACCOUNTS_COOKIE_SECRET` (or the OIDC equivalent):
 
 ```python
 import hashlib, hmac, os, secrets
 
 SECRET = secrets.token_urlsafe(32)  # give this to the client
-cookie_secret = bytes.fromhex(os.environ["OMNIGENT_ACCOUNTS_COOKIE_SECRET"])
+cookie_secret = bytes.fromhex(os.environ["TRIUNE_ACCOUNTS_COOKIE_SECRET"])
 print(hmac.new(cookie_secret, SECRET.encode(), hashlib.sha256).hexdigest())
 ```
 
-Print the digest into `OMNIGENT_MACHINE_CLIENT_SECRET_HASH` and keep `SECRET`
+Print the digest into `TRIUNE_MACHINE_CLIENT_SECRET_HASH` and keep `SECRET`
 only where the client can read it.
 
 **Rotation is a hard cutover.** One hash is configurable, so there is no
@@ -150,7 +151,7 @@ base64url and contains none of those characters, so it is unaffected.
 
 The endpoint is throttled per source IP — the same in-memory sliding-window
 limiter the device grant applies to its public authorize endpoint, now shared in
-`omnigent/server/routes/_oauth.py`. It gates the endpoint ahead of the
+`triune/server/routes/_oauth.py`. It gates the endpoint ahead of the
 credential comparison, not just failed authentications: a limiter that only
 counted failures would still answer the guess that happened to be right, so the
 guess *rate* is the thing bounded. Ten requests per minute per IP is far above
@@ -211,7 +212,7 @@ question. Confinement keys off **`scope` being present**, revocation off
 | Token | `scope` | `grant_id` | Path allowlist | Revocation denylist |
 |-------|---------|------------|----------------|---------------------|
 | Device grant (third-party client acting for a human) | set | set | confined | checked |
-| Login grant (first-party `omnigent-cli`) | absent | set | full authority | checked |
+| Login grant (first-party `triune-cli`) | absent | set | full authority | checked |
 | Machine client (this grant) | set | absent | confined | skipped |
 
 The middle row is deliberate: a login grant renews the session JWT it replaced
@@ -232,8 +233,8 @@ together so the pair cannot drift apart again.
 | 3 | Credential probing / timing oracle | Client id and secret digest are compared with `hmac.compare_digest` and combined non-short-circuiting; every failure is the same `401 invalid_client`. The endpoint is also unauthenticated by definition, so it is rate-limited per source IP ahead of the comparison (`429 slow_down`), bounding the guess rate — **but only below the limiter's key-table ceiling** (`RATE_LIMITER_MAX_KEYS`). Past that the limiter fails open by design (availability over a soft throttle), so an attacker who first exhausts the table from disposable source addresses (trivial over an IPv6 /64) then guesses unthrottled from a fresh one. The throttle is a speed bump, not the boundary. The secret's own entropy is not machine-checkable — only its digest is configured — so that half is stated as operator guidance in the configuration table above rather than pretended to be enforced. |
 | 4 | Token used beyond its purpose | Fail-closed path allowlist on every request (no cache shortcut), plus an enforced TTL ceiling and no refresh token. |
 | 5 | **Privilege escalation through an admin principal** | The allowlist confines *paths*, not privilege: `/v1/sessions` grants `LEVEL_OWNER` to any `is_admin` identity, so an admin `sub` would own every tenant's session. The permission store is asked whether the configured `sub` is an admin at mount (the handler is not built if so) **and again before every mint** (`400 unauthorized_client`), so promoting the principal later stops new tokens without a restart. Both checks fail closed if the store cannot answer, and the refusal names which of the two it hit, so a store outage is not misread as a bad `sub`. Tokens already issued to a since-promoted `sub` live out their TTL — bounded by row 7's ceiling. |
-| 6 | Identity confusion with a human account | Operator discipline, with the machine-checkable part enforced and the rest warned about. A reserved sentinel (`local`, `__public__`) is refused outright. At mount the server also scans the user roster and **logs a warning if `OMNIGENT_MACHINE_SUB` matches an existing account**, since pointing it at a real person's address silently mints tokens acting as that person. The scan is advisory, not a gate: `list_users` is bounded (1000 rows), so a larger deploy may not spot the match, and a store fault leaves the warning unsaid — neither changes whether the grant runs. The standing guidance is unchanged: **give the machine client a fresh, dedicated identity** so audit stays legible and it inherits no human's grants. |
-| 7 | Stolen token cannot be revoked | Accepted, and bounded: the TTL is capped at 3600s (`OMNIGENT_MACHINE_TOKEN_TTL` above that refuses to start), and secret rotation stops re-minting. Per-token revocation is the store-backed device grant's model, not this one. |
+| 6 | Identity confusion with a human account | Operator discipline, with the machine-checkable part enforced and the rest warned about. A reserved sentinel (`local`, `__public__`) is refused outright. At mount the server also scans the user roster and **logs a warning if `TRIUNE_MACHINE_SUB` matches an existing account**, since pointing it at a real person's address silently mints tokens acting as that person. The scan is advisory, not a gate: `list_users` is bounded (1000 rows), so a larger deploy may not spot the match, and a store fault leaves the warning unsaid — neither changes whether the grant runs. The standing guidance is unchanged: **give the machine client a fresh, dedicated identity** so audit stays legible and it inherits no human's grants. |
+| 7 | Stolen token cannot be revoked | Accepted, and bounded: the TTL is capped at 3600s (`TRIUNE_MACHINE_TOKEN_TTL` above that refuses to start), and secret rotation stops re-minting. Per-token revocation is the store-backed device grant's model, not this one. |
 | 8 | Cookie-secret rotation silently breaking auth | One key underpins both the secret check and token signing; the startup log states the coupling so rotation is not debugged twice. |
 | 9 | Token cached by a proxy or client | Every token-endpoint response sends `Cache-Control: no-store` + `Pragma: no-cache` (RFC 6749 §5.1), as does the device grant's `POST /oauth/device/authorize` 200, whose `device_code` + `user_code` are as sensitive (RFC 8628 §3.2). The shared header mapping is read-only, so a caller cannot mutate the constant every grant router hands to its responses. |
 

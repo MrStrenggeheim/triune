@@ -6,7 +6,7 @@ import { TooltipButton } from "@/components/ui/tooltip";
  * Presents every applicable auth path as an equally-weighted, labeled option
  * separated by "or", so it reads as a set of alternatives rather than one
  * primary field with the rest demoted:
- *   - adopt a credential omnigent detected on the host (only when one is found),
+ *   - adopt a credential triune detected on the host (only when one is found),
  *   - sign in with the harness's subscription, in place when supported,
  *   - use an API key,
  *   - connect a gateway (base URL + key).

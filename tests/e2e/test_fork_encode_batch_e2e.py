@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: forking must not pay a per-item encode round-trip for every item.
 
 Reported journey ("make forking in the server faster"): fork a long session
@@ -72,7 +73,7 @@ _FORK_BUDGET_S = 8.0
 # used and how many round-trips the user's blocked request paid.
 _SERVER_BOOTSTRAP = """
 import os, time
-import omnigent.stores.conversation_store.sqlalchemy_store as _s
+import triune.stores.conversation_store.sqlalchemy_store as _s
 
 _COUNTS = os.environ["FORK_E2E_ENCODE_COUNTS_FILE"]
 _RPC_S = float(os.environ["FORK_E2E_ENCODE_RPC_SECONDS"])
@@ -94,7 +95,7 @@ def _batch_encode(self, data_jsons):
 _s.SqlAlchemyConversationStore._encode_item_data = _per_item_encode
 _s.SqlAlchemyConversationStore._encode_item_data_batch = _batch_encode
 
-from omnigent.cli import main
+from triune.cli import main
 
 main()
 """
@@ -168,8 +169,8 @@ def _seed_history(database_uri: str, session_id: str, n_items: int) -> None:
     :param session_id: Conversation to append to.
     :param n_items: Number of alternating user/assistant messages.
     """
-    from omnigent.entities import MessageData, NewConversationItem
-    from omnigent.stores.conversation_store.sqlalchemy_store import (
+    from triune.entities import MessageData, NewConversationItem
+    from triune.stores.conversation_store.sqlalchemy_store import (
         SqlAlchemyConversationStore,
     )
 

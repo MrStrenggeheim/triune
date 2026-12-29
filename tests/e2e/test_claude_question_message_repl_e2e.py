@@ -1,11 +1,12 @@
+# Modified for Triune.
 """A real REPL and Claude session preserve questions while web messages wait.
 
-Opt in with OMNIGENT_E2E_CLAUDE_NATIVE=1 and pass --profile plus a real
---llm-api-key. The named profile must provide Claude through Omnigent's
+Opt in with TRIUNE_E2E_CLAUDE_NATIVE=1 and pass --profile plus a real
+--llm-api-key. The named profile must provide Claude through Triune's
 Databricks gateway configuration. No model responses, hooks, transport,
 terminal captures, or product functions are replaced.
 
-The first message is typed into ``omnigent attach``. The follow-up uses
+The first message is typed into ``triune attach``. The follow-up uses
 the public message API, as the web UI does: typing it into an approval
 prompt would submit a verdict and exercise a different path. After verifying
 the question survives, the test answers it through the web API and requires
@@ -13,7 +14,7 @@ the follow-up to reach Claude's actual transcript.
 
 Run in the background (PROFILE is an explicitly selected Databricks profile)::
 
-    OMNIGENT_E2E_CLAUDE_NATIVE=1 uv run --no-sync pytest \\
+    TRIUNE_E2E_CLAUDE_NATIVE=1 uv run --no-sync pytest \\
         tests/e2e/test_claude_question_message_repl_e2e.py \\
         --profile "$PROFILE" --llm-api-key "$TOKEN" \\
         --basetemp /tmp/question-message-e2e -v -s > /tmp/question-message-e2e.log 2>&1 &
@@ -43,7 +44,6 @@ import httpx
 import pexpect
 import pytest
 
-from omnigent.runner.identity import OMNIGENT_INTERNAL_WS_ORIGIN
 from tests._helpers.session import post_session_bundle
 from tests.e2e._native_resume_helpers import (
     inject_user_message,
@@ -51,12 +51,13 @@ from tests.e2e._native_resume_helpers import (
 )
 from tests.e2e.conftest import build_agent_bundle, find_free_port, wait_for_server
 from tests.e2e.test_host_claude_native_e2e import _online_host_id
+from triune.runner.identity import TRIUNE_INTERNAL_WS_ORIGIN
 
 _ROOT = Path(__file__).resolve().parents[2]
 pytestmark = [
     pytest.mark.skipif(
-        os.environ.get("OMNIGENT_E2E_CLAUDE_NATIVE") != "1",
-        reason="requires explicit OMNIGENT_E2E_CLAUDE_NATIVE=1 and live Claude credentials",
+        os.environ.get("TRIUNE_E2E_CLAUDE_NATIVE") != "1",
+        reason="requires explicit TRIUNE_E2E_CLAUDE_NATIVE=1 and live Claude credentials",
     ),
     pytest.mark.timeout(480),
 ]
@@ -163,7 +164,7 @@ def _runner_lines(tmp_path: Path) -> list[str]:
 
 def _remove_test_history(prompt: str) -> None:
     """Remove only our exact input from the REPL's fixed FileHistory path."""
-    path = Path.home() / ".omnigent_history"
+    path = Path.home() / ".triune_history"
     if not path.exists():
         return
     original = path.read_bytes()
@@ -185,7 +186,7 @@ def _environment(tmp_path: Path, *, profile: str, api_key: str) -> dict[str, str
     env = {
         key: value
         for key, value in os.environ.items()
-        if not key.startswith(("OMNIGENT_", "ANTHROPIC_", "CLAUDE_CODE_", "RUNNER_"))
+        if not key.startswith(("TRIUNE_", "ANTHROPIC_", "CLAUDE_CODE_", "RUNNER_"))
         and not key.startswith("DATABRICKS_")
         and key not in {"CLAUDECODE", "CODEX", "TMUX", "OPENAI_BASE_URL"}
     }
@@ -209,15 +210,15 @@ def _environment(tmp_path: Path, *, profile: str, api_key: str) -> dict[str, str
         )
     )
     env.update(
-        OMNIGENT_CONFIG_HOME=str(config),
-        OMNIGENT_DATA_DIR=str(tmp_path / "data"),
-        OMNIGENT_HOST_ID=uuid.uuid4().hex,
-        OMNIGENT_HOST_NAME="question-message-e2e",
-        OMNIGENT_RUNNER_ENV_PASSTHROUGH="CLAUDE_CONFIG_DIR",
-        OMNIGENT_AUTH_ENABLED="0",
-        OMNIGENT_SKIP_ONBOARD="1",
-        OMNIGENT_NO_UPDATE_CHECK="1",
-        OMNIGENT_SKIP_WEB_UI="1",
+        TRIUNE_CONFIG_HOME=str(config),
+        TRIUNE_DATA_DIR=str(tmp_path / "data"),
+        TRIUNE_HOST_ID=uuid.uuid4().hex,
+        TRIUNE_HOST_NAME="question-message-e2e",
+        TRIUNE_RUNNER_ENV_PASSTHROUGH="CLAUDE_CONFIG_DIR",
+        TRIUNE_AUTH_ENABLED="0",
+        TRIUNE_SKIP_ONBOARD="1",
+        TRIUNE_NO_UPDATE_CHECK="1",
+        TRIUNE_SKIP_WEB_UI="1",
         CLAUDE_CONFIG_DIR=str(claude_config),
         DATABRICKS_CONFIG_PROFILE=profile,
         DATABRICKS_CONFIG_FILE=os.environ.get(
@@ -282,7 +283,7 @@ def test_web_followup_preserves_real_repl_question(
                     "server",
                     [
                         "-m",
-                        "omnigent.cli",
+                        "triune.cli",
                         "server",
                         "--port",
                         str(port),
@@ -292,7 +293,7 @@ def test_web_followup_preserves_real_repl_question(
                         str(tmp_path / "artifacts"),
                     ],
                 ),
-                ("host", ["-m", "omnigent.host._daemon_entry", "--server", server_url]),
+                ("host", ["-m", "triune.host._daemon_entry", "--server", server_url]),
             ):
                 log = stack.enter_context((tmp_path / f"{name}.log").open("w"))
                 proc = subprocess.Popen(
@@ -314,7 +315,7 @@ def test_web_followup_preserves_real_repl_question(
             (agent_dir / "config.yaml").write_text(
                 "spec_version: 1\nname: question-message-repro\n"
                 "prompt: Follow the user's instructions.\n"
-                "executor:\n  type: omnigent\n  config:\n    harness: claude-native\n"
+                "executor:\n  type: triune\n  config:\n    harness: claude-native\n"
                 "os_env:\n  type: caller_process\n  cwd: .\n  sandbox:\n    type: none\n"
             )
             created = post_session_bundle(
@@ -322,7 +323,7 @@ def test_web_followup_preserves_real_repl_question(
                 "/v1/sessions",
                 build_agent_bundle(agent_dir),
                 metadata={"host_id": host_id, "workspace": str(workspace)},
-                headers={"Origin": OMNIGENT_INTERNAL_WS_ORIGIN},
+                headers={"Origin": TRIUNE_INTERNAL_WS_ORIGIN},
                 timeout=60,
             )
             created.raise_for_status()
@@ -332,12 +333,12 @@ def test_web_followup_preserves_real_repl_question(
                 client, conversation_id=session_id, harness="claude", timeout=90
             )
             snapshot = client.get(f"/v1/sessions/{session_id}").json()
-            assert not snapshot.get("labels", {}).get("omnigent.wrapper"), snapshot
+            assert not snapshot.get("labels", {}).get("triune.wrapper"), snapshot
 
             repl_log = stack.enter_context((tmp_path / "repl.log").open("w"))
             repl = pexpect.spawn(
                 sys.executable,
-                ["-m", "omnigent.cli", "attach", session_id, "--server", server_url],
+                ["-m", "triune.cli", "attach", session_id, "--server", server_url],
                 env=env,
                 cwd=workspace,
                 encoding="utf-8",
@@ -374,7 +375,7 @@ def test_web_followup_preserves_real_repl_question(
 
             _wait_for(
                 approval_displayed,
-                description="the generic Omnigent REPL's approval display",
+                description="the generic Triune REPL's approval display",
                 timeout=10,
             )
             evidence["repl_displayed_approval"] = True
@@ -562,7 +563,7 @@ def test_web_followup_preserves_real_repl_question(
 
             evidence["mirrored_followup_after_answer"] = _wait_for(
                 mirrored_followup,
-                description="the delivered follow-up in Omnigent's persisted conversation",
+                description="the delivered follow-up in Triune's persisted conversation",
                 timeout=30,
             )
             evidence["followup_delivered_at"] = _now()

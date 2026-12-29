@@ -1,10 +1,11 @@
+// Modified for Triune.
 // Sticky flag for the redesigned (v2) auth pages. `?login-v2=1`/`=0` toggles and
 // persists; with no param the stored value wins. Persisted because the accounts
 // 401→/login redirect drops the query string, so a param-only flag wouldn't stick.
 
 import { useSearchParams } from "@/lib/routing";
 
-const STORAGE_KEY = "omnigent.loginV2";
+const STORAGE_KEY = "triune.loginV2";
 
 function store(enabled: boolean): void {
   try {

@@ -4,7 +4,7 @@
 
 Build one Linear feature or address trusted change requests on its PR unattended.
 You do **not** merge or approve.
-The target is always `omnigent-ai/omnigent`.
+The target is always `MrStrenggeheim/triune`.
 Verify the remote and current revisions before acting.
 Share publicly only for explicit `public: true`, as the first preflight action.
 With `skip_push: true`, commit locally without pushing or creating a PR.

@@ -1,3 +1,4 @@
+// Modified for Triune.
 import type { MouseEvent, ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 import { SidebarNavAction } from "./SidebarHeaderActions";

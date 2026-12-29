@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Config-to-checkout journey using real Git and generated workspace prep.
 
 No cluster or LLM is required. The remote is a disposable local repository;
@@ -17,13 +18,13 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.host.identity import HOST_TOKEN_ENV_VAR, MANAGED_HOST_TOKEN_HEADER
-from omnigent.onboarding.sandboxes.kubernetes import (
+from triune.host.identity import HOST_TOKEN_ENV_VAR, MANAGED_HOST_TOKEN_HEADER
+from triune.onboarding.sandboxes.kubernetes import (
     KubernetesSandboxLauncher,
     _render_workspace_prep_command,
 )
-from omnigent.onboarding.sandboxes.types import GitCloneOptions, RepoWorkspace
-from omnigent.server.managed_hosts import _apply_git_clone_options, parse_sandbox_config
+from triune.onboarding.sandboxes.types import GitCloneOptions, RepoWorkspace
+from triune.server.managed_hosts import _apply_git_clone_options, parse_sandbox_config
 
 
 @pytest.mark.parametrize(
@@ -173,7 +174,7 @@ def test_clone_policy_checkout_recovery_and_retained_workspace(
         run(
             sys.executable,
             "-c",
-            "from omnigent.git_credential_github import configure_host_git; "
+            "from triune.git_credential_github import configure_host_git; "
             "import sys; configure_host_git(sys.argv[1], 'host-test')",
             url,
         )

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Browser e2e for renaming a session from the sidebar.
 
 The row kebab's "Rename" item swaps the row for an inline edit field
@@ -20,7 +21,7 @@ import uuid
 import httpx
 from playwright.sync_api import Locator, Page, expect
 
-from omnigent.entities import USER_SESSION_TITLE_MAX_CHARS
+from triune.entities import USER_SESSION_TITLE_MAX_CHARS
 
 
 def _row(page: Page, session_id: str) -> Locator:

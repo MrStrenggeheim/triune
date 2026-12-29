@@ -35,7 +35,7 @@ from tests.e2e_ui.approvals.test_stop_control_pending_elicitation import _sessio
 from tests.e2e_ui.conftest import (
     _ensure_runner_online,
     _server_state,
-    _temp_omnigent_mock_config,
+    _temp_triune_mock_config,
     configure_mock_llm,
     native_claude_mock_session_context,
     reset_mock_llm,
@@ -63,9 +63,9 @@ def _source_snapshot() -> dict[str, Any]:
     """Identify dirty source and the exact parent-built SPA without building anything."""
     root = Path(__file__).resolve().parents[3]
     changed = subprocess.check_output(
-        ["git", "diff", "--binary", "HEAD", "--", "omnigent", "web/src", __file__], cwd=root
+        ["git", "diff", "--binary", "HEAD", "--", "triune", "web/src", __file__], cwd=root
     )
-    assets = root / "omnigent/server/static/web-ui"
+    assets = root / "triune/server/static/web-ui"
     source_files = (
         subprocess.check_output(
             [
@@ -76,7 +76,7 @@ def _source_snapshot() -> dict[str, Any]:
                 "--others",
                 "--exclude-standard",
                 "--",
-                "omnigent",
+                "triune",
                 "web/src",
                 __file__,
             ],
@@ -96,7 +96,7 @@ def _source_snapshot() -> dict[str, Any]:
             for name in sorted(set(source_files))
             if name
             and (root / name).is_file()
-            and not name.startswith("omnigent/server/static/web-ui/")
+            and not name.startswith("triune/server/static/web-ui/")
         },
         "spa_sha256": {
             str(path.relative_to(assets)): hashlib.sha256(path.read_bytes()).hexdigest()
@@ -130,11 +130,11 @@ def _framework_call(tools: dict[str, dict], name: str, call_id: str, **arguments
     if executor := tools.get("exec"):
         code = (
             "const tool = ALL_TOOLS.find(t => t.name === "
-            + json.dumps(f"mcp__omnigent__{name}")
+            + json.dumps(f"mcp__triune__{name}")
             + " || t.name === "
             + json.dumps(name)
             + ");"
-            + ' if (!tool) throw new Error("Requested Omnigent MCP tool is unavailable");'
+            + ' if (!tool) throw new Error("Requested Triune MCP tool is unavailable");'
             + " text(await tools[tool.name]("
             + json.dumps(arguments)
             + "));"
@@ -146,7 +146,7 @@ def _framework_call(tools: dict[str, dict], name: str, call_id: str, **arguments
             "namespace": executor["namespace"],
             "input": code,
         }
-    advertised = f"mcp__omnigent__{name}"
+    advertised = f"mcp__triune__{name}"
     return _call(tools, advertised if advertised in tools else name, call_id, **arguments)
 
 
@@ -332,7 +332,7 @@ def native_capability_evidence(
     request: pytest.FixtureRequest, tmp_path: Path, mock_llm_server_url: str
 ):
     """Preserve provider requests even when a native boundary assertion fails."""
-    evidence = Path(os.environ.get("OMNIGENT_NATIVE_CAPABILITY_EVIDENCE", str(tmp_path)))
+    evidence = Path(os.environ.get("TRIUNE_NATIVE_CAPABILITY_EVIDENCE", str(tmp_path)))
     evidence /= re.sub(r"[^\w-]", "-", request.node.name)
     evidence.mkdir(parents=True, exist_ok=True)
     cli = "claude" if "claude" in request.node.name else "codex"
@@ -376,7 +376,7 @@ def native_capability_codex_session(
         yield request.getfixturevalue("native_codex_mock_session")
         return
     runner = _ensure_runner_online(live_server, tmp_path_factory)
-    with _temp_omnigent_mock_config(
+    with _temp_triune_mock_config(
         mock_llm_server_url, "codex", workflow_owned=bool(_server_state.get("workflow_owned"))
     ):
         session = create_native_session(
@@ -911,7 +911,7 @@ def test_native_codex_capability_shelf(
             expect(shell_tabs).to_have_count(1)
             page.wait_for_function(
                 """viewId => Object.keys(localStorage)
-                  .filter(key => key.startsWith('omnigent:dock:v1:'))
+                  .filter(key => key.startsWith('triune:dock:v1:'))
                   .some(key => {
                     const saved = JSON.parse(localStorage.getItem(key));
                     const layouts = [saved.shared, saved.pins,
@@ -1369,7 +1369,7 @@ def test_native_codex_capability_shelf(
                     if item.get("role") == "user" and _item_text(item) == expected_text
                 ]
                 assert resource["source"]["native_client_id"].startswith(
-                    "omnigent-codex-question:"
+                    "triune-codex-question:"
                 ), resource
                 expect(page.locator(_USER).filter(has_text=expected_text)).to_have_count(0)
             else:
@@ -2295,7 +2295,7 @@ def test_native_claude_async_question(
     """A Claude MCP question ends its turn; answering or declining it starts one new turn."""
     base_url, session_id = native_claude_mock_session
     model = "claude-sonnet-4-20250514"
-    tool = "mcp__omnigent__request_user_input_async"
+    tool = "mcp__triune__request_user_input_async"
     set_fallback_mock_llm(mock_llm_server_url, model, "")
     tools, _ = _bootstrap(
         page, native_claude_mock_session, mock_llm_server_url, native_capability_evidence

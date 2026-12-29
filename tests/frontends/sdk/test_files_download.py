@@ -11,13 +11,13 @@ from collections.abc import AsyncGenerator
 
 import httpx
 import pytest
-from omnigent_client._errors import (
+from triune_client._errors import (
     InvalidInputError,
-    OmnigentError,
     RateLimitedError,
     ServerError,
+    TriuneError,
 )
-from omnigent_client._files import SessionFilesNamespace
+from triune_client._files import SessionFilesNamespace
 
 pytestmark = pytest.mark.asyncio
 
@@ -120,7 +120,7 @@ async def test_download_preserves_permissions_and_hardlink_contents(
     monkeypatch.setattr(os, "open", open_output)
 
     async def body():
-        (temporary,) = tmp_path.glob(".omnigent-download-*.tmp")
+        (temporary,) = tmp_path.glob(".triune-download-*.tmp")
         temporary_mode = (0o600 if mode is not None else 0o666) & ~mask
         assert stat.S_IMODE(temporary.stat().st_mode) == temporary_mode
         yield _CHUNK
@@ -198,12 +198,12 @@ async def test_download_rejects_final_symlinks(tmp_path, dangling, during_downlo
             "invalid_input",
             "bad file",
         ),
-        (401, b"auth required", OmnigentError, "", "auth required"),
-        (403, b"forbidden", OmnigentError, "", "forbidden"),
+        (401, b"auth required", TriuneError, "", "auth required"),
+        (403, b"forbidden", TriuneError, "", "forbidden"),
         (
             404,
             b'{"error":{"code":"not_found","message":"missing"}}',
-            OmnigentError,
+            TriuneError,
             "not_found",
             "missing",
         ),

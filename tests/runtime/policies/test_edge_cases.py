@@ -1,3 +1,4 @@
+# Modified for Triune.
 """
 Edge-case tests for the policy system.
 
@@ -20,17 +21,17 @@ import os
 
 import pytest
 
-from omnigent.policies.types import EvaluationContext
-from omnigent.runtime.policies.engine import PolicyEngine
-from omnigent.spec.types import (
+from tests.runtime.policies.conftest import make_fixed_policy
+from triune.policies.types import EvaluationContext
+from triune.runtime.policies.engine import PolicyEngine
+from triune.spec.types import (
     Phase,
     PhaseSelector,
     PolicyAction,
 )
-from omnigent.stores.conversation_store.sqlalchemy_store import (
+from triune.stores.conversation_store.sqlalchemy_store import (
     SqlAlchemyConversationStore,
 )
-from tests.runtime.policies.conftest import make_fixed_policy
 
 
 def _build(

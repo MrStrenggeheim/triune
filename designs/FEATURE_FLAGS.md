@@ -1,15 +1,16 @@
 # Release feature flags
+<!-- Modified for Triune. -->
 
 Triune uses temporary, deployment-wide switches for feature rollouts.
 Authorization and user preferences apply separately.
 
 ## Configuration
 
-Set the comma-separated `OMNIGENT_FEATURES` environment variable and restart or redeploy the server.
+Set the comma-separated `TRIUNE_FEATURES` environment variable and restart or redeploy the server.
 This example enables harness installation and disables automatic import review.
 
 ```bash
-OMNIGENT_FEATURES=harness_install,-import_review
+TRIUNE_FEATURES=harness_install,-import_review
 ```
 
 Preview and production use the same source defaults for every omitted feature.
@@ -17,18 +18,18 @@ A name enables a feature and `-name` disables it.
 Explicit disables win regardless of order.
 Unknown names, including unknown negative overrides, fail startup.
 Remove retired keys from server and host overrides before upgrading.
-Replace the former `OMNIGENT_HARNESS_INSTALL_ENABLED` switch with `OMNIGENT_FEATURES=harness_install` to enable installation.
+Replace the former `TRIUNE_HARNESS_INSTALL_ENABLED` switch with `TRIUNE_FEATURES=harness_install` to enable installation.
 The server resolves the set once at startup and publishes frontend-visible values in `GET /v1/info` under `features`.
 Reload the web app after a flag change because it caches server capabilities at page boot.
 
-`omnigent/server/feature_flags.py` is the source of truth for known keys and
+`triune/server/feature_flags.py` is the source of truth for known keys and
 lifecycle metadata.
 
 ## Inventory
 
 | Key | Default | Owner | Review by | Purpose |
 | --- | --- | --- | --- | --- |
-| `automations_v2` | Off | Server | 0.20.0 | Shared backend/UI rollout for automation improvements: scheduling, run management, execution targets and UI. Currently selects the DB scheduler instead of per-task timers and is exposed to the frontend. Requires claimed-run fire/recovery hooks and a transactional store; coordinated restart and startup draining are required when switching schedulers. See the [scheduler integration contract](../omnigent/server/scheduled/README.md). |
+| `automations_v2` | Off | Server | 0.20.0 | Shared backend/UI rollout for automation improvements: scheduling, run management, execution targets and UI. Currently selects the DB scheduler instead of per-task timers and is exposed to the frontend. Requires claimed-run fire/recovery hooks and a transactional store; coordinated restart and startup draining are required when switching schedulers. See the [scheduler integration contract](../triune/server/scheduled/README.md). |
 | `usage_page` | On | Web | 0.11.0 | Shows the Usage dashboard and sidebar link while leaving `GET /v1/usage` available independently. |
 | `harness_install` | Off | Onboarding | 0.11.0 | Allows the web UI to install or configure supported harnesses on a connected host. |
 | `canvas` | On | Web | 0.15.0 | Shows the Canvas sidebar link and `/canvas` routes for draggable session cards. |
@@ -45,7 +46,7 @@ unconditional, removing the feature, or moving a genuinely permanent operator
 policy into normal server configuration.
 
 Runner features use the same defaults and overrides, resolved once at resource-registry
-startup. The host forwards `OMNIGENT_FEATURES` to its runners, including through
+startup. The host forwards `TRIUNE_FEATURES` to its runners, including through
 the CLI's background daemon. Changing a remote server's environment alone does
 not change a separate host's runners. Restart the host and affected runners
 after changing their feature set; existing terminals keep their launch
@@ -54,7 +55,7 @@ for Claude working-status acceptance and kill-switch verification.
 
 ## Rollout and rollback
 
-1. Deploy an immutable image with `-feature_name` in `OMNIGENT_FEATURES` to
+1. Deploy an immutable image with `-feature_name` in `TRIUNE_FEATURES` to
    explicitly disable the feature, including one that defaults on.
 2. Remove that disable and add `feature_name` on one deployment, consistently
    across all replicas.

@@ -1,6 +1,7 @@
 # Native agent-sandbox warm pools
+<!-- Modified for Triune. -->
 
-Warm pools prepare spare Pods before a session needs them. Omnigent claims a
+Warm pools prepare spare Pods before a session needs them. Triune claims a
 compatible Sandbox, delivers its managed-host identity to the waiting bootstrap,
 and starts repository preparation and the normal host. GitHub and Databricks
 credentials still come from the existing owner-bound broker and credential store.
@@ -26,20 +27,20 @@ kubectl --context YOUR_CONTEXT apply --server-side -f \
   https://github.com/kubernetes-sigs/agent-sandbox/releases/download/v1.0.0/sandbox-with-extensions.yaml
 ```
 
-Build the host image from the same Omnigent revision as the server; it must
+Build the host image from the same Triune revision as the server; it must
 contain the warm bootstrap module. Set the image and the other desired settings
 in your server config, then add the pool reference:
 
 ```yaml
 sandbox:
   provider: agent_sandbox
-  server_url: http://omnigent.omnigent.svc.cluster.local:8000
+  server_url: http://triune.triune.svc.cluster.local:8000
   agent_sandbox:
-    warm_pool: omnigent-default-v1
+    warm_pool: triune-default-v1
   kubernetes:
-    namespace: omnigent-sandboxes
-    service_account: omnigent-runner
-    image: your-registry/omnigent-host:your-version
+    namespace: triune-sandboxes
+    service_account: triune-runner
+    image: your-registry/triune-host:your-version
 ```
 
 Generate the template and pool from that exact config. `--shared` is recommended
@@ -48,9 +49,9 @@ agents can use the same spare inventory. Use the same workspace volume
 environment settings for generation and for the server:
 
 ```bash
-export OMNIGENT_AGENT_SANDBOX_WORKSPACE_SIZE=5Gi
-python -m omnigent.onboarding.sandboxes.agent_sandbox_warm_pool \
-  --config server-config.yaml --name omnigent-default-v1 --replicas 2 --shared \
+export TRIUNE_AGENT_SANDBOX_WORKSPACE_SIZE=5Gi
+python -m triune.onboarding.sandboxes.agent_sandbox_warm_pool \
+  --config server-config.yaml --name triune-default-v1 --replicas 2 --shared \
   > warm-pool.yaml
 kubectl --context YOUR_CONTEXT apply -f warm-pool.yaml
 kubectl --context YOUR_CONTEXT apply -k deploy/kubernetes/overlays/sandbox-runners/warm-pool
@@ -58,13 +59,13 @@ kubectl --context YOUR_CONTEXT apply -k deploy/kubernetes/overlays/sandbox-runne
 
 Apply this additive RBAC overlay alongside the existing sandbox-runners
 deployment. It grants the server ServiceAccount claim create/get/patch/delete,
-template/pool get, and `pods/exec` create/get in `omnigent-sandboxes`. The
+template/pool get, and `pods/exec` create/get in `triune-sandboxes`. The
 application does not create or modify operator-owned pools. Kubernetes RBAC cannot
 restrict exec to a particular command; enabling warm mode expands the server's
 permissions within the runner namespace. Direct mode does not need this overlay.
 
 New claims carry a temporary deletion deadline while allocation is in progress.
-After registering the owner-bound host, Omnigent clears that claim deadline and
+After registering the owner-bound host, Triune clears that claim deadline and
 uses the Sandbox inactivity deadline. The claim patch permission supports this
 handoff and prevents abandoned launches from retaining allocated resources.
 
@@ -78,8 +79,8 @@ settings, and allocation mode. Choose the mode when generating the template:
 | Neither option | Legacy unclassified behavior: only an exact empty-classifier match uses the pool; built-in classifiers use direct provisioning. |
 
 `--shared` and `--agent-name` are mutually exclusive. A shared Pod template omits
-`omnigent.ai/agent` and carries the annotation
-`omnigent.ai/warm-pool-shared: "true"`; the shared marker is part of its profile
+`triune.ai/agent` and carries the annotation
+`triune.ai/warm-pool-shared: "true"`; the shared marker is part of its profile
 fingerprint. An absent agent label alone does not make an existing pool shared.
 The host image must still support the requested harness. Use a new versioned
 pool name when changing modes or other profile settings so old spare Pods do
@@ -103,7 +104,7 @@ match.
 Dedicated and legacy unclassified allocations also retain their exact agent
 classifier. Switching an agent can remove its built-in classification and
 prevent a later wake. A mismatch fails with a profile error and preserves the
-Sandbox/PVC; Omnigent does not relabel the retained allocation or change its
+Sandbox/PVC; Triune does not relabel the retained allocation or change its
 admission identity to fit the new session configuration.
 
 Changing `sandbox.agent_sandbox.warm_pool` selects a pool for new allocations
@@ -121,7 +122,7 @@ sidecars. Account for both spare and allocated Pods when sizing node capacity.
 Generated templates set `networkPolicyManagement: Unmanaged` and use cluster
 DNS, preserving the existing direct provider's networking model. Operators must
 provide the production NetworkPolicies, including DNS and callback access to
-Omnigent and any private Git/Databricks endpoints. The template does not install
+Triune and any private Git/Databricks endpoints. The template does not install
 a default isolation policy.
 
 Do not add environment variables or PVC overrides to individual claims: upstream
@@ -143,12 +144,12 @@ The host image must support the Claude SDK harness used by the test bundle.
 Set the server address and Kubernetes connection explicitly:
 
 ```bash
-OMNIGENT_WARM_POOL_E2E=1 \
-  OMNIGENT_WARM_POOL_SERVER_URL=http://127.0.0.1:8000 \
-  OMNIGENT_WARM_POOL_KUBECONFIG=/absolute/path/to/test-kubeconfig \
-  OMNIGENT_WARM_POOL_CONTEXT=YOUR_TEST_CONTEXT \
-  OMNIGENT_WARM_POOL_NAMESPACE=omnigent-sandboxes \
-  OMNIGENT_WARM_POOL_NAME=omnigent-default-v1 \
+TRIUNE_WARM_POOL_E2E=1 \
+  TRIUNE_WARM_POOL_SERVER_URL=http://127.0.0.1:8000 \
+  TRIUNE_WARM_POOL_KUBECONFIG=/absolute/path/to/test-kubeconfig \
+  TRIUNE_WARM_POOL_CONTEXT=YOUR_TEST_CONTEXT \
+  TRIUNE_WARM_POOL_NAMESPACE=triune-sandboxes \
+  TRIUNE_WARM_POOL_NAME=triune-default-v1 \
   .venv/bin/python -m pytest tests/e2e/test_agent_sandbox_warm_pool.py -v
 ```
 

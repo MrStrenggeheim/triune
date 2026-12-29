@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { createContext, useContext, useLayoutEffect, type RefObject } from "react";
 
 export type DraftDecision = "pause" | "resume" | "discard";

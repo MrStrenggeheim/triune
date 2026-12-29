@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Persisted, app-global preference for the last GitHub repos (and branches) the
 // user launched a sandbox session with.
 //
@@ -8,9 +9,7 @@
 // longer access simply shows unselected (no stale entry is forced into the
 // picker). Written on session create.
 
-const STORAGE_KEY = "omnigent:last-sandbox-repos";
-// Single-repo key written by builds before multi-repo; read once for migration.
-const LEGACY_STORAGE_KEY = "omnigent:last-sandbox-repo";
+const STORAGE_KEY = "triune:last-sandbox-repos";
 
 /**
  * Strip any userinfo (`user[:secret]@`) from an http(s) URL, so a pasted
@@ -43,24 +42,16 @@ function normalizeEntry(value: unknown): LastSandboxRepo | null {
  * ``[]`` when nothing is stored, on a server render (no ``window``), when
  * storage is inaccessible, or when the stored value is malformed — never
  * throws. Trims on read so a hand-edited or stale entry can't seed an
- * un-normalized value. Falls back once to the single-repo key an older build
- * wrote, so a returning user's last repo still seeds the picker.
+ * un-normalized value.
  */
 export function readLastSandboxRepos(): LastSandboxRepo[] {
   if (typeof window === "undefined") return [];
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as unknown;
-      if (!Array.isArray(parsed)) return [];
-      return parsed.map(normalizeEntry).filter((r): r is LastSandboxRepo => r !== null);
-    }
-    const legacy = window.localStorage.getItem(LEGACY_STORAGE_KEY);
-    if (legacy) {
-      const one = normalizeEntry(JSON.parse(legacy) as unknown);
-      return one ? [one] : [];
-    }
-    return [];
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.map(normalizeEntry).filter((r): r is LastSandboxRepo => r !== null);
   } catch {
     return [];
   }

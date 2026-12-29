@@ -18,7 +18,7 @@ import pytest
 from websockets.frames import Frame, Opcode
 from websockets.utils import accept_key
 
-from omnigent.harnesses.codex_native.tui_relay import (
+from triune.harnesses.codex_native.tui_relay import (
     CodexTuiRelay,
     CodexTuiRelayEvent,
     open_codex_tui_relay,

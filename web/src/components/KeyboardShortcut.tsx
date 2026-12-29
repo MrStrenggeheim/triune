@@ -1,3 +1,4 @@
+// Modified for Triune.
 import type { ReactNode } from "react";
 
 export { CompactKbd } from "@/components/ui/kbd";

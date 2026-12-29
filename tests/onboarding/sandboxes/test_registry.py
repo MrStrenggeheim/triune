@@ -1,4 +1,5 @@
-"""Tests for :mod:`omnigent.onboarding.sandboxes.registry`."""
+# Modified for Triune.
+"""Tests for :mod:`triune.onboarding.sandboxes.registry`."""
 
 from __future__ import annotations
 
@@ -9,8 +10,8 @@ from typing import Any
 import click
 import pytest
 
-from omnigent.onboarding.sandboxes import get_launcher
-from omnigent.onboarding.sandboxes.registry import (
+from triune.onboarding.sandboxes import get_launcher
+from triune.onboarding.sandboxes.registry import (
     COMMUNITY_MODULE_PREFIX,
     SandboxProviderContribution,
     SandboxProviderMetadata,
@@ -57,7 +58,7 @@ def _set_entry_points(
 ) -> None:
     """Patch the registry's internal entrypoint discovery."""
     monkeypatch.setattr(
-        "omnigent.onboarding.sandboxes.registry._entry_points",
+        "triune.onboarding.sandboxes.registry._entry_points",
         lambda: eps,
     )
 
@@ -66,7 +67,7 @@ def _set_entry_points(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-49a46dcf09be48"
 )
 def test_plugin_state_loads_builtins() -> None:
-    """The cached plugin state includes core Omnigent built-in providers."""
+    """The cached plugin state includes core Triune built-in providers."""
     reset_plugin_state_for_tests()
     state = plugin_state()
     assert isinstance(state, SandboxProviderPluginState)
@@ -121,7 +122,7 @@ def test_get_provider_metadata_known_provider() -> None:
     meta = get_provider_metadata("modal")
     assert meta is not None
     assert meta.name == "modal"
-    assert "omnigent.onboarding.sandboxes.modal:ModalSandboxLauncher" in meta.launcher_class
+    assert "triune.onboarding.sandboxes.modal:ModalSandboxLauncher" in meta.launcher_class
 
 
 @pytest.mark.skipif(
@@ -171,7 +172,7 @@ def test_instantiate_loads_gensee_from_core() -> None:
     reset_plugin_state_for_tests()
     launcher = instantiate("gensee")
     assert launcher.provider == "gensee"
-    assert launcher.__class__.__module__ == "omnigent.onboarding.sandboxes.gensee"
+    assert launcher.__class__.__module__ == "triune.onboarding.sandboxes.gensee"
 
 
 @pytest.mark.skipif(
@@ -186,7 +187,7 @@ def test_instantiate_unknown_raises() -> None:
 
 def _acme_contribution() -> SandboxProviderContribution:
     return SandboxProviderContribution(
-        name="omnigent-acme",
+        name="triune-acme",
         providers={
             "acme": SandboxProviderMetadata(
                 name="acme",
@@ -263,7 +264,7 @@ def test_validation_rejects_community_module_outside_namespace(
     """Community providers must live under the community namespace."""
     reset_plugin_state_for_tests()
     contribution = SandboxProviderContribution(
-        name="omnigent-external",
+        name="triune-external",
         providers={
             "external": SandboxProviderMetadata(
                 name="external",
@@ -397,7 +398,7 @@ def test_instantiate_rejects_non_launcher_class(
         pass
 
     monkeypatch.setattr(
-        "omnigent.onboarding.sandboxes.registry._load_object",
+        "triune.onboarding.sandboxes.registry._load_object",
         lambda _: _NotALauncher,
     )
 

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """GitHub's observer rules, read through the facet methods that the PR observer calls."""
 
 from __future__ import annotations
@@ -6,9 +7,9 @@ import os
 
 import pytest
 
-from omnigent.runner.git_providers import ShellPrOp, ShellSegment
-from omnigent.runner.git_providers.github import PULL_REQUESTS
-from omnigent.runner.session_prs import PullRequestRef
+from triune.runner.git_providers import ShellPrOp, ShellSegment
+from triune.runner.git_providers.github import PULL_REQUESTS
+from triune.runner.session_prs import PullRequestRef
 
 A = "https://github.com/example/one/pull/42"
 

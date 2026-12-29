@@ -22,40 +22,6 @@ from asgiref.testing import ApplicationCommunicator
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
-from omnigent.entities import Conversation
-from omnigent.errors import ErrorCode, OmnigentError
-from omnigent.host.frames import (
-    HostHelloFrame,
-    HostLaunchRunnerFrame,
-    HostLaunchRunnerResultFrame,
-    HostStopRunnerFrame,
-    HostStopRunnerResultFrame,
-    decode_host_frame,
-    encode_host_frame,
-)
-from omnigent.onboarding.sandboxes.base import render_host_config_write_command
-from omnigent.runtime.agent_cache import AgentCache
-from omnigent.server.app import create_app
-from omnigent.server.auth import RESERVED_USER_LOCAL
-from omnigent.server.host_registry import HostRegistry
-from omnigent.server.managed_hosts import (
-    ManagedHostLaunch,
-    ManagedLaunchTracker,
-    ManagedSandboxConfig,
-    ManagedSandboxDeployment,
-    parse_sandbox_config,
-)
-from omnigent.server.routes.host_tunnel import create_host_tunnel_router
-from omnigent.server.routes.hosts import create_hosts_router
-from omnigent.server.startup_inputs import STARTUP_LABEL
-from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
-from omnigent.stores.artifact_store.local import LocalArtifactStore
-from omnigent.stores.comment_store.sqlalchemy_store import SqlAlchemyCommentStore
-from omnigent.stores.conversation_store.sqlalchemy_store import (
-    SqlAlchemyConversationStore,
-)
-from omnigent.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
-from omnigent.stores.host_store import HostStore
 from tests.server.helpers import (
     FakeSandboxLauncher,
     HostStartInvocation,
@@ -64,6 +30,40 @@ from tests.server.helpers import (
     install_fake_modal_launcher,
 )
 from tests.server.helpers import websocket_scope as _websocket_scope
+from triune.entities import Conversation
+from triune.errors import ErrorCode, TriuneError
+from triune.host.frames import (
+    HostHelloFrame,
+    HostLaunchRunnerFrame,
+    HostLaunchRunnerResultFrame,
+    HostStopRunnerFrame,
+    HostStopRunnerResultFrame,
+    decode_host_frame,
+    encode_host_frame,
+)
+from triune.onboarding.sandboxes.base import render_host_config_write_command
+from triune.runtime.agent_cache import AgentCache
+from triune.server.app import create_app
+from triune.server.auth import RESERVED_USER_LOCAL
+from triune.server.host_registry import HostRegistry
+from triune.server.managed_hosts import (
+    ManagedHostLaunch,
+    ManagedLaunchTracker,
+    ManagedSandboxConfig,
+    ManagedSandboxDeployment,
+    parse_sandbox_config,
+)
+from triune.server.routes.host_tunnel import create_host_tunnel_router
+from triune.server.routes.hosts import create_hosts_router
+from triune.server.startup_inputs import STARTUP_LABEL
+from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
+from triune.stores.artifact_store.local import LocalArtifactStore
+from triune.stores.comment_store.sqlalchemy_store import SqlAlchemyCommentStore
+from triune.stores.conversation_store.sqlalchemy_store import (
+    SqlAlchemyConversationStore,
+)
+from triune.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
+from triune.stores.host_store import HostStore
 
 pytestmark = pytest.mark.asyncio
 
@@ -217,7 +217,7 @@ async def test_sandbox_fork_cannot_launch_on_ordinary_host(
     monkeypatch.setattr(registry, "send_text", send)
     try:
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-            with pytest.raises(OmnigentError, match="saved sandbox inference profile") as error:
+            with pytest.raises(TriuneError, match="saved sandbox inference profile") as error:
                 await client.post(
                     f"/v1/hosts/{_HOST_ID}/runners",
                     json={"session_id": fork.id, "workspace": "/tmp"},
@@ -304,7 +304,7 @@ async def managed_session_env(
             {
                 "provider": "modal",
                 "server_url": "https://managed-test.example.com",
-                "modal": {"image": "docker.io/test/omnigent-host:latest"},
+                "modal": {"image": "docker.io/test/triune-host:latest"},
             }
         ),
     )
@@ -345,7 +345,7 @@ async def _fake_sandbox_host(
     Connects to the app's real host tunnel authenticating ONLY with
     the launch token (exactly what a sandbox has), sends hello with
     the server-injected host name (the real host reads it from
-    ``OMNIGENT_HOST_NAME``; the name must match the pre-registered
+    ``TRIUNE_HOST_NAME``; the name must match the pre-registered
     row's ``(owner, name)`` key), then answers the launch frame with a
     launched result — the full protocol a real managed host performs.
 
@@ -358,10 +358,10 @@ async def _fake_sandbox_host(
         dropping it garbage-collects the ASGI task, which tears the
         tunnel down and flips the host offline.
     """
-    from omnigent.runner.identity import token_bound_runner_id
+    from triune.runner.identity import token_bound_runner_id
 
     scope = _websocket_scope(f"/v1/hosts/{host_id}/tunnel")
-    scope["headers"] = [(b"x-omnigent-host-token", token.encode("ascii"))]
+    scope["headers"] = [(b"x-triune-host-token", token.encode("ascii"))]
     comm = ApplicationCommunicator(app, scope)
     await comm.send_input({"type": "websocket.connect"})
     accepted = await comm.receive_output(timeout=5.0)
@@ -440,19 +440,19 @@ async def test_managed_session_create_end_to_end(
     the minted token, and the session ends up bound to that host with
     a runner launched on it — everything but the sandbox is production
     code. A create that names the host's id gets a host registered under
-    it, recorded in the ``omnigent.sandbox.requested_host_id`` label until
+    it, recorded in the ``triune.sandbox.requested_host_id`` label until
     the host binds.
     """
     env = managed_session_env
     # A healthy fake host registers in well under a second; shrink the
     # online-poll budget so a registration regression fails the test in
     # seconds instead of hanging into the pytest timeout.
-    monkeypatch.setattr("omnigent.server.managed_hosts.MANAGED_HOST_ONLINE_TIMEOUT_S", 10)
+    monkeypatch.setattr("triune.server.managed_hosts.MANAGED_HOST_ONLINE_TIMEOUT_S", 10)
     # No real runner ever connects in this harness; shrink the
     # background task's runner-tunnel wait so it settles (and the
     # task finishes) within the test instead of lingering 30s.
     monkeypatch.setattr(
-        "omnigent.server.routes.sessions._HOST_RELAUNCH_RUNNER_CONNECT_TIMEOUT_S", 0.2
+        "triune.server.routes.sessions._HOST_RELAUNCH_RUNNER_CONNECT_TIMEOUT_S", 0.2
     )
     loop = asyncio.get_running_loop()
     host_futures: list[asyncio.Future[ApplicationCommunicator]] = []
@@ -481,7 +481,7 @@ async def test_managed_session_create_end_to_end(
     # the session by the requested-host label until the host binds, so the
     # label must already be on the row when the push goes out: a row read
     # without it would clear that routing in the tab that created it.
-    from omnigent.server.routes.sessions import routes_core
+    from triune.server.routes.sessions import routes_core
 
     labels_when_announced: dict[str, list[dict[str, str]]] = {}
     real_announce = routes_core._announce_session_added
@@ -516,13 +516,13 @@ async def test_managed_session_create_end_to_end(
     # The non-blocking contract: the create response carries no host
     # binding — provisioning is still running in the background.
     assert resp.json()["host_id"] is None
-    assert resp.json()["labels"].get("omnigent.sandbox.requested_host_id") == requested_host_id
+    assert resp.json()["labels"].get("triune.sandbox.requested_host_id") == requested_host_id
     session_id = resp.json()["id"]
-    assert labels_at_insert[session_id].get("omnigent.sandbox.requested_host_id") == (
+    assert labels_at_insert[session_id].get("triune.sandbox.requested_host_id") == (
         requested_host_id
     )
     assert [
-        labels.get("omnigent.sandbox.requested_host_id")
+        labels.get("triune.sandbox.requested_host_id")
         for labels in labels_when_announced[session_id]
     ] == [requested_host_id]
 
@@ -536,7 +536,7 @@ async def test_managed_session_create_end_to_end(
     assert conv.host_id is not None
     if requested_host_id is not None:
         assert conv.host_id == requested_host_id
-    assert conv.labels.get("omnigent.sandbox.requested_host_id") == requested_host_id
+    assert conv.labels.get("triune.sandbox.requested_host_id") == requested_host_id
     assert conv.workspace == "/root/workspace"
     assert conv.runner_id is not None
     assert conv.runner_id.startswith("runner_token_")
@@ -587,10 +587,10 @@ async def test_managed_session_create_with_repo_workspace_binds_cloned_dir(
     env = managed_session_env
     # Same shrunken online-poll budget as the e2e golden path: a
     # registration regression should fail in seconds.
-    monkeypatch.setattr("omnigent.server.managed_hosts.MANAGED_HOST_ONLINE_TIMEOUT_S", 10)
+    monkeypatch.setattr("triune.server.managed_hosts.MANAGED_HOST_ONLINE_TIMEOUT_S", 10)
     # No real runner connects; settle the background task quickly.
     monkeypatch.setattr(
-        "omnigent.server.routes.sessions._HOST_RELAUNCH_RUNNER_CONNECT_TIMEOUT_S", 0.2
+        "triune.server.routes.sessions._HOST_RELAUNCH_RUNNER_CONNECT_TIMEOUT_S", 0.2
     )
     loop = asyncio.get_running_loop()
     host_futures: list[asyncio.Future[ApplicationCommunicator]] = []
@@ -694,9 +694,9 @@ async def test_managed_multipart_bundle_create_end_to_end(
     is scheduled, so a launch failure can't orphan an unowned row).
     """
     env = managed_session_env
-    monkeypatch.setattr("omnigent.server.managed_hosts.MANAGED_HOST_ONLINE_TIMEOUT_S", 10)
+    monkeypatch.setattr("triune.server.managed_hosts.MANAGED_HOST_ONLINE_TIMEOUT_S", 10)
     monkeypatch.setattr(
-        "omnigent.server.routes.sessions._HOST_RELAUNCH_RUNNER_CONNECT_TIMEOUT_S", 0.2
+        "triune.server.routes.sessions._HOST_RELAUNCH_RUNNER_CONNECT_TIMEOUT_S", 0.2
     )
     loop = asyncio.get_running_loop()
     host_futures: list[asyncio.Future[ApplicationCommunicator]] = []
@@ -849,8 +849,8 @@ async def test_reconnecting_machine_undoes_a_harness_switch_the_restart_interrup
     db_uri: str,
     tmp_path: Path,
 ) -> None:
-    from omnigent.db.utils import builtin_agent_id
-    from omnigent.native.native_coding_agents import (
+    from triune.db.utils import builtin_agent_id
+    from triune.native.native_coding_agents import (
         CLAUDE_NATIVE_AGENT_NAME,
         CODEX_NATIVE_AGENT_NAME,
     )
@@ -984,10 +984,10 @@ async def test_managed_create_returns_during_provision_and_message_rendezvouses(
     # Replicas without this tracker entry see the failure on the session.
     for _ in range(50):
         conv = env.conv_store.get_conversation(session_id)
-        if conv is not None and conv.labels.get("omnigent.startup") == "failed":
+        if conv is not None and conv.labels.get("triune.startup") == "failed":
             break
         await asyncio.sleep(0.1)
-    assert conv is not None and conv.labels.get("omnigent.startup") == "failed"
+    assert conv is not None and conv.labels.get("triune.startup") == "failed"
 
     # A later message hits the retained failure record immediately; the
     # launch failed at host start, so it reports that reason rather than
@@ -1043,10 +1043,10 @@ async def test_managed_launch_progress_surfaces_on_snapshot_and_stream(
     """
     import threading
 
-    from omnigent.runtime import session_stream
+    from triune.runtime import session_stream
 
     env = managed_session_env
-    monkeypatch.setattr("omnigent.server.managed_hosts.MANAGED_HOST_ONLINE_TIMEOUT_S", 10)
+    monkeypatch.setattr("triune.server.managed_hosts.MANAGED_HOST_ONLINE_TIMEOUT_S", 10)
     # This test asserts the happy-path "ready" progress edge; fake the
     # runner tunnel connect so settlement is driven by progress ordering,
     # not by the runner WebSocket harness.
@@ -1163,8 +1163,8 @@ async def test_managed_launch_action_required_reaches_snapshot_and_stream(
     """
     from fastapi import HTTPException
 
-    from omnigent.runtime import session_stream
-    from omnigent.server.managed_hosts import SandboxStageObserver
+    from triune.runtime import session_stream
+    from triune.server.managed_hosts import SandboxStageObserver
 
     env = managed_session_env
     details = "Refresh your dbcert on your laptop."
@@ -1180,9 +1180,7 @@ async def test_managed_launch_action_required_reaches_snapshot_and_stream(
         await finish.wait()
         raise HTTPException(status_code=502, detail="managed sandbox launch failed: test over")
 
-    monkeypatch.setattr(
-        "omnigent.server.managed_hosts.launch_managed_host", _launch_needing_action
-    )
+    monkeypatch.setattr("triune.server.managed_hosts.launch_managed_host", _launch_needing_action)
     agent = await create_test_agent(env.client, name="managed-action-required-agent")
     resp = await env.client.post(
         "/v1/sessions",
@@ -1251,9 +1249,9 @@ async def test_subagent_session_reuses_managed_sandbox_runner(
     the sub-agent runs nowhere.
     """
     env = managed_session_env
-    monkeypatch.setattr("omnigent.server.managed_hosts.MANAGED_HOST_ONLINE_TIMEOUT_S", 10)
+    monkeypatch.setattr("triune.server.managed_hosts.MANAGED_HOST_ONLINE_TIMEOUT_S", 10)
     monkeypatch.setattr(
-        "omnigent.server.routes.sessions._HOST_RELAUNCH_RUNNER_CONNECT_TIMEOUT_S", 0.2
+        "triune.server.routes.sessions._HOST_RELAUNCH_RUNNER_CONNECT_TIMEOUT_S", 0.2
     )
     loop = asyncio.get_running_loop()
     host_futures: list[asyncio.Future[ApplicationCommunicator]] = []
@@ -1326,7 +1324,7 @@ async def test_message_relaunches_dead_managed_sandbox(
     503s and none of the generation-2 effects below happen.
     """
     env = managed_session_env
-    monkeypatch.setattr("omnigent.server.managed_hosts.MANAGED_HOST_ONLINE_TIMEOUT_S", 10)
+    monkeypatch.setattr("triune.server.managed_hosts.MANAGED_HOST_ONLINE_TIMEOUT_S", 10)
     # Let the initial create settle successfully; after that this test switches
     # the relaunch generation back to a runner-connect timeout.
     monkeypatch.setattr(
@@ -1336,9 +1334,9 @@ async def test_message_relaunches_dead_managed_sandbox(
     )
     # Shrink relaunch waits so the message POST and background task settle fast.
     monkeypatch.setattr(
-        "omnigent.server.routes.sessions._HOST_RELAUNCH_RUNNER_CONNECT_TIMEOUT_S", 0.2
+        "triune.server.routes.sessions._HOST_RELAUNCH_RUNNER_CONNECT_TIMEOUT_S", 0.2
     )
-    monkeypatch.setattr("omnigent.server.routes.sessions._HOST_BOUND_RUNNER_CONNECT_GRACE_S", 0.1)
+    monkeypatch.setattr("triune.server.routes.sessions._HOST_BOUND_RUNNER_CONNECT_GRACE_S", 0.1)
     loop = asyncio.get_running_loop()
     host_futures: list[asyncio.Future[ApplicationCommunicator]] = []
 
@@ -1456,7 +1454,7 @@ async def test_resumable_managed_wake_ignores_stale_db_liveness(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A paused Islo host wakes and signals re-address when online cross-replica."""
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.server.routes import sessions as sessions_module
 
     host_store = HostStore(db_uri)
     conv_store = SqlAlchemyConversationStore(db_uri)
@@ -1507,7 +1505,7 @@ async def test_resumable_managed_wake_ignores_stale_db_liveness(
     )
 
     assert host_store.is_online("40bb7200abc8ed27d5b2fcbfad8e89d2") is True
-    with pytest.raises(OmnigentError) as exc:
+    with pytest.raises(TriuneError) as exc:
         await sessions_module._maybe_relaunch_managed_sandbox(
             session_id=conv.id,
             conv=conv,
@@ -1523,7 +1521,7 @@ async def test_resumable_managed_wake_drops_fresh_local_tunnels_when_provider_pa
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A paused Islo host wakes stale tunnels and signals re-address when online cross-replica."""
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.server.routes import sessions as sessions_module
 
     host_store = HostStore(db_uri)
     conv_store = SqlAlchemyConversationStore(db_uri)
@@ -1598,7 +1596,7 @@ async def test_resumable_managed_wake_drops_fresh_local_tunnels_when_provider_pa
         ),
     )
 
-    with pytest.raises(OmnigentError) as exc:
+    with pytest.raises(TriuneError) as exc:
         await sessions_module._maybe_wake_stale_resumable_managed_sandbox(
             session_id=conv.id,
             conv=conv,
@@ -1616,7 +1614,7 @@ async def test_managed_wake_fails_when_runner_never_reconnects(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A wake cannot publish ready if the launched runner tunnel times out."""
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.server.routes import sessions as sessions_module
 
     session_id = "1a9de2e74d453be7cd665c5290b481b9"
     conv = SimpleNamespace(
@@ -1646,7 +1644,7 @@ async def test_managed_wake_fails_when_runner_never_reconnects(
         async def wait_for_runner(self, _runner_id: str, *, timeout_s: float) -> None:
             del timeout_s
 
-    monkeypatch.setattr("omnigent.server.managed_hosts.resume_managed_host", _resume_noop)
+    monkeypatch.setattr("triune.server.managed_hosts.resume_managed_host", _resume_noop)
     monkeypatch.setattr(sessions_module, "_launch_runner_on_host", _launch_runner)
     monkeypatch.setattr(
         sessions_module,
@@ -1687,7 +1685,7 @@ async def test_managed_launch_fails_when_runner_never_connects(
     the fresh sandbox down, not just settle the tracker and leave the Job
     running with a live launch token and no one who will ever use it.
     """
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.server.routes import sessions as sessions_module
 
     session_id = "1a41e11887aca4570e42c0be40f24833"
     host_id = "3c8cdcdb61903904849174c864620a5c"
@@ -1723,7 +1721,7 @@ async def test_managed_launch_fails_when_runner_never_connects(
         "_publish_sandbox_status",
         lambda _sid, stage, error=None, details=None: stages.append((stage, error)),
     )
-    monkeypatch.setattr("omnigent.server.managed_hosts.terminate_managed_host", _fake_terminate)
+    monkeypatch.setattr("triune.server.managed_hosts.terminate_managed_host", _fake_terminate)
 
     await sessions_module._bind_and_launch_managed_runner(
         session_id=session_id,
@@ -1762,7 +1760,7 @@ async def test_managed_launch_fails_and_tears_down_when_harness_not_configured(
     serve this session, so it must be torn down the same as the
     delete-during-provisioning branch already is.
     """
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.server.routes import sessions as sessions_module
 
     session_id = "3f3aa440b7274531a889fa4c25f4bb1b"
     host_id = "b4e372ad19634c62966a2c56aab8cfab"
@@ -1798,7 +1796,7 @@ async def test_managed_launch_fails_and_tears_down_when_harness_not_configured(
         "_publish_sandbox_status",
         lambda _sid, stage, error=None, details=None: stages.append((stage, error)),
     )
-    monkeypatch.setattr("omnigent.server.managed_hosts.terminate_managed_host", _fake_terminate)
+    monkeypatch.setattr("triune.server.managed_hosts.terminate_managed_host", _fake_terminate)
 
     await sessions_module._bind_and_launch_managed_runner(
         session_id=session_id,
@@ -1839,7 +1837,7 @@ async def test_managed_relaunch_failure_leaves_the_host_identity_alone(
     attempt. Deleting it on a slow connect would destroy the user's host
     binding, not just clean up an orphaned Job.
     """
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.server.routes import sessions as sessions_module
 
     session_id = "d3a6e13f0dbf4b6ea4b6e37f4a76f2a9"
     host_id = "9e6cf6f52ebb4a2c9c9a1a5f8e8f5f42"
@@ -1870,7 +1868,7 @@ async def test_managed_relaunch_failure_leaves_the_host_identity_alone(
 
     monkeypatch.setattr(sessions_module, "_launch_runner_on_host", _launch_runner)
     monkeypatch.setattr(sessions_module, "_publish_sandbox_status", lambda *_a, **_kw: None)
-    monkeypatch.setattr("omnigent.server.managed_hosts.terminate_managed_host", _fake_terminate)
+    monkeypatch.setattr("triune.server.managed_hosts.terminate_managed_host", _fake_terminate)
 
     await sessions_module._bind_and_launch_managed_runner(
         session_id=session_id,
@@ -1913,7 +1911,7 @@ async def test_cancel_managed_launch_tasks_returns_while_provision_parked(
     """
     import threading
 
-    from omnigent.server.routes.sessions import cancel_managed_launch_tasks
+    from triune.server.routes.sessions import cancel_managed_launch_tasks
 
     env = managed_session_env
     gate = threading.Event()
@@ -1946,9 +1944,7 @@ async def test_lifespan_shutdown_drains_for_the_configured_time(
     async def record_drain(drain_s: float = 0.0) -> None:
         drains.append(drain_s)
 
-    monkeypatch.setattr(
-        "omnigent.server.routes.sessions.cancel_managed_launch_tasks", record_drain
-    )
+    monkeypatch.setattr("triune.server.routes.sessions.cancel_managed_launch_tasks", record_drain)
     artifact_store = LocalArtifactStore(str(tmp_path / "artifacts"))
     app = create_app(
         agent_store=SqlAlchemyAgentStore(db_uri),
@@ -1961,7 +1957,7 @@ async def test_lifespan_shutdown_drains_for_the_configured_time(
             {
                 "provider": "modal",
                 "server_url": "https://managed-test.example.com",
-                "modal": {"image": "docker.io/test/omnigent-host:latest"},
+                "modal": {"image": "docker.io/test/triune-host:latest"},
                 "shutdown_drain_s": 7,
             }
         ),
@@ -1987,10 +1983,10 @@ async def test_shutdown_waits_for_an_in_flight_launch_to_bind_its_host(
     """
     import threading
 
-    from omnigent.server.routes.sessions import cancel_managed_launch_tasks
+    from triune.server.routes.sessions import cancel_managed_launch_tasks
 
     env = managed_session_env
-    monkeypatch.setattr("omnigent.server.managed_hosts.MANAGED_HOST_ONLINE_TIMEOUT_S", 10)
+    monkeypatch.setattr("triune.server.managed_hosts.MANAGED_HOST_ONLINE_TIMEOUT_S", 10)
     loop = asyncio.get_running_loop()
     gate = threading.Event()
     host_futures: list[asyncio.Future[ApplicationCommunicator]] = []
@@ -2041,10 +2037,10 @@ async def test_shutdown_cancelling_the_bind_write_keeps_the_session_startable(
     """
     import threading
 
-    from omnigent.server.routes.sessions import cancel_managed_launch_tasks
+    from triune.server.routes.sessions import cancel_managed_launch_tasks
 
     env = managed_session_env
-    monkeypatch.setattr("omnigent.server.managed_hosts.MANAGED_HOST_ONLINE_TIMEOUT_S", 10)
+    monkeypatch.setattr("triune.server.managed_hosts.MANAGED_HOST_ONLINE_TIMEOUT_S", 10)
     loop = asyncio.get_running_loop()
     host_futures: list[asyncio.Future[ApplicationCommunicator]] = []
 
@@ -2111,7 +2107,7 @@ async def test_managed_session_deleted_during_provision_terminates_sandbox(
     import threading
 
     env = managed_session_env
-    monkeypatch.setattr("omnigent.server.managed_hosts.MANAGED_HOST_ONLINE_TIMEOUT_S", 10)
+    monkeypatch.setattr("triune.server.managed_hosts.MANAGED_HOST_ONLINE_TIMEOUT_S", 10)
     loop = asyncio.get_running_loop()
     gate = threading.Event()
     host_futures: list[asyncio.Future[ApplicationCommunicator]] = []
@@ -2230,7 +2226,7 @@ async def _report_runner_exited(
     :param runner_id: Runner the host reports dead.
     :returns: The live tunnel communicator; keep it referenced while asserting.
     """
-    from omnigent.host.frames import HostRunnerExitedFrame
+    from triune.host.frames import HostRunnerExitedFrame
 
     comm = ApplicationCommunicator(app, _websocket_scope(f"/v1/hosts/{_HOST_ID}/tunnel"))
     await comm.send_input({"type": "websocket.connect"})
@@ -2272,7 +2268,7 @@ async def test_runner_exited_logs_one_event_per_bound_session(
     )
     conv_store.create_conversation(agent_id=None, runner_id="runner_other")
 
-    caplog.set_level("WARNING", logger="omnigent.server.routes.host_tunnel")
+    caplog.set_level("WARNING", logger="triune.server.routes.host_tunnel")
     _comm = await _report_runner_exited(app, "runner_crashed")
     async with asyncio.timeout(5.0):
         while len(_runner_exited_events(caplog)) < 2:
@@ -2294,7 +2290,7 @@ async def test_runner_exited_without_bound_sessions_logs_sessionless_event(
     """A crash of a runner with no bound session still emits one session-less row."""
     app, _conv_store = _runner_exited_app(db_uri, tmp_path)
 
-    caplog.set_level("WARNING", logger="omnigent.server.routes.host_tunnel")
+    caplog.set_level("WARNING", logger="triune.server.routes.host_tunnel")
     _comm = await _report_runner_exited(app, "runner_orphan")
     async with asyncio.timeout(5.0):
         while not _runner_exited_events(caplog):
@@ -2328,7 +2324,7 @@ async def test_runner_exited_lookup_failure_logs_event_and_keeps_tunnel(
         raise RuntimeError("db unavailable")
 
     monkeypatch.setattr(conv_store, "list_conversations_by_runner_id", _raise)
-    caplog.set_level("WARNING", logger="omnigent.server.routes.host_tunnel")
+    caplog.set_level("WARNING", logger="triune.server.routes.host_tunnel")
     _comm = await _report_runner_exited(app, "runner_crashed")
 
     def _callback_failures() -> list[logging.LogRecord]:
@@ -2374,7 +2370,7 @@ def _persisted_task_error(
     conv_store: SqlAlchemyConversationStore, session_id: str
 ) -> dict[str, str] | None:
     """Return the session's persisted failure-cause labels, if any."""
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.server.routes import sessions as sessions_module
 
     refreshed = conv_store.get_conversation(session_id)
     assert refreshed is not None
@@ -2400,14 +2396,14 @@ async def test_runner_exited_after_connect_keeps_idle_session_idle(
     ``failed_before_start`` painted a red crash banner on an idle session.
     The runner's absence is already surfaced through liveness.
     """
-    from omnigent.server import session_live_state
+    from triune.server import session_live_state
 
     app, conv_store = _runner_exited_app(db_uri, tmp_path)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         agent = await create_test_agent(client, name="runner-idle")
     conv = conv_store.create_conversation(agent_id=agent["id"], runner_id="runner_ran_idle")
     conv_store.set_session_live_status(conv.id, "idle")
-    from omnigent.server.routes._sessions import helpers
+    from triune.server.routes._sessions import helpers
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         progress = await client.post(
@@ -2421,7 +2417,7 @@ async def test_runner_exited_after_connect_keeps_idle_session_idle(
     else:
         assert session_live_state.last_liveness_stamp("runner_ran_idle") is None
 
-    caplog.set_level("WARNING", logger="omnigent")
+    caplog.set_level("WARNING", logger="triune")
     _comm = await _report_runner_exited(
         app, "runner_ran_idle", had_connected=True if connection_source == "host" else None
     )
@@ -2465,7 +2461,7 @@ async def test_runner_exited_before_connect_fails_idle_session(
     conv = conv_store.create_conversation(agent_id=None, runner_id="runner_never_connected")
     conv_store.set_session_live_status(conv.id, "idle")
 
-    caplog.set_level("WARNING", logger="omnigent")
+    caplog.set_level("WARNING", logger="triune")
     _comm = await _report_runner_exited(app, "runner_never_connected", had_connected=had_connected)
     async with asyncio.timeout(5.0):
         while _persisted_task_error(conv_store, conv.id) is None:
@@ -2496,7 +2492,7 @@ async def test_runner_exited_after_connect_fails_mid_turn_session(
     The host dying interrupts in-flight work, so the turn fails with the
     daemon-reported crash cause.
     """
-    from omnigent.server import session_live_state
+    from triune.server import session_live_state
 
     app, conv_store = _runner_exited_app(db_uri, tmp_path)
     conv = conv_store.create_conversation(agent_id=None, runner_id="runner_ran_mid_turn")
@@ -2506,7 +2502,7 @@ async def test_runner_exited_after_connect_fails_mid_turn_session(
     else:
         assert session_live_state.last_liveness_stamp("runner_ran_mid_turn") is None
 
-    caplog.set_level("WARNING", logger="omnigent")
+    caplog.set_level("WARNING", logger="triune")
     _comm = await _report_runner_exited(
         app, "runner_ran_mid_turn", had_connected=True if connection_source == "host" else None
     )
@@ -2528,7 +2524,7 @@ _CONCRETE_FAILURE = "Claude Code could not continue: the project settings file i
 
 async def _answer_host_launch(comm: ApplicationCommunicator) -> None:
     """Acknowledge one launch (and any workspace stat) without spawning a runner."""
-    from omnigent.host.frames import HostStatFrame, HostStatResultFrame
+    from triune.host.frames import HostStatFrame, HostStatResultFrame
 
     for _ in range(40):
         output = await comm.receive_output(timeout=5.0)
@@ -2564,7 +2560,7 @@ async def _failed_native_session_on_never_connected_runner(
     :returns: Session id, bound runner id, the persisted ``last_task_error``, and
         the scripted host's tunnel (keep it referenced while asserting).
     """
-    from omnigent._wrapper_labels import (
+    from triune._wrapper_labels import (
         CLAUDE_NATIVE_WRAPPER_VALUE,
         UI_MODE_LABEL_KEY,
         UI_MODE_TERMINAL_VALUE,
@@ -2637,7 +2633,7 @@ async def test_runner_exited_keeps_existing_failure_cause(
         assert _persisted_task_error(conv_store, session_id) == original_error
 
         collector = await start_session_stream_collector(session_id)
-        caplog.set_level("WARNING", logger="omnigent")
+        caplog.set_level("WARNING", logger="triune")
         _comm = await _report_runner_exited(app, runner_id)
         async with asyncio.timeout(5.0):
             while not _disconnect_decisions(caplog, session_id):
@@ -2685,7 +2681,7 @@ async def test_session_response_keeps_existing_failure_cause_while_exit_report_i
             _host,
         ) = await _failed_native_session_on_never_connected_runner(app, client)
 
-        caplog.set_level("WARNING", logger="omnigent")
+        caplog.set_level("WARNING", logger="triune")
         _comm = await _report_runner_exited(app, runner_id, had_connected=True)
         async with asyncio.timeout(5.0):
             while not _disconnect_decisions(caplog, session_id):

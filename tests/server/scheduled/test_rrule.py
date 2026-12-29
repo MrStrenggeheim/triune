@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the RRULE (RFC 5545) next-fire computation and interval validator.
 
 Exercises :func:`get_next_fire_time` and :func:`validate_rrule` — including
@@ -14,7 +15,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from omnigent.server.scheduled.rrule import (
+from triune.server.scheduled.rrule import (
     MIN_INTERVAL_SECONDS,
     RRuleValidationError,
     get_next_fire_time,
@@ -295,7 +296,7 @@ def test_duplicate_by_values_preserve_occurrences() -> None:
 def test_position_selection_consumes_work() -> None:
     from dateutil.rrule import rrulestr
 
-    from omnigent.server.scheduled._bounded_rrule import iter_bounded
+    from triune.server.scheduled._bounded_rrule import iter_bounded
 
     parsed = rrulestr("FREQ=DAILY;BYHOUR=9,11,13;BYSETPOS=1,2,3", dtstart=_dt(2026, 1, 1))
     # The first period and day leave only two position selections available.
@@ -315,7 +316,7 @@ def test_search_stops_at_elapsed_time_limit(monkeypatch: pytest.MonkeyPatch) -> 
     ):
         # Advance only the recurrence clock; no real delay or costly input is needed.
         ticks = count()
-        monkeypatch.setattr("omnigent.server.scheduled._bounded_rrule.monotonic", ticks.__next__)
+        monkeypatch.setattr("triune.server.scheduled._bounded_rrule.monotonic", ticks.__next__)
         with pytest.raises(RRuleValidationError, match="time limit"):
             evaluate("FREQ=DAILY")
 
@@ -382,7 +383,7 @@ def test_rule_length_limit_precedes_parsing() -> None:
 )
 def test_search_stops_at_work_budget(monkeypatch: pytest.MonkeyPatch, rule: str) -> None:
     # A tiny budget checks outer and inner search limits without a long search.
-    monkeypatch.setattr("omnigent.server.scheduled.rrule._MAX_SEARCH_STEPS", 2)
+    monkeypatch.setattr("triune.server.scheduled.rrule._MAX_SEARCH_STEPS", 2)
     with pytest.raises(RRuleValidationError, match="work limit"):
         validate_rrule(rule)
     with pytest.raises(RRuleValidationError, match="work limit"):
@@ -395,7 +396,7 @@ def test_search_stops_at_work_budget(monkeypatch: pytest.MonkeyPatch, rule: str)
 def test_empty_periods_stop_at_horizon() -> None:
     from dateutil.rrule import rrulestr
 
-    from omnigent.server.scheduled._bounded_rrule import iter_bounded
+    from triune.server.scheduled._bounded_rrule import iter_bounded
 
     parsed = rrulestr(
         "FREQ=DAILY;BYHOUR=9;BYSETPOS=2;UNTIL=20260102T000000Z",
@@ -426,7 +427,7 @@ def test_bounded_iterator_preserves_dateutil_occurrences(rule: str, zone: str) -
 
     from dateutil.rrule import rrulestr
 
-    from omnigent.server.scheduled._bounded_rrule import iter_bounded
+    from triune.server.scheduled._bounded_rrule import iter_bounded
 
     tz = ZoneInfo(zone)
     start = datetime(2026, 1, 1, 23, tzinfo=tz)
@@ -492,7 +493,7 @@ def test_old_unbounded_rule_seeks_without_scanning_its_history(
     monkeypatch: pytest.MonkeyPatch, rule: str, expected: datetime
 ) -> None:
     # A tiny budget proves the lookup doesn't walk twelve years of past occurrences.
-    monkeypatch.setattr("omnigent.server.scheduled.rrule._MAX_SEARCH_STEPS", 100)
+    monkeypatch.setattr("triune.server.scheduled.rrule._MAX_SEARCH_STEPS", 100)
     assert get_next_fire_time(rule, _dt(2026, 10, 21), UTC, anchor=_dt(2014, 10, 21)) == expected
 
 

@@ -1,10 +1,11 @@
 # Sandbox providers
+<!-- Modified for Triune. -->
 
 Triune supports running agent hosts in remote sandboxes. Built-in providers
 (Modal, Daytona, Blaxel, CoreWeave Sandbox, E2B, Gensee, Islo, OpenShell,
 Boxlite, Kubernetes, microsandbox)
 ship with the core package. Third-party packages can add new providers through
-the `omnigent.sandbox_providers` entrypoint group.
+the `triune.sandbox_providers` entrypoint group.
 
 ## Harness providers and model lists
 
@@ -16,7 +17,7 @@ for configuration, credential setup, session lifetime, and verification steps.
 ## How it works
 
 Each sandbox provider implements the
-[`SandboxLifecycle`](../../omnigent/onboarding/sandboxes/base.py) interface.
+[`SandboxLifecycle`](../../triune/onboarding/sandboxes/base.py) interface.
 Providers that exec into a running sandbox (Modal, Daytona, …) inherit
 `ExecModelHostLauncher`, which provides a default `start_host` that probes
 `$HOME`, creates a workspace, clones a repo, and backgrounds `triune host`.
@@ -31,7 +32,7 @@ Admins can reduce the history downloaded for new managed sandbox checkouts:
 ```yaml
 sandbox:
   provider: agent_sandbox
-  server_url: https://omnigent.example.com
+  server_url: https://triune.example.com
   git_clone:
     depth: 50
     single_branch: true
@@ -115,9 +116,9 @@ longer. Sparse checkout, submodule recursion, and LFS behavior are unchanged.
 ### 1. Implement the launcher
 
 ```python
-# omnigent_community_sandbox_acme/launcher.py
-from omnigent.onboarding.sandboxes.base import ExecModelHostLauncher
-from omnigent.onboarding.sandboxes.types import SandboxCapabilities
+# triune_community_sandbox_acme/launcher.py
+from triune.onboarding.sandboxes.base import ExecModelHostLauncher
+from triune.onboarding.sandboxes.types import SandboxCapabilities
 
 
 class AcmeSandboxLauncher(ExecModelHostLauncher):
@@ -160,19 +161,19 @@ class AcmeSandboxLauncher(ExecModelHostLauncher):
 ### 2. Register the contribution
 
 ```python
-# omnigent_community_sandbox_acme/plugin.py
-from omnigent.onboarding.sandboxes.registry import (
+# triune_community_sandbox_acme/plugin.py
+from triune.onboarding.sandboxes.registry import (
     SandboxProviderContribution,
     SandboxProviderMetadata,
 )
 
 def get_contribution() -> SandboxProviderContribution:
     return SandboxProviderContribution(
-        name="omnigent-acme",
+        name="triune-acme",
         providers={
             "acme": SandboxProviderMetadata(
                 name="acme",
-                launcher_class="omnigent.community.sandbox.acme:AcmeSandboxLauncher",
+                launcher_class="triune.community.sandbox.acme:AcmeSandboxLauncher",
             )
         },
     )
@@ -181,29 +182,29 @@ def get_contribution() -> SandboxProviderContribution:
 ### 3. Declare the entrypoint in `pyproject.toml`
 
 ```toml
-[project.entry-points."omnigent.sandbox_providers"]
-acme = "omnigent_community_sandbox_acme.plugin:get_contribution"
+[project.entry-points."triune.sandbox_providers"]
+acme = "triune_community_sandbox_acme.plugin:get_contribution"
 ```
 
 ### 4. Install and use
 
 ```bash
-pip install omnigent-community-sandbox-acme
+pip install triune-community-sandbox-acme
 triune sandbox create --provider acme --server https://your-host
 ```
 
 ## Namespace requirement
 
-Community provider code **must** live under the `omnigent.community.sandbox`
+Community provider code **must** live under the `triune.community.sandbox`
 namespace package. This is enforced by the registry's validation — a
 contribution whose `launcher_class` points outside this namespace is rejected
 with a clear error.
 
-To use the namespace, create a package under `omnigent/community/sandbox/` in
+To use the namespace, create a package under `triune/community/sandbox/` in
 your distribution:
 
 ```
-omnigent/
+triune/
   community/
     sandbox/
       acme/
@@ -211,7 +212,7 @@ omnigent/
         launcher.py
 ```
 
-The `omnigent.community.sandbox` namespace package is already set up by core
+The `triune.community.sandbox` namespace package is already set up by core
 Triune using `pkgutil.extend_path`, so your package's files are discovered
 automatically when installed.
 
@@ -294,28 +295,28 @@ host that the harness's hook and helper subprocesses call back into: a tool
 relay, which **by default binds loopback only (`127.0.0.1`)** so an ordinary
 host keeps it off every other interface, and an MCP control ingress, which by
 default listens on a Unix domain socket under the harness socket root
-(`/tmp/omnigent-<uid>/mcp-<pid>.sock`) and so needs no network policy at all.
+(`/tmp/triune-<uid>/mcp-<pid>.sock`) and so needs no network policy at all.
 
 A sandbox whose SSRF hardening denies loopback destinations unconditionally
 (e.g. OpenShell) cannot reach a loopback-advertised relay, which fail-closes
 every prompt. Such an integrator opts into an all-interfaces bind by setting
-`OMNIGENT_BRIDGE_BIND_HOST=0.0.0.0`: the servers then listen on all interfaces
+`TRIUNE_BRIDGE_BIND_HOST=0.0.0.0`: the servers then listen on all interfaces
 (loopback consumers keep working) and advertise the host's routable address so
 the in-sandbox hooks can reach them. Their ports come from a small stable pool
 a network policy can allowlist by exact host+port:
 
-- **`OMNIGENT_BRIDGE_BIND_HOST`** selects the posture. Unset (default) is
+- **`TRIUNE_BRIDGE_BIND_HOST`** selects the posture. Unset (default) is
   loopback-only for the relay and a Unix socket for the MCP ingress. `0.0.0.0`
   binds both servers on all interfaces and advertises the detected routable
   address (falling back to loopback when the host has none). Any other value
   pins that exact host for both bind and advertisement.
 - **Default port pool:** `28700`–`28715`
-  (`omnigent.harnesses.claude_native.bridge.DEFAULT_BRIDGE_PORT_POOL`).
+  (`triune.harnesses.claude_native.bridge.DEFAULT_BRIDGE_PORT_POOL`).
   Several servers coexist per host (the MCP ingress plus one tool relay per
   session), so allowlist the whole pool, not a single port. When the pool is
   exhausted the servers fall back to an OS-assigned ephemeral port, which an
   exact-port policy cannot cover.
-- **`OMNIGENT_BRIDGE_PORT_POOL`** overrides the pool: comma-separated ports
+- **`TRIUNE_BRIDGE_PORT_POOL`** overrides the pool: comma-separated ports
   and inclusive ranges, e.g. `28700-28703,29000`.
 
 Every endpoint on these servers (other than `GET /health`) requires a

@@ -1,6 +1,6 @@
 # Modified for Triune; inherited notices remain applicable.
 """
-Unit tests for :mod:`omnigent.runtime.session_stream`.
+Unit tests for :mod:`triune.runtime.session_stream`.
 
 The session stream is a pure pub-sub fan-out:
 
@@ -30,7 +30,7 @@ from typing import Any, Literal
 
 import pytest
 
-from omnigent.runtime import session_stream
+from triune.runtime import session_stream
 
 
 # Each test resets the global subscriber registry so cross-test leak
@@ -349,7 +349,7 @@ async def test_subscribers_are_isolated_across_workspaces() -> None:
     (imported sessions), so a subscriber registered in one tenant's workspace
     must not be seen — or fed — by a publish in another's, even for the same id.
     """
-    from omnigent.db.db_models import workspace_scope
+    from triune.db.db_models import workspace_scope
 
     conv = "conv_shared"
     with workspace_scope(1):
@@ -416,7 +416,7 @@ def test_publishing_elicitation_event_updates_pending_index() -> None:
     that decouples them would silently break the sidebar for every
     session whose chat isn't currently open.
     """
-    from omnigent.runtime import pending_elicitations
+    from triune.runtime import pending_elicitations
 
     pending_elicitations.reset_for_tests()
     session_stream.publish(
@@ -444,7 +444,7 @@ def test_publishing_non_elicitation_event_leaves_pending_index_untouched() -> No
     immediately. Without this guard, every text delta would inflate
     the sidebar badge.
     """
-    from omnigent.runtime import pending_elicitations
+    from triune.runtime import pending_elicitations
 
     pending_elicitations.reset_for_tests()
     session_stream.publish(
@@ -621,7 +621,7 @@ def test_publishing_text_delta_records_inflight_text() -> None:
     the ``inflight_text.record_publish`` call in ``publish`` would make
     every reconnect lose the in-flight bubble again.
     """
-    from omnigent.runtime import inflight_text
+    from triune.runtime import inflight_text
 
     inflight_text.reset_for_tests()
     session_stream.publish(
@@ -654,7 +654,7 @@ def test_publishing_unrelated_event_leaves_inflight_index_untouched() -> None:
     filter (and starts replaying e.g. tool events as assistant text) is
     caught immediately.
     """
-    from omnigent.runtime import inflight_text
+    from triune.runtime import inflight_text
 
     inflight_text.reset_for_tests()
     session_stream.publish(
@@ -685,7 +685,7 @@ async def test_publish_withholds_committed_native_duplicate_from_live_stream() -
     ``final`` delta. The subscriber must see the committed item and a later
     sentinel, but NOT the duplicate delta wedged between them.
     """
-    from omnigent.runtime import inflight_text
+    from triune.runtime import inflight_text
 
     inflight_text.reset_for_tests()
     cid = "conv_live_gate"
@@ -730,7 +730,7 @@ async def test_publish_withholds_committed_native_duplicate_from_live_stream() -
 @pytest.mark.asyncio
 async def test_publish_fans_out_recovered_native_aggregate_on_divergence() -> None:
     """The publish chokepoint broadcasts the reconciler's rewritten event."""
-    from omnigent.runtime import inflight_text
+    from triune.runtime import inflight_text
 
     inflight_text.reset_for_tests()
     cid = "conv_live_recovery"
@@ -791,7 +791,7 @@ async def test_inflight_replay_via_pre_ready_snapshot_does_not_duplicate_window_
     "!" is in BOTH the replayed snapshot text AND the live tail, and the
     bubble renders "Hello world!!" instead of "Hello world!".
     """
-    from omnigent.runtime import inflight_text
+    from triune.runtime import inflight_text
 
     inflight_text.reset_for_tests()
     cid = "conv_window"
@@ -1098,8 +1098,8 @@ def test_sse_safe_attributes_uses_real_serializer_for_destructive_error() -> Non
     # A destructive error item (no level) built through the real to_api_dict()
     # serializer must have item_code and item_source captured, and item_level
     # must be absent (the dashboard treats missing as "error").
-    from omnigent.entities.conversation import ConversationItem, ErrorData
-    from omnigent.server.schemas import OutputItemDoneEvent
+    from triune.entities.conversation import ConversationItem, ErrorData
+    from triune.server.schemas import OutputItemDoneEvent
 
     persisted = ConversationItem(
         id="item_destruct",
@@ -1133,8 +1133,8 @@ def test_sse_safe_attributes_uses_real_serializer_for_destructive_error() -> Non
 def test_sse_safe_attributes_uses_real_serializer_for_info_notice() -> None:
     # An info-level notice built through the real to_api_dict() serializer must
     # have item_level="info", item_code, and item_source captured.
-    from omnigent.entities.conversation import ConversationItem, ErrorData
-    from omnigent.server.schemas import OutputItemDoneEvent
+    from triune.entities.conversation import ConversationItem, ErrorData
+    from triune.server.schemas import OutputItemDoneEvent
 
     persisted = ConversationItem(
         id="item_notice",
@@ -1275,7 +1275,7 @@ def test_failed_event_logs_nested_error_code_without_content(
     source: Literal["llm", "execution", "tool", "harness"],
 ) -> None:
     """Typed harness failures retain their code in both diagnostic streams."""
-    from omnigent.server.schemas import ErrorDetail, FailedEvent, ResponseObject
+    from triune.server.schemas import ErrorDetail, FailedEvent, ResponseObject
 
     event = FailedEvent(
         type="response.failed",
@@ -1422,7 +1422,7 @@ async def test_late_snapshot_cannot_replace_live_resource_state():
 @pytest.mark.asyncio
 @pytest.mark.parametrize("bound", ["bytes", "age"])
 async def test_live_backlog_byte_and_age_bounds(monkeypatch, bound):
-    from omnigent.runtime import stream_queue
+    from triune.runtime import stream_queue
 
     clock = [100.0]
     from types import SimpleNamespace
@@ -1537,8 +1537,8 @@ async def test_late_child_snapshot_preserves_base_and_partial_live_fields():
     ids=["ascii", "unicode", "escaped-controls", "truncation-suffix"],
 )
 async def test_supported_tool_output_fits_broker_and_member_bytes(text):
-    from omnigent.runtime.stream_queue import MAX_STREAM_BYTES, BoundedEventQueue
-    from omnigent.runtime.tool_output import cap_tool_output
+    from triune.runtime.stream_queue import MAX_STREAM_BYTES, BoundedEventQueue
+    from triune.runtime.tool_output import cap_tool_output
 
     output = cap_tool_output(text)
     event = {
@@ -1556,7 +1556,7 @@ async def test_supported_tool_output_fits_broker_and_member_bytes(text):
 
 
 async def test_byte_capacity_waits_until_drain_and_preserves_deadline():
-    from omnigent.runtime.stream_queue import BoundedEventQueue, EventTooLargeError, StreamEvent
+    from triune.runtime.stream_queue import BoundedEventQueue, EventTooLargeError, StreamEvent
 
     queue = BoundedEventQueue(max_events=128, max_bytes=50, max_age=10)
     queue.put_nowait({"value": "x" * 25})

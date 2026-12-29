@@ -171,7 +171,7 @@ export function HostBadge({
     let tooltipRows = badge
       ? [
           { label: "Host", value: badge.label },
-          // An Arclet's host takes the Arclet's own name, e.g. "omnigent-arclet-1234",
+          // An Arclet's host takes the Arclet's own name, e.g. "triune-arclet-1234",
           // which the provider label hides. Other providers' managed-<hex> names don't help.
           ...(host?.sandbox_provider === "arclet" ? [{ label: "Name", value: host.name }] : []),
           {
@@ -261,7 +261,7 @@ export function HostBadge({
   if (!badge) return null;
 
   // A resumable managed host that reports offline is idle-stopped, not
-  // disconnected — the next message resumes it, and `omnigent host` (what the
+  // disconnected — the next message resumes it, and `triune host` (what the
   // reconnect dialog hands out) is the wrong instruction for it.
   const reconnectable = badge.status === "offline" && !session?.hostResumable && !!onReconnect;
   const statusWord = reconnectable ? RECONNECT_WORD : STATUS_WORD[badge.status];

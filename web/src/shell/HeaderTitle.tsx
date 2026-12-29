@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { ALT_KEY, ARIA_MOD_KEY, MOD_KEY } from "@/components/KeyboardShortcut";
 import { TooltipButton, Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";

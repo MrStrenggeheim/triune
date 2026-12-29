@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Check UI fixture adapters in a separate pytest session with no live services."""
 
 import os
@@ -25,9 +26,9 @@ from tests.e2e_ui import conftest as fixtures
 @pytest.mark.parametrize("harness", ["claude", "codex"])
 @pytest.mark.parametrize("owned", [False, True])
 def test_mock_session_uses_owned_config(monkeypatch, tmp_path, harness, owned):
-    monkeypatch.setattr("omnigent.onboarding.ambient.CLAUDE_CODE_MANAGED_SETTINGS_PATHS", ())
+    monkeypatch.setattr("triune.onboarding.ambient.CLAUDE_CODE_MANAGED_SETTINGS_PATHS", ())
     monkeypatch.setenv("LLM_API_KEY", "synthetic-proxy-placeholder")
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
     config = tmp_path / "config.yaml"
     config.write_text("original")
     monkeypatch.setattr(
@@ -58,7 +59,7 @@ def test_mock_session_uses_owned_config(monkeypatch, tmp_path, harness, owned):
 
 @pytest.mark.parametrize("present", range(1, 7))
 def test_partial_environment_fails_before_spawn(monkeypatch, tmp_path, present):
-    keys = ("OMNIGENT_REPRO_SERVER_URL", "OMNIGENT_REPRO_MODEL_URL", "OMNIGENT_REPRO_RUNNER_ID")
+    keys = ("TRIUNE_REPRO_SERVER_URL", "TRIUNE_REPRO_MODEL_URL", "TRIUNE_REPRO_RUNNER_ID")
     for index, key in enumerate(keys):
         monkeypatch.setenv(key, "configured" if present & (1 << index) else "")
     spawn = Mock(side_effect=AssertionError("must not spawn a replacement mock"))
@@ -103,7 +104,7 @@ def managed_policy(tmp_path_factory):
     settings.write_text('{"env": {"ANTHROPIC_BASE_URL": "https://private.example/secret"}}')
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(
-            "omnigent.onboarding.ambient.CLAUDE_CODE_MANAGED_SETTINGS_PATHS", (settings,)
+            "triune.onboarding.ambient.CLAUDE_CODE_MANAGED_SETTINGS_PATHS", (settings,)
         )
         yield
 
@@ -120,7 +121,7 @@ def mock_llm_server_url():
 
 @pytest.fixture(params=[False, True], autouse=True)
 def services(request, monkeypatch, tmp_path):
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
     config = tmp_path / "config.yaml"
     config.write_text("original")
     monkeypatch.setattr(

@@ -140,7 +140,7 @@ def latest() -> Published | None:
         digest = entry.get("digest") or ""
         if name != "SHA256SUMS":
             wheel = re.fullmatch(
-                rf"(triune|omnigent|omnigent_client|omnigent_ui_sdk)-{re.escape(version)}-py3-none-any\.whl",
+                rf"(triune|triune_client|triune_ui_sdk)-{re.escape(version)}-py3-none-any\.whl",
                 name,
             )
             if not wheel:
@@ -160,11 +160,7 @@ def latest() -> Published | None:
     if (
         len(assets) != 4
         or "SHA256SUMS" not in assets
-        or packages
-        not in (
-            {"triune", "omnigent_client", "omnigent_ui_sdk"},
-            {"omnigent", "omnigent_client", "omnigent_ui_sdk"},
-        )
+        or packages != {"triune", "triune_client", "triune_ui_sdk"}
     ):
         raise ValueError("Incomplete release asset inventory")
     return Published(release, version, body[2], body[0], assets)
@@ -179,7 +175,10 @@ def update_status(current: dict, published: Published) -> str:
         return "up_to_date"
     if not re.fullmatch(r"[0-9a-f]{40}", current["commit"]):
         raise ValueError("Invalid installed commit")
-    compare = json.loads(fetch(f"/compare/{current['commit']}...{published.commit}?per_page=1"))
+    # Page two omits file patches but retains status even when its commit list is empty.
+    compare = json.loads(
+        fetch(f"/compare/{current['commit']}...{published.commit}?per_page=1&page=2")
+    )
     if compare["status"] == "behind":
         return "up_to_date"
     if compare["status"] != "ahead":

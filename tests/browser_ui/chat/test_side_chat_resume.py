@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Browser-contract proof for side-chat sending and Resume flows."""
 
 from __future__ import annotations
@@ -30,7 +31,7 @@ def test_runnerless_side_chat_sends_from_its_direct_url(
         workspace=None,
         runner_online=True,
         host_online=False,
-        labels={"omnigent.side_chat": "1", "omnigent.side_chat.source_id": source_id},
+        labels={"triune.side_chat": "1", "triune.side_chat.source_id": source_id},
     )
     chat.set_health(runner_online=True, host_online=False)
     source = {**chat._session(), "id": source_id, "labels": {}}
@@ -60,11 +61,11 @@ def configure_native_codex_child(
     chat.harness = "codex-native"
     parent_id = "browser-aside-parent"
     labels = {
-        "omnigent.wrapper": "codex-native-ui-subagent",
-        "omnigent.codex_native.agent_nickname": "Side chat",
+        "triune.wrapper": "codex-native-ui-subagent",
+        "triune.codex_native.agent_nickname": "Side chat",
     }
     if terminal_only:
-        labels["omnigent.codex_native.side_chat_terminal_only"] = "1"
+        labels["triune.codex_native.side_chat_terminal_only"] = "1"
     chat.update_session(kind="sub_agent", labels=labels, parent_session_id=parent_id, host_id=None)
     parent = {
         **chat.session_snapshot(),
@@ -73,7 +74,7 @@ def configure_native_codex_child(
         "title": "Parent conversation",
         "host_id": chat.host_id,
         "parent_session_id": None,
-        "labels": {"omnigent.wrapper": "codex-native-ui"},
+        "labels": {"triune.wrapper": "codex-native-ui"},
     }
     chat.contract.json(f"/v1/sessions/{parent_id}", parent)
     chat.contract.json(
@@ -148,7 +149,7 @@ def test_native_codex_terminal_only_side_chat_replays_saved_reply(
         chat.update_session(
             labels={
                 **labels,
-                "omnigent.codex_native.side_chat_terminal_only": "1" if terminal_only else "0",
+                "triune.codex_native.side_chat_terminal_only": "1" if terminal_only else "0",
             }
         )
         chat.emit(
@@ -173,9 +174,9 @@ def test_native_codex_terminal_only_side_chat_in_parent_activity(
 ) -> None:
     parent, aside = workspace_journey.chats
     labels = {
-        "omnigent.wrapper": "codex-native-ui-subagent",
-        "omnigent.codex_native.agent_nickname": "Side chat",
-        "omnigent.codex_native.side_chat_terminal_only": "0",
+        "triune.wrapper": "codex-native-ui-subagent",
+        "triune.codex_native.agent_nickname": "Side chat",
+        "triune.codex_native.side_chat_terminal_only": "0",
     }
     parent.contract.json("/v1/workbench-workspaces", list_payload([workspace_journey.workspace]))
     parent.contract.json(
@@ -208,7 +209,7 @@ def test_native_codex_terminal_only_side_chat_in_parent_activity(
     row = _view(page, "Orchestration").locator(f'[data-agent-id="{aside.session_id}"]')
     expect(row.get_by_test_id("running-dot")).to_be_visible()
     parent.wait_for_stream()
-    labels["omnigent.codex_native.side_chat_terminal_only"] = "1"
+    labels["triune.codex_native.side_chat_terminal_only"] = "1"
     parent.emit(
         {
             "event": "session.child_session.updated",
@@ -299,11 +300,11 @@ def test_side_chat_resume_conflict_refetches_metadata_and_seals_pane(
             return
         snapshot = side_chat.session_snapshot()
         snapshot["labels"] = {
-            "omnigent.side_chat": "1",
-            "omnigent.side_chat.source_id": chat.session_id,
+            "triune.side_chat": "1",
+            "triune.side_chat.source_id": chat.session_id,
         }
         if child_closed:
-            snapshot["labels"]["omnigent.closed"] = "true"
+            snapshot["labels"]["triune.closed"] = "true"
         child_gets.append({"labels": dict(snapshot["labels"])})
         route.fulfill(status=200, content_type="application/json", body=json.dumps(snapshot))
 
@@ -372,7 +373,7 @@ def test_side_chat_resume_conflict_refetches_metadata_and_seals_pane(
     parent_composer.fill("")
     assert retry_posts == [{"type": "retry_session", "data": {}}]
     assert len(child_gets) > metadata_gets_before
-    assert child_gets[-1]["labels"]["omnigent.closed"] == "true"
+    assert child_gets[-1]["labels"]["triune.closed"] == "true"
     after_spacing = record_tail_geometry(page, scope=child)
     (artifacts / "side-after-geometry.json").write_text(json.dumps(after_spacing, indent=2))
     for geometry in (before_spacing, after_spacing):

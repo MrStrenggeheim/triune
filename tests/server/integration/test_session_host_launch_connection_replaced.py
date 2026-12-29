@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Regression test: inline session-create survives a host connection
 replaced between workspace validation and launch-frame enqueue.
 
@@ -49,18 +50,6 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from omnigent.host.frames import (
-    HostHelloFrame,
-    HostLaunchRunnerFrame,
-    HostStatFrame,
-    HostStatResultFrame,
-    decode_host_frame,
-    encode_host_frame,
-)
-from omnigent.server.host_registry import HostConnection
-from omnigent.stores.conversation_store.sqlalchemy_store import (
-    SqlAlchemyConversationStore,
-)
 from tests.server.helpers import create_test_agent
 
 # Reuse the host-launch harness verbatim: the ``app`` fixture wired WITH a
@@ -71,6 +60,18 @@ from tests.server.integration.test_session_host_launch import (  # noqa: F401
     _WORKSPACE,
     _connect_host,
     app,
+)
+from triune.host.frames import (
+    HostHelloFrame,
+    HostLaunchRunnerFrame,
+    HostStatFrame,
+    HostStatResultFrame,
+    decode_host_frame,
+    encode_host_frame,
+)
+from triune.server.host_registry import HostConnection
+from triune.stores.conversation_store.sqlalchemy_store import (
+    SqlAlchemyConversationStore,
 )
 
 pytestmark = pytest.mark.asyncio

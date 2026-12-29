@@ -5,14 +5,14 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.stores.credential_store.local_cipher import LOCAL_KEY_FILE, LocalSecretCipher
-from omnigent.stores.credential_store.secret_cipher import (
+from triune.stores.credential_store.local_cipher import LOCAL_KEY_FILE, LocalSecretCipher
+from triune.stores.credential_store.secret_cipher import (
     CREDENTIAL_CIPHER_ENV_VAR,
     CREDENTIAL_KMS_KEY_ENV_VAR,
     build_secret_cipher,
 )
-from omnigent.stores.credential_store.sqlalchemy_store import CredentialStore
-from omnigent.stores.credential_store.vault_cipher import CREDENTIAL_VAULT_KEY_ENV_VAR
+from triune.stores.credential_store.sqlalchemy_store import CredentialStore
+from triune.stores.credential_store.vault_cipher import CREDENTIAL_VAULT_KEY_ENV_VAR
 
 pytestmark = pytest.mark.skipif(os.name != "posix", reason="POSIX file ownership and mode")
 

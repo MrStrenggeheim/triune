@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Dispatch tests for the ``nimble_research`` builtin (runner-local Agent API v2).
 
 Lock in that nimble_research is runner-local (so a non-OpenAI model's call
@@ -16,7 +17,7 @@ import httpx
 import pytest
 import respx
 
-from omnigent.runner.tool_dispatch import (
+from triune.runner.tool_dispatch import (
     _ALL_LOCAL_TOOLS,
     _NATIVE_RELAY_BUILTIN_TOOLS,
     _execute_nimble_research_tool,
@@ -125,7 +126,7 @@ def test_dispatch_executes_v2_lifecycle() -> None:
 
     assert create.call_count == 1
     assert result.call_count == 1
-    assert create.calls.last.request.headers["X-Client-Source"] == "omnigent"
+    assert create.calls.last.request.headers["X-Client-Source"] == "triune"
     assert json.loads(create.calls.last.request.content)["input"] == "profile Nimbleway"
     envelope = json.loads(out)
     assert envelope["run_id"] == _RUN_ID

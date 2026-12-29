@@ -1,3 +1,4 @@
+# Modified for Triune.
 name: "Run e2e compat smoke tests"
 description: >
   Run @pytest.mark.compat_smoke tests from tests/e2e/ in one configuration:
@@ -51,7 +52,7 @@ runs:
         {
           echo "COMPAT_RELEASE_TAG=$tag"
           echo "COMPAT_RELEASE_VERSION=${BASH_REMATCH[2]}"
-          echo "OMNIGENT_SKIP_WEB_UI=true"
+          echo "TRIUNE_SKIP_WEB_UI=true"
           echo "ANTHROPIC_API_KEY="
           echo "OPENAI_API_KEY="
           echo "CODEX="
@@ -86,17 +87,17 @@ runs:
         sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
     - name: Install Claude Code CLI
-      uses: omnigent-ai/omnigent/.github/actions/setup-harness-cli@ae21cbfdc82bc8e97a7443aa07df2772ec127453
+      uses: ./.github/actions/setup-harness-cli
       with:
         harness: claude
 
     - name: Install Codex CLI
-      uses: omnigent-ai/omnigent/.github/actions/setup-harness-cli@ae21cbfdc82bc8e97a7443aa07df2772ec127453
+      uses: ./.github/actions/setup-harness-cli
       with:
         harness: codex
 
     - name: Install Pi CLI
-      uses: omnigent-ai/omnigent/.github/actions/setup-harness-cli@ae21cbfdc82bc8e97a7443aa07df2772ec127453
+      uses: ./.github/actions/setup-harness-cli
       with:
         harness: pi
 
@@ -110,9 +111,9 @@ runs:
         uv venv --python 3.12 "$venv"
         uv pip install --python "$venv/bin/python" \
           -e "$src" -e "$src/sdks/python-client" -e "$src/sdks/ui"
-        "$venv/bin/omnigent" --version
-        echo "OMNIGENT_COMPAT_SERVER_PYTHON=$venv/bin/python" >> "$GITHUB_ENV"
-        echo "OMNIGENT_COMPAT_SERVER_VERSION=$COMPAT_RELEASE_VERSION" >> "$GITHUB_ENV"
+        "$venv/bin/triune" --version
+        echo "TRIUNE_COMPAT_SERVER_PYTHON=$venv/bin/python" >> "$GITHUB_ENV"
+        echo "TRIUNE_COMPAT_SERVER_VERSION=$COMPAT_RELEASE_VERSION" >> "$GITHUB_ENV"
 
     - name: "Build pinned old runner/host (Config 1: new server, old runner)"
       if: ${{ inputs.runner_version != '' }}
@@ -124,14 +125,14 @@ runs:
         uv venv --python 3.12 "$venv"
         uv pip install --python "$venv/bin/python" \
           -e "$src" -e "$src/sdks/python-client" -e "$src/sdks/ui"
-        "$venv/bin/omnigent" --version
-        echo "OMNIGENT_COMPAT_RUNNER_PYTHON=$venv/bin/python" >> "$GITHUB_ENV"
-        echo "OMNIGENT_COMPAT_RUNNER_VERSION=$COMPAT_RELEASE_VERSION" >> "$GITHUB_ENV"
+        "$venv/bin/triune" --version
+        echo "TRIUNE_COMPAT_RUNNER_PYTHON=$venv/bin/python" >> "$GITHUB_ENV"
+        echo "TRIUNE_COMPAT_RUNNER_VERSION=$COMPAT_RELEASE_VERSION" >> "$GITHUB_ENV"
 
     - name: Run compat smoke tests
       shell: bash
       env:
-        E2E_TMP_BASE: /tmp/omnigent-compat-smoke-${{ github.run_id }}
+        E2E_TMP_BASE: /tmp/triune-compat-smoke-${{ github.run_id }}
       run: |
         mkdir -p "$E2E_TMP_BASE"
         uv run pytest tests/e2e/ \
@@ -148,10 +149,10 @@ runs:
       with:
         name: compat-smoke-logs-${{ github.run_id }}${{ inputs.artifact_suffix }}
         path: |
-          /tmp/omnigent-compat-smoke-${{ github.run_id }}/**/server.log
-          /tmp/omnigent-compat-smoke-${{ github.run_id }}/**/runner.log
-          /tmp/omnigent-compat-smoke-${{ github.run_id }}/**/.omnigent/logs/**/*.log
-          /tmp/omnigent-compat-smoke-${{ github.run_id }}/junit.xml
+          /tmp/triune-compat-smoke-${{ github.run_id }}/**/server.log
+          /tmp/triune-compat-smoke-${{ github.run_id }}/**/runner.log
+          /tmp/triune-compat-smoke-${{ github.run_id }}/**/.triune/logs/**/*.log
+          /tmp/triune-compat-smoke-${{ github.run_id }}/junit.xml
         retention-days: 7
         if-no-files-found: warn
         include-hidden-files: true

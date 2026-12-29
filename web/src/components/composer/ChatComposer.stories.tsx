@@ -1,3 +1,4 @@
+// Modified for Triune.
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { ComposerAttachments } from "@/components/ComposerAttachments";
 import { ChatComposer, ComposerSendButton } from "./ChatComposer";

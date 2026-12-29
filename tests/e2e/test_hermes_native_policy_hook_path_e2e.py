@@ -1,3 +1,4 @@
+# Modified for Triune.
 r"""hermes-native: the policy-hook wrapper must point at a hook file that exists.
 
 The runner sets up every ``hermes-native``
@@ -7,9 +8,9 @@ a ``pre_tool_call`` shell hook. That hook is a wrapper script that ``exec``s
 
     Path(__file__).resolve().parent / "inner" / "hermes_policy_hook.py"
 
-from ``omnigent/harnesses/hermes_native/bridge.py``, which resolves to
-``omnigent/harnesses/hermes_native/inner/hermes_policy_hook.py`` -- a path that
-does not exist (the shipped hook is ``omnigent/inner/hermes_policy_hook.py``).
+from ``triune/harnesses/hermes_native/bridge.py``, which resolves to
+``triune/harnesses/hermes_native/inner/hermes_policy_hook.py`` -- a path that
+does not exist (the shipped hook is ``triune/inner/hermes_policy_hook.py``).
 So every Hermes tool call runs a hook that Python cannot open: it exits 2 with
 ``can't open file ... [Errno 2] No such file or directory``, which Hermes treats
 as a ``pre_tool_call`` block. The tool never executes and its result is that
@@ -46,8 +47,8 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.harnesses.hermes_native.bridge import write_policy_hook_config
 from tests._helpers.live_server import find_free_port
+from triune.harnesses.hermes_native.bridge import write_policy_hook_config
 
 from .conftest import configure_mock_llm
 
@@ -161,7 +162,7 @@ def test_hermes_native_policy_hook_path_lets_the_tool_run(
     bridge_dir.mkdir()
     hermes_home = write_policy_hook_config(bridge_dir, policy_url, "hook-e2e-session")
     _disable_auto_title(hermes_home)
-    wrapper = hermes_home / "omnigent-policy-hook.sh"
+    wrapper = hermes_home / "triune-policy-hook.sh"
 
     # Guard 1: the hook the wrapper execs must exist. Fails on the buggy build.
     hook_script_path = _hook_script_path_from_wrapper(wrapper)

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Skill tools reach native harnesses through the relay.
 
 A native session ignores ``request.tools`` and sees only
@@ -19,12 +20,12 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.runner.tool_dispatch import (
+from triune.runner.tool_dispatch import (
     _NATIVE_RELAY_BUILTIN_TOOLS,
     _SKILL_TOOLS,
     build_native_relay_tool_schemas,
 )
-from omnigent.spec.types import AgentSpec
+from triune.spec.types import AgentSpec
 
 
 @pytest.mark.skipif(
@@ -87,7 +88,7 @@ def test_relayed_load_skill_discovers_a_host_scope_skill(tmp_path: Path) -> None
     ``load_skill`` run from a native session's workspace actually finds a skill
     dropped in ``.claude/skills``, which is what makes relaying it worth doing.
     """
-    from omnigent.runner.tool_dispatch import _execute_skill_tool
+    from triune.runner.tool_dispatch import _execute_skill_tool
 
     skill_dir = tmp_path / ".claude" / "skills" / "host-only"
     skill_dir.mkdir(parents=True)

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Integration tests for the DENY policy attach/remove lifecycle.
 
 Exercises the full user journey:
@@ -40,14 +41,14 @@ async def policy_client(
     # Allow the make_fixed_action_callable factory through the registry
     # allowlist. In production this would be added via policy_modules config.
     # Patch at the use site (the route module imports the function directly).
-    from omnigent.server.routes import session_policies as _sp_mod
+    from triune.server.routes import session_policies as _sp_mod
 
     _original_is_registered = _sp_mod.is_registered_handler
     monkeypatch.setattr(
         _sp_mod,
         "is_registered_handler",
         lambda handler: (
-            handler == "omnigent.policies.function.make_fixed_action_callable"
+            handler == "triune.policies.function.make_fixed_action_callable"
             or _original_is_registered(handler)
         ),
     )
@@ -81,7 +82,7 @@ async def _attach_deny_policy(
         json={
             "name": name,
             "type": "python",
-            "handler": "omnigent.policies.function.make_fixed_action_callable",
+            "handler": "triune.policies.function.make_fixed_action_callable",
             "factory_params": params,
         },
     )
@@ -241,7 +242,7 @@ async def test_input_deny_publishes_committed_item_event(
     """
     published: list[tuple[str, dict]] = []
     monkeypatch.setattr(
-        "omnigent.server.routes.sessions.session_stream.publish",
+        "triune.server.routes.sessions.session_stream.publish",
         lambda sid, ev: published.append((sid, ev)),
     )
 

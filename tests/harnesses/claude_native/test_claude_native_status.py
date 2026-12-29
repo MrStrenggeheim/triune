@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the Claude Code statusLine wrapper."""
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.harnesses.claude_native import status as claude_native_status
+from triune.harnesses.claude_native import status as claude_native_status
 
 
 def _run(
@@ -90,7 +91,7 @@ def test_status_wrapper_captures_cost(tmp_path: Path, monkeypatch: pytest.Monkey
 
     Claude Code's statusLine stdin carries a top-level ``cost`` block with its
     own session billing. claude-native never produces a ``response.completed``
-    event, so the Omnigent relay's cost accumulation never runs for it — capturing
+    event, so the Triune relay's cost accumulation never runs for it — capturing
     this is the only way native session cost reaches ``session_usage``. A
     failure here means native Cost-Ask policies always see $0.
     """
@@ -210,7 +211,7 @@ def test_status_wrapper_chain_swallows_subprocess_errors(
 )
 def test_normalize_status_payload_extracts_record() -> None:
     """The normalizer extracts window/usage/cost/model; None without a window."""
-    from omnigent.harnesses.claude_native.status import normalize_status_payload
+    from triune.harnesses.claude_native.status import normalize_status_payload
 
     record = normalize_status_payload(
         {
@@ -244,7 +245,7 @@ def test_normalize_status_payload_keeps_a_short_claude_code_version(
     version: object, kept: bool
 ) -> None:
     """The statusLine's Claude Code version is kept for delivery diagnostics."""
-    from omnigent.harnesses.claude_native.status import normalize_status_payload
+    from triune.harnesses.claude_native.status import normalize_status_payload
 
     record = normalize_status_payload(
         {"context_window": {"context_window_size": 200_000}, "version": version}
@@ -265,7 +266,7 @@ def test_sync_raw_status_context_normalizes_and_retries(tmp_path: Path) -> None:
     """
     import json as _json
 
-    from omnigent.harnesses.claude_native.status import (
+    from triune.harnesses.claude_native.status import (
         CONTEXT_RAW_FILE,
         sync_raw_status_context,
     )
@@ -405,7 +406,7 @@ def test_new_launch_drops_the_previous_accounts_plan_limits(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A chat keeps its bridge directory when it relaunches on another login."""
-    from omnigent.harnesses.claude_native import bridge
+    from triune.harnesses.claude_native import bridge
 
     monkeypatch.setattr(bridge, "_TRUSTED_PARENT", tmp_path)
     monkeypatch.setattr(bridge, "_BRIDGE_ROOT", tmp_path)

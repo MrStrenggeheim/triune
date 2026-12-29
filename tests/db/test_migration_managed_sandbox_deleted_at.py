@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the managed sandbox logical-deletion migration."""
 
 from __future__ import annotations
@@ -7,8 +8,8 @@ from pathlib import Path
 import sqlalchemy as sa
 from alembic import command
 
-from omnigent.db.db_models import SqlHost
-from omnigent.db.utils import _build_alembic_config, clear_engine_cache
+from triune.db.db_models import SqlHost
+from triune.db.utils import _build_alembic_config, clear_engine_cache
 
 
 def _migrate(uri: str, engine: sa.Engine, revision: str) -> None:

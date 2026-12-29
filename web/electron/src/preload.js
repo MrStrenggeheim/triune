@@ -4,10 +4,10 @@
 // API via contextBridge rather than leaking `ipcRenderer` or Node into the
 // page. Two consumers:
 //
-//   1. window.omnigentDesktop — read by the web app's nativeBridge.ts
+//   1. window.triuneDesktop — read by the web app's nativeBridge.ts
 //      (badge + notifications). Its `kind: "electron"` field is the
 //      feature-detection discriminator.
-//   2. window.omnigentSetup — used only by the bundled setup page to
+//   2. window.triuneSetup — used only by the bundled setup page to
 //      persist/read the server URL.
 //
 // The same preload is attached to both the setup page and the remote SPA;
@@ -21,7 +21,7 @@ const { contextBridge, ipcRenderer, webFrame } = require("electron");
 if (process.platform === "darwin") {
   const syncTitlebarZoom = () => {
     document.documentElement.style.setProperty(
-      "--omnigent-electron-zoom",
+      "--triune-electron-zoom",
       String(webFrame.getZoomFactor()),
     );
   };
@@ -50,24 +50,24 @@ function bannerSafe(status) {
 // Native integrations for the SPA: a dock/taskbar badge and OS notifications.
 // Numbers/strings only so the values survive contextBridge's structured-clone
 // boundary.
-contextBridge.exposeInMainWorld("omnigentDesktop", {
+contextBridge.exposeInMainWorld("triuneDesktop", {
   kind: "electron",
   /** Paint the dock/taskbar badge; 0 clears it. Fire-and-forget. */
   setBadgeCount: (count) => {
-    ipcRenderer.send("omnigent:set-badge-count", count);
+    ipcRenderer.send("triune:set-badge-count", count);
   },
   /**
    * Fire an OS notification. Resolves true when shown, false otherwise.
    * @param {{title: string, body?: string, navigatePath?: string}} params
    */
   notify: (params) =>
-    ipcRenderer.invoke("omnigent:notify", {
+    ipcRenderer.invoke("triune:notify", {
       title: params?.title,
       body: params?.body,
       navigatePath: params?.navigatePath,
     }),
   /** Check the OS lock state when a chat finishes. */
-  isDesktopUnlocked: () => ipcRenderer.invoke("omnigent:is-desktop-unlocked"),
+  isDesktopUnlocked: () => ipcRenderer.invoke("triune:is-desktop-unlocked"),
   /**
    * Subscribe to OS-notification clicks. The main process sends the in-app
    * path the clicked notification carried, which we forward to the SPA so it
@@ -82,8 +82,8 @@ contextBridge.exposeInMainWorld("omnigentDesktop", {
       // the renderer routes on the value, even if main ever sends junk.
       if (typeof path === "string" && path.startsWith("/")) callback(path);
     };
-    ipcRenderer.on("omnigent:notification-activated", listener);
-    return () => ipcRenderer.removeListener("omnigent:notification-activated", listener);
+    ipcRenderer.on("triune:notification-activated", listener);
+    return () => ipcRenderer.removeListener("triune:notification-activated", listener);
   },
   /**
    * Subscribe to in-app navigation from the main process. Native menu actions
@@ -93,7 +93,7 @@ contextBridge.exposeInMainWorld("omnigentDesktop", {
    * @returns {() => void}
    */
   shortcutProtocolVersion: 1,
-  setShortcutBindings: (snapshot) => ipcRenderer.send("omnigent:shortcut-bindings", snapshot),
+  setShortcutBindings: (snapshot) => ipcRenderer.send("triune:shortcut-bindings", snapshot),
   onShortcutCommand: (callback) => {
     const listener = (_event, request) => {
       if (
@@ -112,8 +112,8 @@ contextBridge.exposeInMainWorld("omnigentDesktop", {
       )
         callback(request);
     };
-    ipcRenderer.on("omnigent:shortcut-command", listener);
-    return () => ipcRenderer.removeListener("omnigent:shortcut-command", listener);
+    ipcRenderer.on("triune:shortcut-command", listener);
+    return () => ipcRenderer.removeListener("triune:shortcut-command", listener);
   },
   onOpenPath: (callback) => {
     const listener = (_event, path) => {
@@ -122,48 +122,48 @@ contextBridge.exposeInMainWorld("omnigentDesktop", {
       // the renderer routes on the value, even if main ever sends junk.
       if (typeof path === "string" && path.startsWith("/")) callback(path);
     };
-    ipcRenderer.on("omnigent:open-path", listener);
-    return () => ipcRenderer.removeListener("omnigent:open-path", listener);
+    ipcRenderer.on("triune:open-path", listener);
+    return () => ipcRenderer.removeListener("triune:open-path", listener);
   },
   /** Return the local onboarding runner once for this server, else null. */
-  takeOnboardingRunner: () => ipcRenderer.invoke("omnigent:take-onboarding-runner"),
+  takeOnboardingRunner: () => ipcRenderer.invoke("triune:take-onboarding-runner"),
   /**
    * Server picker data: the current origin plus organization-provided and
    * recently-connected server URLs. Resolves null off a connected server.
    */
-  getServerPicker: () => ipcRenderer.invoke("omnigent:get-server-picker"),
+  getServerPicker: () => ipcRenderer.invoke("triune:get-server-picker"),
   /**
    * Re-point this window to a URL returned by getServerPicker (anything else
    * rejects in the main process).
    */
-  switchServer: (url) => ipcRenderer.invoke("omnigent:switch-server", url),
+  switchServer: (url) => ipcRenderer.invoke("triune:switch-server", url),
   /** Sign this window's server out; every window on it returns to the setup page. */
-  signOutOfServer: () => ipcRenderer.invoke("omnigent:sign-out-of-server"),
+  signOutOfServer: () => ipcRenderer.invoke("triune:sign-out-of-server"),
   /** Return this window to the bundled "connect to server" setup page. */
   openServerSetup: () => {
-    ipcRenderer.send("omnigent:open-server-setup");
+    ipcRenderer.send("triune:open-server-setup");
   },
   /** Reveal one of this machine's files in the OS file manager. */
-  revealFile: (hostId, path) => ipcRenderer.invoke("omnigent:reveal-file", hostId, path),
+  revealFile: (hostId, path) => ipcRenderer.invoke("triune:reveal-file", hostId, path),
   /**
    * This machine's identity — `{ cliInstalled, hostId }` — read from local
    * config with no subprocess, so it's instant. Lets the SPA recognize "this
    * machine" in the server's host list.
    */
-  getHostIdentity: () => ipcRenderer.invoke("omnigent:host-get-identity"),
+  getHostIdentity: () => ipcRenderer.invoke("triune:host-get-identity"),
   /**
    * Start / stop / restart this machine's host daemon for the window's server.
    * Resolves a `{ ok, error? }` result.
    * @param {"start" | "stop" | "restart"} action
    */
-  controlHost: (action) => ipcRenderer.invoke("omnigent:host-control", action),
+  controlHost: (action) => ipcRenderer.invoke("triune:host-control", action),
   /**
    * Desktop feature gates the server can't know about — currently
    * `{ databricksInternalFeatures }` from macOS Managed Preferences, scoped
    * to the window's server (true only on Databricks-managed servers).
    * Resolves null off a connected server.
    */
-  getDesktopFeatures: () => ipcRenderer.invoke("omnigent:get-desktop-features"),
+  getDesktopFeatures: () => ipcRenderer.invoke("triune:get-desktop-features"),
   /**
    * Subscribe to host status-change pings. Fired only on real events (a host
    * child connecting/exiting, or a control action) — never on a timer — so the
@@ -174,21 +174,21 @@ contextBridge.exposeInMainWorld("omnigentDesktop", {
    */
   onHostStatusChanged: (callback) => {
     const listener = () => callback();
-    ipcRenderer.on("omnigent:host-status-changed", listener);
-    return () => ipcRenderer.removeListener("omnigent:host-status-changed", listener);
+    ipcRenderer.on("triune:host-status-changed", listener);
+    return () => ipcRenderer.removeListener("triune:host-status-changed", listener);
   },
   /**
-   * The local `omni` CLI status — `{ installed, path, version, source,
+   * The local `triune` CLI status — `{ installed, path, version, source,
    * installCommand }`. Read-only; lets the in-app Local CLI settings show which
    * binary is in use.
    */
-  getCliStatus: () => ipcRenderer.invoke("omnigent:cli-get-status"),
+  getCliStatus: () => ipcRenderer.invoke("triune:cli-get-status"),
   /**
    * Clear the saved CLI-path override (revert to auto-detection). The SPA can
    * reset but cannot SET a path: choosing a binary is restricted to the trusted
    * setup page, so a connected server can't repoint the CLI at an arbitrary one.
    */
-  resetCliPath: () => ipcRenderer.invoke("omnigent:cli-reset-path"),
+  resetCliPath: () => ipcRenderer.invoke("triune:cli-reset-path"),
   // Update bridge for the server page — CONFIG ONLY, by design. Desktop update
   // NOTIFICATIONS are owned by the shell now (a native corner overlay with its
   // own preload + the Server menu). This bridge stays so Settings can still
@@ -201,27 +201,27 @@ contextBridge.exposeInMainWorld("omnigentDesktop", {
   // (duplicate) banner, while Settings still gets check progress and errors
   // (error-security is forwarded as idle+lastError, which Settings surfaces).
   updates: {
-    getConfig: () => ipcRenderer.invoke("omnigent:get-update-config"),
-    getStatus: () => ipcRenderer.invoke("omnigent:get-update-status").then(bannerSafe),
-    check: () => ipcRenderer.invoke("omnigent:update-check"),
-    download: () => ipcRenderer.invoke("omnigent:update-download"),
-    installNow: () => ipcRenderer.invoke("omnigent:update-install"),
-    setConfig: (patch) => ipcRenderer.invoke("omnigent:set-update-config", patch),
+    getConfig: () => ipcRenderer.invoke("triune:get-update-config"),
+    getStatus: () => ipcRenderer.invoke("triune:get-update-status").then(bannerSafe),
+    check: () => ipcRenderer.invoke("triune:update-check"),
+    download: () => ipcRenderer.invoke("triune:update-download"),
+    installNow: () => ipcRenderer.invoke("triune:update-install"),
+    setConfig: (patch) => ipcRenderer.invoke("triune:set-update-config", patch),
     onStatus: (callback) => {
       const listener = (_event, status) => callback(bannerSafe(status));
-      ipcRenderer.on("omnigent:update-status", listener);
-      return () => ipcRenderer.removeListener("omnigent:update-status", listener);
+      ipcRenderer.on("triune:update-status", listener);
+      return () => ipcRenderer.removeListener("triune:update-status", listener);
     },
     /** Current shell-owned update-overlay card height in CSS pixels. */
-    getOverlayHeight: () => ipcRenderer.invoke("omnigent:get-update-overlay-height"),
+    getOverlayHeight: () => ipcRenderer.invoke("triune:get-update-overlay-height"),
     /** Subscribe to overlay height changes; returns an unsubscribe function. */
     onOverlayHeight: (callback) => {
       const listener = (_event, height) => {
         const normalized = Math.max(0, Math.round(Number(height) || 0));
         callback(normalized);
       };
-      ipcRenderer.on("omnigent:update-overlay-height", listener);
-      return () => ipcRenderer.removeListener("omnigent:update-overlay-height", listener);
+      ipcRenderer.on("triune:update-overlay-height", listener);
+      return () => ipcRenderer.removeListener("triune:update-overlay-height", listener);
     },
   },
   /**
@@ -230,7 +230,7 @@ contextBridge.exposeInMainWorld("omnigentDesktop", {
    * menus in sync with the in-app theme switcher (not just the OS setting).
    * @param {"light" | "dark" | "system"} scheme
    */
-  setColorScheme: (scheme) => ipcRenderer.send("omnigent:set-color-scheme", scheme),
+  setColorScheme: (scheme) => ipcRenderer.send("triune:set-color-scheme", scheme),
 
   // ── Embedded browser pane ──────────────────────────────────────────────
   // The relay hook (web/src/hooks/useBrowserAgentRelay.ts) drives a native
@@ -247,48 +247,45 @@ contextBridge.exposeInMainWorld("omnigentDesktop", {
    * @param {{force?: boolean, agent?: boolean}} [opts]
    */
   browserOpenOrNavigate: (conversationId, url, bounds, opts) =>
-    ipcRenderer.invoke("omnigent:browser-open-or-navigate", { conversationId, url, bounds, opts }),
+    ipcRenderer.invoke("triune:browser-open-or-navigate", { conversationId, url, bounds, opts }),
   /**
    * Attach a conversation's view to the host window (detaching the previous
    * active one). Pass null to detach everything (no pane mounted).
    * @param {string | null} conversationId
    */
   browserSetActive: (conversationId) =>
-    ipcRenderer.invoke("omnigent:browser-set-active", { conversationId }),
+    ipcRenderer.invoke("triune:browser-set-active", { conversationId }),
   /**
    * Hide (true) or show (false) the active browser view while a DOM overlay is
    * open, so the native layer doesn't cover dialogs/menus/tooltips/toasts.
    * @param {boolean} suppressed
    */
   browserSetSuppressed: (suppressed) =>
-    ipcRenderer.invoke("omnigent:browser-set-suppressed", { suppressed }),
+    ipcRenderer.invoke("triune:browser-set-suppressed", { suppressed }),
   /**
    * Reposition the conversation's view to freshly-measured placeholder bounds.
    * @param {string} conversationId
    * @param {{x:number,y:number,width:number,height:number,devicePixelRatio?:number}} bounds
    */
   browserResize: (conversationId, bounds) =>
-    ipcRenderer.invoke("omnigent:browser-resize", { conversationId, bounds }),
+    ipcRenderer.invoke("triune:browser-resize", { conversationId, bounds }),
   /**
    * Capture the conversation's view as a base64 PNG data URL.
    * @param {string} conversationId
    * @returns {Promise<{ ok: boolean, dataUrl?: string, error?: string }>}
    */
   browserScreenshot: (conversationId) =>
-    ipcRenderer.invoke("omnigent:browser-screenshot", { conversationId }),
+    ipcRenderer.invoke("triune:browser-screenshot", { conversationId }),
   /** Perform a fixed snapshot, click or type action in the conversation's view. */
   browserPerformAction: (conversationId, action, params) =>
-    ipcRenderer.invoke("omnigent:browser-perform-action", { conversationId, action, params }),
-  /** @deprecated Until v0.21: main translates only recognized v0.18 action templates. */
-  browserExecute: (conversationId, js) =>
-    ipcRenderer.invoke("omnigent:browser-execute", { conversationId, js }),
+    ipcRenderer.invoke("triune:browser-perform-action", { conversationId, action, params }),
   /**
    * Destroy the conversation's view (explicit close — unmount only detaches).
    * @param {string} conversationId
    * @param {string} [reason]
    */
   browserClose: (conversationId, reason) =>
-    ipcRenderer.invoke("omnigent:browser-close", { conversationId, reason }),
+    ipcRenderer.invoke("triune:browser-close", { conversationId, reason }),
   /**
    * Subscribe to which conversation's browser view is currently attached to the
    * host window (`{conversationId}` or `{conversationId: null}` when detached).
@@ -314,10 +311,10 @@ contextBridge.exposeInMainWorld("omnigentDesktop", {
   },
   /** Enable native Ctrl+Tab forwarding only while this renderer supports it. */
   browserSetRecentSessionSwitchSupported: (supported) =>
-    ipcRenderer.invoke("omnigent:browser-set-recent-session-switch-supported", { supported }),
+    ipcRenderer.invoke("triune:browser-set-recent-session-switch-supported", { supported }),
   /** Clear the native Ctrl+Tab latch when the renderer has no sessions to show. */
   browserCancelRecentSessionSwitch: () =>
-    ipcRenderer.invoke("omnigent:browser-cancel-recent-session-switch"),
+    ipcRenderer.invoke("triune:browser-cancel-recent-session-switch"),
   /**
    * Subscribe to browser-view creation (`{conversationId}`), fired the first
    * time a view is created — including detached (fresh conversation), which is
@@ -337,7 +334,7 @@ contextBridge.exposeInMainWorld("omnigentDesktop", {
    * @returns {Promise<{ exists: boolean }>}
    */
   browserHasView: (conversationId) =>
-    ipcRenderer.invoke("omnigent:browser-has-view", { conversationId }),
+    ipcRenderer.invoke("triune:browser-has-view", { conversationId }),
   /**
    * Subscribe to browser-view close events (`{conversationId, reason}`) so the
    * SPA can drop the pane when the view is destroyed. Returns an unsubscribe.
@@ -361,28 +358,28 @@ contextBridge.exposeInMainWorld("omnigentDesktop", {
    * @returns {Promise<{ ok: boolean, canGoBack?: boolean, canGoForward?: boolean, error?: string }>}
    */
   browserGoBack: (conversationId) =>
-    ipcRenderer.invoke("omnigent:browser-go-back", { conversationId }),
+    ipcRenderer.invoke("triune:browser-go-back", { conversationId }),
   /**
    * Navigate the conversation's view forward one history entry.
    * @param {string} conversationId
    * @returns {Promise<{ ok: boolean, canGoBack?: boolean, canGoForward?: boolean, error?: string }>}
    */
   browserGoForward: (conversationId) =>
-    ipcRenderer.invoke("omnigent:browser-go-forward", { conversationId }),
+    ipcRenderer.invoke("triune:browser-go-forward", { conversationId }),
   /**
    * Reload the conversation's view.
    * @param {string} conversationId
    * @returns {Promise<{ ok: boolean, error?: string }>}
    */
   browserReload: (conversationId) =>
-    ipcRenderer.invoke("omnigent:browser-reload", { conversationId }),
+    ipcRenderer.invoke("triune:browser-reload", { conversationId }),
   /**
    * Toggle Chrome DevTools (docked bottom) for the conversation's view.
    * @param {string} conversationId
    * @returns {Promise<{ ok: boolean, error?: string }>}
    */
   openBrowserDevTools: (conversationId) =>
-    ipcRenderer.invoke("omnigent:open-browser-devtools", { conversationId }),
+    ipcRenderer.invoke("triune:open-browser-devtools", { conversationId }),
   /**
    * Inspect the user's local Google Chrome profiles for cookies in the site
    * tree the conversation's view is currently on. Metadata only (profile name +
@@ -391,7 +388,7 @@ contextBridge.exposeInMainWorld("omnigentDesktop", {
    * @returns {Promise<{ ok: boolean, host?: string, scopes?: string[], profiles?: Array<{ id: string, name: string, cookieCount: number, scopes?: Array<{ host: string, cookieCount: number }> }>, error?: string }>}
    */
   browserChromeCookiePreview: (conversationId) =>
-    ipcRenderer.invoke("omnigent:browser-chrome-cookie-preview", { conversationId }),
+    ipcRenderer.invoke("triune:browser-chrome-cookie-preview", { conversationId }),
   /**
    * Copy ONLY that site's cookies out of one Chrome profile into the
    * conversation's own (in-memory) session. Decrypts via the Keychain, so the
@@ -404,7 +401,7 @@ contextBridge.exposeInMainWorld("omnigentDesktop", {
    * @returns {Promise<{ ok: boolean, imported?: number, skipped?: number, failed?: number, error?: string }>}
    */
   browserChromeCookieImport: (conversationId, args) =>
-    ipcRenderer.invoke("omnigent:browser-chrome-cookie-import", {
+    ipcRenderer.invoke("triune:browser-chrome-cookie-import", {
       conversationId,
       profileId: args?.profileId,
       expectedHost: args?.expectedHost,
@@ -444,14 +441,14 @@ contextBridge.exposeInMainWorld("omnigentDesktop", {
    * @returns {Promise<{ ok: boolean, error?: string }>}
    */
   browserEnableDesignMode: (conversationId) =>
-    ipcRenderer.invoke("omnigent:browser-enable-design-mode", { conversationId }),
+    ipcRenderer.invoke("triune:browser-enable-design-mode", { conversationId }),
   /**
    * Tear the design-mode picker back down.
    * @param {string} conversationId
    * @returns {Promise<{ ok: boolean, error?: string }>}
    */
   browserDisableDesignMode: (conversationId) =>
-    ipcRenderer.invoke("omnigent:browser-disable-design-mode", { conversationId }),
+    ipcRenderer.invoke("triune:browser-disable-design-mode", { conversationId }),
   /**
    * Signal a submit's success/failure back into the in-page popup so it shows
    * green/red feedback. `id` must match the submitId the popup emitted.
@@ -460,7 +457,7 @@ contextBridge.exposeInMainWorld("omnigentDesktop", {
    * @returns {Promise<{ ok: boolean, error?: string }>}
    */
   browserSignalDesignResult: (conversationId, result) =>
-    ipcRenderer.invoke("omnigent:browser-signal-design-result", {
+    ipcRenderer.invoke("triune:browser-signal-design-result", {
       conversationId,
       id: result?.id,
       ok: result?.ok,
@@ -503,99 +500,99 @@ contextBridge.exposeInMainWorld("omnigentDesktop", {
 
 // Setup-page bridge: persist + navigate to a server URL, and read the saved
 // one to pre-fill the form. Separate object so the SPA never sees it.
-contextBridge.exposeInMainWorld("omnigentSetup", {
-  getServerUrl: () => ipcRenderer.invoke("omnigent:get-server-url"),
+contextBridge.exposeInMainWorld("triuneSetup", {
+  getServerUrl: () => ipcRenderer.invoke("triune:get-server-url"),
   /**
    * Persist + navigate to a server URL. Connecting this machine as a runner is
    * a separate, explicit action from the host menu — not a connect-time choice.
    * @param {string} url
    * @param {{requestId?: string}} [opts]
    */
-  setServerUrl: (url, opts) => ipcRenderer.invoke("omnigent:set-server-url", url, opts),
+  setServerUrl: (url, opts) => ipcRenderer.invoke("triune:set-server-url", url, opts),
   /** Cancel only this setup window's matching connection attempt. */
   cancelServerConnection: (requestId) =>
-    ipcRenderer.invoke("omnigent:cancel-server-connection", requestId),
+    ipcRenderer.invoke("triune:cancel-server-connection", requestId),
   /** Subscribe to connecting/authenticating phases for a request ID. */
   onConnectionProgress: (callback) => {
     const listener = (_event, progress) => callback(progress);
-    ipcRenderer.on("omnigent:connection-progress", listener);
-    return () => ipcRenderer.removeListener("omnigent:connection-progress", listener);
+    ipcRenderer.on("triune:connection-progress", listener);
+    return () => ipcRenderer.removeListener("triune:connection-progress", listener);
   },
   /** Organization-provided server URLs from macOS Managed Preferences. */
-  getManagedServers: () => ipcRenderer.invoke("omnigent:get-managed-servers"),
+  getManagedServers: () => ipcRenderer.invoke("triune:get-managed-servers"),
   /** Display names for those servers, server URL → name. */
-  getManagedServerNames: () => ipcRenderer.invoke("omnigent:get-managed-server-names"),
+  getManagedServerNames: () => ipcRenderer.invoke("triune:get-managed-server-names"),
   /** Names servers gave themselves in their manifest, origin → name (display only). */
-  getServerNames: () => ipcRenderer.invoke("omnigent:get-server-names"),
+  getServerNames: () => ipcRenderer.invoke("triune:get-server-names"),
   /** Wizard capabilities, e.g. `{v2Forced}` — v2Forced disables "Switch to
    *  legacy" because the env var pins the selector on. */
-  getSetupCapabilities: () => ipcRenderer.invoke("omnigent:get-setup-capabilities"),
+  getSetupCapabilities: () => ipcRenderer.invoke("triune:get-setup-capabilities"),
   /** Whether the local launcher bundles the CLI for this server.
    *  @param {string} url */
-  getRunnerOptions: (url) => ipcRenderer.invoke("omnigent:get-runner-options", url),
+  getRunnerOptions: (url) => ipcRenderer.invoke("triune:get-runner-options", url),
   /** Connect the onboarding runner on this machine to `url`. Resolves
    *  `{ok, error?}`; output streams via onRunnerConnectLog.
    *  @param {string} url @param {"local"} runner */
-  connectRunner: (url, runner) => ipcRenderer.invoke("omnigent:connect-runner", url, runner),
+  connectRunner: (url, runner) => ipcRenderer.invoke("triune:connect-runner", url, runner),
   /** Subscribe to connectRunner output. Returns an unsubscribe function.
    *  @param {(line: string) => void} callback */
   onRunnerConnectLog: (callback) => {
     const listener = (_event, payload) => callback(payload?.line ?? "");
-    ipcRenderer.on("omnigent:runner-connect-log", listener);
-    return () => ipcRenderer.removeListener("omnigent:runner-connect-log", listener);
+    ipcRenderer.on("triune:runner-connect-log", listener);
+    return () => ipcRenderer.removeListener("triune:runner-connect-log", listener);
   },
   /** Live color-scheme override for the wizard (System/Light/Dark). Not
    *  persisted — resets to the OS default on relaunch.
    *  @param {"light"|"dark"|"system"} scheme */
-  setColorScheme: (scheme) => ipcRenderer.send("omnigent:setup-set-color-scheme", scheme),
+  setColorScheme: (scheme) => ipcRenderer.send("triune:setup-set-color-scheme", scheme),
   /** Current color scheme: `{source, effective}` — the persisted-for-the-session
    *  source (system/light/dark) and the resolved appearance. Seeds the wizard's
    *  radio + `.dark` class on load (themeSource may hold a value set earlier). */
-  getColorScheme: () => ipcRenderer.invoke("omnigent:setup-get-color-scheme"),
+  getColorScheme: () => ipcRenderer.invoke("triune:setup-get-color-scheme"),
   /** Subscribe to the wizard's effective theme ("dark"/"light") so the renderer
    *  can sync its `.dark` class; fires on set and on OS changes. */
   onColorScheme: (callback) => {
     const listener = (_event, theme) => callback(theme);
-    ipcRenderer.on("omnigent:setup-theme", listener);
-    return () => ipcRenderer.removeListener("omnigent:setup-theme", listener);
+    ipcRenderer.on("triune:setup-theme", listener);
+    return () => ipcRenderer.removeListener("triune:setup-theme", listener);
   },
   /** Recently-connected server URLs, most recent first. */
-  getRecentServers: () => ipcRenderer.invoke("omnigent:get-recent-servers"),
+  getRecentServers: () => ipcRenderer.invoke("triune:get-recent-servers"),
   /** Drop one recent server from the saved list; resolves the remaining ones. */
-  forgetRecentServer: (url) => ipcRenderer.invoke("omnigent:forget-recent-server", url),
+  forgetRecentServer: (url) => ipcRenderer.invoke("triune:forget-recent-server", url),
   /**
    * Advisory reachability probe for a server URL; resolves
    * `{status: "ok" | "reachable" | "unreachable"}`. Never gates connecting.
    * @param {string} url
    */
-  checkServer: (url) => ipcRenderer.invoke("omnigent:check-server", url),
+  checkServer: (url) => ipcRenderer.invoke("triune:check-server", url),
   /** Copy text from the bundled setup page to the native clipboard. */
-  copyText: (text) => ipcRenderer.invoke("omnigent:copy-setup-text", text),
+  copyText: (text) => ipcRenderer.invoke("triune:copy-setup-text", text),
   /**
    * Toggle the revamped server selector and reload this window to the chosen
    * setup page. `true` → new experience, `false` → classic. No-op if the env
    * var forces the choice.
    * @param {boolean} enabled
    */
-  setServerSelectorV2: (enabled) => ipcRenderer.invoke("omnigent:set-server-selector-v2", enabled),
+  setServerSelectorV2: (enabled) => ipcRenderer.invoke("triune:set-server-selector-v2", enabled),
   /**
-   * Whether the `omnigent` CLI is installed/runnable, e.g.
+   * Whether the `triune` CLI is installed/runnable, e.g.
    * `{installed, path, version, source, installCommand}`.
    */
-  getCliStatus: () => ipcRenderer.invoke("omnigent:get-cli-status"),
+  getCliStatus: () => ipcRenderer.invoke("triune:get-cli-status"),
   /**
-   * Set an explicit path to the omnigent binary. Resolves the CLI status plus
+   * Set an explicit path to the triune binary. Resolves the CLI status plus
    * `accepted` (whether that exact path validated and was saved).
    * @param {string} path
    */
-  setCliPath: (path) => ipcRenderer.invoke("omnigent:set-cli-path", path),
-  /** Native file picker for the omnigent binary; resolves the path or null. */
-  browseCliPath: () => ipcRenderer.invoke("omnigent:browse-cli-path"),
+  setCliPath: (path) => ipcRenderer.invoke("triune:set-cli-path", path),
+  /** Native file picker for the triune binary; resolves the path or null. */
+  browseCliPath: () => ipcRenderer.invoke("triune:browse-cli-path"),
   /**
    * Start (or reuse) the local server. Resolves `{ok, url?, error?}`; the
    * caller then connects to `url` via setServerUrl.
    */
-  startLocalServer: () => ipcRenderer.invoke("omnigent:start-local-server"),
+  startLocalServer: () => ipcRenderer.invoke("triune:start-local-server"),
   /**
    * Subscribe to the local server's startup log lines (streamed while it boots
    * during startLocalServer). Returns an unsubscribe function. Absent on older
@@ -604,21 +601,21 @@ contextBridge.exposeInMainWorld("omnigentSetup", {
    */
   onLocalServerSetupLog: (callback) => {
     const listener = (_event, payload) => callback(payload?.line ?? "");
-    ipcRenderer.on("omnigent:local-server-setup-log", listener);
-    return () => ipcRenderer.removeListener("omnigent:local-server-setup-log", listener);
+    ipcRenderer.on("triune:local-server-setup-log", listener);
+    return () => ipcRenderer.removeListener("triune:local-server-setup-log", listener);
   },
   /**
-   * Install the omnigent CLI (macOS). Resolves `{ok, error?, installed}` once
+   * Install the triune CLI (macOS). Resolves `{ok, error?, installed}` once
    * the installer finishes; output streams via onCliInstallLog.
    */
-  installCli: () => ipcRenderer.invoke("omnigent:cli-install"),
+  installCli: () => ipcRenderer.invoke("triune:cli-install"),
   /**
    * Subscribe to the CLI installer's output lines. Returns an unsubscribe fn.
    * @param {(line: string) => void} callback
    */
   onCliInstallLog: (callback) => {
     const listener = (_event, payload) => callback(payload?.line ?? "");
-    ipcRenderer.on("omnigent:cli-install-log", listener);
-    return () => ipcRenderer.removeListener("omnigent:cli-install-log", listener);
+    ipcRenderer.on("triune:cli-install-log", listener);
+    return () => ipcRenderer.removeListener("triune:cli-install-log", listener);
   },
 });

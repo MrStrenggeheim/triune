@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { afterEach, describe, expect, it } from "vitest";
 import {
   DEFAULT_FILE_VIEW_PREFERENCES,
@@ -5,7 +6,7 @@ import {
   writeFileViewPreferences,
 } from "./fileViewPreferences";
 
-const STORAGE_KEY = "omnigent:file-view-preferences";
+const STORAGE_KEY = "triune:file-view-preferences";
 
 afterEach(() => {
   localStorage.clear();

@@ -2,7 +2,7 @@
 import * as React from "react";
 
 import { cn } from "@/lib/utils";
-import { useOmnigentAnalytics } from "@/lib/analytics";
+import { useTriuneAnalytics } from "@/lib/analytics";
 
 function Textarea({
   className,
@@ -15,7 +15,7 @@ function Textarea({
   // text is treated as PII); only that the field changed is sent.
   componentId?: string;
 }) {
-  const { trackValueChange } = useOmnigentAnalytics();
+  const { trackValueChange } = useTriuneAnalytics();
   const handleChange = componentId
     ? (e: React.ChangeEvent<HTMLTextAreaElement>) => {
         trackValueChange(componentId, "textarea");

@@ -27,9 +27,10 @@ from websockets.exceptions import ConnectionClosedError, InvalidStatus, InvalidU
 from websockets.frames import Close
 from websockets.http11 import Response
 
-from omnigent import debug_logging
-from omnigent.host import HOST_FATAL_EXIT_CODE
-from omnigent.host.connect import (
+from tests._helpers.providers import isolate_provider_resolution
+from triune import debug_logging
+from triune.host import HOST_FATAL_EXIT_CODE
+from triune.host.connect import (
     HostConnectError,
     HostProcess,
     HostRetryableConnectionError,
@@ -39,7 +40,7 @@ from omnigent.host.connect import (
     _RunnerHandle,
     run_host_process,
 )
-from omnigent.host.frames import (
+from triune.host.frames import (
     HARNESS_NOT_CONFIGURED_ERROR_CODE,
     LAUNCH_HANDLER_FAILED_ERROR_CODE,
     WORKSPACE_MISSING_ERROR_CODE,
@@ -87,10 +88,10 @@ from omnigent.host.frames import (
     decode_host_frame,
     encode_host_frame,
 )
-from omnigent.host.identity import HostIdentity
-from omnigent.host.maintenance import HostMaintenanceJanitor
-from omnigent.host.runner_zygote import ZygoteUnavailable
-from omnigent.runner.identity import (
+from triune.host.identity import HostIdentity
+from triune.host.maintenance import HostMaintenanceJanitor
+from triune.host.runner_zygote import ZygoteUnavailable
+from triune.runner.identity import (
     RUNNER_CONNECT_MARKER_ENV_VAR,
     RUNNER_DELEGATED_AUTH_ENV_VAR,
     RUNNER_HOST_OWNS_GLOBAL_CLEANUP_ENV_VAR,
@@ -103,8 +104,7 @@ from omnigent.runner.identity import (
     RUNNER_WORKSPACE_ENV_VAR,
     token_bound_runner_id,
 )
-from omnigent.runtime.harnesses.paths import HARNESS_TMP_PARENT_ENV_VAR
-from tests._helpers.providers import isolate_provider_resolution
+from triune.runtime.harnesses.paths import HARNESS_TMP_PARENT_ENV_VAR
 
 pytestmark = pytest.mark.asyncio
 
@@ -119,12 +119,12 @@ def _isolated_model_catalog_store(
 
     The model-options lanes read and write the on-disk catalog store; a
     test must never touch (or be poisoned by) the developer's real
-    ``~/.omnigent`` cache. Only the store's directory seam is redirected —
-    ``OMNIGENT_DATA_DIR`` itself stays untouched so log-path tests keep
+    ``~/.triune`` cache. Only the store's directory seam is redirected —
+    ``TRIUNE_DATA_DIR`` itself stays untouched so log-path tests keep
     seeing the real default layout.
     """
     store_dir = tmp_path_factory.mktemp("model_catalog_store")
-    monkeypatch.setattr("omnigent.models.model_catalog_store._data_dir", lambda: store_dir)
+    monkeypatch.setattr("triune.models.model_catalog_store._data_dir", lambda: store_dir)
 
 
 @pytest.fixture(autouse=True)
@@ -141,12 +141,12 @@ def _no_real_zygote(monkeypatch: pytest.MonkeyPatch) -> None:
 
     ``HostProcess.run()`` prewarms the zygote at daemon start, so without
     this opt-out every test that drives ``run()`` would spawn a real
-    ``python -m omnigent.runner._zygote`` (a 1-2s import of the runner
+    ``python -m triune.runner._zygote`` (a 1-2s import of the runner
     graph). Zygote behavior itself is exercised via ``_FakeZygote`` here
     and with real ``ZygoteManager`` instances in ``test_runner_zygote.py``
     (which this construction-time gate does not affect).
     """
-    from omnigent.runner._zygote import ZYGOTE_ENABLED_ENV_VAR
+    from triune.runner._zygote import ZYGOTE_ENABLED_ENV_VAR
 
     monkeypatch.setenv(ZYGOTE_ENABLED_ENV_VAR, "0")
 
@@ -264,7 +264,7 @@ async def test_host_skills_rejects_invalid_directory(
 async def test_host_skills_distinguishes_empty_and_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from omnigent.spec import skill_sources
+    from triune.spec import skill_sources
 
     host = _make_host_process()
     frame = HostSkillsFrame(request_id="r", harness="claude-native", path=str(tmp_path))
@@ -291,7 +291,7 @@ async def test_skill_bundle_fetch_survives_a_deleted_ssl_cert_file(
     """
     import httpx
 
-    from omnigent.util import tls
+    from triune.util import tls
 
     monkeypatch.setenv("SSL_CERT_FILE", str(tmp_path / "deleted-ca.pem"))
     monkeypatch.setattr(tls, "_client_ssl_context", None)
@@ -316,7 +316,7 @@ async def test_skill_bundle_fetch_survives_a_deleted_ssl_cert_file(
 async def test_host_skills_does_not_block_tunnel(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from omnigent.spec import skill_sources
+    from triune.spec import skill_sources
 
     host = _make_host_process()
     ws = _RecordingWS()
@@ -355,7 +355,7 @@ async def test_host_skills_does_not_block_tunnel(
 
 @pytest.mark.parametrize("fails", [False, True])
 async def test_host_answers_launch_settings(monkeypatch, fails):
-    from omnigent.host.harness_startup import HarnessStartup
+    from triune.host.harness_startup import HarnessStartup
 
     expected = HarnessStartup(
         command="claude",
@@ -374,7 +374,7 @@ async def test_host_answers_launch_settings(monkeypatch, fails):
             raise ValueError("SECRET")
         return expected
 
-    monkeypatch.setattr("omnigent.host.harness_startup.describe_harness_startup", describe)
+    monkeypatch.setattr("triune.host.harness_startup.describe_harness_startup", describe)
     host, ws = _make_host_process(), _RecordingWS()
     host._start_frame_task(
         ws, encode_host_frame(HostHarnessStartupFrame("startup", "claude-native"))
@@ -436,7 +436,7 @@ async def test_handle_model_options_serves_the_claude_catalog(
     the endpoint's routable set rides along, and the second request is
     served from the fingerprint store — the harness is probed once.
     """
-    from omnigent.harnesses.claude_native import main as claude_native
+    from triune.harnesses.claude_native import main as claude_native
 
     config = claude_native.ClaudeNativeUcodeConfig(
         env={"ANTHROPIC_BASE_URL": "https://gw.example"},
@@ -505,7 +505,7 @@ async def test_handle_model_options_claude_probe_failure_is_failed(
     There is no configured/static fallback lane left: a probe that cannot
     run returns a failure with the reason, never invented rows.
     """
-    from omnigent.harnesses.claude_native import main as claude_native
+    from triune.harnesses.claude_native import main as claude_native
 
     monkeypatch.setattr(
         claude_native,
@@ -534,22 +534,22 @@ async def test_handle_model_options_claude_probe_failure_is_failed(
 async def test_handle_model_options_uses_host_pi_configuration(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Pi's launch picker uses only models configured through Omnigent."""
-    from omnigent.harnesses.pi_native import credentials as pi_native_credentials
+    """Pi's launch picker uses only models configured through Triune."""
+    from triune.harnesses.pi_native import credentials as pi_native_credentials
 
     monkeypatch.setattr(
         pi_native_credentials,
         "pi_native_model_options",
         lambda: [
             {
-                "id": "omnigent-openai/system.ai.gpt-5-6-sol",
-                "model": "omnigent-openai/system.ai.gpt-5-6-sol",
-                "displayName": "omnigent-openai/GPT 5.6 Sol",
+                "id": "triune-openai/system.ai.gpt-5-6-sol",
+                "model": "triune-openai/system.ai.gpt-5-6-sol",
+                "displayName": "triune-openai/GPT 5.6 Sol",
             }
         ],
     )
     monkeypatch.setattr(
-        "omnigent.host.connect._model_configuration_source_for_harness", lambda harness: None
+        "triune.host.connect._model_configuration_source_for_harness", lambda harness: None
     )
     host = _make_host_process()
 
@@ -562,9 +562,9 @@ async def test_handle_model_options_uses_host_pi_configuration(
         status="ok",
         models=[
             {
-                "id": "omnigent-openai/system.ai.gpt-5-6-sol",
-                "model": "omnigent-openai/system.ai.gpt-5-6-sol",
-                "displayName": "omnigent-openai/GPT 5.6 Sol",
+                "id": "triune-openai/system.ai.gpt-5-6-sol",
+                "model": "triune-openai/system.ai.gpt-5-6-sol",
+                "displayName": "triune-openai/GPT 5.6 Sol",
             }
         ],
     )
@@ -574,8 +574,8 @@ async def test_handle_model_options_serves_the_pi_harness(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The headless ``pi`` harness gets the same launch picker as ``pi-native``."""
-    from omnigent.harnesses.pi_native import credentials as pi_native_credentials
-    from omnigent.host import connect as host_connect
+    from triune.harnesses.pi_native import credentials as pi_native_credentials
+    from triune.host import connect as host_connect
 
     # The source decoration comes from the host's ambient provider config; pin it.
     monkeypatch.setattr(
@@ -592,8 +592,8 @@ async def test_handle_model_options_serves_the_pi_harness(
         "pi_native_model_options",
         lambda: [
             {
-                "id": "omnigent/glm-5.3",
-                "model": "omnigent/glm-5.3",
+                "id": "triune/glm-5.3",
+                "model": "triune/glm-5.3",
                 "displayName": "glm-5.3",
             }
         ],
@@ -609,8 +609,8 @@ async def test_handle_model_options_serves_the_pi_harness(
         status="ok",
         models=[
             {
-                "id": "omnigent/glm-5.3",
-                "model": "omnigent/glm-5.3",
+                "id": "triune/glm-5.3",
+                "model": "triune/glm-5.3",
                 "displayName": "glm-5.3",
                 "source": {
                     "kind": "subscription",
@@ -629,14 +629,14 @@ async def test_handle_model_options_missing_devin_is_quiet(
     harness: str,
 ) -> None:
     """Repeated picker requests for an absent optional CLI must not flood host logs."""
-    from omnigent.harnesses.devin_native import main as devin_native
+    from triune.harnesses.devin_native import main as devin_native
 
     monkeypatch.setattr(devin_native, "resolve_cli_binary", lambda *_args, **_kwargs: None)
     run = Mock(side_effect=AssertionError("a missing CLI must not spawn a subprocess"))
     monkeypatch.setattr(devin_native, "subprocess", SimpleNamespace(run=run))
     host = _make_host_process()
 
-    with caplog.at_level(logging.WARNING, logger="omnigent.host.connect"):
+    with caplog.at_level(logging.WARNING, logger="triune.host.connect"):
         for i in range(3):
             result = await host._handle_model_options(
                 HostModelOptionsFrame(request_id=f"missing_{i}", harness=harness),
@@ -645,7 +645,7 @@ async def test_handle_model_options_missing_devin_is_quiet(
             assert result.models == []
             assert result.error is not None
             assert "requires the 'devin' CLI" in result.error
-            assert "OMNIGENT_DEVIN_PATH" in result.error
+            assert "TRIUNE_DEVIN_PATH" in result.error
 
     run.assert_not_called()
     assert not caplog.records
@@ -655,11 +655,11 @@ async def test_handle_model_options_devin_recovers_after_install(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A failed preview must not hide a later install or configured executable."""
-    from omnigent.harnesses.devin_native import main as devin_native
+    from triune.harnesses.devin_native import main as devin_native
 
     resolve = Mock(return_value=None)
     monkeypatch.setattr(devin_native, "resolve_cli_binary", resolve)
-    monkeypatch.setenv("OMNIGENT_DEVIN_PATH", "/custom/bin/devin")
+    monkeypatch.setenv("TRIUNE_DEVIN_PATH", "/custom/bin/devin")
     host = _make_host_process()
     host._configured_harnesses = {"devin-native": False}
     first = await host._handle_model_options(
@@ -710,11 +710,11 @@ async def test_handle_model_options_devin_probe_failure_still_warns(
     failure: Exception,
 ) -> None:
     """Failures from an installed CLI remain diagnosable in the host log."""
-    from omnigent.harnesses.devin_native import main as devin_native
+    from triune.harnesses.devin_native import main as devin_native
 
     monkeypatch.setattr(devin_native, "list_devin_cli_model_options", Mock(side_effect=failure))
     host = _make_host_process()
-    with caplog.at_level(logging.WARNING, logger="omnigent.host.connect"):
+    with caplog.at_level(logging.WARNING, logger="triune.host.connect"):
         result = await host._handle_model_options(
             HostModelOptionsFrame(request_id="failed", harness="devin-native"),
         )
@@ -738,7 +738,7 @@ async def test_handle_model_options_codex_probe_failure_is_failed(
     machinery raises or resolves nothing, the host returns the reason as a
     failed lookup, never invented rows.
     """
-    from omnigent.harnesses.codex_native import app_server as codex_native_app_server
+    from triune.harnesses.codex_native import app_server as codex_native_app_server
 
     async def _no_catalog(**_kwargs: object) -> list[dict[str, object]] | None:
         if failure == "raises":
@@ -766,7 +766,7 @@ async def test_handle_model_options_previews_native_cli(
 ) -> None:
     """The prelaunch catalog preserves the model IDs reported by the CLI."""
     monkeypatch.setattr(
-        f"omnigent.harnesses.{cli}_native.main.list_{cli}_cli_model_options",
+        f"triune.harnesses.{cli}_native.main.list_{cli}_cli_model_options",
         lambda: [{"id": "standard"}, {"id": "auto"}],
     )
     host = _make_host_process()
@@ -796,7 +796,7 @@ async def test_handle_model_options_reports_the_endpoints_wider_catalog(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Generations no picker row names are still launchable, so they ship too."""
-    from omnigent.harnesses.claude_native import main as claude_native
+    from triune.harnesses.claude_native import main as claude_native
 
     monkeypatch.setattr(
         claude_native,
@@ -903,7 +903,7 @@ async def test_handle_launch_spawns_subprocess(
             stderr=subprocess.DEVNULL,
         )
 
-    with patch("omnigent.host.connect.subprocess.Popen", side_effect=_fake_popen):
+    with patch("triune.host.connect.subprocess.Popen", side_effect=_fake_popen):
         result = await host._handle_launch(frame)
 
     assert isinstance(result, HostLaunchRunnerResultFrame)
@@ -920,9 +920,9 @@ async def test_handle_launch_spawns_subprocess(
 
     # Verify env vars passed to the subprocess.
     assert spawned_env.get("RUNNER_SERVER_URL") == "http://localhost:8000"
-    assert spawned_env.get("OMNIGENT_RUNNER_TUNNEL_BINDING_TOKEN") == "test_token_abc"
+    assert spawned_env.get("TRIUNE_RUNNER_TUNNEL_BINDING_TOKEN") == "test_token_abc"
     assert spawned_env.get(RUNNER_INITIAL_AUTH_TOKEN_ENV_VAR) == "host-bootstrap-bearer"
-    assert spawned_env.get("OMNIGENT_RUNNER_WORKSPACE") == str(workspace)
+    assert spawned_env.get("TRIUNE_RUNNER_WORKSPACE") == str(workspace)
 
     # Runners must get a clean /dev/null stdin, not the daemon's inherited fd:
     # a long-lived (e.g. nohup'd) daemon can end up with a closed/recycled
@@ -966,7 +966,7 @@ async def test_handle_launch_fails_for_bad_workspace(
         session_id="session_missing_workspace",
     )
 
-    with caplog.at_level(logging.WARNING, logger="omnigent.host.connect"):
+    with caplog.at_level(logging.WARNING, logger="triune.host.connect"):
         result = await host._handle_launch(frame)
 
     assert isinstance(result, HostLaunchRunnerResultFrame)
@@ -1001,7 +1001,7 @@ async def test_handle_launch_fails_for_bad_workspace(
 async def test_host_boot_skips_managed_gateway_with_malformed_profile(
     tmp_path, monkeypatch, caplog
 ):
-    from omnigent.host.connect import _generate_ucode_configs
+    from triune.host.connect import _generate_ucode_configs
 
     profile = tmp_path / "databrickscfg"
     profile.write_text("token = private-malformed-secret\n")
@@ -1011,7 +1011,7 @@ async def test_host_boot_skips_managed_gateway_with_malformed_profile(
         pytest.fail("Malformed profiles must not reach managed gateway setup")
 
     monkeypatch.setattr(
-        "omnigent.onboarding.ucode_setup.configure_ucode_for_sandbox", unexpected_configure
+        "triune.onboarding.ucode_setup.configure_ucode_for_sandbox", unexpected_configure
     )
     _generate_ucode_configs()
     assert "repair the Databricks profile file" in caplog.text
@@ -1039,7 +1039,7 @@ async def test_handle_launch_attributes_spawn_failure_to_host(
         session_id="session_disk_full",
     )
 
-    with caplog.at_level(logging.WARNING, logger="omnigent.host.connect"):
+    with caplog.at_level(logging.WARNING, logger="triune.host.connect"):
         result = await host._handle_launch(frame)
 
     assert isinstance(result, HostLaunchRunnerResultFrame)
@@ -1080,7 +1080,7 @@ async def test_handle_launch_refuses_unconfigured_harness(
     """
     Verify _handle_launch refuses to spawn when the frame's harness is
     not configured, with the structured error_code and a message that
-    names the harness, the host, and the `omni setup` fix.
+    names the harness, the host, and the `triune setup` fix.
 
     If this regresses, an unconfigured launch spawns a runner whose
     first turn dies inside the executor — the exact dead-session UX
@@ -1093,7 +1093,7 @@ async def test_handle_launch_refuses_unconfigured_harness(
     # Patch the symbol connect.py imported, with the real function's
     # signature; the workspace exists so ONLY the harness check can fail.
     monkeypatch.setattr(
-        "omnigent.host.connect.harness_launch_readiness",
+        "triune.host.connect.harness_launch_readiness",
         lambda harness: harness_ready,
     )
 
@@ -1102,10 +1102,10 @@ async def test_handle_launch_refuses_unconfigured_harness(
             host, "_spawn_runner_proc", Mock(side_effect=AssertionError("Pi must not spawn"))
         )
         monkeypatch.setattr(
-            "omnigent.harnesses.pi_native.main.resolve_pi_executable", lambda: "/selected/pi"
+            "triune.harnesses.pi_native.main.resolve_pi_executable", lambda: "/selected/pi"
         )
         monkeypatch.setattr(
-            "omnigent.harnesses.pi_native.main.pi_version",
+            "triune.harnesses.pi_native.main.pi_version",
             lambda _executable: selected_pi_version,
         )
     elif harness == "pi-native":
@@ -1113,12 +1113,12 @@ async def test_handle_launch_refuses_unconfigured_harness(
         def missing_pi() -> str:
             raise click.ClickException("Pi is not installed")
 
-        monkeypatch.setattr("omnigent.harnesses.pi_native.main.resolve_pi_executable", missing_pi)
+        monkeypatch.setattr("triune.harnesses.pi_native.main.resolve_pi_executable", missing_pi)
 
     inference_config = None
     if inference_bound:
         monkeypatch.setattr(
-            "omnigent.onboarding.harness_install.required_cli_readiness", lambda _harness: True
+            "triune.onboarding.harness_install.required_cli_readiness", lambda _harness: True
         )
         inference_config = {
             "providers": {"test": {}},
@@ -1150,7 +1150,7 @@ async def test_handle_launch_refuses_unconfigured_harness(
     else:
         assert repr(harness) in (result.error or "")
         assert "test-laptop" in (result.error or "")
-        assert "omni setup" in (result.error or "")
+        assert "triune setup" in (result.error or "")
     assert result.runner_id is None
     # No runner subprocess may exist after a refusal.
     assert host._runners == {}
@@ -1162,8 +1162,8 @@ async def test_handle_launch_native_cursor_message_points_at_cursor_installer(
 ) -> None:
     """
     A native-Cursor refusal must name the ``cursor-agent`` installer and
-    login, not ``omni setup`` — which only configures the SDK ``cursor``
-    harness and never installs the ``cursor-agent`` CLI ``omni cursor`` boots.
+    login, not ``triune setup`` — which only configures the SDK ``cursor``
+    harness and never installs the ``cursor-agent`` CLI ``triune cursor`` boots.
 
     Here ``harness_setup_hint`` is the real function (only the readiness check
     is forced False), so this exercises the connect.py → hint wiring end to end.
@@ -1172,7 +1172,7 @@ async def test_handle_launch_native_cursor_message_points_at_cursor_installer(
     workspace = tmp_path / "project"
     workspace.mkdir()
     monkeypatch.setattr(
-        "omnigent.host.connect.harness_launch_readiness",
+        "triune.host.connect.harness_launch_readiness",
         lambda harness: False,
     )
 
@@ -1191,7 +1191,7 @@ async def test_handle_launch_native_cursor_message_points_at_cursor_installer(
     assert "test-laptop" in message
     assert "cursor.com/install" in message
     assert "cursor-agent login" in message
-    assert "omni setup" not in message
+    assert "triune setup" not in message
     assert host._runners == {}
 
 
@@ -1224,15 +1224,15 @@ async def test_handle_launch_configured_harness_proceeds_to_spawn(
     workspace = tmp_path / "project"
     workspace.mkdir()
     monkeypatch.setattr(
-        "omnigent.host.connect.harness_launch_readiness",
+        "triune.host.connect.harness_launch_readiness",
         lambda harness: True,
     )
     if harness in {"pi", "pi-native"}:
         monkeypatch.setattr(
-            "omnigent.harnesses.pi_native.main.resolve_pi_executable", lambda: "/selected/pi"
+            "triune.harnesses.pi_native.main.resolve_pi_executable", lambda: "/selected/pi"
         )
         monkeypatch.setattr(
-            "omnigent.harnesses.pi_native.main.pi_version", lambda _executable: pi_version
+            "triune.harnesses.pi_native.main.pi_version", lambda _executable: pi_version
         )
     if discovery_pending:
 
@@ -1264,7 +1264,7 @@ async def test_handle_launch_configured_harness_proceeds_to_spawn(
         harness=harness,
     )
     try:
-        with patch("omnigent.host.connect.subprocess.Popen", side_effect=_fake_popen):
+        with patch("triune.host.connect.subprocess.Popen", side_effect=_fake_popen):
             result = await asyncio.wait_for(host._handle_launch(frame), timeout=2.0)
 
         assert result.status == "launched", (
@@ -1307,7 +1307,7 @@ async def test_handle_launch_without_harness_skips_check(
         raise AssertionError("harness_is_configured must not be called when frame.harness is None")
 
     monkeypatch.setattr(
-        "omnigent.host.connect.harness_launch_readiness",
+        "triune.host.connect.harness_launch_readiness",
         _must_not_be_called,
     )
 
@@ -1331,7 +1331,7 @@ async def test_handle_launch_without_harness_skips_check(
         binding_token="token_ghi",
         workspace=str(workspace),
     )
-    with patch("omnigent.host.connect.subprocess.Popen", side_effect=_fake_popen):
+    with patch("triune.host.connect.subprocess.Popen", side_effect=_fake_popen):
         result = await host._handle_launch(frame)
 
     assert result.status == "launched"
@@ -1351,10 +1351,10 @@ async def test_handle_launch_prints_exact_runner_log_path(
     real output — the agent turn, tracebacks — lands only in the per-runner
     log file. The user needs that precise path to tail it, so the launch
     print must include it. We repoint ``Path.home`` so the log lands under
-    tmp (no write to the developer's real ``~/.omnigent``).
+    tmp (no write to the developer's real ``~/.triune``).
     """
     monkeypatch.setattr(Path, "home", classmethod(lambda _cls: tmp_path))
-    monkeypatch.setenv("OMNIGENT_DATA_DIR", str(tmp_path / ".omnigent"))
+    monkeypatch.setenv("TRIUNE_DATA_DIR", str(tmp_path / ".triune"))
     host = _make_host_process()
     workspace = tmp_path / "project"
     workspace.mkdir()
@@ -1381,18 +1381,18 @@ async def test_handle_launch_prints_exact_runner_log_path(
             stderr=subprocess.DEVNULL,
         )
 
-    with patch("omnigent.host.connect.subprocess.Popen", side_effect=_fake_popen):
+    with patch("triune.host.connect.subprocess.Popen", side_effect=_fake_popen):
         result = await host._handle_launch(frame)
 
     assert result.status == "launched", result.error
     # Exactly one runner-*.log was created under the runner log dir.
-    runner_log_dir = tmp_path / ".omnigent" / "logs" / "runner"
+    runner_log_dir = tmp_path / ".triune" / "logs" / "runner"
     log_files = list(runner_log_dir.glob("runner-*.log"))
     assert len(log_files) == 1
     out = capsys.readouterr().out
     assert "↑ Runner started:" in out
     # The exact file path is printed, home-collapsed to ``~`` for readability.
-    assert f"log: ~/.omnigent/logs/runner/{log_files[0].name}" in out
+    assert f"log: ~/.triune/logs/runner/{log_files[0].name}" in out
     assert "session: conv_log" in out
 
     _cleanup_host(host)
@@ -1497,7 +1497,7 @@ def test_unavailable_harness_quick_probe_is_ttl_cached(monkeypatch: pytest.Monke
     the TTL the cached verdict serves the cadence; expiry re-probes so a
     new install still surfaces.
     """
-    from omnigent.host import connect as connect_mod
+    from triune.host import connect as connect_mod
 
     calls: list[str] = []
     monkeypatch.setattr(connect_mod, "harness_is_configured", lambda h: calls.append(h) or False)
@@ -1525,7 +1525,7 @@ def test_quick_probe_cache_survives_configured_flip_within_ttl(
 ) -> None:
     """Within the TTL a cached miss is authoritative — an external install
     surfaces on the next expiry, not the next 5s tick."""
-    from omnigent.host import connect as connect_mod
+    from triune.host import connect as connect_mod
 
     state = {"configured": False}
     monkeypatch.setattr(connect_mod, "harness_is_configured", lambda _h: state["configured"])
@@ -1554,17 +1554,17 @@ async def test_live_host_refreshes_harness_readiness_without_reconnect(
     receive loop, so a slow probe can never stall the tunnel keepalive.
     """
     readiness = iter(({"pi": True},))
-    monkeypatch.setattr("omnigent.host.connect.gateway_inference_map", lambda: {"codex": True})
+    monkeypatch.setattr("triune.host.connect.gateway_inference_map", lambda: {"codex": True})
     monkeypatch.setattr(
-        "omnigent.host.connect.configured_harness_map",
+        "triune.host.connect.configured_harness_map",
         lambda: next(readiness),
     )
     monkeypatch.setattr(
-        "omnigent.host.connect.harness_is_configured",
+        "triune.host.connect.harness_is_configured",
         lambda harness: harness == "pi",
     )
     monkeypatch.setattr(
-        "omnigent.host.connect.HARNESS_READINESS_REFRESH_INTERVAL_S",
+        "triune.host.connect.HARNESS_READINESS_REFRESH_INTERVAL_S",
         0.01,
     )
     host = _make_host_process()
@@ -1590,13 +1590,13 @@ async def test_live_host_full_refresh_detects_auth_completion(
 ) -> None:
     """The full-refresh fallback catches readiness changes beyond binary installs."""
     readiness = iter(({"codex": True},))
-    monkeypatch.setattr("omnigent.host.connect.gateway_inference_map", lambda: {"codex": True})
+    monkeypatch.setattr("triune.host.connect.gateway_inference_map", lambda: {"codex": True})
     monkeypatch.setattr(
-        "omnigent.host.connect.configured_harness_map",
+        "triune.host.connect.configured_harness_map",
         lambda: next(readiness),
     )
     monkeypatch.setattr(
-        "omnigent.host.connect.HARNESS_READINESS_FULL_REFRESH_INTERVAL_S",
+        "triune.host.connect.HARNESS_READINESS_FULL_REFRESH_INTERVAL_S",
         0.01,
     )
     host = _make_host_process()
@@ -1627,10 +1627,10 @@ async def test_live_host_does_not_repeat_unchanged_readiness(
         calls["n"] += 1
         return {"codex": "needs-auth"}
 
-    monkeypatch.setattr("omnigent.host.connect.configured_harness_map", _unchanged_map)
-    monkeypatch.setattr("omnigent.host.connect.gateway_inference_map", lambda: {"codex": True})
+    monkeypatch.setattr("triune.host.connect.configured_harness_map", _unchanged_map)
+    monkeypatch.setattr("triune.host.connect.gateway_inference_map", lambda: {"codex": True})
     monkeypatch.setattr(
-        "omnigent.host.connect.HARNESS_READINESS_FULL_REFRESH_INTERVAL_S",
+        "triune.host.connect.HARNESS_READINESS_FULL_REFRESH_INTERVAL_S",
         0.01,
     )
     host = _make_host_process()
@@ -1662,15 +1662,15 @@ async def test_live_host_repushes_when_only_gateway_inference_changes(
     """A gateway-inference flip alone must reach the server, readiness unchanged."""
     gateway = iter(({"codex": False}, {"codex": True}))
     monkeypatch.setattr(
-        "omnigent.host.connect.configured_harness_map",
+        "triune.host.connect.configured_harness_map",
         lambda: {"codex": True},
     )
     monkeypatch.setattr(
-        "omnigent.host.connect.gateway_inference_map",
+        "triune.host.connect.gateway_inference_map",
         lambda: next(gateway, {"codex": True}),
     )
     monkeypatch.setattr(
-        "omnigent.host.connect.HARNESS_READINESS_FULL_REFRESH_INTERVAL_S",
+        "triune.host.connect.HARNESS_READINESS_FULL_REFRESH_INTERVAL_S",
         0.01,
     )
     host = _make_host_process()
@@ -1707,7 +1707,7 @@ async def test_handle_launch_immediate_exit_reports_exit_code_and_log_tail(
     can surface the cause to the user verbatim.
     """
     monkeypatch.setattr(Path, "home", classmethod(lambda _cls: tmp_path))
-    monkeypatch.setenv("OMNIGENT_DATA_DIR", str(tmp_path / ".omnigent"))
+    monkeypatch.setenv("TRIUNE_DATA_DIR", str(tmp_path / ".triune"))
     host = _make_host_process()
     maintenance_reasons: list[str] = []
     host._maintenance_janitor = SimpleNamespace(trigger=maintenance_reasons.append)  # type: ignore[assignment]
@@ -1743,8 +1743,8 @@ async def test_handle_launch_immediate_exit_reports_exit_code_and_log_tail(
         workspace=str(workspace),
     )
     with (
-        caplog.at_level(logging.WARNING, logger="omnigent.host.connect"),
-        patch("omnigent.host.connect.subprocess.Popen", side_effect=_fake_popen),
+        caplog.at_level(logging.WARNING, logger="triune.host.connect"),
+        patch("triune.host.connect.subprocess.Popen", side_effect=_fake_popen),
     ):
         result = await host._handle_launch(frame)
 
@@ -1753,7 +1753,7 @@ async def test_handle_launch_immediate_exit_reports_exit_code_and_log_tail(
     # The exit code identifies the failure class without log-reading.
     assert "code 7" in error
     # The log path lets the user fetch the full log on the host.
-    assert "~/.omnigent/logs/runner/runner-" in error
+    assert "~/.triune/logs/runner/runner-" in error
     # The tail carries the actual cause — the whole point of the report.
     assert "RuntimeError: boom-traceback" in error
     # Host lifecycle output names the failure and log location but must not
@@ -1793,7 +1793,7 @@ async def test_watch_runner_reports_unexpected_exit(
     directory on the host.
     """
     monkeypatch.setattr(Path, "home", classmethod(lambda _cls: tmp_path))
-    monkeypatch.setattr("omnigent.host.connect._RUNNER_WATCH_INTERVAL_S", 0.01)
+    monkeypatch.setattr("triune.host.connect._RUNNER_WATCH_INTERVAL_S", 0.01)
     host = _make_host_process()
     maintenance_reasons: list[str] = []
     host._maintenance_janitor = SimpleNamespace(trigger=maintenance_reasons.append)  # type: ignore[assignment]
@@ -1828,7 +1828,7 @@ async def test_watch_runner_reports_unexpected_exit(
         binding_token="tok_watch",
         workspace=str(workspace),
     )
-    with patch("omnigent.host.connect.subprocess.Popen", side_effect=_fake_popen):
+    with patch("triune.host.connect.subprocess.Popen", side_effect=_fake_popen):
         result = await host._handle_launch(frame)
     assert result.status == "launched", result.error
 
@@ -1871,10 +1871,10 @@ async def test_watch_runner_reports_refused_credentials_as_sign_in(
     The exit is a setup problem the person must fix, so it is categorized as
     config at launch; any other exit stays a runner fault.
     """
-    from omnigent.runner.identity import RUNNER_AUTH_REJECTED_EXIT_CODE
+    from triune.runner.identity import RUNNER_AUTH_REJECTED_EXIT_CODE
 
     monkeypatch.setattr(Path, "home", classmethod(lambda _cls: tmp_path))
-    monkeypatch.setattr("omnigent.host.connect._RUNNER_WATCH_INTERVAL_S", 0.01)
+    monkeypatch.setattr("triune.host.connect._RUNNER_WATCH_INTERVAL_S", 0.01)
     host = _make_host_process()
     tunnel = _FakeTunnel()
     host._ws = tunnel  # type: ignore[assignment] — duck-typed send
@@ -1897,7 +1897,7 @@ async def test_watch_runner_reports_refused_credentials_as_sign_in(
     frame = HostLaunchRunnerFrame(
         request_id="req_auth", binding_token="tok_auth", workspace=str(workspace)
     )
-    with patch("omnigent.host.connect.subprocess.Popen", side_effect=_fake_popen):
+    with patch("triune.host.connect.subprocess.Popen", side_effect=_fake_popen):
         result = await host._handle_launch(frame)
     assert result.status == "launched", result.error
     handle = host._runners[token_bound_runner_id("tok_auth")]
@@ -1905,7 +1905,7 @@ async def test_watch_runner_reports_refused_credentials_as_sign_in(
     if connected:
         handle.connect_marker.touch()
 
-    with caplog.at_level(logging.WARNING, logger="omnigent.host.connect"):
+    with caplog.at_level(logging.WARNING, logger="triune.host.connect"):
         await asyncio.wait_for(asyncio.gather(*host._watcher_tasks), timeout=5.0)
 
     [report] = [decode_host_frame(sent) for sent in tunnel.sent]
@@ -1984,7 +1984,7 @@ async def test_watch_runner_silent_on_intentional_stop(
     cleanly stopped session.
     """
     monkeypatch.setattr(Path, "home", classmethod(lambda _cls: tmp_path))
-    monkeypatch.setattr("omnigent.host.connect._RUNNER_WATCH_INTERVAL_S", 0.01)
+    monkeypatch.setattr("triune.host.connect._RUNNER_WATCH_INTERVAL_S", 0.01)
     host = _make_host_process()
     maintenance_reasons: list[str] = []
     host._maintenance_janitor = SimpleNamespace(trigger=maintenance_reasons.append)  # type: ignore[assignment]
@@ -2014,7 +2014,7 @@ async def test_watch_runner_silent_on_intentional_stop(
         binding_token="tok_stop",
         workspace=str(workspace),
     )
-    with patch("omnigent.host.connect.subprocess.Popen", side_effect=_fake_popen):
+    with patch("triune.host.connect.subprocess.Popen", side_effect=_fake_popen):
         result = await host._handle_launch(launch)
     assert result.status == "launched", result.error
 
@@ -2050,7 +2050,7 @@ async def test_watch_runner_silent_on_clean_exit(
     ``test_watch_runner_reports_unexpected_exit``.
     """
     monkeypatch.setattr(Path, "home", classmethod(lambda _cls: tmp_path))
-    monkeypatch.setattr("omnigent.host.connect._RUNNER_WATCH_INTERVAL_S", 0.01)
+    monkeypatch.setattr("triune.host.connect._RUNNER_WATCH_INTERVAL_S", 0.01)
     host = _make_host_process()
     maintenance_reasons: list[str] = []
     host._maintenance_janitor = SimpleNamespace(trigger=maintenance_reasons.append)  # type: ignore[assignment]
@@ -2084,7 +2084,7 @@ async def test_watch_runner_silent_on_clean_exit(
         binding_token="tok_clean",
         workspace=str(workspace),
     )
-    with patch("omnigent.host.connect.subprocess.Popen", side_effect=_fake_popen):
+    with patch("triune.host.connect.subprocess.Popen", side_effect=_fake_popen):
         result = await host._handle_launch(frame)
     assert result.status == "launched", result.error
 
@@ -2112,7 +2112,7 @@ async def test_watch_runner_reports_clean_exit_before_connect(
 ) -> None:
     """Report a clean pre-connect exit as a failed launch."""
     monkeypatch.setattr(Path, "home", classmethod(lambda _cls: tmp_path))
-    monkeypatch.setattr("omnigent.host.connect._RUNNER_WATCH_INTERVAL_S", 0.01)
+    monkeypatch.setattr("triune.host.connect._RUNNER_WATCH_INTERVAL_S", 0.01)
     host = _make_host_process()
     maintenance_reasons: list[str] = []
     host._maintenance_janitor = SimpleNamespace(trigger=maintenance_reasons.append)  # type: ignore[assignment]
@@ -2137,7 +2137,7 @@ async def test_watch_runner_reports_clean_exit_before_connect(
         binding_token="tok_clean_preconn",
         workspace=str(workspace),
     )
-    with patch("omnigent.host.connect.subprocess.Popen", side_effect=_fake_popen):
+    with patch("triune.host.connect.subprocess.Popen", side_effect=_fake_popen):
         result = await host._handle_launch(frame)
     assert result.status == "launched", result.error
 
@@ -2171,7 +2171,7 @@ async def test_connect_watchdog_errors_when_runner_never_connects(
 ) -> None:
     """Log a runner- and session-correlated ERROR for a hung launch."""
     monkeypatch.setattr(Path, "home", classmethod(lambda _cls: tmp_path))
-    monkeypatch.setattr("omnigent.host.connect._RUNNER_CONNECT_DEADLINE_S", 0.05)
+    monkeypatch.setattr("triune.host.connect._RUNNER_CONNECT_DEADLINE_S", 0.05)
     host = _make_host_process()
     workspace = tmp_path / "project"
     workspace.mkdir()
@@ -2195,8 +2195,8 @@ async def test_connect_watchdog_errors_when_runner_never_connects(
         workspace=str(workspace),
         session_id="conv_conn_watch",
     )
-    with caplog.at_level(logging.INFO, logger="omnigent.host.connect"):
-        with patch("omnigent.host.connect.subprocess.Popen", side_effect=_fake_popen):
+    with caplog.at_level(logging.INFO, logger="triune.host.connect"):
+        with patch("triune.host.connect.subprocess.Popen", side_effect=_fake_popen):
             result = await host._handle_launch(frame)
         assert result.status == "launched", result.error
         errors = await _wait_for_error_record(caplog, timeout_s=5.0)
@@ -2222,9 +2222,9 @@ async def test_connect_watchdog_errors_on_silent_pre_connect_exit(
 ) -> None:
     """Log a clean pre-connect exit without waiting for the deadline."""
     monkeypatch.setattr(Path, "home", classmethod(lambda _cls: tmp_path))
-    monkeypatch.setattr("omnigent.host.connect._RUNNER_WATCH_INTERVAL_S", 0.01)
+    monkeypatch.setattr("triune.host.connect._RUNNER_WATCH_INTERVAL_S", 0.01)
     # A long deadline distinguishes exit-triggered logging from timeout.
-    monkeypatch.setattr("omnigent.host.connect._RUNNER_CONNECT_DEADLINE_S", 60.0)
+    monkeypatch.setattr("triune.host.connect._RUNNER_CONNECT_DEADLINE_S", 60.0)
     host = _make_host_process()
     workspace = tmp_path / "project"
     workspace.mkdir()
@@ -2246,8 +2246,8 @@ async def test_connect_watchdog_errors_on_silent_pre_connect_exit(
         workspace=str(workspace),
         session_id="conv_conn_exit0",
     )
-    with caplog.at_level(logging.INFO, logger="omnigent.host.connect"):
-        with patch("omnigent.host.connect.subprocess.Popen", side_effect=_fake_popen):
+    with caplog.at_level(logging.INFO, logger="triune.host.connect"):
+        with patch("triune.host.connect.subprocess.Popen", side_effect=_fake_popen):
             result = await host._handle_launch(frame)
         assert result.status == "launched", result.error
         errors = await _wait_for_error_record(caplog, timeout_s=5.0)
@@ -2270,7 +2270,7 @@ async def test_connect_watchdog_silent_when_runner_connects(
 ) -> None:
     """Suppress the watchdog ERROR after a timely tunnel connect."""
     monkeypatch.setattr(Path, "home", classmethod(lambda _cls: tmp_path))
-    monkeypatch.setattr("omnigent.host.connect._RUNNER_CONNECT_DEADLINE_S", 0.15)
+    monkeypatch.setattr("triune.host.connect._RUNNER_CONNECT_DEADLINE_S", 0.15)
     host = _make_host_process()
     workspace = tmp_path / "project"
     workspace.mkdir()
@@ -2292,8 +2292,8 @@ async def test_connect_watchdog_silent_when_runner_connects(
         workspace=str(workspace),
         session_id="conv_conn_ok",
     )
-    with caplog.at_level(logging.INFO, logger="omnigent.host.connect"):
-        with patch("omnigent.host.connect.subprocess.Popen", side_effect=_fake_popen):
+    with caplog.at_level(logging.INFO, logger="triune.host.connect"):
+        with patch("triune.host.connect.subprocess.Popen", side_effect=_fake_popen):
             result = await host._handle_launch(frame)
         assert result.status == "launched", result.error
 
@@ -2315,8 +2315,8 @@ async def test_connect_watchdog_allows_the_runner_sign_in_budget(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """A runner connecting after its allowed sign-in wait is not reported as hung."""
-    from omnigent.host import connect as connect_module
-    from omnigent.runner.transports.ws_tunnel.serve import _SIGN_IN_PENDING_WAIT_S
+    from triune.host import connect as connect_module
+    from triune.runner.transports.ws_tunnel.serve import _SIGN_IN_PENDING_WAIT_S
 
     monkeypatch.setattr(Path, "home", classmethod(lambda _cls: tmp_path))
     host = _make_host_process()
@@ -2341,7 +2341,7 @@ async def test_connect_watchdog_allows_the_runner_sign_in_budget(
         SimpleNamespace(**{**vars(asyncio), "wait": _connect_after_sign_in}),
     )
     try:
-        with caplog.at_level(logging.ERROR, logger="omnigent.host.connect"):
+        with caplog.at_level(logging.ERROR, logger="triune.host.connect"):
             await host._watch_runner_connect(runner_id, exit_watcher=exit_watcher)
     finally:
         host._runners.pop(runner_id)
@@ -2362,7 +2362,7 @@ async def test_connect_watchdog_silent_on_intentional_stop(
 ) -> None:
     """Suppress the watchdog ERROR after an intentional stop."""
     monkeypatch.setattr(Path, "home", classmethod(lambda _cls: tmp_path))
-    monkeypatch.setattr("omnigent.host.connect._RUNNER_CONNECT_DEADLINE_S", 0.2)
+    monkeypatch.setattr("triune.host.connect._RUNNER_CONNECT_DEADLINE_S", 0.2)
     host = _make_host_process()
     workspace = tmp_path / "project"
     workspace.mkdir()
@@ -2384,8 +2384,8 @@ async def test_connect_watchdog_silent_on_intentional_stop(
         workspace=str(workspace),
         session_id="conv_conn_stop",
     )
-    with caplog.at_level(logging.INFO, logger="omnigent.host.connect"):
-        with patch("omnigent.host.connect.subprocess.Popen", side_effect=_fake_popen):
+    with caplog.at_level(logging.INFO, logger="triune.host.connect"):
+        with patch("triune.host.connect.subprocess.Popen", side_effect=_fake_popen):
             result = await host._handle_launch(frame)
         assert result.status == "launched", result.error
 
@@ -2467,7 +2467,7 @@ async def test_capability_probe_timeout_preserves_unknown_registration_fallback(
 
     monkeypatch.setattr(host, "_probe_configured_harnesses", _blocked)
     monkeypatch.setattr(host, "_probe_gateway_inference", _blocked)
-    monkeypatch.setattr("omnigent.host.connect._HOST_CAPABILITY_INIT_TIMEOUT_S", 0.01)
+    monkeypatch.setattr("triune.host.connect._HOST_CAPABILITY_INIT_TIMEOUT_S", 0.01)
 
     tunnel = _FakeTunnel()
     with pytest.raises(ConnectionError, match="test disconnect"):
@@ -2578,7 +2578,7 @@ async def test_connection_auth_overlaps_capability_discovery(
     monkeypatch.setattr(host, "_initialize_capabilities", _discover)
     monkeypatch.setattr(host, "_build_connect_headers", _headers)
     monkeypatch.setattr(
-        "omnigent.host.connect.websockets.asyncio.client.connect",
+        "triune.host.connect.websockets.asyncio.client.connect",
         lambda *args, **kwargs: _RejectedConnection(),
     )
     host._start_capability_discovery()
@@ -2608,7 +2608,7 @@ async def test_cancelled_readiness_probe_keeps_orphan_reaper_paused(
             raise AssertionError("test did not release readiness probe")
         return {"claude-native": True}
 
-    monkeypatch.setattr("omnigent.host.connect.configured_harness_map", _configured)
+    monkeypatch.setattr("triune.host.connect.configured_harness_map", _configured)
     probe_task = asyncio.create_task(host._probe_configured_harnesses(startup=True))
     assert await asyncio.to_thread(probe_started.wait, 1.0)
     assert host._owned_subprocess_ops == 1
@@ -2666,7 +2666,7 @@ async def test_owner_lookup_overlaps_capability_discovery_after_websocket_upgrad
     monkeypatch.setattr(host, "_build_connect_headers", lambda: {"Authorization": "Bearer test"})
     monkeypatch.setattr(host, "_ensure_owner_user_id", _owner)
     monkeypatch.setattr(
-        "omnigent.host.connect.websockets.asyncio.client.connect",
+        "triune.host.connect.websockets.asyncio.client.connect",
         lambda *args, **kwargs: _Connect(),
     )
     host._start_capability_discovery()
@@ -2708,7 +2708,7 @@ async def test_rejected_websocket_upgrade_skips_owner_lookup(
     monkeypatch.setattr(host, "_ensure_owner_user_id", _owner)
     monkeypatch.setattr(host, "_build_connect_headers", dict)
     monkeypatch.setattr(
-        "omnigent.host.connect.websockets.asyncio.client.connect",
+        "triune.host.connect.websockets.asyncio.client.connect",
         lambda *args, **kwargs: _RejectedConnection(),
     )
 
@@ -2912,10 +2912,10 @@ async def test_capability_result_publishes_without_full_refresh(
     monkeypatch.setattr(host, "_probe_configured_harnesses", _configured)
     monkeypatch.setattr(host, "_probe_gateway_inference", _gateway)
     monkeypatch.setattr(
-        "omnigent.host.connect._unavailable_harness_became_ready", lambda configured: False
+        "triune.host.connect._unavailable_harness_became_ready", lambda configured: False
     )
-    monkeypatch.setattr("omnigent.host.connect.HARNESS_READINESS_REFRESH_INTERVAL_S", 0.01)
-    monkeypatch.setattr("omnigent.host.connect.HARNESS_READINESS_FULL_REFRESH_INTERVAL_S", 3600.0)
+    monkeypatch.setattr("triune.host.connect.HARNESS_READINESS_REFRESH_INTERVAL_S", 0.01)
+    monkeypatch.setattr("triune.host.connect.HARNESS_READINESS_FULL_REFRESH_INTERVAL_S", 3600.0)
     request: HostInstallHarnessFrame | HostStoreSecretFrame
     result: HostInstallHarnessResultFrame | HostStoreSecretResultFrame
     if operation == "install":
@@ -3017,7 +3017,7 @@ async def test_launch_preflight_remains_authoritative_while_capabilities_are_unk
 
     capability_task = asyncio.create_task(_blocked_discovery())
     host._capability_init_task = capability_task
-    monkeypatch.setattr("omnigent.host.connect.harness_launch_readiness", lambda harness: False)
+    monkeypatch.setattr("triune.host.connect.harness_launch_readiness", lambda harness: False)
     workspace = tmp_path / "workspace"
     workspace.mkdir()
 
@@ -3126,7 +3126,7 @@ async def test_run_keeps_one_model_catalog_prewarm_across_reconnects(
     """Catalog prewarm belongs to the host lifetime, not a tunnel generation."""
     host = _make_host_process()
     host._zygote_disabled = True
-    monkeypatch.setattr("omnigent.host.connect._RECONNECT_BASE_S", 0.0)
+    monkeypatch.setattr("triune.host.connect._RECONNECT_BASE_S", 0.0)
     monkeypatch.setattr(host, "_start_capability_discovery", lambda: None)
     monkeypatch.setattr(host, "_reap_orphans_once", lambda _child_pids=None: 0)
     prewarm_started = asyncio.Event()
@@ -3171,7 +3171,7 @@ async def test_run_does_not_retry_failed_model_catalog_prewarm_while_offline(
     """Connection failures do not repeatedly restart native catalog probes."""
     host = _make_host_process()
     host._zygote_disabled = True
-    monkeypatch.setattr("omnigent.host.connect._RECONNECT_BASE_S", 0.0)
+    monkeypatch.setattr("triune.host.connect._RECONNECT_BASE_S", 0.0)
     monkeypatch.setattr(host, "_start_capability_discovery", lambda: None)
     monkeypatch.setattr(host, "_reap_orphans_once", lambda _child_pids=None: 0)
     prewarm_calls = 0
@@ -3395,7 +3395,7 @@ async def test_run_drains_shielded_model_catalog_probe_on_shutdown(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A shared probe must finish async cleanup before the host's loop closes."""
-    from omnigent.models import model_catalog_store as store
+    from triune.models import model_catalog_store as store
 
     host = _make_host_process()
     probe_started = asyncio.Event()
@@ -3448,9 +3448,9 @@ async def test_capability_probe_failure_does_not_block_registration(
     def _denied() -> dict[str, bool]:
         raise PermissionError(13, "Permission denied", "/usr/local/bin/codex")
 
-    monkeypatch.setattr("omnigent.host.connect.configured_harness_map", _denied)
+    monkeypatch.setattr("triune.host.connect.configured_harness_map", _denied)
     monkeypatch.setattr(
-        "omnigent.host.connect.gateway_inference_map",
+        "triune.host.connect.gateway_inference_map",
         lambda: {"codex": False},
     )
     host = _make_host_process()
@@ -3473,7 +3473,7 @@ async def test_capability_probe_failure_does_not_block_registration(
 )
 async def test_hello_advertises_installed_version(monkeypatch: pytest.MonkeyPatch) -> None:
     """The first frame reports the running version and platform."""
-    from omnigent.version import VERSION
+    from triune.version import VERSION
 
     host = _make_host_process()
     monkeypatch.setattr(host, "_start_capability_discovery", lambda: None)
@@ -3781,7 +3781,7 @@ def test_reaper_does_not_steal_host_owned_subprocess_exit_code(tmp_path: Path) -
 
     Regression for the Polly-flagged race: the host also spawns *direct*
     children that are not tracked runners — the ``git`` commands in
-    :mod:`omnigent.host.git_worktree`, run via ``subprocess.run`` under
+    :mod:`triune.host.git_worktree`, run via ``subprocess.run`` under
     ``asyncio.to_thread`` from the worktree handlers. If the 2s reaper sweep
     fires after such a git child has exited but before ``subprocess``'s own
     ``wait()`` collects it, a blind reaper would ``waitpid`` it — and CPython
@@ -3866,7 +3866,7 @@ def test_install_child_subreaper_is_safe_to_call() -> None:
     """
     import sys
 
-    from omnigent.host.connect import _install_child_subreaper
+    from triune.host.connect import _install_child_subreaper
 
     result = _install_child_subreaper()
     assert isinstance(result, bool)
@@ -3879,7 +3879,7 @@ def test_host_spawned_runner_has_parent_pid_env(
 ) -> None:
     """
     Verify that runners spawned by the host have
-    OMNIGENT_RUNNER_PARENT_PID set to the host's PID.
+    TRIUNE_RUNNER_PARENT_PID set to the host's PID.
 
     The runner's parent-PID watchdog uses this to auto-exit when
     the host dies. If the env var is missing or wrong, runners
@@ -3915,14 +3915,14 @@ def test_host_spawned_runner_has_parent_pid_env(
             stderr=subprocess.DEVNULL,
         )
 
-    with patch("omnigent.host.connect.subprocess.Popen", side_effect=_capture_env):
+    with patch("triune.host.connect.subprocess.Popen", side_effect=_capture_env):
         import asyncio
 
         result = asyncio.run(host._handle_launch(frame))
 
     assert result.status == "launched"
     # RUNNER_PARENT_PID should be the host's own PID.
-    parent_pid = spawned_env.get("OMNIGENT_RUNNER_PARENT_PID")
+    parent_pid = spawned_env.get("TRIUNE_RUNNER_PARENT_PID")
     assert parent_pid == str(os.getpid()), (
         f"Expected RUNNER_PARENT_PID={os.getpid()}, got {parent_pid}. "
         "Without this, the runner watchdog can't detect host death."
@@ -4143,19 +4143,19 @@ def test_build_runner_env_allowlists_host_env_and_strips_secrets(tmp_path: Path)
         "DATABRICKS_TOKEN": "dapi-secret",
         "AWS_SECRET_ACCESS_KEY": "aws-secret",
         "SOME_RANDOM_VAR": "x",
-        "OMNIGENT_CLAUDE_SDK_NO_SANDBOX": "1",
-        "OMNIGENT_CLAUDE_CODE_ENTRYPOINT": "gateway-client",
+        "TRIUNE_CLAUDE_SDK_NO_SANDBOX": "1",
+        "TRIUNE_CLAUDE_CODE_ENTRYPOINT": "gateway-client",
         "KUBECONFIG": "/home/alice/.kube/config",
         "SSH_AUTH_SOCK": "/private/tmp/com.apple.launchd.7Qk/Listeners",
         "BROWSER": "www-browser",
         "CLAUDE_CODE_SKIP_BEDROCK_AUTH": "1",
-        "OMNIGENT_BACKGROUND_TITLE_CLAUDE_MODEL": "sonnet",
-        "OMNIGENT_DATABRICKS_EXTRA_HEADERS": '{"x-databricks-route-hint": "instance-abc"}',
-        "OMNIGENT_LOG_LEVEL": "DEBUG",
-        "OMNIGENT_LOG_TO_STDERR": "1",
-        "OMNIGENT_LOG_TTY_FD": "9",
-        "OMNIGENT_WRAPPER_COMMAND": "isaac omni",
-        "OMNIGENT_DEBUG_LOG_CLIENT_SECRET_COMMAND": "credential-helper --format raw",
+        "TRIUNE_BACKGROUND_TITLE_CLAUDE_MODEL": "sonnet",
+        "TRIUNE_DATABRICKS_EXTRA_HEADERS": '{"x-databricks-route-hint": "instance-abc"}',
+        "TRIUNE_LOG_LEVEL": "DEBUG",
+        "TRIUNE_LOG_TO_STDERR": "1",
+        "TRIUNE_LOG_TTY_FD": "9",
+        "TRIUNE_WRAPPER_COMMAND": "isaac triune",
+        "TRIUNE_DEBUG_LOG_CLIENT_SECRET_COMMAND": "credential-helper --format raw",
     }
 
     env = _build_runner_env(
@@ -4186,7 +4186,7 @@ def test_build_runner_env_allowlists_host_env_and_strips_secrets(tmp_path: Path)
     # falls back to the ~/.databrickscfg default and can read a different token
     # store than the host/daemon, failing to mint a token (runner tunnel 401).
     assert env["DATABRICKS_AUTH_STORAGE"] == "plaintext"
-    assert env["OMNIGENT_DEBUG_LOG_CLIENT_SECRET_COMMAND"] == "credential-helper --format raw"
+    assert env["TRIUNE_DEBUG_LOG_CLIENT_SECRET_COMMAND"] == "credential-helper --format raw"
     # Harness credentials forward — they exist FOR the runner's
     # harnesses (laptop: exported keys; managed sandbox: the
     # deployment's injected provider secrets).
@@ -4196,12 +4196,12 @@ def test_build_runner_env_allowlists_host_env_and_strips_secrets(tmp_path: Path)
     # sandbox containers. Only the baked host image ever sets it.
     assert env["IS_SANDBOX"] == "1"
     # The claude-sdk sandbox bypass flag forwards — it is read inside the
-    # harness, so a bare ``OMNIGENT_CLAUDE_SDK_NO_SANDBOX=1 omnigent run …``
+    # harness, so a bare ``TRIUNE_CLAUDE_SDK_NO_SANDBOX=1 triune run …``
     # must reach the runner without also forcing
-    # ``OMNIGENT_RUNNER_ENV_PASSTHROUGH=OMNIGENT_CLAUDE_SDK_NO_SANDBOX``.
-    assert env["OMNIGENT_CLAUDE_SDK_NO_SANDBOX"] == "1"
+    # ``TRIUNE_RUNNER_ENV_PASSTHROUGH=TRIUNE_CLAUDE_SDK_NO_SANDBOX``.
+    assert env["TRIUNE_CLAUDE_SDK_NO_SANDBOX"] == "1"
     # The claude-sdk harness sends this as the Claude CLI entrypoint.
-    assert env["OMNIGENT_CLAUDE_CODE_ENTRYPOINT"] == "gateway-client"
+    assert env["TRIUNE_CLAUDE_CODE_ENTRYPOINT"] == "gateway-client"
     # KUBECONFIG is a filesystem path (not a secret) — kubectl, helm, k9s
     # need it to resolve the user's cluster contexts and namespaces.
     assert env["KUBECONFIG"] == "/home/alice/.kube/config"
@@ -4216,20 +4216,18 @@ def test_build_runner_env_allowlists_host_env_and_strips_secrets(tmp_path: Path)
     # proxies — a non-secret boolean, same rationale as CLAUDE_CODE_USE_BEDROCK.
     assert env["CLAUDE_CODE_SKIP_BEDROCK_AUTH"] == "1"
     # The runner's background-title service reads this model override.
-    assert env["OMNIGENT_BACKGROUND_TITLE_CLAUDE_MODEL"] == "sonnet"
+    assert env["TRIUNE_BACKGROUND_TITLE_CLAUDE_MODEL"] == "sonnet"
     # Opaque request-routing headers forward host→runner so the runner's tunnel
     # and server callbacks reach the same server instance the host registered on
-    # (without the operator also listing it in OMNIGENT_RUNNER_ENV_PASSTHROUGH).
-    assert (
-        env["OMNIGENT_DATABRICKS_EXTRA_HEADERS"] == '{"x-databricks-route-hint": "instance-abc"}'
-    )
+    # (without the operator also listing it in TRIUNE_RUNNER_ENV_PASSTHROUGH).
+    assert env["TRIUNE_DATABRICKS_EXTRA_HEADERS"] == '{"x-databricks-route-hint": "instance-abc"}'
     # Process logging controls forward so host-spawned runners honor --debug
     # and --log-to-stderr.
-    assert env["OMNIGENT_LOG_LEVEL"] == "DEBUG"
-    assert env["OMNIGENT_LOG_TO_STDERR"] == "1"
-    assert env["OMNIGENT_LOG_TTY_FD"] == "9"
+    assert env["TRIUNE_LOG_LEVEL"] == "DEBUG"
+    assert env["TRIUNE_LOG_TO_STDERR"] == "1"
+    assert env["TRIUNE_LOG_TTY_FD"] == "9"
     # Runner-side CLI hints name the wrapper the user runs.
-    assert env["OMNIGENT_WRAPPER_COMMAND"] == "isaac omni"
+    assert env["TRIUNE_WRAPPER_COMMAND"] == "isaac triune"
     # Non-harness secrets are stripped — the point of the allowlist.
     assert "DATABRICKS_TOKEN" not in env
     assert "AWS_SECRET_ACCESS_KEY" not in env
@@ -4288,7 +4286,7 @@ def test_build_runner_env_forwards_harness_credentials_and_endpoints() -> None:
     or gateway setups break in confusing ways). Absent vars are simply
     not set rather than defaulted.
     """
-    from omnigent.host.connect import HARNESS_CREDENTIAL_ENV_VARS
+    from triune.host.connect import HARNESS_CREDENTIAL_ENV_VARS
 
     base = {
         "PATH": "/usr/bin",
@@ -4343,14 +4341,14 @@ def test_build_runner_env_forwards_harness_credentials_and_endpoints() -> None:
     assert "MY_UNRELATED_SECRET" not in env
 
 
-def test_build_runner_env_forwards_omnigent_prefixed_harness_credentials() -> None:
+def test_build_runner_env_forwards_triune_prefixed_harness_credentials() -> None:
     """Prefixed harness credential aliases forward without creating raw names."""
-    from omnigent.host.connect import HARNESS_CREDENTIAL_ENV_VARS
+    from triune.host.connect import HARNESS_CREDENTIAL_ENV_VARS
 
     base = {
         "PATH": "/usr/bin",
         "HOME": "/root",
-        "OMNIGENT_ANTHROPIC_API_KEY": "sk-prefixed",
+        "TRIUNE_ANTHROPIC_API_KEY": "sk-prefixed",
     }
 
     env = _build_runner_env(
@@ -4362,21 +4360,21 @@ def test_build_runner_env_forwards_omnigent_prefixed_harness_credentials() -> No
         parent_pid=42,
     )
 
-    assert "OMNIGENT_ANTHROPIC_API_KEY" in HARNESS_CREDENTIAL_ENV_VARS
-    assert env["OMNIGENT_ANTHROPIC_API_KEY"] == "sk-prefixed"
+    assert "TRIUNE_ANTHROPIC_API_KEY" in HARNESS_CREDENTIAL_ENV_VARS
+    assert env["TRIUNE_ANTHROPIC_API_KEY"] == "sk-prefixed"
     assert "ANTHROPIC_API_KEY" not in env
 
 
 def test_build_runner_env_passthrough_extends_forwarded_set() -> None:
     """
-    OMNIGENT_RUNNER_ENV_PASSTHROUGH names EXTRA vars to forward (for
+    TRIUNE_RUNNER_ENV_PASSTHROUGH names EXTRA vars to forward (for
     `providers:`-config `env:` refs and custom gateway wiring) without
     opening the allowlist to anything unnamed.
     """
     base = {
         "PATH": "/usr/bin",
         "HOME": "/root",
-        "OMNIGENT_RUNNER_ENV_PASSTHROUGH": "MY_GATEWAY_TOKEN, MY_GATEWAY_URL",
+        "TRIUNE_RUNNER_ENV_PASSTHROUGH": "MY_GATEWAY_TOKEN, MY_GATEWAY_URL",
         "MY_GATEWAY_TOKEN": "tok-123",
         "MY_GATEWAY_URL": "https://llm.internal.example.com",
         "UNLISTED_SECRET": "nope",
@@ -4403,13 +4401,13 @@ def test_dispatch_trace_context_reaches_runner_but_not_daemon(
 ) -> None:
     """
     The dispatch-blessed caller trace context must reach runner (and thus
-    harness) subprocesses via the OMNIGENT_OTEL_ allowlist prefix, but a
+    harness) subprocesses via the TRIUNE_OTEL_ allowlist prefix, but a
     long-lived host daemon must NOT inherit it: the daemon outlives the
     dispatch and is reused, so a stale caller context stuck to it would
     funnel every later run into the first caller's dead trace.
     """
-    from omnigent.cli import _build_host_daemon_env
-    from omnigent.runtime.telemetry import (
+    from triune.cli import _build_host_daemon_env
+    from triune.runtime.telemetry import (
         DISPATCH_TRACEPARENT_ENV_VAR,
         DISPATCH_TRACESTATE_ENV_VAR,
     )
@@ -4443,7 +4441,7 @@ def test_dispatch_trace_context_reaches_runner_but_not_daemon(
 def test_build_runner_env_passthrough_survives_remote_daemon_hop(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """OMNIGENT_RUNNER_ENV_PASSTHROUGH forwards a named var through BOTH hops.
+    """TRIUNE_RUNNER_ENV_PASSTHROUGH forwards a named var through BOTH hops.
 
     In ``--server`` mode the env crosses two strips: CLI→daemon
     (``_build_host_daemon_env``) then daemon→runner (``_build_runner_env``). The
@@ -4452,17 +4450,17 @@ def test_build_runner_env_passthrough_survives_remote_daemon_hop(
     the passthrough on the second, so it must reach the runner; an unnamed secret
     must not.
     """
-    from omnigent.cli import _build_host_daemon_env
+    from triune.cli import _build_host_daemon_env
 
     monkeypatch.setenv("PATH", "/usr/bin")
-    monkeypatch.setenv("OMNIGENT_RUNNER_ENV_PASSTHROUGH", "DATABRICKS_LINEAR_API_KEY")
+    monkeypatch.setenv("TRIUNE_RUNNER_ENV_PASSTHROUGH", "DATABRICKS_LINEAR_API_KEY")
     monkeypatch.setenv("DATABRICKS_LINEAR_API_KEY", "lin-secret")
     monkeypatch.setenv("DATABRICKS_UNNAMED", "should-not-forward")
 
     server = "https://example.databricksapps.com"
     daemon_env = _build_host_daemon_env(server_url=server)
     # The first hop must keep the control var (regression guard for the remote no-op).
-    assert daemon_env["OMNIGENT_RUNNER_ENV_PASSTHROUGH"] == "DATABRICKS_LINEAR_API_KEY"
+    assert daemon_env["TRIUNE_RUNNER_ENV_PASSTHROUGH"] == "DATABRICKS_LINEAR_API_KEY"
 
     runner_env = _build_runner_env(
         daemon_env,
@@ -4482,10 +4480,10 @@ def test_build_runner_env_passthrough_survives_remote_daemon_hop(
 def test_host_settings_survive_daemon_and_runner_hops(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, server_url: str | None
 ) -> None:
-    from omnigent.cli import _build_host_daemon_env
+    from triune.cli import _build_host_daemon_env
 
     selectors = {
-        "OMNIGENT_HOST_SANDBOX_BACKEND": "phoenix-kubernetes",
+        "TRIUNE_HOST_SANDBOX_BACKEND": "phoenix-kubernetes",
         "GLAB_CONFIG_DIR": str(tmp_path / "glab"),
         "GH_CONFIG_DIR": str(tmp_path / "gh"),
         "XDG_CONFIG_HOME": str(tmp_path / "config"),
@@ -4495,8 +4493,8 @@ def test_host_settings_survive_daemon_and_runner_hops(
         monkeypatch.setenv(name, value)
     for name in ("GITLAB_TOKEN", "GLAB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"):
         monkeypatch.setenv(name, "must-not-forward")
-    monkeypatch.delenv("OMNIGENT_RUNNER_ENV_PASSTHROUGH", raising=False)
-    monkeypatch.setattr("omnigent.onboarding.provider_config.load_config", dict)
+    monkeypatch.delenv("TRIUNE_RUNNER_ENV_PASSTHROUGH", raising=False)
+    monkeypatch.setattr("triune.onboarding.provider_config.load_config", dict)
     daemon_env = _build_host_daemon_env(server_url=server_url)
     runner_env = _build_runner_env(
         daemon_env,
@@ -4521,14 +4519,14 @@ async def test_harness_stderr_opt_in_survives_daemon_and_runner_hops(
     setting: str | None,
 ) -> None:
     """Forward an explicit capture setting without enabling capture by default."""
-    from omnigent.cli import _build_host_daemon_env
+    from triune.cli import _build_host_daemon_env
 
-    flag_name = "OMNIGENT_HARNESS_STDERR_ENABLED"
-    sibling_name = "OMNIGENT_HARNESS_STDERR_UNRELATED"
+    flag_name = "TRIUNE_HARNESS_STDERR_ENABLED"
+    sibling_name = "TRIUNE_HARNESS_STDERR_UNRELATED"
     monkeypatch.delenv(flag_name, raising=False)
-    monkeypatch.delenv("OMNIGENT_RUNNER_ENV_PASSTHROUGH", raising=False)
+    monkeypatch.delenv("TRIUNE_RUNNER_ENV_PASSTHROUGH", raising=False)
     monkeypatch.setenv(sibling_name, "must-not-forward")
-    monkeypatch.setattr("omnigent.onboarding.provider_config.load_config", dict)
+    monkeypatch.setattr("triune.onboarding.provider_config.load_config", dict)
     if setting is not None:
         monkeypatch.setenv(flag_name, setting)
 
@@ -4582,19 +4580,19 @@ def test_build_runner_env_propagates_data_dir_paths_not_db_uri() -> None:
     local chain agrees on where config + data live, but the DB URI (which may
     embed a password) does not.
 
-    Regression guard: ``OMNIGENT_CONFIG_HOME`` was absent from the
-    allowlist, so the daemon/runner used ``~/.omnigent`` while a CLI run
+    Regression guard: ``TRIUNE_CONFIG_HOME`` was absent from the
+    allowlist, so the daemon/runner used ``~/.triune`` while a CLI run
     under an isolated config home read the local-server pidfile elsewhere —
-    discovery then timed out (the e2e ``OMNIGENT_CONFIG_HOME`` isolation
+    discovery then timed out (the e2e ``TRIUNE_CONFIG_HOME`` isolation
     case). A failure of the first two asserts means that regression is back;
     a failure of the third means a DB secret can now leak into a (possibly
     hosted) runner.
     """
     base = {
         "PATH": "/usr/bin:/bin",
-        "OMNIGENT_CONFIG_HOME": "/tmp/iso-home",
-        "OMNIGENT_DATA_DIR": "/tmp/iso-data",
-        "OMNIGENT_DATABASE_URI": "postgresql://user:pw@host/db",
+        "TRIUNE_CONFIG_HOME": "/tmp/iso-home",
+        "TRIUNE_DATA_DIR": "/tmp/iso-data",
+        "TRIUNE_DATABASE_URI": "postgresql://user:pw@host/db",
     }
 
     env = _build_runner_env(
@@ -4608,15 +4606,15 @@ def test_build_runner_env_propagates_data_dir_paths_not_db_uri() -> None:
 
     # Path vars propagate — they're how the runner finds the same config/data
     # dir the CLI + daemon + local server use.
-    assert env["OMNIGENT_CONFIG_HOME"] == "/tmp/iso-home"
-    assert env["OMNIGENT_DATA_DIR"] == "/tmp/iso-data"
+    assert env["TRIUNE_CONFIG_HOME"] == "/tmp/iso-home"
+    assert env["TRIUNE_DATA_DIR"] == "/tmp/iso-data"
     # The DB URI is NOT propagated — it may carry credentials and a runner
     # (hosted or local) has no business holding the server's DB connection.
-    assert "OMNIGENT_DATABASE_URI" not in env
+    assert "TRIUNE_DATABASE_URI" not in env
 
 
 def test_build_runner_env_propagates_disable_keyring() -> None:
-    """``OMNIGENT_DISABLE_KEYRING`` propagates so the runner resolves
+    """``TRIUNE_DISABLE_KEYRING`` propagates so the runner resolves
     ``keychain:`` secret refs against the SAME backend the CLI configured.
 
     Regression guard: with the flag set, ``configure harnesses`` stores pasted
@@ -4626,7 +4624,7 @@ def test_build_runner_env_propagates_disable_keyring() -> None:
     the CLI just saved — the headless / file-backend deploy case (and the exact
     failure hit while dogfooding the first-run flow).
     """
-    base = {"PATH": "/usr/bin:/bin", "OMNIGENT_DISABLE_KEYRING": "1"}
+    base = {"PATH": "/usr/bin:/bin", "TRIUNE_DISABLE_KEYRING": "1"}
     env = _build_runner_env(
         base,
         server_url="http://server",
@@ -4635,7 +4633,7 @@ def test_build_runner_env_propagates_disable_keyring() -> None:
         workspace="/ws",
         parent_pid=42,
     )
-    assert env["OMNIGENT_DISABLE_KEYRING"] == "1"
+    assert env["TRIUNE_DISABLE_KEYRING"] == "1"
 
 
 # ── host.list_dir handler ───────────────────────────────
@@ -5018,7 +5016,7 @@ async def test_handle_refresh_harnesses_bypasses_cache_and_returns_fresh_maps(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A forced refresh invalidates CLI probe caches before the full re-probe."""
-    import omnigent.host.connect as connect
+    import triune.host.connect as connect
 
     calls: list[str] = []
 
@@ -5092,7 +5090,7 @@ def test_handle_install_harness_success_returns_refreshed_readiness(
     The server flips the UI badge off this map, so the handler must run the
     installer and then re-probe readiness, returning the fresh result.
     """
-    import omnigent.host.connect as connect
+    import triune.host.connect as connect
 
     # Not yet installed, so the handler runs the installer.
     monkeypatch.setattr(connect, "harness_cli_installed", lambda key: False)
@@ -5127,7 +5125,7 @@ def test_handle_install_harness_already_installed_skips_installer(
     otherwise a user clicking Install on an installed harness waits pointlessly
     (and can hit the request timeout).
     """
-    import omnigent.host.connect as connect
+    import triune.host.connect as connect
 
     monkeypatch.setattr(connect, "harness_cli_installed", lambda key: True)
     monkeypatch.setattr(
@@ -5156,7 +5154,7 @@ def test_handle_install_harness_upgrades_in_place(
     already_compatible: bool,
 ) -> None:
     """A present but unsupported CLI runs the installer and reports its new version."""
-    import omnigent.host.connect as connect
+    import triune.host.connect as connect
 
     installed: list[str] = []
     monkeypatch.setattr(connect, "harness_cli_installed", lambda key: already_compatible)
@@ -5193,7 +5191,7 @@ def test_handle_install_harness_failure_surfaces_reason(
     A failed install returns ``failed`` with the installer's reason and no
     readiness map (the server keeps its prior view).
     """
-    import omnigent.host.connect as connect
+    import triune.host.connect as connect
 
     monkeypatch.setattr(connect, "harness_cli_installed", lambda key: False)
     monkeypatch.setattr(
@@ -5220,7 +5218,7 @@ def test_handle_install_harness_rejects_non_allowlisted(
 
     A vendor hint alone must never authorize the daemon to run an installer.
     """
-    import omnigent.host.connect as connect
+    import triune.host.connect as connect
 
     def _must_not_install(key: str) -> tuple[bool, str | None]:
         raise AssertionError("installer reached for a non-allowlisted harness")
@@ -5238,10 +5236,10 @@ def test_handle_install_harness_rejects_non_allowlisted(
 
 
 async def test_host_advertises_only_supported_managed_binaries(monkeypatch):
-    from omnigent.host.frames import CAP_MANAGED_CLI_PREFIX
+    from triune.host.frames import CAP_MANAGED_CLI_PREFIX
 
     monkeypatch.setattr(
-        "omnigent.onboarding.managed_cli.supports_managed_cli", lambda binary: binary == "agy"
+        "triune.onboarding.managed_cli.supports_managed_cli", lambda binary: binary == "agy"
     )
     host = _make_host_process()
     monkeypatch.setattr(host, "_start_capability_discovery", Mock())
@@ -5258,7 +5256,7 @@ async def test_host_advertises_only_supported_managed_binaries(monkeypatch):
 
 @pytest.mark.parametrize("state", [True, "needs-auth", "binary-missing", "probe-failed", None])
 async def test_managed_harness_install_rechecks_readiness(monkeypatch, state):
-    import omnigent.host.connect as connect
+    import triune.host.connect as connect
 
     installer = Mock(return_value="1.2.3")
     monkeypatch.setattr(connect, "install_managed_harness", installer)
@@ -5278,7 +5276,7 @@ async def test_managed_harness_install_rechecks_readiness(monkeypatch, state):
 
 
 async def test_managed_harness_install_returns_manual_fallback_on_failure(monkeypatch):
-    import omnigent.host.connect as connect
+    import triune.host.connect as connect
 
     monkeypatch.setattr(
         connect, "install_managed_harness", Mock(side_effect=RuntimeError("Use manual setup"))
@@ -5299,8 +5297,8 @@ def test_handle_store_secret_key_writes_and_returns_readiness(
     core, then recompute readiness so the server flips the badge (yellow →
     green) without a reconnect.
     """
-    import omnigent.host.connect as connect
-    from omnigent.onboarding.harness_auth import StoreCredentialResult
+    import triune.host.connect as connect
+    from triune.onboarding.harness_auth import StoreCredentialResult
 
     calls: list[dict[str, object]] = []
 
@@ -5341,8 +5339,8 @@ def test_handle_store_secret_pi_maps_to_anthropic_family(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Pi (which consumes both families) writes to its preferred anthropic family."""
-    import omnigent.host.connect as connect
-    from omnigent.onboarding.harness_auth import StoreCredentialResult
+    import triune.host.connect as connect
+    from triune.onboarding.harness_auth import StoreCredentialResult
 
     seen: dict[str, object] = {}
 
@@ -5365,8 +5363,8 @@ def test_handle_store_secret_adopt_calls_adopt_core(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """An adopt request references an env var via the adopt core."""
-    import omnigent.host.connect as connect
-    from omnigent.onboarding.harness_auth import DetectedCredential, StoreCredentialResult
+    import triune.host.connect as connect
+    from triune.onboarding.harness_auth import DetectedCredential, StoreCredentialResult
 
     seen: dict[str, object] = {}
 
@@ -5405,8 +5403,8 @@ def test_handle_store_secret_pi_adopt_uses_detected_family_not_harness(
     (mis-routed, fails at run time). The daemon must use the env var's OWN
     detected family instead.
     """
-    import omnigent.host.connect as connect
-    from omnigent.onboarding.harness_auth import DetectedCredential, StoreCredentialResult
+    import triune.host.connect as connect
+    from triune.onboarding.harness_auth import DetectedCredential, StoreCredentialResult
 
     seen: dict[str, object] = {}
 
@@ -5444,8 +5442,8 @@ def test_handle_store_secret_adopt_refuses_undetected_env_var(
     an arbitrary set env var (a DB password, an unrelated secret) and have it
     persisted as a provider credential and sent to the vendor endpoint as auth.
     """
-    import omnigent.host.connect as connect
-    from omnigent.onboarding.harness_auth import DetectedCredential
+    import triune.host.connect as connect
+    from triune.onboarding.harness_auth import DetectedCredential
 
     def _must_not_write(**kwargs: object) -> object:
         raise AssertionError("adopt core reached for an undetected env var")
@@ -5475,7 +5473,7 @@ def test_handle_store_secret_adopt_refuses_undetected_env_var(
 
 def test_handle_store_secret_rejects_non_ui_harness(monkeypatch: pytest.MonkeyPatch) -> None:
     """A harness outside the UI-auth families is refused without a write."""
-    import omnigent.host.connect as connect
+    import triune.host.connect as connect
 
     def _must_not_write(**kwargs: object) -> object:
         raise AssertionError("credential core reached for a non-UI-auth harness")
@@ -5491,8 +5489,8 @@ def test_handle_store_secret_rejects_non_ui_harness(monkeypatch: pytest.MonkeyPa
 
 def test_handle_store_secret_surfaces_core_failure(monkeypatch: pytest.MonkeyPatch) -> None:
     """A core write failure surfaces its non-secret reason as ``failed``."""
-    import omnigent.host.connect as connect
-    from omnigent.onboarding.harness_auth import StoreCredentialResult
+    import triune.host.connect as connect
+    from triune.onboarding.harness_auth import StoreCredentialResult
 
     monkeypatch.setattr(
         connect,
@@ -5512,8 +5510,8 @@ def test_handle_detect_credentials_returns_non_secret_descriptors(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The detect handler returns the core's descriptors as plain dicts."""
-    import omnigent.host.connect as connect
-    from omnigent.onboarding.harness_auth import DetectedCredential
+    import triune.host.connect as connect
+    from triune.onboarding.harness_auth import DetectedCredential
 
     monkeypatch.setattr(
         connect,
@@ -5714,11 +5712,11 @@ def _patch_connect(monkeypatch: pytest.MonkeyPatch, spy: _ConnectSpy) -> None:
     """
     import websockets.asyncio.client as ws_client
 
-    import omnigent.runner._entry as entry_mod
+    import triune.runner._entry as entry_mod
 
     monkeypatch.setattr(entry_mod, "_make_auth_token_factory", lambda *, server_url=None: None)
     monkeypatch.setattr(ws_client, "connect", spy)
-    monkeypatch.delenv("OMNIGENT_WRAPPER_COMMAND", raising=False)
+    monkeypatch.delenv("TRIUNE_WRAPPER_COMMAND", raising=False)
 
 
 def _host(
@@ -5744,26 +5742,24 @@ def test_build_connect_headers_adds_org_header(monkeypatch: pytest.MonkeyPatch) 
     :param monkeypatch: The pytest monkeypatch fixture.
     :returns: None.
     """
-    import omnigent.runner._entry as entry_mod
+    import triune.runner._entry as entry_mod
 
     # No managed token + no real Databricks creds: isolate the bearer
     # branch so only the routing header is under test.
-    monkeypatch.delenv("OMNIGENT_HOST_TOKEN", raising=False)
+    monkeypatch.delenv("TRIUNE_HOST_TOKEN", raising=False)
     monkeypatch.setattr(entry_mod, "_make_auth_token_factory", lambda *, server_url=None: None)
-    monkeypatch.setattr(
-        "omnigent.cli_auth.load_databricks_org_id", lambda _url: "2850744067564480"
-    )
+    monkeypatch.setattr("triune.cli_auth.load_databricks_org_id", lambda _url: "4000000000000040")
 
-    headers = _host("https://acme.databricks.com/api/2.0/omnigent")._build_connect_headers()
+    headers = _host("https://acme.databricks.com/api/2.0/triune")._build_connect_headers()
 
-    assert headers["X-Databricks-Org-Id"] == "2850744067564480"
+    assert headers["X-Databricks-Org-Id"] == "4000000000000040"
 
 
 def test_build_connect_headers_retains_auth_factory(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Host reconnects and runner launches share one warm auth factory."""
-    import omnigent.runner._entry as entry_mod
+    import triune.runner._entry as entry_mod
 
     factory_builds: list[str | None] = []
     token_calls: list[int] = []
@@ -5776,7 +5772,7 @@ def test_build_connect_headers_retains_auth_factory(
         factory_builds.append(server_url)
         return _factory
 
-    monkeypatch.delenv("OMNIGENT_HOST_TOKEN", raising=False)
+    monkeypatch.delenv("TRIUNE_HOST_TOKEN", raising=False)
     monkeypatch.setattr(entry_mod, "_make_auth_token_factory", _make_factory)
 
     host = _host("https://app.example.databricksapps.com")
@@ -5797,7 +5793,7 @@ async def test_rejected_host_bearer_rediscovers_repaired_credentials(
     monkeypatch: pytest.MonkeyPatch, status: int | str, login_repaired: bool
 ) -> None:
     """Auth refusals discard the resolver; an outage keeps its warm cache."""
-    import omnigent.runner._entry as entry_mod
+    import triune.runner._entry as entry_mod
 
     credential = "rejected-token"
     resolved: list[str] = []
@@ -5817,7 +5813,7 @@ async def test_rejected_host_bearer_rediscovers_repaired_credentials(
     spy = _ConnectSpy([rejection, rejection])
     _patch_connect(monkeypatch, spy)
     monkeypatch.setattr(entry_mod, "_make_auth_token_factory", make_factory)
-    monkeypatch.delenv("OMNIGENT_HOST_TOKEN", raising=False)
+    monkeypatch.delenv("TRIUNE_HOST_TOKEN", raising=False)
     host = _host()
     host._ever_connected = True
     with pytest.raises(type(rejection)):
@@ -5849,26 +5845,26 @@ def test_build_connect_headers_slice_key_for_sharded_hosts(
     self_hosted_keyed: bool,
 ) -> None:
     """Workspace mounts default to sharding, while self-hosted ingress opts in."""
-    import omnigent.runner._entry as entry_mod
+    import triune.runner._entry as entry_mod
 
     # Isolate the slice-key branch from the bearer/managed-token paths.
-    monkeypatch.delenv("OMNIGENT_HOST_TOKEN", raising=False)
+    monkeypatch.delenv("TRIUNE_HOST_TOKEN", raising=False)
     if setting is None:
-        monkeypatch.delenv("OMNIGENT_HOST_SLICE_KEY_ENABLED", raising=False)
+        monkeypatch.delenv("TRIUNE_HOST_SLICE_KEY_ENABLED", raising=False)
     else:
-        monkeypatch.setenv("OMNIGENT_HOST_SLICE_KEY_ENABLED", setting)
+        monkeypatch.setenv("TRIUNE_HOST_SLICE_KEY_ENABLED", setting)
     monkeypatch.setattr(entry_mod, "_make_auth_token_factory", lambda *, server_url=None: None)
 
     for url, keyed in (
-        ("https://acme.databricks.com/api/2.0/omnigent", workspace_keyed),
+        ("https://acme.databricks.com/api/2.0/triune", workspace_keyed),
         ("http://127.0.0.1:6767", self_hosted_keyed),
     ):
         headers = _host(url)._build_connect_headers()
-        assert "X-Databricks-Triune-Slice-Key" not in headers
+        assert not any(k.endswith("-Slice-Key") and k != "X-Triune-Slice-Key" for k in headers)
         if keyed:
-            assert headers["X-Databricks-Omnigent-Slice-Key"] == "host_test_connect"
+            assert headers["X-Triune-Slice-Key"] == "host_test_connect"
         else:
-            assert "X-Databricks-Omnigent-Slice-Key" not in headers
+            assert "X-Triune-Slice-Key" not in headers
 
 
 def test_build_runner_env_carries_host_id() -> None:
@@ -5880,7 +5876,7 @@ def test_build_runner_env_carries_host_id() -> None:
     ``test_cli_auth.test_databricks_request_headers_slice_key``). With no
     host_id (a CLI-local runner), the env var is omitted.
     """
-    from omnigent.runner.identity import RUNNER_SLICE_KEY_ENV_VAR
+    from triune.runner.identity import RUNNER_SLICE_KEY_ENV_VAR
 
     def _env(*, server_url: str, host_id: str | None) -> dict[str, str]:
         return _build_runner_env(
@@ -5895,14 +5891,14 @@ def test_build_runner_env_carries_host_id() -> None:
 
     # Set from host_id on any server (gating lives in the header builder).
     for server_url in (
-        "https://acme.databricks.com/api/2.0/omnigent",
+        "https://acme.databricks.com/api/2.0/triune",
         "http://127.0.0.1:6767",
     ):
         assert _env(server_url=server_url, host_id="host_x")[RUNNER_SLICE_KEY_ENV_VAR] == "host_x"
 
     # No host (CLI-local runner) → omitted.
     assert RUNNER_SLICE_KEY_ENV_VAR not in _env(
-        server_url="https://acme.databricks.com/api/2.0/omnigent", host_id=None
+        server_url="https://acme.databricks.com/api/2.0/triune", host_id=None
     )
 
 
@@ -5944,7 +5940,7 @@ async def test_run_retries_on_login_redirect(
     ``triune login`` remediation so the operator can act if the cause
     is persistent.
     """
-    monkeypatch.setattr("omnigent.host.connect._RECONNECT_BASE_S", 0.0)
+    monkeypatch.setattr("triune.host.connect._RECONNECT_BASE_S", 0.0)
     spy = _ConnectSpy(
         [
             InvalidURI("https://w/oidc/authorize", "scheme isn't ws or wss"),
@@ -5954,7 +5950,7 @@ async def test_run_retries_on_login_redirect(
     _patch_connect(monkeypatch, spy)
     host = _host()
 
-    with caplog.at_level(logging.WARNING, logger="omnigent.host.connect"):
+    with caplog.at_level(logging.WARNING, logger="triune.host.connect"):
         await host.run()
 
     # 2 = redirect attempt + cancel attempt → it genuinely reconnected.
@@ -5979,7 +5975,7 @@ async def test_login_redirect_prints_warning_to_terminal(
     The terminal warning must name the cause and the copy-pasteable
     ``triune login <url>`` remedy.
     """
-    monkeypatch.setattr("omnigent.host.connect._RECONNECT_BASE_S", 0.0)
+    monkeypatch.setattr("triune.host.connect._RECONNECT_BASE_S", 0.0)
     spy = _ConnectSpy(
         [
             InvalidURI("https://w/oidc/authorize", "scheme isn't ws or wss"),
@@ -6010,7 +6006,7 @@ async def test_fresh_host_fails_loud_after_persistent_login_redirects(
     of retrying forever with the terminal silent (the silent-hang regression
     could resurface once the redirect was made retryable).
     """
-    monkeypatch.setattr("omnigent.host.connect._RECONNECT_BASE_S", 0.0)
+    monkeypatch.setattr("triune.host.connect._RECONNECT_BASE_S", 0.0)
     # A single queued redirect repeats forever — the streak only ends
     # because the host gives up.
     spy = _ConnectSpy([InvalidURI("https://w/oidc/authorize", "scheme isn't ws or wss")])
@@ -6041,7 +6037,7 @@ async def test_login_redirect_streak_resets_on_other_transient_errors(
     otherwise a fresh host riding out a restart would die from redirects
     accumulated across unrelated errors instead of three in a row.
     """
-    monkeypatch.setattr("omnigent.host.connect._RECONNECT_BASE_S", 0.0)
+    monkeypatch.setattr("triune.host.connect._RECONNECT_BASE_S", 0.0)
     redirect = InvalidURI("https://w/oidc/authorize", "scheme isn't ws or wss")
     # Two redirects, then a 503 (must reset the streak), then redirects
     # repeating forever until the host gives up.
@@ -6069,7 +6065,7 @@ async def test_connected_host_retries_login_redirects_indefinitely(
     killing it would drop its live runners. It must keep retrying past
     the fresh-host fatal threshold.
     """
-    monkeypatch.setattr("omnigent.host.connect._RECONNECT_BASE_S", 0.0)
+    monkeypatch.setattr("triune.host.connect._RECONNECT_BASE_S", 0.0)
     redirect = InvalidURI("https://w/oidc/authorize", "scheme isn't ws or wss")
     # Accepted upgrade first (None), then MORE redirects than the
     # fresh-host fatal threshold of 3, then a cancel to end the test.
@@ -6097,10 +6093,10 @@ async def test_connected_host_retries_auth_rejection_indefinitely(
     authorization are valid. A later 401/403 is almost always a dropped
     VPN whose corporate proxy answers the upgrade before it reaches the
     server — killing the host would drop its live runners and force a
-    manual ``omnigent host`` restart once the VPN reconnects. It must keep
+    manual ``triune host`` restart once the VPN reconnects. It must keep
     retrying past the fresh-host fatal threshold instead.
     """
-    monkeypatch.setattr("omnigent.host.connect._RECONNECT_BASE_S", 0.0)
+    monkeypatch.setattr("triune.host.connect._RECONNECT_BASE_S", 0.0)
     rejection = _invalid_status(status)
     # Accepted upgrade first (None), then several rejections (more than the
     # fresh-host login-redirect fatal threshold of 3 to prove there is no
@@ -6126,12 +6122,12 @@ async def test_connected_host_auth_rejection_prints_notice_once(
     """The first auth rejection of an outage warns on stderr, exactly once.
 
     ``_logger.warning`` goes to the CLI log file, so a foreground
-    ``omnigent host`` would sit silent while it retried a dropped VPN. The
+    ``triune host`` would sit silent while it retried a dropped VPN. The
     terminal notice must name the cause and mention VPN/network, and must
     print only once per outage (not on every retry) so it doesn't spam
     stderr while connectivity is down.
     """
-    monkeypatch.setattr("omnigent.host.connect._RECONNECT_BASE_S", 0.0)
+    monkeypatch.setattr("triune.host.connect._RECONNECT_BASE_S", 0.0)
     rejection = _invalid_status(status)
     spy = _ConnectSpy([None, rejection, rejection, rejection, asyncio.CancelledError()])
     _patch_connect(monkeypatch, spy)
@@ -6159,7 +6155,7 @@ async def test_fresh_host_retries_auth_rejection_before_failing_loud(
     tunnel upgrade. The host gets a few attempts, then still raises a
     clear credential failure instead of looping forever.
     """
-    monkeypatch.setattr("omnigent.host.connect._RECONNECT_BASE_S", 0.0)
+    monkeypatch.setattr("triune.host.connect._RECONNECT_BASE_S", 0.0)
     spy = _ConnectSpy([_invalid_status(status)])
     _patch_connect(monkeypatch, spy)
     host = _host()
@@ -6182,7 +6178,7 @@ async def test_connected_host_rides_out_404_restart_window(
     runners — so it must ride the 404 window out and reconnect when the
     backend returns, rather than exiting 1 and tearing down its sessions.
     """
-    monkeypatch.setattr("omnigent.host.connect._RECONNECT_BASE_S", 0.0)
+    monkeypatch.setattr("triune.host.connect._RECONNECT_BASE_S", 0.0)
     not_found = _invalid_status(404)
     # Accepted upgrade first (None), then a burst of 404s (the restart
     # window), then another accepted upgrade, then a cancel to end.
@@ -6223,7 +6219,7 @@ async def test_never_connected_host_fails_loud_on_404(
     assert "host tunnel route" in message
     # A 404 should never recommend signing in.
     assert "triune login" not in message
-    assert "omnigent login" not in message
+    assert " login" not in message
     # Exactly one attempt — fails loud immediately, unlike the
     # already-connected ride-out path above.
     assert spy.call_count == 1
@@ -6236,12 +6232,12 @@ async def test_connected_host_404_rideout_prints_notice_once(
     """The first 404 of a restart window warns on stderr, exactly once.
 
     ``_logger.warning`` goes to the CLI log file, so a foreground
-    ``omnigent host`` would sit silent while riding out a proxy's 404
+    ``triune host`` would sit silent while riding out a proxy's 404
     window. The terminal notice must name the cause and print only once
     per window (not on every retry) so it doesn't spam stderr while the
     server restarts.
     """
-    monkeypatch.setattr("omnigent.host.connect._RECONNECT_BASE_S", 0.0)
+    monkeypatch.setattr("triune.host.connect._RECONNECT_BASE_S", 0.0)
     not_found = _invalid_status(404)
     spy = _ConnectSpy([None, not_found, not_found, not_found, asyncio.CancelledError()])
     _patch_connect(monkeypatch, spy)
@@ -6269,7 +6265,7 @@ def test_connected_host_404_streak_escalates_without_going_fatal(
     operator learns the retry may not self-heal — while still returning
     ``None`` so live runner sessions are never torn down.
     """
-    from omnigent.host.connect import _AUTH_REJECT_ESCALATE_ATTEMPTS
+    from triune.host.connect import _AUTH_REJECT_ESCALATE_ATTEMPTS
 
     host = _make_host_process()
     host._ever_connected = True
@@ -6305,7 +6301,7 @@ async def test_404_streak_resets_on_other_error_between_windows(
     of a fresh window: the streak restarts at 1 and the one-time stderr
     notice prints again rather than being swallowed as a continuation.
     """
-    monkeypatch.setattr("omnigent.host.connect._RECONNECT_BASE_S", 0.0)
+    monkeypatch.setattr("triune.host.connect._RECONNECT_BASE_S", 0.0)
     spy = _ConnectSpy(
         [
             None,
@@ -6336,7 +6332,7 @@ async def test_404_streak_resets_on_accepted_upgrade_between_windows(
     the second window re-prints the notice and escalation counts only the
     new outage's consecutive 404s.
     """
-    monkeypatch.setattr("omnigent.host.connect._RECONNECT_BASE_S", 0.0)
+    monkeypatch.setattr("triune.host.connect._RECONNECT_BASE_S", 0.0)
     spy = _ConnectSpy(
         [
             None,
@@ -6399,7 +6395,7 @@ async def test_auth_rejection_suggests_triune_login(
     server URL, so the user can copy-paste it.
     """
     server_url = "https://app.example.databricks.com"
-    monkeypatch.setattr("omnigent.host.connect._RECONNECT_BASE_S", 0.0)
+    monkeypatch.setattr("triune.host.connect._RECONNECT_BASE_S", 0.0)
     spy = _ConnectSpy([_invalid_status(status)])
     _patch_connect(monkeypatch, spy)
     host = _host(server_url=server_url)
@@ -6433,13 +6429,13 @@ async def test_non_auth_permanent_4xx_omits_login_hint(
     # error that happens to lack "login") before asserting the absence.
     assert "HTTP 404" in message
     assert "triune login" not in message
-    assert "omnigent login" not in message
+    assert " login" not in message
 
 
 async def test_409_rejection_names_the_self_service_reset_command(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A 409 refusal points at `omnigent host reset-id`, not just an admin.
+    """A 409 refusal points at `triune host reset-id`, not just an admin.
 
     The 409 means the machine's host id is owned by another identity (e.g.
     an M2M service principal that won credential resolution earlier). The
@@ -6469,7 +6465,7 @@ async def test_run_reconnects_on_transient_upgrade_failure(
     ``CancelledError`` on the second attempt ends the loop so the test
     terminates; with backoff zeroed the retry is immediate.
     """
-    monkeypatch.setattr("omnigent.host.connect._RECONNECT_BASE_S", 0.0)
+    monkeypatch.setattr("triune.host.connect._RECONNECT_BASE_S", 0.0)
     spy = _ConnectSpy([_invalid_status(status), asyncio.CancelledError()])
     _patch_connect(monkeypatch, spy)
     host = _host()
@@ -6488,9 +6484,9 @@ async def test_reconnect_uses_shorter_handshake_timeout(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Only reconnects use the shorter open timeout; cold startup stays tolerant."""
-    monkeypatch.setattr("omnigent.host.connect._RECONNECT_BASE_S", 0.0)
-    monkeypatch.setattr("omnigent.host.connect.configured_harness_map", dict)
-    monkeypatch.setattr("omnigent.host.connect.gateway_inference_map", dict)
+    monkeypatch.setattr("triune.host.connect._RECONNECT_BASE_S", 0.0)
+    monkeypatch.setattr("triune.host.connect.configured_harness_map", dict)
+    monkeypatch.setattr("triune.host.connect.gateway_inference_map", dict)
     spy = _ConnectSpy([None, asyncio.CancelledError()])
     _patch_connect(monkeypatch, spy)
     host = _host()
@@ -6507,12 +6503,12 @@ async def test_host_records_accepted_connection_and_disconnect(
     sent_close: Close | None,
 ) -> None:
     """The host reports lifecycle metrics only after an accepted upgrade."""
-    monkeypatch.setattr("omnigent.host.connect._RECONNECT_BASE_S", 0.0)
-    monkeypatch.setattr("omnigent.host.connect.configured_harness_map", dict)
-    monkeypatch.setattr("omnigent.host.connect.gateway_inference_map", dict)
+    monkeypatch.setattr("triune.host.connect._RECONNECT_BASE_S", 0.0)
+    monkeypatch.setattr("triune.host.connect.configured_harness_map", dict)
+    monkeypatch.setattr("triune.host.connect.gateway_inference_map", dict)
     spy = _ConnectSpy([None, asyncio.CancelledError()])
     _patch_connect(monkeypatch, spy)
-    caplog.set_level(logging.INFO, logger="omnigent.host.connect")
+    caplog.set_level(logging.INFO, logger="triune.host.connect")
 
     async def close_tunnel(_ws: _DroppedTunnel) -> str:
         raise ConnectionClosedError(None, sent_close)
@@ -6521,11 +6517,11 @@ async def test_host_records_accepted_connection_and_disconnect(
     connected: list[tuple[str, bool]] = []
     disconnected: list[tuple[str, BaseException | None]] = []
     monkeypatch.setattr(
-        "omnigent.host.connect.record_websocket_connected",
+        "triune.host.connect.record_websocket_connected",
         lambda kind, *, reconnect: connected.append((kind, reconnect)),
     )
     monkeypatch.setattr(
-        "omnigent.host.connect.record_websocket_disconnected",
+        "triune.host.connect.record_websocket_disconnected",
         lambda kind, error, **_kwargs: disconnected.append((kind, error)),
     )
 
@@ -6560,17 +6556,17 @@ async def test_host_diagnostics_correlate_real_socket_closes_and_reset_on_reconn
     from websockets.asyncio.server import serve
     from websockets.exceptions import ConnectionClosed
 
-    from omnigent.runner.transports.ws_tunnel.frames import (
+    from tests.budgets import budget
+    from triune.runner.transports.ws_tunnel.frames import (
         PingFrame,
         PongFrame,
         decode_frame,
         encode_frame,
     )
-    from tests.budgets import budget
 
-    monkeypatch.setattr("omnigent.host.connect.configured_harness_map", dict)
-    monkeypatch.setattr("omnigent.host.connect.gateway_inference_map", dict)
-    caplog.set_level(logging.INFO, logger="omnigent.host.connect")
+    monkeypatch.setattr("triune.host.connect.configured_harness_map", dict)
+    monkeypatch.setattr("triune.host.connect.gateway_inference_map", dict)
+    caplog.set_level(logging.INFO, logger="triune.host.connect")
     hellos: list[HostHelloFrame] = []
 
     async def peer(ws):
@@ -6666,13 +6662,13 @@ async def test_loopback_host_exits_after_sustained_connection_refused(
     path. Dual-stack refusals arrive as asyncio's combined ``OSError``
     (errno lost) and must count exactly the same.
     """
-    monkeypatch.setattr("omnigent.host.connect._RECONNECT_BASE_S", 0.0)
-    monkeypatch.setattr("omnigent.host.connect._LOOPBACK_REFUSED_FATAL_ATTEMPTS", 3)
+    monkeypatch.setattr("triune.host.connect._RECONNECT_BASE_S", 0.0)
+    monkeypatch.setattr("triune.host.connect._LOOPBACK_REFUSED_FATAL_ATTEMPTS", 3)
     spy = _ConnectSpy([refused_exc])
     _patch_connect(monkeypatch, spy)
     host = _host(server_url)
 
-    with caplog.at_level(logging.ERROR, logger="omnigent.host.connect"):
+    with caplog.at_level(logging.ERROR, logger="triune.host.connect"):
         with pytest.raises(HostConnectError) as excinfo:
             await host.run()
 
@@ -6697,8 +6693,8 @@ async def test_remote_host_retries_connection_refused_past_threshold(
     loopback fatal threshold. Only loopback refusals prove the server
     is gone for good.
     """
-    monkeypatch.setattr("omnigent.host.connect._RECONNECT_BASE_S", 0.0)
-    monkeypatch.setattr("omnigent.host.connect._LOOPBACK_REFUSED_FATAL_ATTEMPTS", 3)
+    monkeypatch.setattr("triune.host.connect._RECONNECT_BASE_S", 0.0)
+    monkeypatch.setattr("triune.host.connect._LOOPBACK_REFUSED_FATAL_ATTEMPTS", 3)
     refused = _refused_exc()
     # More refusals than the threshold, then a cancel to end the test.
     spy = _ConnectSpy([refused, refused, refused, refused, asyncio.CancelledError()])
@@ -6722,11 +6718,11 @@ async def test_accepted_connect_resets_loopback_refused_streak(
     a real connection (server came back, then died again) must start
     counting from zero, not inherit pre-recovery refusals.
     """
-    monkeypatch.setattr("omnigent.host.connect._RECONNECT_BASE_S", 0.0)
-    monkeypatch.setattr("omnigent.host.connect._LOOPBACK_REFUSED_FATAL_ATTEMPTS", 3)
+    monkeypatch.setattr("triune.host.connect._RECONNECT_BASE_S", 0.0)
+    monkeypatch.setattr("triune.host.connect._LOOPBACK_REFUSED_FATAL_ATTEMPTS", 3)
     # The accepted connect sends a real hello; skip its slow CLI probes —
     # only the streak accounting is under test here.
-    monkeypatch.setattr("omnigent.host.connect.configured_harness_map", dict)
+    monkeypatch.setattr("triune.host.connect.configured_harness_map", dict)
     refused = _refused_exc()
     # 2 refusals (one short of fatal), an accepted upgrade (its tunnel
     # drops on first recv), then refusals repeating until fatal.
@@ -6785,7 +6781,7 @@ def test_run_host_process_logs_fatal_exit_event(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     """A fatal tunnel failure is logged, not only printed, so the sink sees it."""
-    caplog.set_level(logging.INFO, logger="omnigent.host.crash_reporting")
+    caplog.set_level(logging.INFO, logger="triune.host.crash_reporting")
     _patch_connect(monkeypatch, _ConnectSpy([_invalid_status(403)]))
 
     with pytest.raises(SystemExit):
@@ -6801,7 +6797,7 @@ def test_run_host_process_logs_fatal_exit_event(
 def test_run_host_process_logs_clean_exit_event(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    caplog.set_level(logging.INFO, logger="omnigent.host.crash_reporting")
+    caplog.set_level(logging.INFO, logger="triune.host.crash_reporting")
     _patch_connect(monkeypatch, _ConnectSpy([asyncio.CancelledError()]))
 
     run_host_process(
@@ -6816,12 +6812,12 @@ def test_run_host_process_logs_crash_during_setup(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     """A setup crash is reported even when the caller catches it before excepthook."""
-    caplog.set_level(logging.INFO, logger="omnigent.host.crash_reporting")
+    caplog.set_level(logging.INFO, logger="triune.host.crash_reporting")
 
     def _boom(*_args: object) -> None:
         raise RuntimeError("setup exploded")
 
-    monkeypatch.setattr("omnigent.git_credential_github.configure_host_git", _boom)
+    monkeypatch.setattr("triune.git_credential_github.configure_host_git", _boom)
 
     with pytest.raises(RuntimeError, match="setup exploded"):
         run_host_process(
@@ -6836,8 +6832,8 @@ async def test_run_host_process_invalid_host_id_exits_actionably(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A malformed configured identity is a user error, not a CLI crash."""
-    monkeypatch.setenv("OMNIGENT_HOST_ID", "not-a-uuid")
-    monkeypatch.setenv("OMNIGENT_HOST_NAME", "managed-test")
+    monkeypatch.setenv("TRIUNE_HOST_ID", "not-a-uuid")
+    monkeypatch.setenv("TRIUNE_HOST_NAME", "managed-test")
 
     with pytest.raises(SystemExit) as excinfo:
         run_host_process(
@@ -6848,20 +6844,20 @@ async def test_run_host_process_invalid_host_id_exits_actionably(
     assert excinfo.value.code == HOST_FATAL_EXIT_CODE
     err = capsys.readouterr().err
     assert "Could not start host" in err
-    assert "OMNIGENT_HOST_ID" in err
+    assert "TRIUNE_HOST_ID" in err
     assert "not-a-uuid" in err
 
 
 def test_run_host_process_mirrors_structured_logs_on_foreground_tty(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Foreground ``omnigent host`` mirrors logs like ``omnigent server``."""
-    monkeypatch.delenv("OMNIGENT_LOG_TO_STDERR", raising=False)
+    """Foreground ``triune host`` mirrors logs like ``triune server``."""
+    monkeypatch.delenv("TRIUNE_LOG_TO_STDERR", raising=False)
     monkeypatch.setattr(sys.stderr, "isatty", lambda: True)
     _patch_connect(monkeypatch, _ConnectSpy([asyncio.CancelledError()]))
 
     with patch(
-        "omnigent.host.connect.configure_process_logging",
+        "triune.host.connect.configure_process_logging",
         return_value=tmp_path / "host.log",
     ) as configure_logging:
         run_host_process(
@@ -6880,10 +6876,10 @@ def test_run_host_process_prints_to_its_terminal_through_a_writer_thread(
     failing_step: str | None,
 ) -> None:
     """The host prints through terminal writers and restores its streams, even if a step fails."""
-    from omnigent import process_logging
-    from omnigent.host import connect as connect_mod
-    from omnigent.host import crash_reporting
-    from omnigent.process_logging import TerminalWriter
+    from triune import process_logging
+    from triune.host import connect as connect_mod
+    from triune.host import crash_reporting
+    from triune.process_logging import TerminalWriter
 
     monkeypatch.setattr(process_logging, "_shared_terminal_writers", {})
     monkeypatch.setattr(process_logging, "_live_terminal_writers", weakref.WeakSet())
@@ -6905,12 +6901,12 @@ def test_run_host_process_prints_to_its_terminal_through_a_writer_thread(
 
     monkeypatch.setattr(connect_mod, "_serve_host_until_exit", serve)
     configure_logging = patch(
-        "omnigent.host.connect.configure_process_logging", return_value=tmp_path / "host.log"
+        "triune.host.connect.configure_process_logging", return_value=tmp_path / "host.log"
     )
     expected_error: contextlib.AbstractContextManager[object] = contextlib.nullcontext()
     if failing_step == "startup":
         configure_logging = patch(
-            "omnigent.host.connect.configure_process_logging",
+            "triune.host.connect.configure_process_logging",
             side_effect=lambda *_a, **_k: fail("logging setup failed"),
         )
         expected_error = pytest.raises(RuntimeError, match="logging setup failed")
@@ -6945,13 +6941,13 @@ def test_run_host_process_keys_its_tunnel_from_the_launch_config(
     config = tmp_path / "config.yaml"
     config.write_text("host:\n  slice_key_enabled: true\n")
     monkeypatch.setattr(Path, "home", classmethod(lambda _cls: tmp_path))
-    monkeypatch.setenv("OMNIGENT_DATA_DIR", str(tmp_path / ".omnigent"))
-    monkeypatch.setenv("OMNIGENT_HOST_ID", host_id)
-    monkeypatch.setenv("OMNIGENT_HOST_NAME", "managed-01234567")
-    monkeypatch.delenv("OMNIGENT_RUNNER_SLICE_KEY", raising=False)
+    monkeypatch.setenv("TRIUNE_DATA_DIR", str(tmp_path / ".triune"))
+    monkeypatch.setenv("TRIUNE_HOST_ID", host_id)
+    monkeypatch.setenv("TRIUNE_HOST_NAME", "managed-01234567")
+    monkeypatch.delenv("TRIUNE_RUNNER_SLICE_KEY", raising=False)
     # Set first so teardown restores the variable the startup export writes.
-    monkeypatch.setenv("OMNIGENT_HOST_SLICE_KEY_ENABLED", "")
-    monkeypatch.delenv("OMNIGENT_HOST_SLICE_KEY_ENABLED")
+    monkeypatch.setenv("TRIUNE_HOST_SLICE_KEY_ENABLED", "")
+    monkeypatch.delenv("TRIUNE_HOST_SLICE_KEY_ENABLED")
     spy = _ConnectSpy([asyncio.CancelledError()])
     _patch_connect(monkeypatch, spy)
 
@@ -6959,16 +6955,16 @@ def test_run_host_process_keys_its_tunnel_from_the_launch_config(
 
     headers = spy.calls[0]["additional_headers"]
     assert isinstance(headers, dict)
-    assert headers["X-Databricks-Omnigent-Slice-Key"] == host_id
-    assert "X-Databricks-Triune-Slice-Key" not in headers
+    assert headers["X-Triune-Slice-Key"] == host_id
+    assert not any(k.endswith("-Slice-Key") and k != "X-Triune-Slice-Key" for k in headers)
 
 
 def test_run_host_process_announces_session_log_dir_on_start(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """``omnigent host`` names the session-log dir on start (was silent).
+    """``triune host`` names the session-log dir on start (was silent).
 
-    The reported regression: ``omnigent host`` ran completely silently, so a
+    The reported regression: ``triune host`` ran completely silently, so a
     quiet/stuck host gave no hint where to look. The startup banner now points
     at the per-session runner log dir up front; the exact ``runner-*.log`` is
     printed later when each runner launches. We stub the tunnel to a clean
@@ -6976,7 +6972,7 @@ def test_run_host_process_announces_session_log_dir_on_start(
     advertised dir resolves under tmp.
     """
     monkeypatch.setattr(Path, "home", classmethod(lambda _cls: tmp_path))
-    monkeypatch.setenv("OMNIGENT_DATA_DIR", str(tmp_path / ".omnigent"))
+    monkeypatch.setenv("TRIUNE_DATA_DIR", str(tmp_path / ".triune"))
     # A single CancelledError ends the connect loop cleanly (no fatal exit),
     # so run_host_process returns after printing the startup banner.
     _patch_connect(monkeypatch, _ConnectSpy([asyncio.CancelledError()]))
@@ -6987,15 +6983,15 @@ def test_run_host_process_announces_session_log_dir_on_start(
     )
 
     out = capsys.readouterr().out
-    assert "Session logs: ~/.omnigent/logs/runner/" in out
-    assert "This host's log: ~/.omnigent/logs/host/host-" in out
+    assert "Session logs: ~/.triune/logs/runner/" in out
+    assert "This host's log: ~/.triune/logs/host/host-" in out
 
 
 async def test_run_starts_and_shuts_down_host_maintenance(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Host lifecycle owns the janitor without joining runner startup."""
-    monkeypatch.setattr("omnigent.host.connect._RECONNECT_BASE_S", 0.0)
+    monkeypatch.setattr("triune.host.connect._RECONNECT_BASE_S", 0.0)
     _patch_connect(monkeypatch, _ConnectSpy([asyncio.CancelledError()]))
     calls: list[str] = []
 
@@ -7042,7 +7038,7 @@ async def test_run_survives_host_maintenance_start_failure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Best-effort cleanup cannot prevent host registration."""
-    monkeypatch.setattr("omnigent.host.connect._RECONNECT_BASE_S", 0.0)
+    monkeypatch.setattr("triune.host.connect._RECONNECT_BASE_S", 0.0)
     _patch_connect(monkeypatch, _ConnectSpy([asyncio.CancelledError()]))
 
     def _raise(**_kwargs: object) -> None:
@@ -7106,7 +7102,7 @@ async def test_launch_cancelled_midspawn_does_not_leak_untracked_runner(
         workspace=str(workspace),
     )
 
-    with patch("omnigent.host.connect.subprocess.Popen", side_effect=_slow_popen):
+    with patch("triune.host.connect.subprocess.Popen", side_effect=_slow_popen):
         task = asyncio.create_task(host._handle_launch(frame))
         # Cancel only once the spawn thread has actually created the process,
         # so we exercise the real leak window rather than a pre-spawn cancel.
@@ -7153,7 +7149,7 @@ async def test_handle_model_options_serves_codex_probe_rows_and_caches(
     set, and the second request is served from the fingerprint cache —
     the harness is booted once.
     """
-    from omnigent.harnesses.codex_native import app_server as codex_native_app_server
+    from triune.harnesses.codex_native import app_server as codex_native_app_server
 
     monkeypatch.setattr(
         codex_native_app_server,
@@ -7175,7 +7171,7 @@ async def test_handle_model_options_serves_codex_probe_rows_and_caches(
 
     monkeypatch.setattr(codex_native_app_server, "probe_codex_model_options", _fake_probe)
     monkeypatch.setattr(
-        "omnigent.host.connect._model_configuration_source_for_harness", lambda harness: None
+        "triune.host.connect._model_configuration_source_for_harness", lambda harness: None
     )
     host = _make_host_process()
 
@@ -7208,7 +7204,7 @@ async def test_handle_model_options_serves_claude_sdk_endpoint_listing(
 ) -> None:
     """SDK-mode Claude is a pass-through client, so the endpoint listing is
     the harness truth — served in the exact wire spelling the SDK sends."""
-    from omnigent.models.model_catalog import ModelEntry, ModelListing
+    from triune.models.model_catalog import ModelEntry, ModelListing
 
     def _fake_listing(spec: object, harness: str) -> ModelListing:
         assert harness == "claude-sdk"
@@ -7222,7 +7218,7 @@ async def test_handle_model_options_serves_claude_sdk_endpoint_listing(
             note="test catalog",
         )
 
-    monkeypatch.setattr("omnigent.models.model_catalog.list_models_for_worker", _fake_listing)
+    monkeypatch.setattr("triune.models.model_catalog.list_models_for_worker", _fake_listing)
     host = _make_host_process()
 
     result = await host._handle_model_options(
@@ -7253,8 +7249,8 @@ async def test_handle_model_options_claude_sdk_rides_the_probe_when_endpoints_li
     stand-ins are gone), and the SDK drives the claude CLI — so the CLI's
     probed listing is the truth for this lane too.
     """
-    from omnigent.host.connect import ModelOptionsResult
-    from omnigent.models.model_catalog import ModelListing
+    from triune.host.connect import ModelOptionsResult
+    from triune.models.model_catalog import ModelListing
 
     def _fake_listing(spec: object, harness: str) -> ModelListing:
         assert harness == "claude-sdk"
@@ -7265,7 +7261,7 @@ async def test_handle_model_options_claude_sdk_rides_the_probe_when_endpoints_li
             note="the claude CLI login exposes no model-listing API before launch",
         )
 
-    monkeypatch.setattr("omnigent.models.model_catalog.list_models_for_worker", _fake_listing)
+    monkeypatch.setattr("triune.models.model_catalog.list_models_for_worker", _fake_listing)
     host = _make_host_process()
 
     async def _fake_probed() -> ModelOptionsResult:
@@ -7300,8 +7296,8 @@ async def test_model_options_frame_replies_off_the_receive_loop(
     ``_handle_raw_message`` returns while the probe is still blocked; the
     reply frame arrives from the dispatched task once the probe finishes.
     """
-    from omnigent.harnesses.codex_native import app_server as codex_native_app_server
-    from omnigent.host.frames import encode_host_frame
+    from triune.harnesses.codex_native import app_server as codex_native_app_server
+    from triune.host.frames import encode_host_frame
 
     monkeypatch.setattr(
         codex_native_app_server,
@@ -7320,7 +7316,7 @@ async def test_model_options_frame_replies_off_the_receive_loop(
 
     monkeypatch.setattr(codex_native_app_server, "probe_codex_model_options", _slow_probe)
     monkeypatch.setattr(
-        "omnigent.host.connect._model_configuration_source_for_harness", lambda harness: None
+        "triune.host.connect._model_configuration_source_for_harness", lambda harness: None
     )
     host = _make_host_process()
     ws = _RecordingWS()
@@ -7353,14 +7349,14 @@ async def test_dns_errno_failure_is_not_a_recycle(
     recycle and reconnected at the 0.5s prompt cadence indefinitely — 2
     attempts/second, 122k attempts overnight in the field report.
     """
-    monkeypatch.setattr("omnigent.host.connect._RECONNECT_BASE_S", 0.0)
-    monkeypatch.setattr("omnigent.host.connect._RECONNECT_CAP_S", 0.0)
+    monkeypatch.setattr("triune.host.connect._RECONNECT_BASE_S", 0.0)
+    monkeypatch.setattr("triune.host.connect._RECONNECT_CAP_S", 0.0)
     dns_failure = OSError(11001, "getaddrinfo failed")
     spy = _ConnectSpy([dns_failure, dns_failure, dns_failure, asyncio.CancelledError()])
     _patch_connect(monkeypatch, spy)
     host = _host()
 
-    with caplog.at_level(logging.WARNING, logger="omnigent.host.connect"):
+    with caplog.at_level(logging.WARNING, logger="triune.host.connect"):
         await host.run()
 
     assert spy.call_count == 4
@@ -7380,12 +7376,12 @@ async def test_endpoint_port_is_not_a_recycle(
     port: int,
 ) -> None:
     """Standalone numbers in transport errors are not protocol status codes."""
-    monkeypatch.setattr("omnigent.host.connect._RECONNECT_BASE_S", 0.0)
+    monkeypatch.setattr("triune.host.connect._RECONNECT_BASE_S", 0.0)
     failure = OSError(f"Connect call failed ('203.0.113.1', {port})")
     spy = _ConnectSpy([failure, asyncio.CancelledError()])
     _patch_connect(monkeypatch, spy)
 
-    with caplog.at_level(logging.WARNING, logger="omnigent.host.connect"):
+    with caplog.at_level(logging.WARNING, logger="triune.host.connect"):
         await _host().run()
 
     reconnects = [
@@ -7406,16 +7402,16 @@ async def test_sustained_recycle_failures_fall_back_to_backoff(
     establishing (proxy 502 while the server is down), the daemon must back
     off instead of hammering the endpoint twice a second forever.
     """
-    monkeypatch.setattr("omnigent.host.connect._RECONNECT_BASE_S", 0.0)
-    monkeypatch.setattr("omnigent.host.connect._RECONNECT_CAP_S", 0.0)
-    monkeypatch.setattr("omnigent.host.connect._RECYCLE_PROMPT_MAX_STREAK", 3)
+    monkeypatch.setattr("triune.host.connect._RECONNECT_BASE_S", 0.0)
+    monkeypatch.setattr("triune.host.connect._RECONNECT_CAP_S", 0.0)
+    monkeypatch.setattr("triune.host.connect._RECYCLE_PROMPT_MAX_STREAK", 3)
     # Raised AT CONNECT TIME (never accepted): an ingress-classified outage.
     rejected = _invalid_status(502)
     spy = _ConnectSpy([rejected] * 6 + [asyncio.CancelledError()])
     _patch_connect(monkeypatch, spy)
     host = _host()
 
-    with caplog.at_level(logging.WARNING, logger="omnigent.host.connect"):
+    with caplog.at_level(logging.WARNING, logger="triune.host.connect"):
         await host.run()
 
     assert spy.call_count == 7
@@ -7435,16 +7431,16 @@ async def test_silent_connect_streak_escalates_and_slows_reconnects(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Repeated accepted-but-silent connections escalate to slow backoff."""
-    monkeypatch.setattr("omnigent.host.connect._RECONNECT_BASE_S", 0.0)
-    monkeypatch.setattr("omnigent.host.connect._RECONNECT_CAP_S", 0.0)
-    monkeypatch.setattr("omnigent.host.connect._SILENT_CONNECT_ESCALATE_ATTEMPTS", 3)
-    monkeypatch.setattr("omnigent.host.connect.configured_harness_map", dict)
-    monkeypatch.setattr("omnigent.host.connect.gateway_inference_map", dict)
+    monkeypatch.setattr("triune.host.connect._RECONNECT_BASE_S", 0.0)
+    monkeypatch.setattr("triune.host.connect._RECONNECT_CAP_S", 0.0)
+    monkeypatch.setattr("triune.host.connect._SILENT_CONNECT_ESCALATE_ATTEMPTS", 3)
+    monkeypatch.setattr("triune.host.connect.configured_harness_map", dict)
+    monkeypatch.setattr("triune.host.connect.gateway_inference_map", dict)
     spy = _ConnectSpy([None, None, None, None, None, asyncio.CancelledError()])
     _patch_connect(monkeypatch, spy)
     host = _host()
 
-    with caplog.at_level(logging.WARNING, logger="omnigent.host.connect"):
+    with caplog.at_level(logging.WARNING, logger="triune.host.connect"):
         await host.run()
 
     errors = [record for record in caplog.records if record.levelno == logging.ERROR]
@@ -7464,16 +7460,16 @@ async def test_inbound_frame_resets_silent_connect_streak(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Any inbound frame resets consecutive silent-connection accounting."""
-    monkeypatch.setattr("omnigent.host.connect._RECONNECT_BASE_S", 0.0)
-    monkeypatch.setattr("omnigent.host.connect._RECONNECT_CAP_S", 0.0)
-    monkeypatch.setattr("omnigent.host.connect._SILENT_CONNECT_ESCALATE_ATTEMPTS", 3)
-    monkeypatch.setattr("omnigent.host.connect.configured_harness_map", dict)
-    monkeypatch.setattr("omnigent.host.connect.gateway_inference_map", dict)
+    monkeypatch.setattr("triune.host.connect._RECONNECT_BASE_S", 0.0)
+    monkeypatch.setattr("triune.host.connect._RECONNECT_CAP_S", 0.0)
+    monkeypatch.setattr("triune.host.connect._SILENT_CONNECT_ESCALATE_ATTEMPTS", 3)
+    monkeypatch.setattr("triune.host.connect.configured_harness_map", dict)
+    monkeypatch.setattr("triune.host.connect.gateway_inference_map", dict)
     spy = _ConnectSpy([None, None, 1, None, None, asyncio.CancelledError()])
     _patch_connect(monkeypatch, spy)
     host = _host()
 
-    with caplog.at_level(logging.WARNING, logger="omnigent.host.connect"):
+    with caplog.at_level(logging.WARNING, logger="triune.host.connect"):
         await host.run()
 
     assert host._silent_connect_streak == 2
@@ -7520,7 +7516,7 @@ async def test_capabilities_are_initialized_once_across_reconnects(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Reconnect handshakes reuse startup metadata instead of rerunning probes."""
-    monkeypatch.setattr("omnigent.host.connect._RECONNECT_BASE_S", 0.0)
+    monkeypatch.setattr("triune.host.connect._RECONNECT_BASE_S", 0.0)
     calls = {"readiness": 0, "gateway": 0}
 
     def _readiness() -> dict[str, bool]:
@@ -7531,8 +7527,8 @@ async def test_capabilities_are_initialized_once_across_reconnects(
         calls["gateway"] += 1
         return {"codex": True}
 
-    monkeypatch.setattr("omnigent.host.connect.configured_harness_map", _readiness)
-    monkeypatch.setattr("omnigent.host.connect.gateway_inference_map", _gateway)
+    monkeypatch.setattr("triune.host.connect.configured_harness_map", _readiness)
+    monkeypatch.setattr("triune.host.connect.gateway_inference_map", _gateway)
     spy = _ConnectSpy([None, None, asyncio.CancelledError()])
     _patch_connect(monkeypatch, spy)
     host = _host()
@@ -7629,8 +7625,8 @@ def _spawn_with_fake_zygote(
         popen_argvs.append(list(argv))
         return _FakeSpawnedProc()
 
-    monkeypatch.setattr("omnigent.host.connect.open_process_log_file", _fake_open_log)
-    monkeypatch.setattr("omnigent.host.connect.subprocess.Popen", _fake_popen)
+    monkeypatch.setattr("triune.host.connect.open_process_log_file", _fake_open_log)
+    monkeypatch.setattr("triune.host.connect.subprocess.Popen", _fake_popen)
     host._spawn_runner_proc({}, "slug", tmp_path)
     return host, popen_argvs
 
@@ -7743,7 +7739,7 @@ async def _drain_frame_tasks(host: HostProcess) -> None:
 def _captured_host_debug_rows() -> Iterator[list[dict[str, object]]]:
     """Capture serialized host debug rows through the real async handler."""
     rows: list[dict[str, object]] = []
-    logger = logging.getLogger("omnigent.host.connect")
+    logger = logging.getLogger("triune.host.connect")
     previous_level = logger.level
     sink = debug_logging.DebugLogHandler("host", lambda batch: rows.extend(batch))
     sink.setLevel(logging.ERROR)
@@ -7938,7 +7934,7 @@ async def test_runner_status_waits_for_pending_launch(
         status_started.set()
         return await real_status(frame)
 
-    monkeypatch.setattr("omnigent.host.connect.harness_launch_readiness", _preflight)
+    monkeypatch.setattr("triune.host.connect.harness_launch_readiness", _preflight)
     monkeypatch.setattr(host, "_current_auth_token", lambda **_kwargs: None)
     monkeypatch.setattr(host, "_spawn_runner_proc", _spawn)
     monkeypatch.setattr(host, "_watch_runner", AsyncMock())
@@ -8115,7 +8111,7 @@ async def test_launch_handler_failure_is_attributed_to_the_host(
 
     monkeypatch.setattr(host, "_handle_launch", _raise)
 
-    with caplog.at_level(logging.WARNING, logger="omnigent.host.connect"):
+    with caplog.at_level(logging.WARNING, logger="triune.host.connect"):
         with pytest.raises(RuntimeError):
             await host._dispatch_host_frame(ws, frame)  # type: ignore[arg-type]
 
@@ -8170,7 +8166,7 @@ async def test_launch_handler_fault_after_spawn_leaves_the_launch_unanswered(
     monkeypatch.setattr(host, "_watch_runner_connect", _raise_after_spawn)
 
     try:
-        with patch("omnigent.host.connect.subprocess.Popen", side_effect=_fake_popen):
+        with patch("triune.host.connect.subprocess.Popen", side_effect=_fake_popen):
             with pytest.raises(RuntimeError, match="fault after the runner was spawned"):
                 await host._dispatch_host_frame(ws, frame)  # type: ignore[arg-type]
 
@@ -8294,7 +8290,7 @@ async def test_frame_handler_failure_is_contained(
         raise RuntimeError("scripted stat failure")
 
     monkeypatch.setattr(HostProcess, "_handle_stat", _boom)
-    with caplog.at_level(logging.ERROR, logger="omnigent.host.connect"):
+    with caplog.at_level(logging.ERROR, logger="triune.host.connect"):
         host._start_frame_task(
             ws,  # type: ignore[arg-type] — duck-typed ws
             encode_host_frame(HostStatFrame(request_id="req_boom", path=str(tmp_path))),
@@ -8317,10 +8313,10 @@ def test_direct_spawn_keeps_the_workspace_off_sys_path(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """The runner is spawned with ``-P`` so its workspace cannot shadow omnigent.
+    """The runner is spawned with ``-P`` so its workspace cannot shadow triune.
 
     The runner's cwd is the session workspace, and ``python -m`` would otherwise
-    prepend it to ``sys.path``, so a session opened *in an omnigent checkout*
+    prepend it to ``sys.path``, so a session opened *in a triune checkout*
     imports that checkout instead of the installed package, and a long-lived
     daemon plus a mid-flight ``git pull`` then skews the two.
     """
@@ -8328,7 +8324,7 @@ def test_direct_spawn_keeps_the_workspace_off_sys_path(
 
     _host, popen_argvs = _spawn_with_fake_zygote(monkeypatch, tmp_path, zygote)
 
-    assert popen_argvs[0][1:] == ["-P", "-m", "omnigent.runner._entry"]
+    assert popen_argvs[0][1:] == ["-P", "-m", "triune.runner._entry"]
 
 
 async def test_on_resume_from_suspend_aborts_live_tunnel() -> None:
@@ -8399,7 +8395,7 @@ async def test_run_reconnects_promptly_after_suspend(
     :param caplog: Log capture fixture.
     :returns: None.
     """
-    monkeypatch.setattr("omnigent.host.connect._RECONNECT_BASE_S", 0.0)
+    monkeypatch.setattr("triune.host.connect._RECONNECT_BASE_S", 0.0)
 
     class _BlockingTunnel:
         """Accepted tunnel whose ``recv()`` blocks until the transport aborts."""
@@ -8482,13 +8478,13 @@ async def test_run_reconnects_promptly_after_suspend(
 
     import websockets.asyncio.client as ws_client
 
-    import omnigent.runner._entry as entry_mod
+    import triune.runner._entry as entry_mod
 
     monkeypatch.setattr(entry_mod, "_make_auth_token_factory", lambda *, server_url=None: None)
     monkeypatch.setattr(ws_client, "connect", _connect)
-    monkeypatch.setattr("omnigent.host.connect.watch_for_resume", _fake_watch)
+    monkeypatch.setattr("triune.host.connect.watch_for_resume", _fake_watch)
 
-    with caplog.at_level(logging.WARNING, logger="omnigent.host.connect"):
+    with caplog.at_level(logging.WARNING, logger="triune.host.connect"):
         await host.run()
 
     # Two connects: the initial live tunnel + the prompt reconnect after wake.
@@ -8507,9 +8503,9 @@ def test_post_connect_auth_rejection_escalates_without_going_fatal(
     network hint to a re-auth prompt that names ``triune login`` — so a
     permanently-rejected credential surfaces instead of looping silently.
     """
-    from omnigent.host.connect import _AUTH_REJECT_ESCALATE_ATTEMPTS
+    from triune.host.connect import _AUTH_REJECT_ESCALATE_ATTEMPTS
 
-    monkeypatch.delenv("OMNIGENT_WRAPPER_COMMAND", raising=False)
+    monkeypatch.delenv("TRIUNE_WRAPPER_COMMAND", raising=False)
     host = _make_host_process()
     host._ever_connected = True
 
@@ -8518,7 +8514,7 @@ def test_post_connect_auth_rejection_escalates_without_going_fatal(
     first = capsys.readouterr().err
     assert "network dropped" in first
     assert "triune login" not in first
-    assert "omnigent login" not in first
+    assert " login" not in first
 
     # Streak climbs toward — but not to — the escalation threshold: stays quiet
     # so a brief VPN outage never raises a false re-auth alarm.
@@ -8526,7 +8522,7 @@ def test_post_connect_auth_rejection_escalates_without_going_fatal(
         assert host._classify_http_status(403) is None
     before_threshold = capsys.readouterr().err
     assert "triune login" not in before_threshold
-    assert "omnigent login" not in before_threshold
+    assert " login" not in before_threshold
 
     # Crossing the threshold escalates — names the real remedy — and is STILL
     # retryable (no fatal error, so a recoverable daemon is never killed).
@@ -8556,15 +8552,15 @@ async def test_launch_harness_probe_runs_off_the_event_loop(
         probe_thread_ids.append(threading.get_ident())
         return False
 
-    monkeypatch.setattr("omnigent.host.connect.harness_launch_readiness", _record_thread)
+    monkeypatch.setattr("triune.host.connect.harness_launch_readiness", _record_thread)
 
     hint_thread_ids: list[int] = []
 
     def hint(harness):
         hint_thread_ids.append(threading.get_ident())
-        return "run omni setup"
+        return "run triune setup"
 
-    monkeypatch.setattr("omnigent.host.connect.harness_setup_hint", hint)
+    monkeypatch.setattr("triune.host.connect.harness_setup_hint", hint)
 
     result = await host._handle_launch(
         HostLaunchRunnerFrame(
@@ -8591,7 +8587,7 @@ async def test_fatal_upgrade_error_surfaces_server_refusal_body() -> None:
     host = _make_host_process()
     server_reason = (
         "Invalid host id 'superagent-databricks-host': host ids must be UUIDs. "
-        "Set OMNIGENT_HOST_ID to a UUID (or unset it to have one generated) and reconnect."
+        "Set TRIUNE_HOST_ID to a UUID (or unset it to have one generated) and reconnect."
     )
     err = host._fatal_upgrade_error(_invalid_status(400, server_reason.encode()))
     assert err is not None  # 400 is a permanent refusal, not retried
@@ -8636,7 +8632,7 @@ async def test_handle_launch_supersedes_previous_runner_for_same_session(
             stderr=subprocess.DEVNULL,
         )
 
-    with patch("omnigent.host.connect.subprocess.Popen", side_effect=_fake_popen):
+    with patch("triune.host.connect.subprocess.Popen", side_effect=_fake_popen):
         first = await host._handle_launch(
             HostLaunchRunnerFrame(
                 request_id="req_a",
@@ -8694,7 +8690,7 @@ async def test_handle_launch_leaves_other_sessions_runners_alone(
             stderr=subprocess.DEVNULL,
         )
 
-    with patch("omnigent.host.connect.subprocess.Popen", side_effect=_fake_popen):
+    with patch("triune.host.connect.subprocess.Popen", side_effect=_fake_popen):
         first = await host._handle_launch(
             HostLaunchRunnerFrame(
                 request_id="req_a",
@@ -8746,7 +8742,7 @@ async def test_handle_launch_keeps_a_runner_the_server_did_not_name(
     workspace = tmp_path / "project"
     workspace.mkdir()
 
-    with patch("omnigent.host.connect.subprocess.Popen", side_effect=_sleeping_popen()):
+    with patch("triune.host.connect.subprocess.Popen", side_effect=_sleeping_popen()):
         moved = await host._handle_launch(
             HostLaunchRunnerFrame(
                 request_id="req_a",
@@ -8783,7 +8779,7 @@ async def test_handle_launch_stops_only_the_named_superseded_runner(
     workspace = tmp_path / "project"
     workspace.mkdir()
 
-    with patch("omnigent.host.connect.subprocess.Popen", side_effect=_sleeping_popen()):
+    with patch("triune.host.connect.subprocess.Popen", side_effect=_sleeping_popen()):
         # Launched for the pre-/clear session, now bound to its successor.
         moved = await host._handle_launch(
             HostLaunchRunnerFrame(
@@ -8853,7 +8849,7 @@ async def test_handle_launch_spawn_failure_preserves_previous_runner(
             stderr=subprocess.DEVNULL,
         )
 
-    with patch("omnigent.host.connect.subprocess.Popen", side_effect=_popen_second_fails):
+    with patch("triune.host.connect.subprocess.Popen", side_effect=_popen_second_fails):
         first = await host._handle_launch(
             HostLaunchRunnerFrame(
                 request_id="req_a",
@@ -8913,7 +8909,7 @@ async def test_supersede_stop_does_not_block_the_launch(
             stderr=subprocess.DEVNULL,
         )
 
-    with patch("omnigent.host.connect.subprocess.Popen", side_effect=_popen_first_stubborn):
+    with patch("triune.host.connect.subprocess.Popen", side_effect=_popen_first_stubborn):
         first = await host._handle_launch(
             HostLaunchRunnerFrame(
                 request_id="req_a",
@@ -8957,7 +8953,7 @@ async def test_handle_import_local_all_streams_a_frame_per_session(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """``source="all"`` streams one session frame each (tagged), then a done frame."""
-    from omnigent.host.frames import (
+    from triune.host.frames import (
         HostImportLocalDoneFrame,
         HostImportLocalSessionFrame,
         decode_host_frame,
@@ -8984,9 +8980,9 @@ async def test_handle_import_local_all_streams_a_frame_per_session(
         )
 
     monkeypatch.setattr(
-        "omnigent.session_import.local.list_recent_sessions_across_harnesses", _fake_across
+        "triune.session_import.local.list_recent_sessions_across_harnesses", _fake_across
     )
-    monkeypatch.setattr("omnigent.session_import.local.load_local_session", _fake_load)
+    monkeypatch.setattr("triune.session_import.local.load_local_session", _fake_load)
 
     sent: list[str] = []
 
@@ -9018,7 +9014,7 @@ async def test_handle_import_local_exact_id_does_not_list_sessions(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """An exact harness/id request loads that transcript without enumeration."""
-    from omnigent.host.frames import HostImportLocalDoneFrame, HostImportLocalSessionFrame
+    from triune.host.frames import HostImportLocalDoneFrame, HostImportLocalSessionFrame
 
     host = _make_host_process()
 
@@ -9041,12 +9037,12 @@ async def test_handle_import_local_exact_id_does_not_list_sessions(
         )
 
     monkeypatch.setattr(
-        "omnigent.session_import.local.list_recent_sessions_across_harnesses", _unexpected_list
+        "triune.session_import.local.list_recent_sessions_across_harnesses", _unexpected_list
     )
     monkeypatch.setattr(
-        "omnigent.session_import.local.list_recent_local_session_ids", _unexpected_list
+        "triune.session_import.local.list_recent_local_session_ids", _unexpected_list
     )
-    monkeypatch.setattr("omnigent.session_import.local.load_local_session", _fake_load)
+    monkeypatch.setattr("triune.session_import.local.load_local_session", _fake_load)
 
     sent: list[str] = []
 
@@ -9078,7 +9074,7 @@ async def test_handle_import_local_reports_unreadable_sessions_as_failed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A session that fails to load sends no frame but is counted on the done frame."""
-    from omnigent.host.frames import (
+    from triune.host.frames import (
         HostImportLocalDoneFrame,
         HostImportLocalSessionFrame,
         decode_host_frame,
@@ -9106,9 +9102,9 @@ async def test_handle_import_local_reports_unreadable_sessions_as_failed(
         )
 
     monkeypatch.setattr(
-        "omnigent.session_import.local.list_recent_sessions_across_harnesses", _fake_across
+        "triune.session_import.local.list_recent_sessions_across_harnesses", _fake_across
     )
-    monkeypatch.setattr("omnigent.session_import.local.load_local_session", _fake_load)
+    monkeypatch.setattr("triune.session_import.local.load_local_session", _fake_load)
 
     sent: list[str] = []
 
@@ -9149,7 +9145,7 @@ async def test_handle_import_local_unexpected_error_skips_only_that_session(
     exception type (here ``RuntimeError``) escapes it; the handler still has to
     skip just that session and keep uploading the rest, ending status="ok".
     """
-    from omnigent.host.frames import (
+    from triune.host.frames import (
         HostImportLocalDoneFrame,
         HostImportLocalSessionFrame,
         decode_host_frame,
@@ -9179,9 +9175,9 @@ async def test_handle_import_local_unexpected_error_skips_only_that_session(
         )
 
     monkeypatch.setattr(
-        "omnigent.session_import.local.list_recent_sessions_across_harnesses", _fake_across
+        "triune.session_import.local.list_recent_sessions_across_harnesses", _fake_across
     )
-    monkeypatch.setattr("omnigent.session_import.local.load_local_session", _fake_load)
+    monkeypatch.setattr("triune.session_import.local.load_local_session", _fake_load)
 
     sent: list[str] = []
 
@@ -9225,7 +9221,7 @@ async def test_handle_import_local_send_failure_skips_only_that_session(
     the tunnel being dead; that session must be counted and skipped, not abort
     the batch.
     """
-    from omnigent.host.frames import (
+    from triune.host.frames import (
         HostImportLocalDoneFrame,
         HostImportLocalSessionFrame,
         decode_host_frame,
@@ -9251,9 +9247,9 @@ async def test_handle_import_local_send_failure_skips_only_that_session(
         )
 
     monkeypatch.setattr(
-        "omnigent.session_import.local.list_recent_sessions_across_harnesses", _fake_across
+        "triune.session_import.local.list_recent_sessions_across_harnesses", _fake_across
     )
-    monkeypatch.setattr("omnigent.session_import.local.load_local_session", _fake_load)
+    monkeypatch.setattr("triune.session_import.local.load_local_session", _fake_load)
 
     sent: list[str] = []
 
@@ -9307,9 +9303,9 @@ async def test_handle_import_local_send_connection_closed_aborts_batch(
         )
 
     monkeypatch.setattr(
-        "omnigent.session_import.local.list_recent_sessions_across_harnesses", _fake_across
+        "triune.session_import.local.list_recent_sessions_across_harnesses", _fake_across
     )
-    monkeypatch.setattr("omnigent.session_import.local.load_local_session", _fake_load)
+    monkeypatch.setattr("triune.session_import.local.load_local_session", _fake_load)
 
     class _FakeWs:
         async def send(self, text: str) -> None:
@@ -9336,7 +9332,7 @@ async def test_handle_import_local_slices_oversized_session_into_chunks(
     host connection, killing the oversized session's import and the rest of
     the batch with it.
     """
-    from omnigent.host.frames import (
+    from triune.host.frames import (
         HostImportLocalDoneFrame,
         HostImportLocalSessionChunkFrame,
         HostImportLocalSessionFrame,
@@ -9345,7 +9341,7 @@ async def test_handle_import_local_slices_oversized_session_into_chunks(
     )
 
     host = _make_host_process()
-    monkeypatch.setattr("omnigent.host.frames.IMPORT_SESSION_CHUNK_CHARS", 256)
+    monkeypatch.setattr("triune.host.frames.IMPORT_SESSION_CHUNK_CHARS", 256)
 
     def _fake_across(*, limit: int) -> list[tuple[str, str]]:
         return [("claude", "small"), ("claude", "giant")]
@@ -9366,9 +9362,9 @@ async def test_handle_import_local_slices_oversized_session_into_chunks(
         )
 
     monkeypatch.setattr(
-        "omnigent.session_import.local.list_recent_sessions_across_harnesses", _fake_across
+        "triune.session_import.local.list_recent_sessions_across_harnesses", _fake_across
     )
-    monkeypatch.setattr("omnigent.session_import.local.load_local_session", _fake_load)
+    monkeypatch.setattr("triune.session_import.local.load_local_session", _fake_load)
 
     sent: list[str] = []
 
@@ -9414,15 +9410,15 @@ async def test_handle_import_local_legacy_server_skips_only_unsafe_session(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Without negotiated chunks, an over-limit session cannot drop the batch."""
-    from omnigent.host.frames import (
+    from triune.host.frames import (
         HostImportLocalDoneFrame,
         HostImportLocalSessionFrame,
         decode_host_frame,
     )
 
     host = _make_host_process()
-    monkeypatch.setattr("omnigent.host.frames.IMPORT_SESSION_CHUNK_CHARS", 64)
-    monkeypatch.setattr("omnigent.host.frames.RUNNER_TUNNEL_MAX_MESSAGE_BYTES", 512)
+    monkeypatch.setattr("triune.host.frames.IMPORT_SESSION_CHUNK_CHARS", 64)
+    monkeypatch.setattr("triune.host.frames.RUNNER_TUNNEL_MAX_MESSAGE_BYTES", 512)
 
     def _fake_across(*, limit: int) -> list[tuple[str, str]]:
         return [("claude", "small"), ("claude", "giant")]
@@ -9443,9 +9439,9 @@ async def test_handle_import_local_legacy_server_skips_only_unsafe_session(
         )
 
     monkeypatch.setattr(
-        "omnigent.session_import.local.list_recent_sessions_across_harnesses", _fake_across
+        "triune.session_import.local.list_recent_sessions_across_harnesses", _fake_across
     )
-    monkeypatch.setattr("omnigent.session_import.local.load_local_session", _fake_load)
+    monkeypatch.setattr("triune.session_import.local.load_local_session", _fake_load)
 
     sent: list[str] = []
 
@@ -9478,7 +9474,7 @@ async def test_dispatch_fs_write_op_routes_github_set_preference(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The write dispatcher forwards to pr_resource.set_pr_preference."""
-    from omnigent.runner import pr_resource
+    from triune.runner import pr_resource
 
     seen: dict[str, object] = {}
 
@@ -9488,12 +9484,12 @@ async def test_dispatch_fs_write_op_routes_github_set_preference(
 
     monkeypatch.setattr(pr_resource, "set_pr_preference", fake_set)
     out = HostProcess._dispatch_fs_write_op(
-        "/ws/omnigent",
+        "/ws/triune",
         "github_set_preference",
         {"account": "octocat", "remote": "origin"},
     )
     assert out == {"object": "session.github.info", "ok": True}
-    assert seen == {"root": "/ws/omnigent", "account": "octocat", "remote": "origin"}
+    assert seen == {"root": "/ws/triune", "account": "octocat", "remote": "origin"}
 
 
 async def test_dispatch_fs_write_op_unknown_op_raises() -> None:
@@ -9508,11 +9504,11 @@ async def test_github_pr_update_reports_lock_contention_on_host(
 ) -> None:
     from filelock import FileLock
 
-    from omnigent.host.frames import HostFsWriteFrame
-    from omnigent.runner import github_resource
-    from omnigent.runner.session_prs import PullRequestRef, SessionPrRegistry
+    from triune.host.frames import HostFsWriteFrame
+    from triune.runner import github_resource
+    from triune.runner.session_prs import PullRequestRef, SessionPrRegistry
 
-    monkeypatch.setenv("OMNIGENT_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_DATA_DIR", str(tmp_path))
     monkeypatch.setattr(github_resource, "_pr_json", lambda *_a, **_kw: {"number": 42})
     monkeypatch.setattr(github_resource, "_reference_info", lambda *_a: {"pr": {"number": 42}})
     url = "https://github.com/example/one/pull/42"
@@ -9546,11 +9542,11 @@ def test_github_label_ops_are_served_on_host(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The host lists and edits a tracked PR's labels when the runner is offline."""
-    from omnigent.host.frames import HostFsRequestFrame, HostFsWriteFrame
-    from omnigent.runner import github_resource
-    from omnigent.runner.session_prs import PullRequestRef, SessionPrRegistry
+    from triune.host.frames import HostFsRequestFrame, HostFsWriteFrame
+    from triune.runner import github_resource
+    from triune.runner.session_prs import PullRequestRef, SessionPrRegistry
 
-    monkeypatch.setenv("OMNIGENT_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_DATA_DIR", str(tmp_path))
     monkeypatch.setattr(github_resource, "_pr_token", lambda *_a: None)
     calls: list[list[str]] = []
     bug = {"name": "bug", "color": "d73a4a", "description": None}
@@ -9598,11 +9594,11 @@ def test_github_merge_ops_are_served_on_host(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The host reads merge options and merges a tracked PR when the runner is offline."""
-    from omnigent.host.frames import HostFsRequestFrame, HostFsWriteFrame
-    from omnigent.runner import github_resource
-    from omnigent.runner.session_prs import PullRequestRef, SessionPrRegistry
+    from triune.host.frames import HostFsRequestFrame, HostFsWriteFrame
+    from triune.runner import github_resource
+    from triune.runner.session_prs import PullRequestRef, SessionPrRegistry
 
-    monkeypatch.setenv("OMNIGENT_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_DATA_DIR", str(tmp_path))
     monkeypatch.setattr(github_resource, "_pr_token", lambda *_a: None)
     calls: list[list[str]] = []
 
@@ -9676,11 +9672,11 @@ def test_github_reviewer_ops_are_served_on_host(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The host lists review candidates and requests reviews when the runner is offline."""
-    from omnigent.host.frames import HostFsRequestFrame, HostFsWriteFrame
-    from omnigent.runner import github_resource
-    from omnigent.runner.session_prs import PullRequestRef, SessionPrRegistry
+    from triune.host.frames import HostFsRequestFrame, HostFsWriteFrame
+    from triune.runner import github_resource
+    from triune.runner.session_prs import PullRequestRef, SessionPrRegistry
 
-    monkeypatch.setenv("OMNIGENT_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_DATA_DIR", str(tmp_path))
     monkeypatch.setattr(github_resource, "_pr_token", lambda *_a: None)
     calls: list[list[str]] = []
     users = {"nodes": [{"login": "octocat", "name": ""}], "pageInfo": {"hasNextPage": False}}
@@ -9746,11 +9742,11 @@ async def test_github_details_update_is_served_on_host(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, comment: bool
 ) -> None:
     """The host writes PR text when the runner is offline, as the session's tracked PR."""
-    from omnigent.host.frames import HostFsWriteFrame
-    from omnigent.runner import github_resource
-    from omnigent.runner.session_prs import PullRequestRef, SessionPrRegistry
+    from triune.host.frames import HostFsWriteFrame
+    from triune.runner import github_resource
+    from triune.runner.session_prs import PullRequestRef, SessionPrRegistry
 
-    monkeypatch.setenv("OMNIGENT_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_DATA_DIR", str(tmp_path))
     monkeypatch.setattr(github_resource, "_pr_token", lambda *_a: None)
     sent: list[dict[str, str]] = []
     answer = (
@@ -9816,11 +9812,11 @@ def test_github_attachment_upload_is_served_on_host(
     """The host decodes the tunnelled file and uploads it when the runner is offline."""
     import base64
 
-    from omnigent.host.frames import HostFsResultFrame, HostFsWriteFrame
-    from omnigent.runner import github_resource
-    from omnigent.runner.session_prs import PullRequestRef, SessionPrRegistry
+    from triune.host.frames import HostFsResultFrame, HostFsWriteFrame
+    from triune.runner import github_resource
+    from triune.runner.session_prs import PullRequestRef, SessionPrRegistry
 
-    monkeypatch.setenv("OMNIGENT_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_DATA_DIR", str(tmp_path))
     monkeypatch.setattr(github_resource, "_pr_token", lambda *_a: None)
     png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 8
     uploaded: list[bytes] = []
@@ -9895,7 +9891,7 @@ def test_fs_search_reuses_the_changed_files_snapshot_across_requests(
     )
     (ws / "zzz").mkdir()
     (ws / "zzz" / "scratch.txt").write_text("untracked")
-    monkeypatch.setattr("omnigent.workspace_fs._SEARCH_SCAN_BUDGET", 10)
+    monkeypatch.setattr("triune.workspace_fs._SEARCH_SCAN_BUDGET", 10)
     host = _make_host_process()
     try:
         changes = host._handle_fs_request(
@@ -9933,7 +9929,7 @@ def test_fs_reader_picks_up_a_repo_created_after_first_request(
         (many / f"f{i:02d}.txt").write_text("x")
     (ws / "zzz").mkdir()
     (ws / "zzz" / "target.jsonnet").write_text("y")
-    monkeypatch.setattr("omnigent.workspace_fs._SEARCH_SCAN_BUDGET", 10)
+    monkeypatch.setattr("triune.workspace_fs._SEARCH_SCAN_BUDGET", 10)
     host = _make_host_process()
     try:
         first = host._handle_fs_request(
@@ -9987,7 +9983,7 @@ def test_fs_reader_picks_up_a_repo_created_after_first_request(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c5b851810843ed"
 )
 async def test_host_answers_plugins_over_the_tunnel(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("omnigent.host.plugins.discover_plugins", lambda: [{"name": "hooks-only"}])
+    monkeypatch.setattr("triune.host.plugins.discover_plugins", lambda: [{"name": "hooks-only"}])
     host = _make_host_process()
     ws = _RecordingWS()
     host._start_frame_task(ws, encode_host_frame(HostPluginsFrame("p")))
@@ -10001,7 +9997,7 @@ async def test_host_reports_plugins_failure(monkeypatch: pytest.MonkeyPatch) -> 
     def fail():
         raise RuntimeError("synthetic-secret")
 
-    monkeypatch.setattr("omnigent.host.plugins.discover_plugins", fail)
+    monkeypatch.setattr("triune.host.plugins.discover_plugins", fail)
     result = _make_host_process()._handle_plugins(HostPluginsFrame("p"))
     assert result.status == "failed"
     assert "synthetic-secret" not in encode_host_frame(result)
@@ -10022,7 +10018,7 @@ async def test_host_answers_skill_content_over_the_tunnel(monkeypatch):
         assert (harness, name, source_id) == ("claude-native", "toolkit:lint", "a" * 64)
         return skill
 
-    monkeypatch.setattr("omnigent.host.skill_content.read_skill_content", read)
+    monkeypatch.setattr("triune.host.skill_content.read_skill_content", read)
     host = _make_host_process()
     ws = _RecordingWS()
     host._start_frame_task(
@@ -10039,7 +10035,7 @@ async def test_host_skill_content_failure_is_private(monkeypatch, caplog):
     def fail(*args, **kwargs):
         raise RuntimeError("synthetic-private-body")
 
-    monkeypatch.setattr("omnigent.host.skill_content.read_skill_content", fail)
+    monkeypatch.setattr("triune.host.skill_content.read_skill_content", fail)
     result = _make_host_process()._handle_skill_content(
         HostSkillContentFrame("s", "claude-native", "review")
     )
@@ -10059,7 +10055,7 @@ async def test_host_answers_mcp_tools_over_the_tunnel(monkeypatch):
             "truncated": False,
         }
 
-    monkeypatch.setattr("omnigent.host.mcp_tools.HostMcpTools.probe", probe)
+    monkeypatch.setattr("triune.host.mcp_tools.HostMcpTools.probe", probe)
     host = _make_host_process()
     ws = _RecordingWS()
     host._start_frame_task(
@@ -10076,7 +10072,7 @@ async def test_host_mcp_tools_failure_is_private(monkeypatch, caplog, error, sta
     async def fail(*args):
         raise error("synthetic-private-config")
 
-    monkeypatch.setattr("omnigent.host.mcp_tools.HostMcpTools.probe", fail)
+    monkeypatch.setattr("triune.host.mcp_tools.HostMcpTools.probe", fail)
     result = await _make_host_process()._handle_mcp_tools(
         HostMcpToolsFrame("m", "claude", "unknown")
     )
@@ -10102,8 +10098,8 @@ def test_run_host_process_classifies_how_the_host_ended(
     serve: Callable[[], bool],
     expected: str,
 ) -> None:
-    caplog.set_level(logging.INFO, logger="omnigent.host.crash_reporting")
-    monkeypatch.setattr("omnigent.host.connect._serve_host_until_exit", lambda *_a, **_k: serve())
+    caplog.set_level(logging.INFO, logger="triune.host.crash_reporting")
+    monkeypatch.setattr("triune.host.connect._serve_host_until_exit", lambda *_a, **_k: serve())
 
     with contextlib.suppress(SystemExit, KeyboardInterrupt):
         run_host_process(
@@ -10120,8 +10116,8 @@ def test_run_host_process_classifies_how_the_host_ended(
 async def test_runner_status_only_exposes_pending_sign_in_for_its_live_launch(
     tmp_path, monkeypatch, state
 ) -> None:
-    from omnigent.host.connect import _RunnerHandle
-    from omnigent.runner.identity import mark_sign_in_pending
+    from triune.host.connect import _RunnerHandle
+    from triune.runner.identity import mark_sign_in_pending
 
     monkeypatch.setattr(Path, "home", classmethod(lambda _cls: tmp_path))
     host = _make_host_process()
@@ -10144,7 +10140,7 @@ async def test_runner_status_only_exposes_pending_sign_in_for_its_live_launch(
                 handle.stop_requested = True
             return True
 
-        monkeypatch.setattr("omnigent.host.connect.runner_sign_in_is_pending", replaced)
+        monkeypatch.setattr("triune.host.connect.runner_sign_in_is_pending", replaced)
     result = await host._handle_runner_status(HostRunnerStatusFrame("status", "runner-owned"))
     assert (result.status == "sign_in_pending") is (state == "pending")
     proc.terminate.assert_not_called()
@@ -10155,23 +10151,23 @@ async def test_host_publishes_stored_workspace_at_startup(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A host's rows carry the recorded workspace id before it ever connects."""
-    from omnigent.cli_auth import store_databricks_org_id
+    from triune.cli_auth import store_databricks_org_id
 
-    server_url = "https://example.databricks.com/api/2.0/omnigent"
-    monkeypatch.setenv("OMNIGENT_DATA_DIR", str(tmp_path))
-    store_databricks_org_id(server_url, "1965859176160743")
+    server_url = "https://example.databricks.com/api/2.0/triune"
+    monkeypatch.setenv("TRIUNE_DATA_DIR", str(tmp_path))
+    store_databricks_org_id(server_url, "3000000000000003")
 
     host = _host(server_url)
 
-    assert host._origin_workspace_id == "1965859176160743"
-    assert os.environ[debug_logging.ORIGIN_WORKSPACE_ID_ENV_VAR] == "1965859176160743"
+    assert host._origin_workspace_id == "3000000000000003"
+    assert os.environ[debug_logging.ORIGIN_WORKSPACE_ID_ENV_VAR] == "3000000000000003"
 
 
 async def test_idle_explorer_operations_frames_preserve_grants_and_recovery(
     tmp_path: Path,
 ) -> None:
     """The idle host serves the same typed actions without bypassing issued grants."""
-    from omnigent.host.frames import HostFsWriteFrame
+    from triune.host.frames import HostFsWriteFrame
 
     host = _make_host_process()
     params = {

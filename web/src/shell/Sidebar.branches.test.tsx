@@ -551,8 +551,8 @@ it("keeps project drops on the existing move path and clears canceled drags", as
 // TRIUNE-FULL-AUDIT-c14ecba25bb02c
 it("keeps pinned-row reordering on the existing pin mutation path", async () => {
   actions.pinned = [
-    conversation("pin-a", { labels: { "omnigent.pinned": "1000" } }),
-    conversation("pin-b", { labels: { "omnigent.pinned": "2000" } }),
+    conversation("pin-a", { labels: { "triune.pinned": "1000" } }),
+    conversation("pin-b", { labels: { "triune.pinned": "2000" } }),
   ];
   renderTree();
   const source = await screen.findByRole("link", { name: "pin-a" });
@@ -880,7 +880,7 @@ it.skip.each(["pinned", "project"])(
       ...rows[1],
       ...(destination === "project"
         ? { project_id: "beta" }
-        : { labels: { ...rows[1].labels, "omnigent.pinned": "1000" } }),
+        : { labels: { ...rows[1].labels, "triune.pinned": "1000" } }),
     };
     if (destination === "pinned") actions.pinned = [child];
     vi.mocked(useConversations).mockReturnValue(

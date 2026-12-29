@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Persisted, app-global preferences for how the file viewer renders files.
 //
 // These are *preferences*, not per-file or per-session state: the diff
@@ -25,7 +26,7 @@ export interface FileViewPreferences {
   wrapLines: boolean;
 }
 
-const STORAGE_KEY = "omnigent:file-view-preferences";
+const STORAGE_KEY = "triune:file-view-preferences";
 
 export const DEFAULT_FILE_VIEW_PREFERENCES: FileViewPreferences = {
   diffActive: false,

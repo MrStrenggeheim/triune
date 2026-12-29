@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E tests for the per-session review comments API.
 
 All tests are pure HTTP — they call the
@@ -29,8 +30,8 @@ from typing import Any
 import httpx
 import yaml
 
-from omnigent.server.auth import LEVEL_READ
 from tests._helpers.session import bundle_files
+from triune.server.auth import LEVEL_READ
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -71,7 +72,7 @@ def _build_minimal_agent_bundle() -> bytes:
             "spec_version": 1,
             "name": _AGENT_NAME,
             "executor": {
-                "type": "omnigent",
+                "type": "triune",
                 "config": {"harness": "openai-agents"},
             },
             "llm": {

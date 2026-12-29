@@ -5,22 +5,23 @@ from __future__ import annotations
 
 import inspect
 import json
+import uuid
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from omnigent.entities import NewConversationItem
-from omnigent.entities.conversation import parse_item_data
-from omnigent.harnesses.claude_native.main import _claude_transcript_records_from_session_items
-from omnigent.harnesses.codex_native.main import _codex_rollout_records_from_session_items
-from omnigent.harnesses.pi_native.resume import pi_session_records_from_session_items
-from omnigent.harnesses.qwen_native.resume import _qwen_dialogue
-from omnigent.harnesses.replay_budget import budget_history
-from omnigent.harnesses.resume_text import render_history
-from omnigent.runner.session_history import build_session_history
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.entities import NewConversationItem
+from triune.entities.conversation import parse_item_data
+from triune.harnesses.claude_native.main import _claude_transcript_records_from_session_items
+from triune.harnesses.codex_native.main import _codex_rollout_records_from_session_items
+from triune.harnesses.pi_native.resume import pi_session_records_from_session_items
+from triune.harnesses.qwen_native.resume import _qwen_dialogue
+from triune.harnesses.replay_budget import budget_history
+from triune.harnesses.resume_text import render_history
+from triune.runner.session_history import build_session_history
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 
 _NATIVE_PLACEHOLDER = "[Claude Code compaction — context was compacted in the terminal]"
 _SDK_PLACEHOLDER = "[Claude Code compaction — context was automatically compacted]"
@@ -173,6 +174,79 @@ class _Chat:
 @pytest.fixture
 def chat(db_uri: str) -> _Chat:
     return _Chat(db_uri)
+
+
+@pytest.mark.parametrize("rebuild", [_claude, _codex], ids=["claude", "codex"])
+def test_fork_replays_each_snapshot_delivery_once(
+    chat: _Chat,
+    tmp_path: Path,
+    rebuild: Callable[[SqlAlchemyConversationStore, str, Path], object],
+) -> None:
+    """Only deliveries copied into this branch can overlap its snapshot."""
+    store = chat.store
+    sources = ["second", "never-forwarded", "first"]
+
+    def message(*parts: str) -> dict[str, Any]:
+        content = [{"type": "input_text", "text": f"retained {part}"} for part in parts]
+        return {"type": "message", "role": "user", "content": content}
+
+    def delivery(session: str, source: str) -> NewConversationItem:
+        return NewConversationItem(
+            type="message",
+            response_id=source,
+            data=parse_item_data("message", message(source)),
+            stable_id=uuid.uuid5(
+                uuid.NAMESPACE_URL, f"triune-external-item:{session}:{source}"
+            ).hex,
+        )
+
+    chat.last_id = f"compact_boundary_{chat.id}"
+    chat.mark_compacted(
+        "short summary",
+        [message("summary"), {**message(*sources), "forwarded_source_ids": sources}],
+    )
+    pending = store.fork_conversation(chat.id)
+    first, second = store.append(
+        chat.id, [delivery(chat.id, "first"), delivery(chat.id, "second")]
+    )
+    original = _items(store, chat.id)
+    full = store.fork_conversation(chat.id)
+    partial = store.fork_conversation(chat.id, up_to_item_id=first.id)
+    truncated = store.fork_conversation(chat.id, up_to_response_id=original[0]["response_id"])
+
+    def check_replay(session_id: str) -> None:
+        rendered = json.dumps(rebuild(store, session_id, tmp_path))
+        for source in sources:
+            assert rendered.count(f"retained {source}") == 1
+        assert "triune_item_coverage" not in rendered
+        assert "forwarded_source_ids" not in rendered
+
+    for session, copied in (
+        (pending, []),
+        (truncated, []),
+        (partial, ["first"]),
+        (store.fork_conversation(partial.id), ["first"]),
+        (full, ["second", "first"]),
+        (store.fork_conversation(full.id), ["second", "first"]),
+    ):
+        compacted, *deliveries = _items(store, session.id)
+        ids = {row["response_id"]: row["id"] for row in deliveries}
+        assert set(ids) == set(copied)
+        assert {first.id, second.id}.isdisjoint(ids.values())
+        summary, retained = compacted["compacted_messages"]
+        assert summary == original[0]["compacted_messages"][0]
+        assert retained["forwarded_source_ids"] == copied
+        assert retained["triune_item_coverage"] == {
+            "session": session.id,
+            "ids": [ids[source] for source in copied],
+        }
+        check_replay(session.id)
+    assert _items(store, chat.id) == original
+    check_replay(chat.id)
+
+    # A new child delivery with the same source and text was never copied.
+    store.append(truncated.id, [delivery(truncated.id, "first")])
+    assert json.dumps(rebuild(store, truncated.id, tmp_path)).count("retained first") == 2
 
 
 @pytest.mark.parametrize("forked", [False, True], ids=["original", "fork"])

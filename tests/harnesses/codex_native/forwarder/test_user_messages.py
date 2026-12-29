@@ -8,14 +8,14 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from omnigent.harnesses.codex_native import forwarder as fwd
-from omnigent.harnesses.codex_native.bridge import (
+from tests.harnesses.codex_native.forwarder._support import (
+    _RecordingClient,
+)
+from triune.harnesses.codex_native import forwarder as fwd
+from triune.harnesses.codex_native.bridge import (
     CodexNativeBridgeState,
     read_bridge_state,
     write_bridge_state,
-)
-from tests.harnesses.codex_native.forwarder._support import (
-    _RecordingClient,
 )
 
 
@@ -135,7 +135,7 @@ async def test_post_user_message_image_only_preserves_the_original_source(from_c
         "content": [{"type": "image", "url": "data:image/png;base64,AAAA"}],
     }
     if from_composer:
-        item["clientId"] = "omnigent-input:" + "a" * 32
+        item["clientId"] = "triune-input:" + "a" * 32
 
     await fwd._post_user_message(client, "conv_x", {"turnId": "t1"}, item)
 
@@ -183,9 +183,9 @@ async def test_post_user_message_truly_empty_is_skipped() -> None:
 @pytest.mark.parametrize(
     "client_id,expected",
     [
-        ("omnigent-input:" + "a" * 32, "a" * 32),
+        ("triune-input:" + "a" * 32, "a" * 32),
         ("a" * 32, None),
-        ("omnigent-input:invalid", None),
+        ("triune-input:invalid", None),
         (None, None),
     ],
 )

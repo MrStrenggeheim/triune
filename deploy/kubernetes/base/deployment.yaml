@@ -1,30 +1,32 @@
+# Modified for Triune.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: omnigent
+  name: triune
   labels:
-    app: omnigent
+    app: triune
 spec:
   replicas: 1
   selector:
     matchLabels:
-      app: omnigent
+      app: triune
   template:
     metadata:
       labels:
-        app: omnigent
+        app: triune
     spec:
       containers:
-        - name: omnigent
-          image: ghcr.io/omnigent-ai/omnigent-server:latest
+        - name: triune
+          # Replace with the server image you built and pushed for this cluster.
+          image: registry.invalid/triune-server:replace-me
           ports:
             - containerPort: 8000
               name: http
           envFrom:
             - configMapRef:
-                name: omnigent-config
+                name: triune-config
             - secretRef:
-                name: omnigent-secrets
+                name: triune-secrets
           volumeMounts:
             - name: artifacts
               mountPath: /data/artifacts
@@ -52,4 +54,4 @@ spec:
       volumes:
         - name: artifacts
           persistentVolumeClaim:
-            claimName: omnigent-artifacts
+            claimName: triune-artifacts

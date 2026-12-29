@@ -13,19 +13,19 @@ from asgiref.testing import ApplicationCommunicator
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 
-from omnigent.db.account_authority import account_authority_scope, bind_account_authority
-from omnigent.db.db_models import workspace_scope
-from omnigent.errors import OmnigentError
-from omnigent.host.frames import CAP_HARNESS_ACCOUNTS, CAP_HARNESS_LOGIN_TERMINAL
-from omnigent.preference_sync import PreferenceMutation
-from omnigent.server.accounts_store import SqlAlchemyAccountStore
-from omnigent.server.auth import UnifiedAuthProvider
-from omnigent.server.host_registry import HostRegistry
-from omnigent.server.routes.hosts import create_hosts_router
-from omnigent.stores.harness_identity_store import Profile, QuotaSource, identity_key
-from omnigent.stores.host_store import HostStore
-from omnigent.stores.preference_store.sqlalchemy_store import SqlAlchemyPreferenceStore
 from tests.server.helpers import websocket_scope
+from triune.db.account_authority import account_authority_scope, bind_account_authority
+from triune.db.db_models import workspace_scope
+from triune.errors import TriuneError
+from triune.host.frames import CAP_HARNESS_ACCOUNTS, CAP_HARNESS_LOGIN_TERMINAL
+from triune.preference_sync import PreferenceMutation
+from triune.server.accounts_store import SqlAlchemyAccountStore
+from triune.server.auth import UnifiedAuthProvider
+from triune.server.host_registry import HostRegistry
+from triune.server.routes.hosts import create_hosts_router
+from triune.stores.harness_identity_store import Profile, QuotaSource, identity_key
+from triune.stores.host_store import HostStore
+from triune.stores.preference_store.sqlalchemy_store import SqlAlchemyPreferenceStore
 
 OWNER = "owner@example.test"
 OTHER = {"X-Forwarded-Email": "other@example.test"}
@@ -62,7 +62,7 @@ async def api(
             ]
         }
     )
-    monkeypatch.setattr("omnigent.server.workbench_terminal_service.request_host_terminal", rpc)
+    monkeypatch.setattr("triune.server.workbench_terminal_service.request_host_terminal", rpc)
     app = FastAPI()
     app.include_router(
         create_hosts_router(
@@ -74,8 +74,8 @@ async def api(
         prefix="/v1",
     )
 
-    @app.exception_handler(OmnigentError)
-    async def app_error(request: Request, exc: OmnigentError) -> JSONResponse:
+    @app.exception_handler(TriuneError)
+    async def app_error(request: Request, exc: TriuneError) -> JSONResponse:
         return JSONResponse({"error": exc.message}, status_code=exc.http_status)
 
     async with httpx.AsyncClient(
@@ -88,7 +88,7 @@ async def api(
 
 @pytest.mark.parametrize("account_id", [None, ACCOUNT], ids=["machine", "named"])
 async def test_login_rejects_rotation_during_host_lookup(db_uri, monkeypatch, account_id):
-    monkeypatch.setenv("OMNIGENT_FEATURES", "harness_install")
+    monkeypatch.setenv("TRIUNE_FEATURES", "harness_install")
     users = SqlAlchemyAccountStore(db_uri)
     original = users.create_user_with_password("alice", "synthetic-hash")
     hosts = HostStore(db_uri)
@@ -384,7 +384,7 @@ def test_registration_and_preference_namespace(db_uri):
         with workspace_scope(42):
             assert not store.read("alice").identities
         new = users.update_password("alice", "replacement", revoke_sessions=True)
-        with pytest.raises(OmnigentError):
+        with pytest.raises(TriuneError):
             store.read("alice")
     with account_authority_scope("alice", new):
         assert store.read("alice").identities[0].name == "Private"
@@ -392,5 +392,5 @@ def test_registration_and_preference_namespace(db_uri):
     recreated = users.create_user_with_password("alice", "synthetic-hash")
     with account_authority_scope("alice", recreated.account_generation):
         assert not store.read("alice").identities
-    with account_authority_scope("alice", new), pytest.raises(OmnigentError):
+    with account_authority_scope("alice", new), pytest.raises(TriuneError):
         store.read("alice")

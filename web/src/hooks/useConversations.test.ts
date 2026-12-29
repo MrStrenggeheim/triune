@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Unit tests for the conversation-mutation HTTP helpers, plus the
 // query-invalidation contract of the stop mutation hook.
 
@@ -311,7 +312,7 @@ it.each(["all", "title", "content"] as const)(
       conversation({
         id: "subchat",
         title: "Source child",
-        labels: { "omnigent.side_chat": "true" },
+        labels: { "triune.side_chat": "true" },
         parent_session_id: "parent",
       }),
       conversation({ id: "delegate", title: "Delegate source", parent_session_id: "parent" }),
@@ -504,9 +505,9 @@ describe("fetchAllArchivedProjectNames", () => {
       .mockResolvedValueOnce(
         mockResponse({
           data: [
-            { id: "a", archived: true, labels: { omni_project: "Beta" } },
+            { id: "a", archived: true, labels: { triune_project: "Beta" } },
             // Defensively ignore active rows if a server ignores the visibility filter.
-            { id: "b", archived: false, labels: { omni_project: "Zeta" } },
+            { id: "b", archived: false, labels: { triune_project: "Zeta" } },
             // Archived but unfiled — no project label to collect.
             { id: "c", archived: true, labels: {} },
           ],
@@ -518,9 +519,9 @@ describe("fetchAllArchivedProjectNames", () => {
       .mockResolvedValueOnce(
         mockResponse({
           data: [
-            { id: "d", archived: true, owner: "bob", labels: { omni_project: "Alpha" } },
+            { id: "d", archived: true, owner: "bob", labels: { triune_project: "Alpha" } },
             // Duplicate project across pages collapses to one entry.
-            { id: "e", archived: true, labels: { omni_project: "Beta" } },
+            { id: "e", archived: true, labels: { triune_project: "Beta" } },
           ],
           first_id: "d",
           last_id: "e",
@@ -566,10 +567,10 @@ describe("fetchAllArchivedProjectNames", () => {
       .mockResolvedValueOnce(
         mockResponse({
           data: [
-            // Born filed via project_id at create — carries no omni_project label.
+            // Born filed via project_id at create — carries no triune_project label.
             { id: "a", archived: true, labels: {}, project_id: "p_alpha" },
             // Legacy label-only membership still counts alongside it.
-            { id: "b", archived: true, labels: { omni_project: "Beta" } },
+            { id: "b", archived: true, labels: { triune_project: "Beta" } },
             // Active first-class member — not filterable on the Archived page.
             { id: "c", archived: false, labels: {}, project_id: "p_other" },
             // Archived member of a since-deleted project — dropped silently.
@@ -988,7 +989,7 @@ describe("useStopAndDeleteConversation cache eviction", () => {
     // when it was spliced out), so the toast is the only signal the user
     // gets that the delete didn't land.
     const toasts: string[] = [];
-    window.addEventListener("omnigent:toast", (e) => {
+    window.addEventListener("triune:toast", (e) => {
       toasts.push(String((e as CustomEvent<{ content: unknown }>).detail.content));
     });
 
@@ -1029,7 +1030,7 @@ describe("useStopAndDeleteConversation cache eviction", () => {
       ),
     );
     const toasts: string[] = [];
-    window.addEventListener("omnigent:toast", (e) => {
+    window.addEventListener("triune:toast", (e) => {
       toasts.push(String((e as CustomEvent<{ content: unknown }>).detail.content));
     });
 
@@ -1414,7 +1415,7 @@ describe("useRenameConversation cache patching", () => {
       createElement(QueryClientProvider, { client: queryClient }, children);
     const rendered = renderHook(() => useRenameConversation(), { wrapper });
     const toasts: string[] = [];
-    window.addEventListener("omnigent:toast", (e) => {
+    window.addEventListener("triune:toast", (e) => {
       toasts.push(String((e as CustomEvent<{ content: unknown }>).detail.content));
     });
     return { rendered, toasts };
@@ -1664,7 +1665,7 @@ describe("useTogglePinnedConversation cache patching", () => {
     // A drag-drop files the row and unpins it in one gesture. The unpin PATCH
     // usually resolves first, and its labels snapshot predates the move's
     // PATCH — reconciling it wholesale would erase the optimistic
-    // omni_project label and bounce the row into the flat list.
+    // triune_project label and bounce the row into the flat list.
     fetchMock.mockResolvedValueOnce(
       mockResponse({
         id: "conv_x",
@@ -1681,7 +1682,7 @@ describe("useTogglePinnedConversation cache patching", () => {
         conversation({
           id: "conv_x",
           updated_at: 150,
-          labels: { [PINNED_LABEL_KEY]: "123", omni_project: "Legacy" },
+          labels: { [PINNED_LABEL_KEY]: "123", triune_project: "Legacy" },
         }),
       ]),
     );
@@ -1694,7 +1695,7 @@ describe("useTogglePinnedConversation cache patching", () => {
 
     const list = queryClient.getQueryData<ConversationsInfiniteData>(["conversations", "", false]);
     const row = list!.pages[0].data.find((c) => c.id === "conv_x")!;
-    expect(row.labels).toEqual({ omni_project: "Legacy" });
+    expect(row.labels).toEqual({ triune_project: "Legacy" });
   });
 
   // TRIUNE-FULL-AUDIT-185aaf73b15d39
@@ -1904,7 +1905,7 @@ describe("overlapping pin writes", () => {
       const onToast = (e: Event) => {
         toasts.push(String((e as CustomEvent<{ content: unknown }>).detail.content));
       };
-      window.addEventListener("omnigent:toast", onToast);
+      window.addEventListener("triune:toast", onToast);
 
       act(() => result.current.reorder.mutate([{ id: "conv_c", pinnedAt: 999 }]));
       act(() => result.current.toggle.mutate({ id: "conv_c", pinned: false }));
@@ -1917,7 +1918,7 @@ describe("overlapping pin writes", () => {
       // The refusal explains itself once; it isn't also reported as a failed unpin.
       expect(toasts).toContain("Still saving your pins. Try again in a moment.");
       expect(toasts).not.toContain("Couldn't unpin the session.");
-      window.removeEventListener("omnigent:toast", onToast);
+      window.removeEventListener("triune:toast", onToast);
     },
   );
 
@@ -1955,7 +1956,7 @@ describe("useTogglePinnedConversation failure rollback", () => {
       const onToast = (e: Event) => {
         toasts.push(String((e as CustomEvent<{ content: unknown }>).detail.content));
       };
-      window.addEventListener("omnigent:toast", onToast);
+      window.addEventListener("triune:toast", onToast);
       let rejectPatch!: (r: Response) => void;
       fetchMock.mockImplementationOnce(
         () =>
@@ -2014,7 +2015,7 @@ describe("useTogglePinnedConversation failure rollback", () => {
       expect(pinnedIds).toEqual(pinValue === undefined ? [] : ["conv_x"]);
       // The row snapped back, so the user is told the write didn't save.
       expect(toasts).toEqual([message]);
-      window.removeEventListener("omnigent:toast", onToast);
+      window.removeEventListener("triune:toast", onToast);
     },
   );
 });
@@ -2022,7 +2023,7 @@ describe("useTogglePinnedConversation failure rollback", () => {
 describe("useTogglePinnedConversation old-server fallback", () => {
   // When the server can't store pins (`filterHonored` is false — a pre-upgrade
   // server that ignores `?pinned=true`), a PATCH would persist a bare
-  // `omnigent.pinned` key the upgraded server discards on read. So the toggle
+  // `triune.pinned` key the upgraded server discards on read. So the toggle
   // must write localStorage instead, so the pin survives to migrate later.
   function seedOldServer(existingPinnedListItems: Conversation[] = []) {
     const queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
@@ -2131,7 +2132,7 @@ describe("fetchPinnedConversations filter-honored detection", () => {
   // A pre-upgrade server ignores the unknown `?pinned=true` param and returns
   // an ordinary session page. Detecting that (filterHonored=false) is what
   // stops the sidebar's one-time migration from wiping local pins against an
-  // old server. The new server returns only rows carrying `omnigent.pinned`.
+  // old server. The new server returns only rows carrying `triune.pinned`.
   function pinnedRow(id: string): unknown {
     return {
       id,
@@ -2758,7 +2759,7 @@ describe("useMoveToProject", () => {
     expect(init.method).toBe("PATCH");
     expect(JSON.parse(init.body as string)).toEqual({
       project_id: "p_sprint",
-      labels: { omni_project: "" },
+      labels: { triune_project: "" },
     });
   });
 
@@ -2796,7 +2797,7 @@ describe("useMoveToProject", () => {
     expect(patchUrl).toBe("/v1/sessions/conv_move");
     expect(JSON.parse(patchInit.body as string)).toEqual({
       project_id: "p_new",
-      labels: { omni_project: "" },
+      labels: { triune_project: "" },
     });
   });
 
@@ -2826,7 +2827,7 @@ describe("useMoveToProject", () => {
     expect(url).toBe("/v1/sessions/conv_move");
     expect(JSON.parse(init.body as string)).toEqual({
       project_id: "",
-      labels: { omni_project: "" },
+      labels: { triune_project: "" },
     });
 
     // Both keys must refresh: conversations so the row re-groups into its new
@@ -2863,11 +2864,11 @@ describe("useMoveToProject", () => {
     queryClient.setQueryData(["projects"], [{ id: "p_sprint", name: "Sprint 42" }]);
     queryClient.setQueryData(
       ["conversations", "", false],
-      infinitePage([conversation({ id: "conv_move", labels: { omni_project: "Old folder" } })]),
+      infinitePage([conversation({ id: "conv_move", labels: { triune_project: "Old folder" } })]),
     );
     queryClient.setQueryData(
       ["project-sessions", "Old folder"],
-      infinitePage([conversation({ id: "conv_move", labels: { omni_project: "Old folder" } })]),
+      infinitePage([conversation({ id: "conv_move", labels: { triune_project: "Old folder" } })]),
     );
     queryClient.setQueryData(
       ["project-sessions", "Sprint 42"],
@@ -2913,7 +2914,7 @@ describe("useMoveToProject", () => {
 
   // TRIUNE-FULL-AUDIT-27b4bab239fdf2
   it.skip("overlays label-only folder membership through the legacy label before the network resolves", async () => {
-    // The target folder exists only through another session's omni_project
+    // The target folder exists only through another session's triune_project
     // label (no first-class row → null id in the projects cache), so there is
     // no id to overlay — membership must be written through the legacy label
     // the sidebar dual-reads, or the row regroups into the flat list for the
@@ -2961,7 +2962,7 @@ describe("useMoveToProject", () => {
         false,
       ]);
       const row = data!.pages[0].data.find((c) => c.id === "conv_move")!;
-      expect(row.labels).toEqual({ omni_project: "Legacy" });
+      expect(row.labels).toEqual({ triune_project: "Legacy" });
       expect(row.project_id).toBeNull();
     });
     // The old folder's pages drop the row immediately (no dual-show).
@@ -3311,7 +3312,7 @@ describe("useArchiveConversation", () => {
         title: "A",
         created_at: 0,
         updated_at: 10,
-        labels: { omni_project: "Sprint 42" },
+        labels: { triune_project: "Sprint 42" },
       }),
     );
     const queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
@@ -3555,7 +3556,7 @@ describe("useDeleteProject", () => {
       created_at: 0,
       updated_at: 10,
       archived: true,
-      labels: { omni_project: "Sprint 42" },
+      labels: { triune_project: "Sprint 42" },
     });
   }
 
@@ -3608,7 +3609,7 @@ describe("useDeleteProject", () => {
       expect(JSON.parse(init.body as string)).toEqual({
         archived: true,
         project_id: "",
-        labels: { omni_project: "" },
+        labels: { triune_project: "" },
       });
     }
 

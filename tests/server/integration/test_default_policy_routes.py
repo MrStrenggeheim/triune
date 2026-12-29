@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Integration tests for the default policy CRUD routes.
 
 Uses a real ``SqlAlchemyPolicyStore`` and
@@ -13,14 +14,14 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from omnigent.runtime.agent_cache import AgentCache
-from omnigent.server.app import create_app
-from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
-from omnigent.stores.artifact_store.local import LocalArtifactStore
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
-from omnigent.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
-from omnigent.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
-from omnigent.stores.policy_store.sqlalchemy_store import SqlAlchemyPolicyStore
+from triune.runtime.agent_cache import AgentCache
+from triune.server.app import create_app
+from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
+from triune.stores.artifact_store.local import LocalArtifactStore
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
+from triune.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
+from triune.stores.policy_store.sqlalchemy_store import SqlAlchemyPolicyStore
 
 pytestmark = pytest.mark.asyncio
 
@@ -41,7 +42,7 @@ def auth_app(
     :param tmp_path: Pytest temp dir for artifacts.
     :returns: A :class:`FastAPI` instance with auth and default policy routes.
     """
-    from omnigent.server.auth import UnifiedAuthProvider
+    from triune.server.auth import UnifiedAuthProvider
 
     artifact_store = LocalArtifactStore(str(tmp_path / "artifacts"))
     return create_app(
@@ -102,7 +103,7 @@ async def test_create_default_policy(
         json={
             "name": "block_push",
             "type": "python",
-            "handler": "omnigent.policies.builtins.safety.ask_on_os_tools",
+            "handler": "triune.policies.builtins.safety.ask_on_os_tools",
         },
         headers=_admin_headers(),
     )
@@ -112,7 +113,7 @@ async def test_create_default_policy(
     assert body["object"] == "default_policy"
     assert body["name"] == "block_push"
     assert body["type"] == "python"
-    assert body["handler"] == "omnigent.policies.builtins.safety.ask_on_os_tools"
+    assert body["handler"] == "triune.policies.builtins.safety.ask_on_os_tools"
     assert body["enabled"] is True
     assert len(body["id"]) == 32
     assert body["created_by"] == "admin@example.com"
@@ -157,7 +158,7 @@ async def test_list_default_policies(
         json={
             "name": "first",
             "type": "python",
-            "handler": "omnigent.policies.builtins.safety.ask_on_os_tools",
+            "handler": "triune.policies.builtins.safety.ask_on_os_tools",
         },
         headers=headers,
     )
@@ -166,7 +167,7 @@ async def test_list_default_policies(
         json={
             "name": "second",
             "type": "python",
-            "handler": "omnigent.policies.builtins.safety.ask_on_os_tools",
+            "handler": "triune.policies.builtins.safety.ask_on_os_tools",
         },
         headers=headers,
     )
@@ -193,7 +194,7 @@ async def test_get_default_policy(
         json={
             "name": "get_test",
             "type": "python",
-            "handler": "omnigent.policies.builtins.safety.ask_on_os_tools",
+            "handler": "triune.policies.builtins.safety.ask_on_os_tools",
         },
         headers=headers,
     )
@@ -217,7 +218,7 @@ async def test_update_default_policy(
         json={
             "name": "updatable",
             "type": "python",
-            "handler": "omnigent.policies.builtins.safety.ask_on_os_tools",
+            "handler": "triune.policies.builtins.safety.ask_on_os_tools",
         },
         headers=headers,
     )
@@ -254,7 +255,7 @@ async def test_admin_update_to_unregistered_handler_rejected(
         json={
             "name": "patchable",
             "type": "python",
-            "handler": "omnigent.policies.builtins.safety.ask_on_os_tools",
+            "handler": "triune.policies.builtins.safety.ask_on_os_tools",
         },
         headers=headers,
     )
@@ -282,7 +283,7 @@ async def test_delete_default_policy(
         json={
             "name": "deletable",
             "type": "python",
-            "handler": "omnigent.policies.builtins.safety.ask_on_os_tools",
+            "handler": "triune.policies.builtins.safety.ask_on_os_tools",
         },
         headers=headers,
     )
@@ -313,7 +314,7 @@ async def test_create_duplicate_name_returns_409(
         json={
             "name": "unique",
             "type": "python",
-            "handler": "omnigent.policies.builtins.safety.ask_on_os_tools",
+            "handler": "triune.policies.builtins.safety.ask_on_os_tools",
         },
         headers=headers,
     )
@@ -323,7 +324,7 @@ async def test_create_duplicate_name_returns_409(
         json={
             "name": "unique",
             "type": "python",
-            "handler": "omnigent.policies.builtins.safety.ask_on_os_tools",
+            "handler": "triune.policies.builtins.safety.ask_on_os_tools",
         },
         headers=headers,
     )
@@ -371,7 +372,7 @@ async def test_non_admin_cannot_create(
         json={
             "name": "blocked",
             "type": "python",
-            "handler": "omnigent.policies.builtins.safety.ask_on_os_tools",
+            "handler": "triune.policies.builtins.safety.ask_on_os_tools",
         },
         headers=_admin_headers("user@example.com"),
     )
@@ -392,7 +393,7 @@ async def test_non_admin_cannot_update(
         json={
             "name": "admin_only",
             "type": "python",
-            "handler": "omnigent.policies.builtins.safety.ask_on_os_tools",
+            "handler": "triune.policies.builtins.safety.ask_on_os_tools",
         },
         headers=headers,
     )
@@ -420,7 +421,7 @@ async def test_non_admin_cannot_delete(
         json={
             "name": "protected",
             "type": "python",
-            "handler": "omnigent.policies.builtins.safety.ask_on_os_tools",
+            "handler": "triune.policies.builtins.safety.ask_on_os_tools",
         },
         headers=headers,
     )
@@ -447,7 +448,7 @@ async def test_non_admin_can_list(
         json={
             "name": "visible",
             "type": "python",
-            "handler": "omnigent.policies.builtins.safety.ask_on_os_tools",
+            "handler": "triune.policies.builtins.safety.ask_on_os_tools",
         },
         headers=_admin_headers(),
     )
@@ -474,7 +475,7 @@ async def test_non_admin_can_get(
         json={
             "name": "readable",
             "type": "python",
-            "handler": "omnigent.policies.builtins.safety.ask_on_os_tools",
+            "handler": "triune.policies.builtins.safety.ask_on_os_tools",
         },
         headers=_admin_headers(),
     )
@@ -506,7 +507,7 @@ async def test_non_admin_create_returns_403(
         json={
             "name": "anon",
             "type": "python",
-            "handler": "omnigent.policies.builtins.safety.ask_on_os_tools",
+            "handler": "triune.policies.builtins.safety.ask_on_os_tools",
         },
         headers=_admin_headers("nonadmin@example.com"),
     )
@@ -527,7 +528,7 @@ async def test_non_admin_delete_returns_403(
         json={
             "name": "nodeletion",
             "type": "python",
-            "handler": "omnigent.policies.builtins.safety.ask_on_os_tools",
+            "handler": "triune.policies.builtins.safety.ask_on_os_tools",
         },
         headers=headers,
     )
@@ -553,7 +554,7 @@ async def test_update_rename_duplicate_returns_409(
         json={
             "name": "existing",
             "type": "python",
-            "handler": "omnigent.policies.builtins.safety.ask_on_os_tools",
+            "handler": "triune.policies.builtins.safety.ask_on_os_tools",
         },
         headers=headers,
     )
@@ -562,7 +563,7 @@ async def test_update_rename_duplicate_returns_409(
         json={
             "name": "to_rename",
             "type": "python",
-            "handler": "omnigent.policies.builtins.safety.ask_on_os_tools",
+            "handler": "triune.policies.builtins.safety.ask_on_os_tools",
         },
         headers=headers,
     )

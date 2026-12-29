@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Inline prompt preservation and Pi's independent workspace-context discovery.
 
 The bundle tests need no Pi installation. The process tests use the real Pi CLI
@@ -18,11 +19,11 @@ from typing import Any
 
 import pytest
 
-from omnigent.chat import _bundle_agent
-from omnigent.inner import pi_executor
-from omnigent.inner.executor import ExecutorError, TurnComplete
-from omnigent.runtime.prompt import build_instructions
-from omnigent.spec import AgentSpec, load
+from triune.chat import _bundle_agent
+from triune.inner import pi_executor
+from triune.inner.executor import ExecutorError, TurnComplete
+from triune.runtime.prompt import build_instructions
+from triune.spec import AgentSpec, load
 
 _INLINE_MARKER = "PI_INLINE_PROMPT_42D9"
 _WORKSPACE_MARKER = "PI_WORKSPACE_CONTEXT_7B21"
@@ -124,7 +125,7 @@ async def test_real_pi_adds_workspace_context_after_inline_prompt(
     system_prompt_mode: str,
 ) -> None:
     """Inspect the actual model request after bundling, composition, and Pi startup."""
-    pi_path = os.environ.get("OMNIGENT_PI_PATH") or shutil.which("pi")
+    pi_path = os.environ.get("TRIUNE_PI_PATH") or shutil.which("pi")
     if not pi_path:
         pytest.skip("real Pi CLI is required for the prompt-context process test")
     spec, bundle_dir = _uploaded_spec(tmp_path, directory=True)

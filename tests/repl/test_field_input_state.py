@@ -1,4 +1,5 @@
-"""Tests for ``_FieldInputState`` in ``omnigent.repl._repl``.
+# Modified for Triune.
+"""Tests for ``_FieldInputState`` in ``triune.repl._repl``.
 
 Covers the future-based field input collection used to prompt
 schema fields interactively in the REPL.
@@ -12,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from omnigent.repl._repl import _FieldInputState, _SessionsChatReplAdapter
+from triune.repl._repl import _FieldInputState, _SessionsChatReplAdapter
 
 
 @pytest.mark.skipif(

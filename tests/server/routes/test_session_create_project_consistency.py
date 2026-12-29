@@ -14,25 +14,25 @@ import pytest_asyncio
 from fastapi import FastAPI
 from pydantic.version import version_short
 
-from omnigent.db.utils import builtin_agent_id
-from omnigent.runtime.agent_cache import AgentCache
-from omnigent.server.app import create_app
-from omnigent.server.auth import UnifiedAuthProvider
-from omnigent.server.routes._session_create_validation import (
+from tests.server.helpers import build_agent_bundle
+from triune.db.utils import builtin_agent_id
+from triune.runtime.agent_cache import AgentCache
+from triune.server.app import create_app
+from triune.server.auth import UnifiedAuthProvider
+from triune.server.routes._session_create_validation import (
     resolve_project_session_create,
 )
-from omnigent.server.schemas import (
+from triune.server.schemas import (
     ProjectSessionCreateRequest,
     SessionCreateRequest,
     SessionResponse,
 )
-from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
-from omnigent.stores.artifact_store.local import LocalArtifactStore
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
-from omnigent.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
-from omnigent.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
-from omnigent.stores.project_store.sqlalchemy_store import SqlAlchemyProjectStore
-from tests.server.helpers import build_agent_bundle
+from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
+from triune.stores.artifact_store.local import LocalArtifactStore
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
+from triune.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
+from triune.stores.project_store.sqlalchemy_store import SqlAlchemyProjectStore
 
 pytestmark = pytest.mark.asyncio
 

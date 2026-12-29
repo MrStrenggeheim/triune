@@ -1,8 +1,9 @@
+# Modified for Triune.
 """UI journey: kimi harness sessions must report model token usage.
 
 A headless ``kimi`` harness turn completes and the kimi CLI records real
 per-turn token usage in its ``wire.jsonl`` (a ``usage.record`` row with
-input / output / cache-read tokens), but the Omnigent ``KimiExecutor`` emits
+input / output / cache-read tokens), but the Triune ``KimiExecutor`` emits
 ``TurnComplete(usage=None)`` and never forwards that usage, so it is dropped
 before it reaches the session. The web SPA's agent-info popover therefore
 shows NO ``Token usage`` breakdown for kimi sessions even though the
@@ -42,10 +43,10 @@ import pytest
 import yaml
 from playwright.sync_api import Locator, Page, Response, Route, expect
 
-from omnigent.inner.kimi_executor import _resolve_kimi_binary
 from tests._helpers.session import bind_session_runner, post_session_bundle
 from tests.e2e_ui.chat.test_session_usage_loading import _session_read_matcher
 from tests.e2e_ui.conftest import _ensure_runner_online, _server_state, configure_mock_llm
+from triune.inner.kimi_executor import _resolve_kimi_binary
 
 # Binary-presence gate, mirroring tests/e2e/test_kimi_executor_e2e.py and the
 # other native-CLI e2e_ui modules (codex / goose / hermes render parity): the
@@ -55,7 +56,7 @@ from tests.e2e_ui.conftest import _ensure_runner_online, _server_state, configur
 pytestmark = pytest.mark.skipif(
     shutil.which(_resolve_kimi_binary()) is None,
     reason=(
-        "the kimi (or OMNIGENT_KIMI_PATH) binary is required for the "
+        "the kimi (or TRIUNE_KIMI_PATH) binary is required for the "
         "headless-kimi usage e2e; install via "
         "`curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash`"
     ),

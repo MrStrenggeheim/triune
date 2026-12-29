@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Browser e2e for the Archived settings view's project filter.
 
 Settings → Archived (``/settings/archived``) lists archived sessions and —
@@ -28,7 +29,7 @@ from tests.e2e_ui.conftest import _build_hello_world_bundle
 
 # Reserved label key that stores project membership (see
 # ``sqlalchemy_store.list_projects`` and ``web/src/lib/sessionListCache.ts``).
-_PROJECT_LABEL_KEY = "omni_project"
+_PROJECT_LABEL_KEY = "triune_project"
 
 # Server page size for ``GET /v1/sessions`` (see ``fetchConversationsPage``).
 _PAGE_SIZE = 30
@@ -39,7 +40,7 @@ def _seed_archived_session(base_url: str, *, title: str, project: str | None) ->
 
     Creation goes through the same multipart ``POST /v1/sessions`` path as
     the ``seeded_session`` fixture; a single ``PATCH`` then sets the title,
-    the ``omni_project`` label, and the archived flag.
+    the ``triune_project`` label, and the archived flag.
 
     :param base_url: The live server base URL.
     :param title: Unique title so the row is easy to spot among other tests'

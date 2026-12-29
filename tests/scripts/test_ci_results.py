@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Exercise the final workflow checks with GitHub's needs/outputs interface."""
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ CI_JOBS = (
     "stores-postgres",
     "stores-cockroachdb",
     "stores-mysql",
-    "omnidev",
+    "triunedev",
     "codex-parity",
 )
 UI_JOBS = ("build-sidecar", "e2e-ui", "browser-contract")
@@ -36,7 +37,7 @@ def run_result(suite, needs, *, draft=False):
 def full_needs(suite):
     if suite == "ci":
         selection, jobs = "scope", CI_JOBS
-        outputs = dict.fromkeys(("backend", "database", "omnidev", "sidecar"), "true")
+        outputs = dict.fromkeys(("backend", "database", "triunedev", "sidecar"), "true")
     elif suite in {"web", "docker"}:
         selection = "scope"
         jobs = ("web-test", "ios") if suite == "web" else ("build",)
@@ -76,32 +77,32 @@ def test_selected_consumer_must_succeed(suite, job, result):
     [
         (
             "ci",
-            {"database": "true", "backend": "true", "omnidev": "true", "sidecar": "true"},
+            {"database": "true", "backend": "true", "triunedev": "true", "sidecar": "true"},
             CI_JOBS,
         ),
         (
             "ci",
-            {"database": "false", "backend": "false", "omnidev": "true", "sidecar": "false"},
-            ("omnidev",),
+            {"database": "false", "backend": "false", "triunedev": "true", "sidecar": "false"},
+            ("triunedev",),
         ),
         (
             "ci",
-            {"database": "false", "backend": "false", "omnidev": "false", "sidecar": "true"},
+            {"database": "false", "backend": "false", "triunedev": "false", "sidecar": "true"},
             ("codex-parity",),
         ),
         (
             "ci",
-            {"database": "false", "backend": "false", "omnidev": "true", "sidecar": "true"},
-            ("omnidev", "codex-parity"),
+            {"database": "false", "backend": "false", "triunedev": "true", "sidecar": "true"},
+            ("triunedev", "codex-parity"),
         ),
         (
             "ci",
-            {"database": "false", "backend": "false", "omnidev": "false", "sidecar": "false"},
+            {"database": "false", "backend": "false", "triunedev": "false", "sidecar": "false"},
             (),
         ),
         (
             "ci",
-            {"database": "false", "backend": "true", "omnidev": "false", "sidecar": "false"},
+            {"database": "false", "backend": "true", "triunedev": "false", "sidecar": "false"},
             ("pytest",),
         ),
         ("ui", {"ui": "full"}, UI_JOBS),

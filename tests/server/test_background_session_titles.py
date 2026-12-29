@@ -15,17 +15,17 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 
-from omnigent.db.db_models import current_workspace_id, workspace_scope
-from omnigent.runner.background_titles.service import FOLLOW_USER_LANGUAGE_TITLE_INSTRUCTION
-from omnigent.runner.routing import BoundRunnerOffline, RunnerRouter
-from omnigent.runner.transports.ws_tunnel.frames import HelloFrame
-from omnigent.runner.transports.ws_tunnel.registry import (
+from triune.db.db_models import current_workspace_id, workspace_scope
+from triune.runner.background_titles.service import FOLLOW_USER_LANGUAGE_TITLE_INSTRUCTION
+from triune.runner.routing import BoundRunnerOffline, RunnerRouter
+from triune.runner.transports.ws_tunnel.frames import HelloFrame
+from triune.runner.transports.ws_tunnel.registry import (
     RunnerSession,
     TunnelRegistry,
     WebSocketLike,
 )
-from omnigent.server.accounts_store import SqlAlchemyAccountStore
-from omnigent.server.background_session_titles import (
+from triune.server.accounts_store import SqlAlchemyAccountStore
+from triune.server.background_session_titles import (
     BACKGROUND_SESSION_TITLES_HEADER,
     BACKGROUND_TITLE_MAX_CHARS,
     CUSTOM_BACKGROUND_TITLE_MAX_CHARS,
@@ -36,9 +36,9 @@ from omnigent.server.background_session_titles import (
     normalize_background_title,
     prepare_background_session_title,
 )
-from omnigent.server.schemas import SessionEventInput
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
-from omnigent.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
+from triune.server.schemas import SessionEventInput
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
 
 pytestmark = pytest.mark.asyncio
 
@@ -775,7 +775,7 @@ async def test_task_summary_attempt_cache_is_bounded(
     db_uri: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
-        "omnigent.server.background_session_titles._TASK_SUMMARY_ATTEMPT_CACHE_SIZE", 2
+        "triune.server.background_session_titles._TASK_SUMMARY_ATTEMPT_CACHE_SIZE", 2
     )
     store = SqlAlchemyConversationStore(db_uri)
     calls: list[str] = []
@@ -1273,7 +1273,7 @@ async def test_offline_retry_cache_stays_bounded(
 ) -> None:
     case = title_retry
     monkeypatch.setattr(
-        "omnigent.server.background_session_titles._TASK_SUMMARY_ATTEMPT_CACHE_SIZE", 2
+        "triune.server.background_session_titles._TASK_SUMMARY_ATTEMPT_CACHE_SIZE", 2
     )
     case.coordinator = BackgroundSessionTitleCoordinator(
         case.store,

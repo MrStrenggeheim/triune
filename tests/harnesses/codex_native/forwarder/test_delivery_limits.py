@@ -11,14 +11,14 @@ from pathlib import Path
 import httpx
 import pytest
 
-from omnigent.harnesses.codex_native import forwarder as fwd
-from omnigent.harnesses.codex_native.bridge import (
+from triune.harnesses.codex_native import forwarder as fwd
+from triune.harnesses.codex_native.bridge import (
     CodexNativeBridgeState,
     read_bridge_state,
     write_bridge_state,
 )
-from omnigent.runtime.tool_output import MAX_TOOL_OUTPUT_BYTES
-from omnigent.session_event_batch import MAX_SESSION_EVENT_REQUEST_BYTES
+from triune.runtime.tool_output import MAX_TOOL_OUTPUT_BYTES
+from triune.session_event_batch import MAX_SESSION_EVENT_REQUEST_BYTES
 
 
 @pytest.fixture(autouse=True)

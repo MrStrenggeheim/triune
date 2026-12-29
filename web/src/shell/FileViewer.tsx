@@ -1,5 +1,6 @@
 import { ContentSkeleton } from "@/components/ui/loading";
 import { workspaceFileUrl } from "@/workbench/resourceRoutes";
+import { useCompanion } from "@/mobile/CompanionContext";
 // Modified for Triune; inherited notices remain applicable.
 import {
   ResourceViewIdContext,
@@ -481,7 +482,7 @@ export interface FileViewerProps {
 export function FileViewer(props: FileViewerProps) {
   // boundAgentId is populated from the active session's agent binding —
   // works for both template agents and session-scoped agents from
-  // `omnigent run --server`.
+  // `triune run --server`.
   const boundAgentId = useChatStore((s) =>
     s.conversationId === props.conversationId ? s.boundAgentId : null,
   );
@@ -1086,9 +1087,10 @@ function FileViewerBody({
     setMarkdownRouting({ resourceIdentity, path, source: markdownSourceFallback });
   }
   const svgSourceAvailable = captured?.svg && fileQuery.data?.encoding === "utf-8";
+  const htmlPreview = !useCompanion() && lang === "html";
   const isPreviewable =
     (lang === "markdown" && !markdownSourceFallback) ||
-    lang === "html" ||
+    htmlPreview ||
     isNotebookPath(filename) ||
     svgSourceAvailable;
   // Images and PDFs render through CodeViewer's own viewers regardless of view
@@ -1634,7 +1636,7 @@ function FileViewerBody({
       icon: activeMode.icon,
       options: modeOptions,
     });
-  } else if ((lang === "html" || isNotebookPath(path)) && viewMode !== "diff") {
+  } else if ((htmlPreview || isNotebookPath(path)) && viewMode !== "diff") {
     // HTML and notebooks have no rich-text editor — a single toggle flips
     // preview ↔ source.
     toolbarActions.push({
@@ -1657,7 +1659,7 @@ function FileViewerBody({
   // HTML artifacts can be popped out into their own browser tab for full-window
   // viewing. The artifact still runs in the same sandboxed, opaque-origin iframe
   // as the in-app preview (isolated from the host app) — just full-screen.
-  if (!attachment && lang === "html" && fileQuery.data && viewMode !== "diff") {
+  if (!attachment && htmlPreview && fileQuery.data && viewMode !== "diff") {
     toolbarActions.push({
       key: "open-new-tab",
       label: "Open in new tab",

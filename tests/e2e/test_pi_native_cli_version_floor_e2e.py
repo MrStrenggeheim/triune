@@ -1,6 +1,7 @@
+# Modified for Triune.
 """Real Pi installations through CLI and server-native launch, with local model replies.
 
-Set OMNIGENT_E2E_PI_OLD_BINARY and OMNIGENT_E2E_PI_CURRENT_BINARY to actual
+Set TRIUNE_E2E_PI_OLD_BINARY and TRIUNE_E2E_PI_CURRENT_BINARY to actual
 npm Pi entry points. Each case owns its server, runner, home, and terminals.
 """
 
@@ -25,12 +26,12 @@ import pytest
 import yaml
 from packaging.version import Version
 
-from omnigent.harnesses.pi_native.main import _materialize_pi_agent_spec
-from omnigent.onboarding.harness_install import PI_KEY, harness_install_spec
 from tests._helpers.live_server import local_server_env
 from tests._helpers.server_runner import server_runner
 from tests._helpers.session import bundle_files, post_session_bundle
 from tests.e2e.conftest import configure_mock_llm, get_mock_requests
+from triune.harnesses.pi_native.main import _materialize_pi_agent_spec
+from triune.onboarding.harness_install import PI_KEY, harness_install_spec
 
 _ROOT = Path(__file__).resolve().parents[2]
 _MODEL = "pi-version-journey"
@@ -54,7 +55,7 @@ def _wait(check: Callable[[], Any], what: str, timeout: float = 90) -> Any:
 
 
 def _pi_installation(kind: str) -> tuple[str, str]:
-    key = f"OMNIGENT_E2E_PI_{kind.upper()}_BINARY"
+    key = f"TRIUNE_E2E_PI_{kind.upper()}_BINARY"
     binary = os.environ.get(key)
     if not binary:
         pytest.skip(f"Set {key} to a real npm Pi installation")
@@ -118,14 +119,14 @@ def test_real_pi_cli_version_floor(
         key: value
         for key, value in os.environ.items()
         if not key.startswith(
-            ("OMNIGENT_", "RUNNER_", "PI_", "DATABRICKS_", "ANTHROPIC_", "OPENAI_")
+            ("TRIUNE_", "RUNNER_", "PI_", "DATABRICKS_", "ANTHROPIC_", "OPENAI_")
         )
         and key not in {"TMUX", "HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"}
     }
     runtime_env = {
-        "OMNIGENT_PI_PATH": binary,
-        "OMNIGENT_NO_UPDATE_CHECK": "1",
-        "OMNIGENT_SKIP_ONBOARD": "1",
+        "TRIUNE_PI_PATH": binary,
+        "TRIUNE_NO_UPDATE_CHECK": "1",
+        "TRIUNE_SKIP_ONBOARD": "1",
         "PI_OFFLINE": "1",
         "PI_TELEMETRY": "0",
         "TERM": "xterm-256color",
@@ -151,7 +152,7 @@ def test_real_pi_cli_version_floor(
         "entry_point": "launch-cli" if surface == "cli" else "launch-web/server-native-route",
     }
     with server_runner(tmp_path / "stack", base_env=clean_env, server_cwd=_ROOT) as stack:
-        config_dir = stack.runner_home / ".omnigent"
+        config_dir = stack.runner_home / ".triune"
         config_dir.mkdir(exist_ok=True)
         (config_dir / "config.yaml").write_text(
             yaml.safe_dump(
@@ -178,7 +179,7 @@ def test_real_pi_cli_version_floor(
         (extensions.parent / "settings.json").write_text(
             json.dumps({"extensions": [str(observer)]})
         )
-        runtime_env["OMNIGENT_CONFIG_HOME"] = str(config_dir)
+        runtime_env["TRIUNE_CONFIG_HOME"] = str(config_dir)
         child = None
         recording = _Recording(tmp_path)
         drain_stop = threading.Event()
@@ -196,8 +197,8 @@ def test_real_pi_cli_version_floor(
                         bundle_files({spec.name: spec.read_bytes()}),
                         metadata={
                             "labels": {
-                                "omnigent.ui": "terminal",
-                                "omnigent.wrapper": "pi-native-ui",
+                                "triune.ui": "terminal",
+                                "triune.wrapper": "pi-native-ui",
                             },
                         },
                     )
@@ -222,11 +223,11 @@ def test_real_pi_cli_version_floor(
                         {
                             **runtime_env,
                             "HOME": str(stack.runner_home),
-                            "OMNIGENT_DATA_DIR": str(config_dir),
+                            "TRIUNE_DATA_DIR": str(config_dir),
                         },
                         base_env=clean_env,
                     )
-                    command = ["-m", "omnigent.cli", "pi", "--server", stack.base_url]
+                    command = ["-m", "triune.cli", "pi", "--server", stack.base_url]
                     evidence["command"] = [sys.executable, *command]
                     child = pexpect.spawn(
                         sys.executable,
@@ -260,7 +261,7 @@ def test_real_pi_cli_version_floor(
                             (
                                 row["id"]
                                 for row in data
-                                if row.get("labels", {}).get("omnigent.wrapper") == "pi-native-ui"
+                                if row.get("labels", {}).get("triune.wrapper") == "pi-native-ui"
                             ),
                             None,
                         )

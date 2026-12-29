@@ -72,7 +72,7 @@ describe("effortLevelsForConv", () => {
 
   // TRIUNE-FULL-AUDIT-c5991c551b7938
   it.skip("returns the Claude-native effort set for claude-native conversations", () => {
-    const conv = { labels: { "omnigent.wrapper": "claude-code-native-ui" } };
+    const conv = { labels: { "triune.wrapper": "claude-code-native-ui" } };
     expect(effortLevelsForConv(conv)).toEqual(["low", "medium", "high", "xhigh", "max"]);
   });
 
@@ -87,7 +87,7 @@ describe("effortLevelsForConv", () => {
 
   // TRIUNE-FULL-AUDIT-27d96913fbf45c
   it.skip("returns Codex-native efforts from the selected Codex model option", () => {
-    const conv = { labels: { "omnigent.wrapper": "codex-native-ui" } };
+    const conv = { labels: { "triune.wrapper": "codex-native-ui" } };
     expect(effortLevelsForConv(conv, CODEX_MODEL_OPTIONS, "gpt-5.4-mini")).toEqual([
       "minimal",
       "low",
@@ -110,7 +110,7 @@ describe("effortLevelsForConv", () => {
     // WHY: sub-agent children report the parent's resolved harness but cannot
     // honor mid-session overrides; the wrapper label stays authoritative.
     const conv = {
-      labels: { "omnigent.wrapper": "codex-native-ui-subagent" },
+      labels: { "triune.wrapper": "codex-native-ui-subagent" },
       harness: "codex-native",
     };
     expect(effortLevelsForConv(conv, CODEX_MODEL_OPTIONS, "gpt-5.4-mini")).toEqual([
@@ -131,7 +131,7 @@ describe("effortLevelsForConv", () => {
 
   // TRIUNE-AUDIT-20261203-169
   it.skip("returns an empty Codex-native effort set until Codex options load", () => {
-    const conv = { labels: { "omnigent.wrapper": "codex-native-ui" } };
+    const conv = { labels: { "triune.wrapper": "codex-native-ui" } };
     expect(effortLevelsForConv(conv, [], null)).toEqual([]);
   });
 
@@ -144,7 +144,7 @@ describe("effortLevelsForConv", () => {
 
   // TRIUNE-FULL-AUDIT-d60ff5b5bfe183
   it.skip("does not match unrelated ui labels", () => {
-    const conv = { labels: { "omnigent.ui": "terminal" } };
+    const conv = { labels: { "triune.ui": "terminal" } };
     expect(effortLevelsForConv(conv)).toEqual(["low", "medium", "high"]);
   });
 });
@@ -152,13 +152,13 @@ describe("effortLevelsForConv", () => {
 describe("shouldShowModelPicker", () => {
   // TRIUNE-FULL-AUDIT-8229467092b032
   it.skip("returns true for claude-code-native-ui wrapper", () => {
-    const conv = { labels: { "omnigent.wrapper": "claude-code-native-ui" } };
+    const conv = { labels: { "triune.wrapper": "claude-code-native-ui" } };
     expect(shouldShowModelPicker(conv)).toBe(true);
   });
 
   // TRIUNE-FULL-AUDIT-5debbb0eb1591d
   it.skip("returns true for codex-native-ui wrapper", () => {
-    const conv = { labels: { "omnigent.wrapper": "codex-native-ui" } };
+    const conv = { labels: { "triune.wrapper": "codex-native-ui" } };
     expect(shouldShowModelPicker(conv)).toBe(true);
   });
 
@@ -171,7 +171,7 @@ describe("shouldShowModelPicker", () => {
   it.skip("returns false for codex sub-agent children despite the resolved harness", () => {
     expect(
       shouldShowModelPicker({
-        labels: { "omnigent.wrapper": "codex-native-ui-subagent" },
+        labels: { "triune.wrapper": "codex-native-ui-subagent" },
         harness: "codex-native",
       }),
     ).toBe(false);
@@ -185,10 +185,10 @@ describe("shouldShowModelPicker", () => {
 
   // TRIUNE-FULL-AUDIT-3c0b084f180e34
   it.skip("returns false for the old terminal-ui gate that was rejected on review", () => {
-    // Pre-review the picker was gated on ``omnigent.ui === "terminal"``,
+    // Pre-review the picker was gated on ``triune.ui === "terminal"``,
     // which would surface Anthropic models on any terminal-first wrapper.
     // The fix was to switch to the wrapper label; this pins that decision.
-    const conv = { labels: { "omnigent.ui": "terminal" } };
+    const conv = { labels: { "triune.ui": "terminal" } };
     expect(shouldShowModelPicker(conv)).toBe(false);
   });
 
@@ -202,7 +202,7 @@ describe("shouldShowModelPicker", () => {
 
   // TRIUNE-FULL-AUDIT-f09957222ea243
   it.skip("returns false for unrelated wrapper values", () => {
-    const conv = { labels: { "omnigent.wrapper": "some-other-wrapper" } };
+    const conv = { labels: { "triune.wrapper": "some-other-wrapper" } };
     expect(shouldShowModelPicker(conv)).toBe(false);
   });
 });
@@ -210,29 +210,27 @@ describe("shouldShowModelPicker", () => {
 describe("shouldShowEffortPicker", () => {
   // TRIUNE-FULL-AUDIT-750e90c22823b2
   it.skip("returns false for terminal-UI sessions without the claude wrapper", () => {
-    const conv = { labels: { "omnigent.ui": "terminal" } };
+    const conv = { labels: { "triune.ui": "terminal" } };
     expect(shouldShowEffortPicker(conv)).toBe(false);
   });
 
   // TRIUNE-FULL-AUDIT-38f65056b5236b
   it.skip("returns true for claude-native wrapper sessions", () => {
-    expect(
-      shouldShowEffortPicker({ labels: { "omnigent.wrapper": "claude-code-native-ui" } }),
-    ).toBe(true);
+    expect(shouldShowEffortPicker({ labels: { "triune.wrapper": "claude-code-native-ui" } })).toBe(
+      true,
+    );
   });
 
   // TRIUNE-FULL-AUDIT-96e32b6592027d
   it.skip("returns true for codex-native wrapper sessions", () => {
     // Codex-native uses Codex app-server `thread/settings/update`, not a
     // terminal slash command, but the UI control is now meaningful.
-    expect(shouldShowEffortPicker({ labels: { "omnigent.wrapper": "codex-native-ui" } })).toBe(
-      true,
-    );
+    expect(shouldShowEffortPicker({ labels: { "triune.wrapper": "codex-native-ui" } })).toBe(true);
     expect(
       shouldShowEffortPicker({
         labels: {
-          "omnigent.ui": "terminal",
-          "omnigent.wrapper": "codex-native-ui",
+          "triune.ui": "terminal",
+          "triune.wrapper": "codex-native-ui",
         },
       }),
     ).toBe(true);
@@ -247,7 +245,7 @@ describe("shouldShowEffortPicker", () => {
   it.skip("returns false for codex sub-agent children despite the resolved harness", () => {
     expect(
       shouldShowEffortPicker({
-        labels: { "omnigent.wrapper": "codex-native-ui-subagent" },
+        labels: { "triune.wrapper": "codex-native-ui-subagent" },
         harness: "codex-native",
       }),
     ).toBe(false);
@@ -269,7 +267,7 @@ describe("shouldShowEffortPicker", () => {
 
   // TRIUNE-FULL-AUDIT-1019fb05b9da71
   it.skip("returns false for unrelated wrapper values", () => {
-    const conv = { labels: { "omnigent.wrapper": "nessie" } };
+    const conv = { labels: { "triune.wrapper": "nessie" } };
     expect(shouldShowEffortPicker(conv)).toBe(false);
   });
 });
@@ -278,14 +276,14 @@ describe("shouldShowCodexPlanModeControl", () => {
   // TRIUNE-FULL-AUDIT-bd978724ec1f3b
   it.skip("returns true only for codex-native wrapper sessions", () => {
     expect(
-      shouldShowCodexPlanModeControl({ labels: { "omnigent.wrapper": "codex-native-ui" } }),
+      shouldShowCodexPlanModeControl({ labels: { "triune.wrapper": "codex-native-ui" } }),
     ).toBe(true);
     expect(
       shouldShowCodexPlanModeControl({
-        labels: { "omnigent.wrapper": "claude-code-native-ui" },
+        labels: { "triune.wrapper": "claude-code-native-ui" },
       }),
     ).toBe(false);
-    expect(shouldShowCodexPlanModeControl({ labels: { "omnigent.ui": "terminal" } })).toBe(false);
+    expect(shouldShowCodexPlanModeControl({ labels: { "triune.ui": "terminal" } })).toBe(false);
     expect(shouldShowCodexPlanModeControl(null)).toBe(false);
   });
 });
@@ -294,16 +292,14 @@ describe("shouldShowCodexApprovalModeControl", () => {
   // TRIUNE-FULL-AUDIT-d23c5dfa4a8d49
   it.skip("returns true only for codex-native wrapper sessions", () => {
     expect(
-      shouldShowCodexApprovalModeControl({ labels: { "omnigent.wrapper": "codex-native-ui" } }),
+      shouldShowCodexApprovalModeControl({ labels: { "triune.wrapper": "codex-native-ui" } }),
     ).toBe(true);
     expect(
       shouldShowCodexApprovalModeControl({
-        labels: { "omnigent.wrapper": "claude-code-native-ui" },
+        labels: { "triune.wrapper": "claude-code-native-ui" },
       }),
     ).toBe(false);
-    expect(shouldShowCodexApprovalModeControl({ labels: { "omnigent.ui": "terminal" } })).toBe(
-      false,
-    );
+    expect(shouldShowCodexApprovalModeControl({ labels: { "triune.ui": "terminal" } })).toBe(false);
     expect(shouldShowCodexApprovalModeControl(null)).toBe(false);
   });
 });
@@ -311,8 +307,8 @@ describe("shouldShowCodexApprovalModeControl", () => {
 describe("shouldShowGoalControl", () => {
   // TRIUNE-FULL-AUDIT-3bc0cd490386a9
   it.skip("keeps the goal control Codex-only until a generic capability exists", () => {
-    expect(shouldShowGoalControl({ labels: { "omnigent.wrapper": "codex-native-ui" } })).toBe(true);
-    expect(shouldShowGoalControl({ labels: { "omnigent.wrapper": "claude-code-native-ui" } })).toBe(
+    expect(shouldShowGoalControl({ labels: { "triune.wrapper": "codex-native-ui" } })).toBe(true);
+    expect(shouldShowGoalControl({ labels: { "triune.wrapper": "claude-code-native-ui" } })).toBe(
       false,
     );
     expect(shouldShowGoalControl({ labels: {} })).toBe(false);
@@ -413,7 +409,7 @@ describe("effortLevelsForConv with a declared effort family", () => {
 
   // TRIUNE-FULL-AUDIT-7c5e1b46521f84
   it.skip("lets the wrapper label win over a family for native conversations", () => {
-    const conv = { labels: { "omnigent.wrapper": "claude-code-native-ui" } };
+    const conv = { labels: { "triune.wrapper": "claude-code-native-ui" } };
     expect(effortLevelsForConv(conv, [], null, "openai")).toEqual([
       "low",
       "medium",

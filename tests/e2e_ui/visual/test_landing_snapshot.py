@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Visual-regression snapshot of the default empty view ("/").
 
 A single committed baseline of the whole app shell at ``/`` -- the open left
@@ -73,7 +74,7 @@ def test_empty_landing_matches_baseline(
 
     :param snapshot_page: page pinned to a fixed viewport + light palette (see
         the suite ``conftest.py``).
-    :param live_server: Base URL of the spawned ``omnigent server`` serving the
+    :param live_server: Base URL of the spawned ``triune server`` serving the
         built SPA. The landing's data calls are stubbed below, so no real agent
         catalog / host / session state (or LLM credentials) is involved.
     :param fulfill_json: 200-JSON route helper (suite ``conftest.py``).
@@ -87,6 +88,12 @@ def test_empty_landing_matches_baseline(
     # Stub the landing's data endpoints so the view is fully deterministic.
     page.route("**/v1/agents", lambda r: fulfill_json(r, _AGENTS_BODY))
     page.route("**/v1/hosts", lambda r: fulfill_json(r, _HOSTS_BODY))
+    page.route("**/v1/skills?*", lambda r: fulfill_json(r, {"skills": []}))
+    page.route("**/v1/hosts/*/mcp-servers*", lambda r: fulfill_json(r, {"mcp_servers": []}))
+    page.route("**/v1/hosts/*/worktrees?*", lambda r: fulfill_json(r, _EMPTY_LIST_BODY))
+    page.route(
+        "**/v1/hosts/*/harnesses/*/model-options*", lambda r: fulfill_json(r, {"models": []})
+    )
     page.route(_FILESYSTEM_RE, lambda r: fulfill_json(r, _EMPTY_LIST_BODY))
     page.route(_SESSIONS_RE, lambda r: fulfill_json(r, _EMPTY_LIST_BODY))
 
@@ -94,7 +101,7 @@ def test_empty_landing_matches_baseline(
     # auto-fills to a fixed value ("repo") without hitting the file browser. Set
     # before the SPA boots so the composer reads it on mount.
     page.add_init_script(
-        f'window.localStorage.setItem("omnigent:recent-workspaces",'
+        f'window.localStorage.setItem("triune:recent-workspaces",'
         f' JSON.stringify({{"{_HOST_ID}": ["/work/repo"]}}));'
     )
 
@@ -109,10 +116,14 @@ def test_empty_landing_matches_baseline(
     expect(page.get_by_test_id("new-chat-landing-agent-select")).to_have_attribute(
         "aria-label", "Claude Code, unavailable", timeout=30_000
     )
-    expect(page.get_by_test_id("new-chat-landing-workspace-chip")).to_be_visible()
+    workspace = page.get_by_test_id("new-chat-landing-workspace-chip")
+    expect(workspace).to_be_visible()
+    expect(workspace).to_contain_text("repo")
+    expect(page.get_by_test_id("new-chat-landing-workspace-loading")).to_be_hidden(timeout=30_000)
     # `.first`: an expanded project with no chats renders the same empty-state
     # copy, so don't depend on this being the only match.
     expect(page.get_by_text("No sessions").first).to_be_visible(timeout=30_000)
+    expect(landing.get_by_test_id("landing-import-sessions")).to_be_visible()
 
     # Settle web fonts + kill the blinking caret (both time-dependent).
     settle_for_snapshot(page)

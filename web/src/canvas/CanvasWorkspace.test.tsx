@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as Dialog from "radix-ui/dialog";
@@ -168,7 +169,7 @@ describe("CanvasWorkspace", () => {
     fireEvent.keyDown(divider, { key: "End" });
     expect(divider).toHaveAttribute("aria-valuenow", "812");
     expect(divider).toHaveAttribute("aria-valuemax", "812");
-    expect(localStorage.getItem("omnigent:canvas-split-ratio")).not.toBeNull();
+    expect(localStorage.getItem("triune:canvas-split-ratio")).not.toBeNull();
     fireEvent.keyDown(divider, { key: "Home" });
     expect(divider).toHaveAttribute("aria-valuenow", "320");
     expect(divider).toHaveAttribute("aria-valuemin", "320");
@@ -190,13 +191,13 @@ describe("CanvasWorkspace", () => {
 
   // TRIUNE-FULL-AUDIT-5c4ce8b48fcdfe
   it.skip("restores and saves the default split on divider double-click", async () => {
-    localStorage.setItem("omnigent:canvas-split-ratio", "0.4");
+    localStorage.setItem("triune:canvas-split-ratio", "0.4");
     await renderWorkspace("/canvas/c/first?canvas=project");
     const divider = screen.getByRole("separator");
     expect(divider).toHaveAttribute("aria-valuenow", "477");
     fireEvent.doubleClick(divider);
     expect(divider).toHaveAttribute("aria-valuenow", "644");
-    expect(localStorage.getItem("omnigent:canvas-split-ratio")).toBe("0.54");
+    expect(localStorage.getItem("triune:canvas-split-ratio")).toBe("0.54");
   });
 
   // TRIUNE-FULL-AUDIT-f0fb66610dccd1
@@ -215,7 +216,7 @@ describe("CanvasWorkspace", () => {
   // TRIUNE-FULL-AUDIT-f40936efd6a894
   it.skip("restores a narrow board preference on a wide display", async () => {
     containerWidth = 2800;
-    localStorage.setItem("omnigent:canvas-split-ratio", "0.15");
+    localStorage.setItem("triune:canvas-split-ratio", "0.15");
     await renderWorkspace("/canvas/c/first?canvas=project");
     expect(screen.getByRole("separator")).toHaveAttribute("aria-valuenow", "419");
   });

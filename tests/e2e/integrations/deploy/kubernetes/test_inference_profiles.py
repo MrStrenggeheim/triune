@@ -1,8 +1,9 @@
+# Modified for Triune.
 """Opt-in routing and model switching against an isolated two-gateway sandbox lab.
 
-Set OMNIGENT_INFERENCE_E2E=1 and OMNIGENT_INFERENCE_SERVER_URL, KUBECONFIG,
+Set TRIUNE_INFERENCE_E2E=1 and TRIUNE_INFERENCE_SERVER_URL, KUBECONFIG,
 CONTEXT, NAMESPACE, BIFROST_GATEWAY_URL, and SECOND_GATEWAY_URL (all with the
-OMNIGENT_INFERENCE_ prefix). Start two mock_llm_server processes and configure
+TRIUNE_INFERENCE_ prefix). Start two mock_llm_server processes and configure
 their served models and fallback responses before running this test.
 
 The server must offer kubernetes and agent_sandbox, bind claude-native to the
@@ -27,7 +28,7 @@ import pytest
 
 pytestmark = [
     pytest.mark.skipif(
-        os.environ.get("OMNIGENT_INFERENCE_E2E") != "1",
+        os.environ.get("TRIUNE_INFERENCE_E2E") != "1",
         reason="requires an explicitly configured, isolated synthetic inference lab",
     ),
     pytest.mark.timeout(600),
@@ -35,7 +36,7 @@ pytestmark = [
 
 
 def _setting(name: str) -> str:
-    key = f"OMNIGENT_INFERENCE_{name}"
+    key = f"TRIUNE_INFERENCE_{name}"
     value = os.environ.get(key, "").strip()
     assert value, f"Set {key} to select the isolated test deployment"
     return value
@@ -78,7 +79,7 @@ def _assert_pod_configuration(host_id: str, harness: str, provider: str) -> None
         pod
         for pod in pods
         if any(
-            env.get("name") == "OMNIGENT_HOST_ID" and env.get("value") == host_id
+            env.get("name") == "TRIUNE_HOST_ID" and env.get("value") == host_id
             for container in pod["spec"]["containers"]
             for env in container.get("env", [])
         )
@@ -86,7 +87,7 @@ def _assert_pod_configuration(host_id: str, harness: str, provider: str) -> None
     assert len(matching) == 1, "Host must run inside the explicitly selected lab namespace"
     check = (
         "from pathlib import Path; import json,sys,yaml; "
-        "c=yaml.safe_load((Path.home()/'.omnigent/config.yaml').read_text()); "
+        "c=yaml.safe_load((Path.home()/'.triune/config.yaml').read_text()); "
         "assert c['inference']['harnesses'][sys.argv[1]]['provider']==sys.argv[2]; "
         "assert 'model_discovery' not in c; "
         "assert 'CATALOG_KEY' not in json.dumps(c); "

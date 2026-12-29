@@ -1,8 +1,9 @@
+// Modified for Triune.
 import { useMemo, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTheme } from "next-themes";
 import { resolveIdentity } from "@/lib/identity";
-import { getOmnigentServerIdentity } from "@/lib/host";
+import { getTriuneServerIdentity } from "@/lib/host";
 import { fetchPullRequestInfo } from "@/hooks/usePullRequests";
 import { useNavigate } from "@/lib/routing";
 import type { ExtensionCatalogItem, ExtensionPullRequest } from "../types";
@@ -46,7 +47,7 @@ async function mapStorageErrors<T>(operation: () => Promise<T>): Promise<T> {
 async function storageFor(extensionId: string): Promise<ExtensionUserStorage> {
   const [userId, serverIdentity] = await Promise.all([
     resolveIdentity(),
-    Promise.resolve(getOmnigentServerIdentity()),
+    Promise.resolve(getTriuneServerIdentity()),
   ]);
   if (!userId || !serverIdentity) {
     throw new ExtensionHostServiceError(

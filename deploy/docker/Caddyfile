@@ -1,8 +1,9 @@
+# Modified for Triune.
 # Caddy config for the docker-compose.https.yaml overlay.
 #
-# Caddy auto-provisions a Let's Encrypt cert for {$OMNIGENT_DOMAIN}
-# (HTTP-01 challenge) and reverse-proxies to the omnigent service
-# over the internal docker network — the omnigent container is no
+# Caddy auto-provisions a Let's Encrypt cert for {$TRIUNE_DOMAIN}
+# (HTTP-01 challenge) and reverse-proxies to the triune service
+# over the internal docker network — the triune container is no
 # longer directly exposed to the host.
 #
 # Fronting the server with Caddy also gives you HTTP/2 (negotiated over
@@ -20,11 +21,11 @@
 #       email you@example.com
 #   }
 #
-# (Earlier versions had `{ email {$OMNIGENT_ACME_EMAIL} }` here, which
+# (Earlier versions had `{ email {$TRIUNE_ACME_EMAIL} }` here, which
 # hard-failed at startup when the var was unset — `email` with no
 # argument is a Caddyfile parse error. Omitting the block avoids that.)
 
-{$OMNIGENT_DOMAIN} {
+{$TRIUNE_DOMAIN} {
 	encode zstd gzip
-	reverse_proxy omnigent:8000
+	reverse_proxy triune:8000
 }

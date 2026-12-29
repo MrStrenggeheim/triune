@@ -6,7 +6,7 @@
   "scope": "Private preview assistant output, older clients and native harness startup",
   "body": "Keep Mermaid, Markdown and math as distinct renderers. Preview assistant triune-svg progressively during generation. Render complete Vega-Lite with inline data and local parameters in chat. Vega-Lite defaults to inherited type, subdued axes and a gridless frameless plot, with author overrides. The bundled capability catalog owns formats, callable requirements and fallbacks.",
   "links": ["inline-svg-authoring", "inline-svg-streaming", "artifact-original-source"],
-  "source": "omnigent/runtime/ui_contract.py",
+  "source": "triune/runtime/ui_contract.py",
   "files": [
     "feature-map/artifacts.md",
     "docs/agent-ui-api.md"

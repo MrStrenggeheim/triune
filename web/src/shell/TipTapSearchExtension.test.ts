@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Unit tests for the find-in-file search-decoration ProseMirror plugin.
 //
 // Coverage:

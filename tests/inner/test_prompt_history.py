@@ -7,17 +7,17 @@ from functools import partial
 
 import pytest
 
-from omnigent.harnesses.replay_budget import ReplayBudgetExceeded, budget_text
-from omnigent.inner.acp_executor import AcpExecutor
-from omnigent.inner.antigravity_executor import _seed_prompt
-from omnigent.inner.codex_executor import _prompt_for_turn, _to_codex_input_items
-from omnigent.inner.copilot_executor import _build_copilot_prompt
-from omnigent.inner.cursor_executor import _build_cursor_prompt
-from omnigent.inner.executor import Message
-from omnigent.inner.goose_executor import GooseExecutor
-from omnigent.inner.pi_executor import _build_pi_prompt, _split_pi_prompt
-from omnigent.inner.qwen_executor import QwenExecutor
-from omnigent.inner.resume import check_prompt_argument, cli_prompt
+from triune.harnesses.replay_budget import ReplayBudgetExceeded, budget_text
+from triune.inner.acp_executor import AcpExecutor
+from triune.inner.antigravity_executor import _seed_prompt
+from triune.inner.codex_executor import _prompt_for_turn, _to_codex_input_items
+from triune.inner.copilot_executor import _build_copilot_prompt
+from triune.inner.cursor_executor import _build_cursor_prompt
+from triune.inner.executor import Message
+from triune.inner.goose_executor import GooseExecutor
+from triune.inner.pi_executor import _build_pi_prompt, _split_pi_prompt
+from triune.inner.qwen_executor import QwenExecutor
+from triune.inner.resume import check_prompt_argument, cli_prompt
 
 HEADER = "Conversation so far:\n"
 END = "\n\nRespond to the latest user message, using the conversation above as context."

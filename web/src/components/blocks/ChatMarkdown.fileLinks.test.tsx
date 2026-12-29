@@ -220,7 +220,7 @@ it("keeps a copied attachment viewer URL intact when pasted into chat", async ()
 it.each([true, false])(
   "keeps relative short links and attachment targets intact (user=%s)",
   async (userQuotes) => {
-    vi.stubGlobal("__OMNIGENT_BASE_PATH__", "/triune");
+    vi.stubGlobal("__TRIUNE_BASE_PATH__", "/triune");
     const path = "/c/source%23chat/a/file-id?comment=note&line=12#nameddest=Table+of+Contents";
     const absolute = new URL(`/triune${path}`, window.location.origin).href;
     const workspace = "/w/workspace/f/notes/file%252Fname.pdf#page=2";
@@ -457,7 +457,7 @@ it("keeps denied file cards inert and never loads preview bytes", async () => {
 });
 
 it("keeps pasted direct message, attachment and workspace file URLs as local references", async () => {
-  vi.stubGlobal("__OMNIGENT_BASE_PATH__", "/triune");
+  vi.stubGlobal("__TRIUNE_BASE_PATH__", "/triune");
   const message = new URL("/triune/c/chat-id/m/message-id", window.location.origin).href;
   const file = new URL("/triune/w/workspace-id/f/notes/file%20name.pdf#page=2", message).href;
   const video = new URL("/triune/w/workspace-id/f/notes/recording.mp4", message).href;
@@ -1857,10 +1857,10 @@ describe("copying a file link's path", () => {
 });
 
 // TRIUNE-FULL-AUDIT-e4c9e98fa7db89
-it.skip.each(["", "/omnigent"])(
+it.skip.each(["", "/triune"])(
   "renders an exact current-origin upload through authenticated retrieval at base %s",
   async (base) => {
-    window.__OMNIGENT_BASE_PATH__ = base;
+    window.__TRIUNE_BASE_PATH__ = base;
     const path = "/v1/sessions/conv_1/resources/files/image-one/content";
     fetchMock.mockImplementation(async (url: string) =>
       url.endsWith("/content")
@@ -1886,7 +1886,7 @@ it.skip.each(["", "/omnigent"])(
       );
       expect(screen.queryByText(/not allowed/i)).toBeNull();
     } finally {
-      delete window.__OMNIGENT_BASE_PATH__;
+      delete window.__TRIUNE_BASE_PATH__;
       create.mockRestore();
       revoke.mockRestore();
     }

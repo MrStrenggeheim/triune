@@ -1,10 +1,11 @@
+# Modified for Triune.
 """Shared fixtures for tools tests."""
 
 from __future__ import annotations
 
 import pytest
 
-from omnigent.tools.base import ToolContext
+from triune.tools.base import ToolContext
 
 
 @pytest.fixture()

@@ -1,5 +1,6 @@
+# Modified for Triune.
 """
-Unit tests for :mod:`omnigent.runtime.pending_elicitations`.
+Unit tests for :mod:`triune.runtime.pending_elicitations`.
 
 The pending-elicitations index is a per-conversation set of
 outstanding elicitation ids that powers the sidebar's "needs
@@ -14,7 +15,7 @@ attention" badge. Tests here pin its core invariants directly:
 * :func:`counts_for` is a one-pass batch lookup that includes
   every requested id (0 for untracked).
 
-The wire-up between :func:`omnigent.runtime.session_stream.publish`
+The wire-up between :func:`triune.runtime.session_stream.publish`
 and the index lives in
 :file:`tests/runtime/test_session_stream.py`; this file tests the
 module in isolation.
@@ -27,7 +28,7 @@ from typing import Any
 
 import pytest
 
-from omnigent.runtime import pending_elicitations
+from triune.runtime import pending_elicitations
 
 
 @pytest.fixture(autouse=True)
@@ -170,7 +171,7 @@ def test_resolve_removes_outstanding_id() -> None:
     Resolving a tracked id drops the per-session count back to zero.
 
     This is what fires when the user accepts/rejects in the UI —
-    the Omnigent server's approval dispatch calls
+    the Triune server's approval dispatch calls
     :func:`resolve` and the sidebar badge should clear on the
     next poll.
     """
@@ -293,7 +294,7 @@ def test_record_publish_clears_index_on_elicitation_resolved_event() -> None:
     publish chokepoint clears the matching index entry.
 
     The runner emits this event from the ``finally`` block of its
-    own approval wait — that's the only signal the Omnigent server gets
+    own approval wait — that's the only signal the Triune server gets
     when the runner's Future was cancelled / timed out without a
     UI verdict. If the type filter doesn't match this event, the
     badge stays stuck after the runner gives up.
@@ -318,7 +319,7 @@ def test_record_publish_handles_resolved_event_for_unknown_id() -> None:
     A ``response.elicitation_resolved`` event for an id that was
     never tracked is a silent no-op — the runner can fire-and-
     forget at every Future cleanup without coordinating with the
-    Omnigent server's view of what's currently tracked.
+    Triune server's view of what's currently tracked.
     """
     pending_elicitations.record_publish(
         "conv_a",
@@ -585,7 +586,7 @@ def test_set_elicitation_observer_none_clears_registration() -> None:
     pending_elicitations.record_publish("conv_a", _elicit_event("elicit_2"))
     # Still one entry: the second publish bypassed the cleared
     # observer. A second entry here would mean teardown leaks across
-    # Omnigent server lifespans (the lifespan callsite calls clear at
+    # Triune server lifespans (the lifespan callsite calls clear at
     # shutdown).
     assert received == ["conv_a"]
 
@@ -726,7 +727,7 @@ def test_snapshot_for_returns_independent_copies() -> None:
 
 
 def test_native_resolution_evidence_is_scoped_and_repark_clears_it() -> None:
-    from omnigent.db.db_models import workspace_scope
+    from triune.db.db_models import workspace_scope
 
     request = _elicit_event("shared")
     request["params"] = {"native_delivery": {"state": "sending", "attempt": "first"}}
@@ -760,7 +761,7 @@ def test_native_resolution_evidence_is_bounded_and_eviction_is_unknown(
 ) -> None:
     from cachetools import LRUCache
 
-    from omnigent.db.workspace_cache import WorkspaceScopedCache
+    from triune.db.workspace_cache import WorkspaceScopedCache
 
     monkeypatch.setattr(
         pending_elicitations,

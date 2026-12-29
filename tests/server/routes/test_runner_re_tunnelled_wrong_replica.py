@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the runner-stamp cross-replica guard in the message-dispatch path.
 
 A server rollout closes the old pod's tunnels; the runner reconnects to a new
@@ -11,9 +12,9 @@ import time
 
 import pytest
 
-from omnigent.entities import Conversation
-from omnigent.errors import ErrorCode, OmnigentError
-from omnigent.server.routes.sessions import routes_events
+from triune.entities import Conversation
+from triune.errors import ErrorCode, TriuneError
+from triune.server.routes.sessions import routes_events
 
 
 class _Store:
@@ -47,7 +48,7 @@ async def _run(fresh_conv, monkeypatch, *, classified_runner_id, own_stamp):
 async def test_fresh_sibling_stamp_raises_wrong_replica(monkeypatch):
     """A fresh stamp this process never wrote is a live sibling → WRONG_REPLICA."""
     conv = _conv("runner_abc", int(time.time()))
-    with pytest.raises(OmnigentError) as exc:
+    with pytest.raises(TriuneError) as exc:
         await _run(conv, monkeypatch, classified_runner_id="runner_abc", own_stamp=None)
     assert exc.value.code == ErrorCode.WRONG_REPLICA
 
@@ -67,7 +68,7 @@ async def test_sibling_stamp_newer_than_own_raises(monkeypatch):
     the runner re-registered on a sibling after we last stamped it."""
     now = int(time.time())
     conv = _conv("runner_abc", now)
-    with pytest.raises(OmnigentError) as exc:
+    with pytest.raises(TriuneError) as exc:
         await _run(conv, monkeypatch, classified_runner_id="runner_abc", own_stamp=now - 50)
     assert exc.value.code == ErrorCode.WRONG_REPLICA
 

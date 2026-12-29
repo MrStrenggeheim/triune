@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 // Mock the OpenTelemetry SDK so the test is deterministic and free of

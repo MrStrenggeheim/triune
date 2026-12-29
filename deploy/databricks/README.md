@@ -1,6 +1,7 @@
-# Deploying Omnigent on Databricks Apps
+# Deploying Triune on Databricks Apps
+<!-- Modified for Triune. -->
 
-This directory deploys the Omnigent server to
+This directory deploys the Triune server to
 [Databricks Apps](https://docs.databricks.com/aws/en/dev-tools/databricks-apps/)
 via [Databricks Asset Bundles](https://docs.databricks.com/aws/en/dev-tools/bundles/):
 
@@ -8,15 +9,7 @@ via [Databricks Asset Bundles](https://docs.databricks.com/aws/en/dev-tools/bund
 - **UC Volumes** — the artifact store for agent bundles and executor
   storage snapshots.
 
-> **Most Databricks users want the managed offering instead.**
-> [Omnigent on Databricks](https://docs.databricks.com/aws/en/omnigent/)
-> (Beta) runs the server for you, wired to workspace identity,
-> Foundation Models, Unity Gateway, and MLflow Tracing out of the box.
-> Enable the **Omnigent** preview in your workspace settings and follow
-> the quickstart there. Use this directory only when you need to
-> self-manage the deployment: the managed service is not in your region
-> yet, or you need control it does not expose today (custom YAML
-> policies, bring-your-own provider API keys, custom egress controls).
+You manage this Triune deployment, including its policies, provider keys and egress controls.
 
 The orchestrator at `deploy.py` builds the wheels, generates an app
 `pyproject.toml` + `uv.lock`, and then runs
@@ -61,12 +54,13 @@ from databricks.sdk import WorkspaceClient
 from databricks.sdk.service.postgres import Project
 
 wc = WorkspaceClient(profile="<your-profile>")
-wc.postgres.create_project(project=Project(), project_id="omnigent")
+wc.postgres.create_project(project=Project(), project_id="triune")
 
-branch = "projects/omnigent/branches/production"
+branch = "projects/triune/branches/production"
 endpoint = f"{branch}/endpoints/primary"
 
 import time
+
 for _ in range(120):
     ep = wc.postgres.get_endpoint(name=endpoint)
     if ep.status and ep.status.current_state == "ACTIVE":
@@ -82,8 +76,8 @@ print("database resource path:", database.name)
 ### 2. UC Volumes
 
 ```sql
-CREATE SCHEMA IF NOT EXISTS main.omnigent;
-CREATE VOLUME IF NOT EXISTS main.omnigent.artifacts;
+CREATE SCHEMA IF NOT EXISTS main.triune;
+CREATE VOLUME IF NOT EXISTS main.triune.artifacts;
 ```
 
 The `artifacts` volume is referenced declaratively in `databricks.yml`
@@ -105,8 +99,8 @@ privileges Alembic needs, then re-run the deploy:
 
 ```bash
 python deploy/databricks/grant_sp_perms.py \
-    --app-name omnigent \
-    --lakebase-endpoint projects/omnigent/branches/production/endpoints/primary \
+    --app-name triune \
+    --lakebase-endpoint projects/triune/branches/production/endpoints/primary \
     --database databricks_postgres \
     --profile <your-profile>
 ```
@@ -127,25 +121,25 @@ and `/health` returns 200. Subsequent redeploys are a single
 
 ```bash
 uv run python deploy/databricks/deploy.py \
-    --app-name omnigent \
+    --app-name triune \
     --profile <your-profile> \
-    --lakebase-branch projects/omnigent/branches/production \
-    --lakebase-database projects/omnigent/branches/production/databases/databricks-postgres \
-    --volume-name main.omnigent.artifacts
+    --lakebase-branch projects/triune/branches/production \
+    --lakebase-database projects/triune/branches/production/databases/databricks-postgres \
+    --volume-name main.triune.artifacts
 ```
 
 The script builds wheels, archives the SPA as `dist/web-ui.tar.gz`, copies the
 wheels and the single UI archive into `src/`, regenerates `src/pyproject.toml`
 and `src/uv.lock`, runs `databricks bundle deploy --target prod`, runs
-`databricks bundle run omnigent --target prod`, and polls `/health`
+`databricks bundle run triune --target prod`, and polls `/health`
 with backoff until 200. Use repeatable `--extension-wheel` arguments to install
-prebuilt Omnigent extension wheels alongside the server; `--skip-web-ui`
+prebuilt Triune extension wheels alongside the server; `--skip-web-ui`
 remains API-only.
 
 Databricks Apps rejects any single source file over 10 MB. The SPA is
 therefore shipped as one `src/web-ui.tar.gz` archive instead of inside the
 main wheel; `src/app.py` extracts it at startup and points the server at the
-extracted directory via `OMNIGENT_WEB_UI_DIST`. The archive is checked against
+extracted directory via `TRIUNE_WEB_UI_DIST`. The archive is checked against
 the same 10 MB limit before upload. If a Python wheel still exceeds it, reduce
 the Python payload or use `--skip-web-ui`; uv lockfiles cannot point at UC
 Volume wheel paths because `uv lock` validates path sources locally.
@@ -216,7 +210,7 @@ managed automatically:
   `databricks-cli` OIDC client with PKCE.
 
 The Databricks Apps proxy injects `X-Forwarded-Email` on every
-request, so the app pins `OMNIGENT_AUTH_PROVIDER=header` (see
+request, so the app pins `TRIUNE_AUTH_PROVIDER=header` (see
 `src/app.py`).
 
 > [!IMPORTANT]
@@ -260,7 +254,7 @@ Environment variables read by `src/app.py`:
 | `AP_ARTIFACT_VOLUME_PATH` | app resource `valueFrom: artifact_volume` | UC Volume path for artifacts |
 | `DATABRICKS_APP_PORT` | Databricks runtime | App port (default 8000) |
 | `AP_POOL_RECYCLE_SECONDS` | Optional | Connection pool recycle interval (default 300) |
-| `OMNIGENT_CONFIG` | Optional | Path to a server config YAML. Its `sandbox:` section enables managed sandbox hosts (`host_type: "managed"`), parsed exactly as `omnigent server` parses it; a malformed section fails startup. Branding and title keys are read from the same file. |
+| `TRIUNE_CONFIG` | Optional | Path to a server config YAML. Its `sandbox:` section enables managed sandbox hosts (`host_type: "managed"`), parsed exactly as `triune server` parses it; a malformed section fails startup. Branding and title keys are read from the same file. |
 
 ## Multi-app safety — one bundle, many apps
 
@@ -270,7 +264,7 @@ loads, so the blast radius of a deploy is exactly that state file.
 
 - **Remote state is per app.** `targets.<t>.workspace.root_path` ends
   in `${var.app_name}`, so `--app-name X` reads and writes state only
-  under `.bundle/omnigent/X`. A deploy of X cannot mutate app Y.
+  under `.bundle/triune/X`. A deploy of X cannot mutate app Y.
 - **The app resource's `name` is `${var.app_name}`.** If the loaded
   state tracks app X but you pass `app_name=Y`, terraform sees a name
   change and plans a **destroy of X + create of Y**. Never bind the
@@ -335,13 +329,13 @@ sandbox:
     workspace_host: https://<workspace>.cloud.databricks.com   # required
     proxy_bearer: true                 # only behind the Databricks Apps OAuth proxy
     inactivity_timeout_s: 3600         # optional idle stop; resumed on the next turn
-    sandbox_id_prefix: omnigent        # optional
+    sandbox_id_prefix: triune        # optional
 ```
 
 `workspace_host` is the workspace Sandboxes run in; a user connected to any other
 workspace is refused, so their existing Sandboxes are never lost track of. With `proxy_bearer: true`,
-the Sandbox's `omnigent` must include proxy-bearer support, so pin it with a
-`bootstrap_command` (e.g. `uv tool install omnigent==<server version>`) if the
+the Sandbox's `triune` must include proxy-bearer support, so pin it with a
+`bootstrap_command` (e.g. `uv tool install triune==<server version>`) if the
 image's built-in copy is older than the server.
 
 **Databricks account connection.** The server needs an account-level [custom OAuth
@@ -349,10 +343,10 @@ app integration](https://docs.databricks.com/aws/en/integrations/enable-disable-
 with the redirect URL `<server_url>/v1/connections/databricks/callback` and the
 scopes `all-apis offline_access` (see
 [DATABRICKS_CONNECT.md](../../designs/DATABRICKS_CONNECT.md)). Set its client id and
-secret in `OMNIGENT_DATABRICKS_CLIENT_ID` and `OMNIGENT_DATABRICKS_CLIENT_SECRET`,
-and a credential-store key (`OMNIGENT_CREDENTIAL_KMS_KEY_ID` or
-`OMNIGENT_CREDENTIAL_VAULT_KEY`) to encrypt the stored tokens. The Apps entry
-point (`src/app.py`), `omnigent server`, and the Docker entry point all read these.
+secret in `TRIUNE_DATABRICKS_CLIENT_ID` and `TRIUNE_DATABRICKS_CLIENT_SECRET`,
+and a credential-store key (`TRIUNE_CREDENTIAL_KMS_KEY_ID` or
+`TRIUNE_CREDENTIAL_VAULT_KEY`) to encrypt the stored tokens. The Apps entry
+point (`src/app.py`), `triune server`, and the Docker entry point all read these.
 
 **Stop and resume.** A Sandbox stopped by its idle timeout is started in place on
 the session's next turn, and its host is re-bootstrapped. While a runner is
@@ -372,8 +366,8 @@ reconnects. Otherwise, or to remove it sooner, a workspace admin deletes it by i
 | Symptom | Cause | Fix |
 |---|---|---|
 | Deploy refuses: "working tree has uncommitted changes" / "HEAD is not at origin/main" | Clean-tree assertion | Commit/stash, `git checkout main && git pull`, or pass `--allow-dirty` |
-| `bundle deploy` fails: "Resource already managed by Terraform" | App already bound to another bundle directory | Run from that directory, or unbind: `databricks bundle deployment unbind omnigent` |
-| `bundle deploy` fails: "An app with the same name already exists" | App exists but isn't bound to this bundle (or a stale per-target local cache from a *different* app made `deploy.py` skip the bind) | `rm -rf deploy/databricks/.databricks/bundle/<target>`, then bind: `databricks bundle deployment bind omnigent <app-name> --target <target> --auto-approve --var ...` |
+| `bundle deploy` fails: "Resource already managed by Terraform" | App already bound to another bundle directory | Run from that directory, or unbind: `databricks bundle deployment unbind triune` |
+| `bundle deploy` fails: "An app with the same name already exists" | App exists but isn't bound to this bundle (or a stale per-target local cache from a *different* app made `deploy.py` skip the bind) | `rm -rf deploy/databricks/.databricks/bundle/<target>`, then bind: `databricks bundle deployment bind triune <app-name> --target <target> --auto-approve --var ...` |
 | App fails "Error installing packages"; `/logz` shows "Ignoring existing lockfile due to … exclude newer …" then a PyPI fetch timeout | The Apps runtime pins a global uv `exclude-newer` cutoff; a lock generated without the matching option is re-resolved in-container, where PyPI is unreachable | Read the cutoff from `/logz` ("change of exclude newer timestamp from X to Y") and redeploy with `UV_EXCLUDE_NEWER=<cutoff>` in the environment |
 | `permission denied for table agents` | Lakebase tables owned by wrong user | Connect as the owner and `DROP TABLE … CASCADE`; redeploy |
 | `schema "dbos" already exists` | Same for the DBOS schema | `DROP SCHEMA dbos CASCADE` and redeploy |

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """GitLab URLs preserve instance identity, nested projects and project-local IIDs."""
 
 from __future__ import annotations
@@ -7,14 +8,14 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.git_providers import EnvInstances
-from omnigent.git_providers import gitlab as descriptor
-from omnigent.git_providers.gitlab import GitLabProvider, instance_authority
+from triune.git_providers import EnvInstances
+from triune.git_providers import gitlab as descriptor
+from triune.git_providers.gitlab import GitLabProvider, instance_authority
 
 
 @pytest.fixture(autouse=True)
 def configured_instances(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setenv("OMNIGENT_GIT_PROVIDER_GITLAB_HOSTS", "git.example.test:8443")
+    monkeypatch.setenv("TRIUNE_GIT_PROVIDER_GITLAB_HOSTS", "git.example.test:8443")
     monkeypatch.delenv("GITLAB_HOST", raising=False)
     monkeypatch.delenv("GLAB_HOST", raising=False)
     monkeypatch.setenv("GLAB_CONFIG_DIR", str(tmp_path))
@@ -110,7 +111,7 @@ def test_ssh_cannot_guess_between_instances_on_one_hostname(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv(
-        "OMNIGENT_GIT_PROVIDER_GITLAB_HOSTS", "git.example.test:8443,git.example.test:9443"
+        "TRIUNE_GIT_PROVIDER_GITLAB_HOSTS", "git.example.test:8443,git.example.test:9443"
     )
     provider = GitLabProvider()
     assert (
@@ -154,7 +155,7 @@ def test_glab_explicit_host_is_trusted_without_oauth(monkeypatch: pytest.MonkeyP
 def test_exact_https_authority_precedes_a_bare_host_claim(
     monkeypatch: pytest.MonkeyPatch, userinfo: str
 ) -> None:
-    from omnigent.git_providers import reset_for_tests, resolve_remote
+    from triune.git_providers import reset_for_tests, resolve_remote
 
     monkeypatch.setenv("GH_HOST", "git.example.test")
     reset_for_tests()
@@ -173,10 +174,10 @@ def test_exact_https_authority_precedes_a_bare_host_claim(
 @pytest.mark.parametrize(
     "credential", ["job_token: example", "token: example", 'use_keyring: "true"']
 )
-def test_signed_in_host_needs_no_omnigent_configuration(
+def test_signed_in_host_needs_no_triune_configuration(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, credential: str
 ) -> None:
-    monkeypatch.delenv("OMNIGENT_GIT_PROVIDER_GITLAB_HOSTS")
+    monkeypatch.delenv("TRIUNE_GIT_PROVIDER_GITLAB_HOSTS")
     (tmp_path / "config.yml").write_text(
         f"hosts:\n    localhost:18443:\n        {credential}\n"
         "        api_host: localhost:18443\n        api_protocol: https\n",

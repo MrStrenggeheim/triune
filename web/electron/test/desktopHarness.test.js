@@ -1,3 +1,4 @@
+// Modified for Triune.
 // saveRecording must hand a viewer the clip that actually shows the app: the
 // composited display capture (which includes WebContentsView content) is the
 // primary clip; Playwright's per-page clips are context, never the primary
@@ -17,7 +18,7 @@ describe("saveRecording", () => {
   let dir;
 
   beforeEach(() => {
-    dir = fs.mkdtempSync(path.join(os.tmpdir(), "omni-save-recording-"));
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "triune-save-recording-"));
   });
 
   afterEach(() => {

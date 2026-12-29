@@ -1,7 +1,7 @@
 # Modified for Triune; inherited notices remain applicable.
 """Native provenance requires structured origins, independently of human text."""
 
-from omnigent.native.communication import (
+from triune.native.communication import (
     is_native_question_answer,
     native_message_text,
     native_peer_metadata,
@@ -36,15 +36,15 @@ def test_task_notification_is_context_but_literal_human_markup_is_unchanged() ->
 
 
 def test_native_human_answer_identity_is_metadata_not_text() -> None:
-    identity = "omnigent-codex-question:" + "a" * 64
+    identity = "triune-codex-question:" + "a" * 64
     assert is_native_question_answer(identity)
     assert not is_native_question_answer(None)
     assert not is_native_question_answer("Please print " + identity)
-    assert not is_native_question_answer("omnigent-input:" + "b" * 32)
+    assert not is_native_question_answer("triune-input:" + "b" * 32)
 
 
 def test_framework_model_input_preserves_authorship_without_changing_human_text() -> None:
-    from omnigent.entities.communication import MessageCommunication
+    from triune.entities.communication import MessageCommunication
 
     content = [{"type": "input_text", "text": "Continue existing work."}]
     assert peer_model_content(content, None) is content

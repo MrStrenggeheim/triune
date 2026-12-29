@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Exercise preference migration transactions on SQLite and the configured SQL backend."""
 
 import os
@@ -6,8 +7,8 @@ import pytest
 import sqlalchemy as sa
 from alembic import command
 
-from omnigent.db.compression import encode
-from omnigent.db.utils import (
+from triune.db.compression import encode
+from triune.db.utils import (
     _build_alembic_config,
     _get_current_db_revision,
     _get_head_db_revision,

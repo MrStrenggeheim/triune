@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Unit tests for Session.query / Session.query(stream=True).
 
 These tests exercise the convenience wrappers by mocking
@@ -12,7 +13,7 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 import pytest
-from omnigent_client._events import (
+from triune_client._events import (
     MessageDone,
     ResponseCompleted,
     ResponseCreated,
@@ -20,8 +21,8 @@ from omnigent_client._events import (
     StreamEvent,
     TextDelta,
 )
-from omnigent_client._session import Session
-from omnigent_client._types import Response
+from triune_client._session import Session
+from triune_client._types import Response
 
 
 def _make_response(

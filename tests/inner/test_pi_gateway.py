@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Gateway provider selection and the shared Pi streaming adapter."""
 
 import json
@@ -7,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.inner.pi_gateway import pi_gateway_extension_args
+from triune.inner.pi_gateway import pi_gateway_extension_args
 
 
 @pytest.mark.parametrize(
@@ -31,10 +32,8 @@ def test_gateway_extension_only_overlays_its_chat_transport(
         assert args == []
         assert list(tmp_path.iterdir()) == []
         return
-    assert args == ["--extension", str(tmp_path / "omnigent_gateway.js")]
-    assert json.loads((tmp_path / "omnigent_gateway_providers.json").read_text()) == [
-        "custom-name"
-    ]
+    assert args == ["--extension", str(tmp_path / "triune_gateway.js")]
+    assert json.loads((tmp_path / "triune_gateway_providers.json").read_text()) == ["custom-name"]
     assert "secret" not in "".join(p.read_text() for p in tmp_path.iterdir())
 
 
@@ -57,7 +56,7 @@ def test_gateway_stream_handles_fragmented_metadata_and_preserves_callbacks(
             }
         },
     )
-    extension = tmp_path / "omnigent_gateway.js"
+    extension = tmp_path / "triune_gateway.js"
     source = extension.read_text().replace(
         'from "@earendil-works/pi-ai"',
         'from "data:text/javascript,export const streamSimpleOpenAICompletions = () => {}"',

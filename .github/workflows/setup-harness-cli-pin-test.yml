@@ -1,4 +1,5 @@
-name: Harness CLI action pin consistency
+# Modified for Triune.
+name: Local CI action references
 
 on:
   pull_request:
@@ -11,45 +12,22 @@ permissions:
   contents: read
 
 jobs:
-  pin-consistency:
-    name: Pinned callers match tested action
+  local-actions:
+    name: Verify CI uses the checked-in setup actions
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Validate setup action references
         shell: bash
         run: |
           set -euo pipefail
-          action_pattern='omnigent-ai/omnigent/\.github/actions/setup-harness-cli'
-          reference_pattern="${action_pattern}@[^[:space:]#\"']+"
-          references=()
-          while IFS= read -r reference; do
-            references+=("$reference")
-          done < <(git grep -h -o -E "$reference_pattern" \
-            -- .github/actions .github/workflows | sort -u)
-
-          if (( ${#references[@]} == 0 )); then
-            echo "No setup-harness-cli callers found" >&2
-            exit 1
-          fi
-
-          pins=()
-          for reference in "${references[@]}"; do
-            pin="${reference##*@}"
-            if [[ ! "$pin" =~ ^[0-9a-f]{40}$ ]]; then
-              echo "setup-harness-cli caller is not pinned to a full SHA: $reference" >&2
+          for action in setup-harness-cli setup-uv; do
+            test -f ".github/actions/$action/action.yml"
+            callers=$(git grep -hE "uses: .*\\.github/actions/$action([@[:space:]]|$)" -- .github/actions .github/workflows)
+            if grep -Ev "uses: \\./(candidate/)?\\.github/actions/$action([[:space:]]|$)" <<< "$callers"; then
+              echo "::error::Use the checked-in $action action."
               exit 1
             fi
-            pins+=("$pin")
           done
-
-          unique_pins="$(printf '%s\n' "${pins[@]}" | sort -u)"
-          if [[ "$(printf '%s\n' "$unique_pins" | grep -c .)" -ne 1 ]]; then
-            echo "setup-harness-cli callers use different SHAs: $unique_pins" >&2
-            exit 1
-          fi
-
-          pin="$unique_pins"
-          # Callers use the upstream action, whose commit may be absent from Triune.
-          git fetch --no-tags --depth=1 https://github.com/omnigent-ai/omnigent.git "$pin"
-          git diff --exit-code "$pin" HEAD -- .github/actions/setup-harness-cli

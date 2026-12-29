@@ -1,4 +1,5 @@
-"""Tests for ``omnigent/inner/copilot_harness.py`` — the ``harness: copilot`` wrap.
+# Modified for Triune.
+"""Tests for ``triune/inner/copilot_harness.py`` — the ``harness: copilot`` wrap.
 
 The wrap reads ``HARNESS_COPILOT_*`` env vars and constructs a
 :class:`CopilotExecutor` lazily. Constructing the executor does NOT import the
@@ -14,8 +15,8 @@ import os
 
 import pytest
 
-from omnigent.inner import copilot_harness as ch
-from omnigent.inner.copilot_executor import CopilotExecutor
+from triune.inner import copilot_harness as ch
+from triune.inner.copilot_executor import CopilotExecutor
 
 
 @pytest.fixture(autouse=True)

@@ -1,44 +1,114 @@
-# Omnigent Android
+# Triune Android
 
-Thin Kotlin/`WebView` shell for Omnigent. Like the Electron app and the iOS
-shell (`web/ios`), this target loads the server-served web UI instead of
-shipping a duplicate copy of the SPA. It is a native _shell_, not a rewrite.
+<!-- Modified for Triune. -->
+
+Triune for Android is a free companion for existing accounts on a self-hosted Triune server.
+The native Kotlin app handles setup, sign-in, notifications and files.
+The selected server supplies the web interface.
+
+## Store review build
+
+The provisional Android application ID is `io.github.mrstrenggeheim.triune.android`, version 0.2.0, build 1.
+Gradle accepts `-PversionCode` values from 1 through 2,100,000,000 inclusive.
+Confirm package ownership before signing.
+This ID has separate app storage and requires a fresh connection.
+The client does not import prior settings, accounts or credentials.
+
+| Requirement         | Release                        | Debug                                    |
+| ------------------- | ------------------------------ | ---------------------------------------- |
+| Server              | Self-hosted HTTPS              | HTTPS or local development HTTP          |
+| Server manifest     | Mobile companion version 1     | Optional                                 |
+| Server picker       | Native setup and recovery menu | Also available in the web picker         |
+| Workspace OAuth     | Disabled                       | Optional with a registered public client |
+| Privacy and support | Setup → About when configured  | Web interface                            |
+
+Before loading the web app or starting sign-in, Release checks `/.well-known/triune.json` on the selected HTTPS origin.
+These checks validate the server’s configuration.
+They cannot establish who operates the server or verify its claims.
+
+- Return a successful JSON response (`application/json` or an application subtype ending in `+json`) with an integer `manifest_version` of at least 1.
+- Set `auth.mode` to `accounts` or `oidc`.
+  OIDC requires the exact Android callback below and either `__Host-ap_session` or `ap_session`.
+- Supply a [live disclosure](../../docs/mobile-distribution.md#qualify-a-server) with numeric `mobile_companion.version` 1 and a 64-character lowercase hexadecimal `revision`.
+  Omit `demo` or set it to `false`.
+- Include a nonblank `operator` and 1–24 nonblank `recipients`.
+  Each name may contain up to 100 Unicode code points and must exclude control, format, private-use, surrogate, unassigned and line or paragraph separator characters.
+- Use a public HTTPS DNS name for `privacy_url`, without credentials, query or fragment.
+
+A missing, invalid or unreachable manifest returns the user to setup.
+The SPA handles existing-account access, consent, reporting, and server-specific privacy information.
+Review requires a compatible server with synthetic data.
+
+Setup → About always shows the installed version and build.
+Release adds Privacy and Support only when the bundled [publisher site](../platform-assets/mobile-site.json) is configured.
+The links open `/privacy/` and `/support/` under that site's `/triune` mount in the system browser.
+The selected server's `privacy_url` is separate and cannot change these links.
+
+Release exposes `window.triuneNative.kind === "android"` and `storeRelease === true`.
+The origin-pinned message listener accepts main-frame messages only.
+`getServerPicker()` returns the current origin, empty `managedServers` and `recentServers` arrays, and `canSignOut`.
+`openServerSetup()` opens native selection and `signOutOfServer()` requests native sign-out.
+Release ignores page requests to switch directly to a URL, including guesses of saved addresses.
+Android keeps its native recovery menu when the page cannot show the picker.
+Release requires Android System WebView support for origin-pinned messages and document-start scripts so the store flag is present before the page runs.
+
+### Reverse proxies and base paths
+
+For `https://studio.example.test:8443/triune/`, preserve the external scheme, host, port and mount.
+Expose `https://studio.example.test:8443/.well-known/triune.json` without authentication or redirects.
+Return a JSON response from the same Triune deployment as the app.
+The Android client requests this manifest at the origin root even when the app has a base path.
+
+Serve the SPA and its assets under `/triune/`.
+Route `/triune/auth/login`, `/triune/auth/native-token`, `/triune/v1/me`, `/triune/oauth/token` and `/triune/oauth/revoke` to that server.
+For OIDC, advertise the exact application callback below and a supported session cookie.
+The deprecated Debug ticket flow uses origin-root routes and requires a root deployment.
+Dedicate one origin to each independent server because session grants, cookies and the bridge use the origin as their trust boundary.
 
 ## Development
 
-Open `web/android` in Android Studio Meerkat (AGP 9.1+) and run the `app`
-configuration on an API 36 emulator. Requires JDK 17 and the Android SDK
-(`compileSdk 36`, `targetSdk 36`, `minSdk 28`).
+Use JDK 21 and the checked-in Gradle wrapper.
+Building the app requires Android SDK 37, and device tasks require the SDK's `adb`.
+The app targets API 36, supports API 28 and later, and emits Java 17 bytecode.
+Debug allows cleartext to localhost, 127.0.0.1 and the emulator host at 10.0.2.2.
+Run the verification commands below from `web/android`.
 
-Debug builds permit cleartext (`http://`) to localhost and private-range hosts
-via `res/xml/network_security_config.xml` for local development; release builds
-keep the platform default (HTTPS only), mirroring the iOS
-`NSAllowsArbitraryLoadsInWebContent` debug-only posture.
+### Synthetic Debug previews
 
-## How it relates to the web bundle
+Use a fresh, unlocked Android Studio emulator with no accounts, private data, managed servers or Triune packages.
+Keep outbound access blocked and discard the emulator after the run.
+Use a trusted compiled SPA from the pinned checkout at `triune/server/static/web-ui` and the synced root `.venv` with aiohttp.
+The [mobile review checks](../../deploy/mobile-review/README.md) cover the scripted conversation.
+The task never builds the SPA or starts a model.
 
-The same `web/` bundle runs in a browser tab, the Electron shell, the iOS
-WKWebView shell, and this Android WebView. Detection is feature-based at
-runtime via `window.omnigentNative` — see `web/src/lib/nativeBridge.ts`. This
-shell injects that object with `kind: "android"`; the web layer needs no
-per-feature branching beyond the `kind` discriminator (`isAndroidShell()`).
+Run `./gradlew :app:listDevices`, then replace the placeholder below with the disposable emulator's serial.
 
-The web→native transport is a `WebViewCompat.addWebMessageListener` channel
-(`OmnigentBridgeListener`) **origin-allowlisted to the pinned server** and
-gated on `isMainFrame`, rather than `addJavascriptInterface`. This is the
-structural equivalent of the iOS bridge's frame-origin + `isMainFrame` check:
-the transport object is never delivered to a sandboxed / cross-origin
-agent-HTML iframe, so an injected artifact can't reach the native surface.
+```sh
+./gradlew :app:recordScreenshots -PscreenshotEmulator='emulator-<number>'
+```
 
-## Scope (first version)
+The task starts its own [synthetic demo](../../deploy/mobile-review/review.py) on an ephemeral loopback port.
+It maps that port only to the selected emulator with `adb reverse --no-rebind` and checks the demo manifest there before connecting.
+It removes the mapping and its temporary app and test installs on exit.
+If interrupted, discard the emulator before retrying.
+
+Check the new directory under `app/build/preview-screenshots/` for `01-setup.png` and `02-chat.png`.
+Expect Triune setup and the scripted paper plane chat, with no prompt sent.
+These Debug previews omit the Release consent flow.
+The screenshot test checks the simulator's relative `/privacy/` path on loopback.
+Release still requires an absolute public HTTPS policy URL and rejects demo profiles.
+Keep them out of Play metadata.
+Capture and review store images separately on Release against an isolated HTTPS server with synthetic data.
+
+## Native features
 
 Provides native setup chrome (server entry + recent servers via
 `ConnectActivity`), `WebView` loading, foreground local notifications with tap
 routing back into the SPA, a best-effort app badge, edge-to-edge inset plumbing
-(measured insets injected as `--omnigent-android-safe-area-*`, consumed by the
+(measured insets injected as `--triune-android-safe-area-*`, consumed by the
 web inset system), correct system-back / predictive-back handling, file
 downloads — including `blob:` / `data:` exports via a fetch→base64→MediaStore
-bridge, which closes omnigent-ai/omnigent#969 (the iOS shell drops these) —
+bridge —
 file **uploads** (`<input type=file>` via `WebChromeClient.onShowFileChooser`),
 and **microphone** capture for voice input (`onPermissionRequest`, granted to
 the pinned origin only, with a runtime `RECORD_AUDIO` request).
@@ -52,17 +122,17 @@ when the bridge methods are absent, so the Android shell omits them for now:
   system back gesture owns both screen edges, and
   `View.setSystemGestureExclusionRects()` does not apply to it. The sidebar
   opens from the in-page hamburger, exactly as in a browser tab.
-- **Native floating server switcher** and **Chat/Terminal bar.** Rendered
-  in-page by the SPA.
+- **Chat/Terminal bar.** The server renders this control.
 
 ## Databricks workspaces
 
+This optional development integration is unavailable without an operator-supplied registration.
 Workspace connections authenticate natively before the WebView loads: Android
 opens public-client OAuth in the system browser, keeps the grant in Keystore-backed
 encrypted storage, exchanges it for a `DBAUTH` web session, and installs that
 session into a persistent AndroidX WebKit profile scoped to the workspace origin,
 optional `o`, and client ID. Databricks Apps keep their existing inline platform
-SSO. Other OIDC servers sign in natively when their manifest lists the app's
+SSO. In Debug, other OIDC servers sign in natively when their manifest lists the app's
 redirect (see [OIDC sign-in](#oidc-sign-in)), and otherwise keep the ticket/poll
 flow.
 
@@ -74,16 +144,16 @@ Build/redirect setup and the security model are documented in
 [`docs/databricks-oauth.md`](docs/databricks-oauth.md).
 
 A Databricks workspace serves its own landing page at the root and mounts the
-Omnigent SPA at `/omnigent`, so the shell rewrites a **bare** workspace root to
+Triune SPA at `/triune`, so the shell rewrites a **bare** workspace root to
 that mount (`Origins.databricksWorkspaceUiUrl`):
 
-- `https://dbc-a5d4177a-49dc.cloud.databricks.com` →
-  `https://dbc-a5d4177a-49dc.cloud.databricks.com/omnigent`
+- `https://example-workspace.cloud.databricks.com` →
+  `https://example-workspace.cloud.databricks.com/triune`
 - `?o=<org>` and any fragment are preserved; a URL that already carries a path
-  (a deep link, or `/omnigent` itself) is left alone.
+  (a deep link, or `/triune` itself) is left alone.
 
 The rewrite happens when the pinned server URL is read
-(`ServerStore.currentServerUrl`), and in all three `OmnigentWebViewClient`
+(`ServerStore.currentServerUrl`), and in all three `TriuneWebViewClient`
 callbacks that can observe the WebView reaching the root, because no single one
 sees every case:
 
@@ -95,7 +165,7 @@ sees every case:
   back/forward), which loads nothing and so fires neither of the above.
 
 Bounces are budgeted at one per app-page load (`MAX_ROOT_BOUNCES`): if a
-workspace answers `/omnigent` with a redirect back to the root, the user stays
+workspace answers `/triune` with a redirect back to the root, the user stays
 on the root instead of looping, and a successful app page load re-arms the
 budget. They're also posted to the main looper — a `loadUrl` issued while
 WebView is committing a navigation can be dropped.
@@ -103,29 +173,29 @@ WebView is committing a navigation can be dropped.
 Host matching is by domain (`*.databricks.com`, `*.azuredatabricks.net`) — no
 probe request. `*.databricksapps.com` is excluded: Apps serve their own app at
 the root and have no workspace mount. All three native shells redirect a bare
-workspace root to `/omnigent`.
+workspace root to `/triune`.
 
 ## OIDC sign-in
 
-Omnigent servers that sign in with OIDC (`OMNIGENT_AUTH_PROVIDER=oidc`) open
+Triune servers that sign in with OIDC (`TRIUNE_AUTH_PROVIDER=oidc`) open
 their identity provider in Auth Tab, never inside the WebView. Before loading a
 server that isn't a Databricks host, the app reads its unauthenticated
-`/.well-known/omnigent.json`. Native sign-in applies only when `auth.mode` is
-`"oidc"`, `auth.native_redirect_uris` lists `ai.omnigent.android:/oauth/callback`,
+`/.well-known/triune.json`. Native sign-in applies only when `auth.mode` is
+`"oidc"`, `auth.native_redirect_uris` lists `io.github.mrstrenggeheim.triune.android:/oauth/callback`,
 and `auth.session_cookie` is set:
 
-| Server                                                     | Sign-in                                                      |
-| ---------------------------------------------------------- | ------------------------------------------------------------ |
-| OIDC that lists the app's redirect                         | Auth Tab (below)                                             |
-| OIDC without the app's redirect (older servers)            | Unchanged: ticket sign-in in the browser (deprecated, 0.3.0) |
-| Accounts, header mode, custom providers, no auth           | Unchanged                                                    |
-| No `auth` in the manifest (older servers, subpath proxies) | Unchanged                                                    |
-| Databricks workspaces and Apps                             | Unchanged: detected by URL, manifest not read                |
+| Server                                    | Release with a valid disclosure | Debug                                  |
+| ----------------------------------------- | ------------------------------- | -------------------------------------- |
+| OIDC with Android redirect and cookie     | Auth Tab                        | Auth Tab                               |
+| OIDC without Android redirect or cookie   | Return to setup                 | Browser ticket flow (deprecated 0.3.0) |
+| Accounts                                  | Hosted login                    | Hosted login                           |
+| Header, custom, anonymous or missing auth | Return to setup                 | Existing web flow                      |
+| Databricks workspaces and Apps            | Unavailable                     | Detected by URL                        |
 
 - **Connect** reuses the session cookie if `GET <mount>/v1/me` accepts it, else
   renews it from the stored refresh grant (`POST <mount>/oauth/token`). Only when
   neither works does it sign in at `<mount>/auth/login` with a PKCE challenge.
-  Auth Tab returns the server's redirect to `ai.omnigent.android:/oauth/callback`
+  Auth Tab returns the server's redirect to `io.github.mrstrenggeheim.triune.android:/oauth/callback`
   with a one-time code, and the app exchanges it with its verifier at
   `POST <mount>/auth/native-token`. Browsers without Auth Tab open a Custom Tab,
   whose redirect reaches the app's callback receiver instead.
@@ -163,7 +233,7 @@ connections, with **Clear Session Cookie** and **Clear Refresh Token**.
 ### Manual verification
 
 Run an OIDC server whose manifest lists the app's redirect, for example a local
-server with `OMNIGENT_AUTH_PROVIDER=oidc` against the e2e fake identity provider
+server with `TRIUNE_AUTH_PROVIDER=oidc` against the e2e fake identity provider
 (`tests/e2e_ui/auth/_fake_idp.py`). On an emulator, `adb reverse` the server's
 and the identity provider's ports so Chrome and the server agree on
 `http://localhost:<port>` (debug builds allow cleartext to localhost). Then
@@ -178,7 +248,7 @@ that falls back to a Custom Tab.
    reason.
 4. Relaunch: signed in without the browser. The server logs one `GET /v1/me` and
    no `POST /oauth/token`.
-5. Start a sign-in, run `adb shell am kill ai.omnigent.android` while the browser
+5. Start a sign-in, run `adb shell am kill io.github.mrstrenggeheim.triune.android` while the browser
    is in front, then finish signing in: the app reopens signed in.
 6. **Debug Authentication → Clear Session Cookie**: the session renews silently
    as soon as the page next calls the server. Clear it again and leave the app
@@ -188,8 +258,8 @@ that falls back to a Custom Tab.
 8. Sign out from the web app's settings, the sidebar picker, and the native
    menu: "You're signed out of <host>.", and a relaunch stays on the connect
    screen.
-9. An accounts-mode server, a header-mode server, an older OIDC server (ticket
-   sign-in), a Databricks workspace, and a Databricks App behave as before.
+9. In debug, also check an accounts server and a server without a manifest.
+   Check the optional workspace flow only with a registered test client.
 
 ## Managed configuration (org-preset servers)
 
@@ -205,7 +275,7 @@ to enrolled devices:
 | `serverUrls` | string | Server URLs, comma- or newline-separated, most preferred first. |
 
 ```json
-{ "serverUrls": "https://omnigent.corp.example.com" }
+{ "serverUrls": "https://triune.corp.example.com" }
 ```
 
 Behaviour (`ManagedConfig` + `ServerStore`):
@@ -217,8 +287,8 @@ Behaviour (`ManagedConfig` + `ServerStore`):
   a policy can't silently move someone onto a different server.
 - Presets are not a lock either: a user can still type any other server, and the
   one they picked stays current.
-- A preset is never written to the app's prefs, so an admin's later edit is
-  picked up the next time the list is shown.
+- Presets refresh when the list opens.
+  Connecting to a preset saves the chosen address in the same way as manual entry.
 - Unparseable entries are dropped; an entry without a scheme gets `https://`;
   same-origin duplicates collapse; the list is capped at 8.
 
@@ -230,7 +300,7 @@ adb install -r TestDPC_<ver>.apk      # github.com/googlesamples/android-testdpc
 adb shell dpm set-device-owner com.afwsamples.testdpc/.DeviceAdminReceiver
 ```
 
-Then Test DPC → _Managed configurations_ → pick Omnigent → **Load manifest
+Then Test DPC → _Managed configurations_ → pick Triune → **Load manifest
 restrictions** (this renders our schema, confirming the manifest wiring) → set
 `serverUrls` → **Save**. Verify the policy actually landed with:
 
@@ -242,9 +312,6 @@ A physical device that already has a corporate work profile can't be used for
 this: Test DPC can't take over an existing managed profile, and device-owner
 mode requires a device with no accounts.
 
-iOS has no equivalent yet; when it lands it should reuse the `serverUrls` key
-verbatim via Managed App Configuration.
-
 ### Known parity gaps
 
 - **App badge count.** Android has no universal numeric badge API. We set
@@ -255,74 +322,55 @@ verbatim via Managed App Configuration.
 
 ## Distribution
 
-Gradle assembles a release APK/AAB. Google Play restricts "WebView of a
-website" apps, so the initial channel is direct APK / F-Droid; a
-user-configured server client is a stronger Play case but review is
-unpredictable for this category.
+Release signing is off by default, even with a keystore present.
+The shared `web/platform-assets/mobile-site.json` contains only `baseURL`, initially `null`.
+After owner confirmation, use an HTTPS public ASCII DNS name with the exact path `/triune`, without credentials, port, trailing slash, query or fragment.
+Missing, unset or invalid settings hide both links and block explicit signing.
+Debug and unsigned Release remain available.
 
-### Release signing
+Gradle checks the setting offline before reading any signing material.
+Run the [public preflight](../../docs/mobile-distribution.md) with `scripts/mobile_release_check.py --require-live-site` after publication and before distribution.
+Enter its verified privacy and support URLs manually in Play Console as the privacy policy and contact website.
+Only an explicitly authorized release build should use `-PtriuneSignRelease=true` with its own upload key.
+See `keystore.properties.example` for the four required settings.
+Upload approved bundles through Play Console.
+The [draft English listing](app/src/main/play/listings/en-US/) is for review only.
+Confirm review access, screenshots, permissions, Data safety and content ratings before any submission.
 
-`bundleRelease` signs the artifact when signing credentials are available;
-without them the release build is left unsigned so debug builds still work.
-Credentials come from either a gitignored `keystore.properties` (copy
-`keystore.properties.example`) or, for CI, these environment variables:
-
-- `OMNIGENT_KEYSTORE_FILE` — path to the upload keystore
-- `OMNIGENT_KEYSTORE_PASSWORD`
-- `OMNIGENT_KEY_ALIAS`
-- `OMNIGENT_KEY_PASSWORD`
-
-Create the upload keystore once and back it up (Play App Signing then manages
-the app signing key):
-
-```sh
-keytool -genkeypair -v -keystore omnigent-upload.jks \
-  -keyalg RSA -keysize 2048 -validity 10000 -alias omnigent-upload
-```
-
-Build the Play-ready App Bundle (Play requires an `.aab`, not an APK):
+`stageDistributionLicenses` copies `LICENSE`, `NOTICE`, `LICENSING.md`, `MODIFICATIONS.md` and the entire `LICENSES/` directory into `app/build/generated/triuneAssets/legal/`.
+It copies `mobile-site.json` unchanged into the parent assets directory when present.
+With the Gradle distribution and plugins cached, you can check configuration and compare the staged files with the repository offline without an Android SDK.
+Run from `web/android` with the project's Python environment available.
 
 ```sh
-./gradlew bundleRelease   # → app/build/outputs/bundle/release/app-release.aab
+./gradlew --offline -Pandroid.builder.sdkDownload=false help :app:preDebugBuild :app:preReleaseBuild :app:mergeReleaseAssets
+cmp ../platform-assets/mobile-site.json app/build/intermediates/assets/release/mergeReleaseAssets/mobile-site.json
+(cd ../.. && .venv/bin/python -B scripts/attribution.py --check-package web/android/app/build/generated/triuneAssets/legal)
 ```
 
-### Versioning
-
-`versionCode` and `versionName` default to the values in
-`app/build.gradle.kts`, and either can be overridden at build time — no source
-edit needed for a one-off build:
+With the SDK installed, build the unsigned bundle and compare each packaged file with its source.
 
 ```sh
-./gradlew bundleRelease -PversionCode=10 -PversionName=0.2.0
+./gradlew :app:testDebugUnitTest :app:testReleaseUnitTest :app:lintRelease :app:bundleRelease
+bundle=app/build/outputs/bundle/release/app-release.aab
+unzip -p "$bundle" base/assets/mobile-site.json | cmp - ../platform-assets/mobile-site.json || exit 1
+for source in ../../LICENSE ../../NOTICE ../../LICENSING.md ../../MODIFICATIONS.md ../../LICENSES/*.txt; do
+  item=${source#../../}
+  unzip -p "$bundle" "base/assets/legal/$item" | cmp - "$source" || exit 1
+done
 ```
 
-Bump `versionCode` for every Play upload (Play rejects a reused code). The
-`Android Bundle` workflow takes both as `workflow_dispatch` inputs; leaving
-`version-name` blank keeps the checked-in default.
+For manual review on a test device, check both light and dark mode.
 
-### Automated publishing (Gradle Play Publisher)
-
-After the first release is uploaded manually (Google blocks the Play API until
-an app has one human upload), `./gradlew publishReleaseBundle` builds the signed
-AAB and uploads it to the **internal** track. It needs a Google Play
-service-account key:
-
-1. In Google Cloud, create a service account and a JSON key.
-2. In Play Console → _Users & permissions_, invite that service account and
-   grant it release permissions.
-3. Point `PLAY_SERVICE_ACCOUNT_JSON` at the JSON, or drop it at
-   `web/android/play-credentials.json` (both gitignored).
-
-```sh
-export PLAY_SERVICE_ACCOUNT_JSON=/path/to/play-credentials.json
-./gradlew publishReleaseBundle   # signs + uploads to the internal track
-```
-
-The publish tasks are inert when no credentials file is present, so ordinary
-builds are unaffected. Change the target track via `track.set(...)` in
-`app/build.gradle.kts` (`internal` → `alpha` → `beta` → `production`).
-
-> Status: builds clean — `gradlew :app:assembleDebug :app:lintDebug` produces a
-> debug APK with 0 lint errors (JDK 17, Gradle 9.3 wrapper, `compileSdk 36`).
-> Implementation for omnigent-ai/omnigent#1604; not yet exercised on a device
-> (no runtime/instrumented testing here), so treat device behavior as unverified.
+1. Open About before connecting and check the version, build and OK button.
+   Expect neither link in Debug or an unconfigured Release.
+   In a configured Release, check both external browser destinations against the public preflight output.
+2. Enter an HTTP address, then an HTTPS server without mobile support.
+   Both should stay out of the web app and show a useful error.
+   Repeat with a missing revision, one blank recipient, a demo profile and OIDC missing the Android callback.
+   Each must return to setup without opening a page or launching authentication.
+3. Connect to two compatible HTTPS test servers using existing accounts.
+   Open the sidebar server picker and enter native setup to switch between them.
+4. Verify the page sees only the current origin and empty address lists.
+   A direct bridge switch must leave the selected server unchanged.
+5. Sign out and check that relaunch returns to setup with recent servers still available.

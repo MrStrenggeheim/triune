@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: regular Claude permission cards must offer "Approve & switch to auto mode".
 
 A regular Claude-native permission prompt (the ``PermissionRequest`` hook for
@@ -52,8 +53,8 @@ _EXPECTED_AUTO_MODE_PERMISSIONS = [{"type": "setMode", "mode": "auto", "destinat
 def _permission_hook_payload(elicitation_id: str) -> dict:
     """Claude PermissionRequest hook body for a file-creating ``Write`` call.
 
-    Mirrors the ``omnigent claude`` wrapper's hook subprocess: the
-    ``_omnigent_elicitation_id`` is minted once per prompt and re-sent on every
+    Mirrors the ``triune claude`` wrapper's hook subprocess: the
+    ``_triune_elicitation_id`` is minted once per prompt and re-sent on every
     retry POST so the server re-parks the same elicitation. ``permission_mode``
     is ``default`` -- the Manual mode where a regular tool call still prompts,
     exactly the mode the auto-mode affordance is for.
@@ -70,7 +71,7 @@ def _permission_hook_payload(elicitation_id: str) -> dict:
         "tool_name": "Write",
         "tool_input": {"file_path": "permission-auto-check.txt", "content": "hello"},
         "tool_use_id": "tool_use_e2e",
-        "_omnigent_elicitation_id": elicitation_id,
+        "_triune_elicitation_id": elicitation_id,
     }
 
 

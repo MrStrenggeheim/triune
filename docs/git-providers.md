@@ -1,4 +1,5 @@
 # Git providers
+<!-- Modified for Triune. -->
 
 Git providers recognize repository and pull request URLs without importing a
 server, SDK, or network client. The descriptor preserves the provider ID, host,
@@ -27,12 +28,12 @@ host downgrade protection, separate from server/host wire compatibility.
 Install a Python package in the Triune host environment with an entry point:
 
 ```toml
-[project.entry-points."omnigent.git_providers"]
+[project.entry-points."triune.git_providers"]
 example = "example_forge:PROVIDER"
 ```
 
 The entry point exposes a descriptor object or a zero-argument factory returning
-one. Use the `GitProvider` protocol in `omnigent.git_providers` as the contract:
+one. Use the `GitProvider` protocol in `triune.git_providers` as the contract:
 
 - A stable lowercase `id`, a `display_name`, and `default_hosts`.
 - `matches_host(host, instances)`, `parse_remote_url(url, instances)`, and
@@ -59,7 +60,7 @@ checkout, and removing a request prevents discovery from adding it again.
 
 Providers should recognize their public hosts and the instances in their CLI's
 existing login configuration without requiring Triune settings.
-`OMNIGENT_GIT_PROVIDER_<ID>_HOSTS` optionally adds comma-separated instances.
+`TRIUNE_GIT_PROVIDER_<ID>_HOSTS` optionally adds comma-separated instances.
 Providers decide how those instances map to their URLs and authentication.
 GitHub also recognizes `GH_HOST` and the signed-in hosts in the gh CLI config.
 Existing GitHub Enterprise pull request URLs retain their parsing behavior.

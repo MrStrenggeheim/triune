@@ -15,7 +15,7 @@ The daily apt timer and the weekly `server-stable-update.service` retain their e
 
    ```sh
    sudo /usr/sbin/runuser -u agent -- /usr/bin/env HOME=/home/agent \
-     /home/agent/apps/omnigent/current/venv/bin/python \
+     /home/agent/apps/triune/current/venv/bin/python \
      deploy/local/security_upgrade_window.py --check
    ```
 

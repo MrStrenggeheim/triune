@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Tests for renderLineTokens — the near-pure token renderer that bridges
 // Shiki syntax tokens to React spans, layering search-match highlighting
 // (<mark>) and Shiki font-style bit flags on top. jsdom-free: we render to

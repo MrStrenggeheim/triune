@@ -1,4 +1,5 @@
-"""Tests for omnigent.repl._repl helpers.
+# Modified for Triune.
+"""Tests for triune.repl._repl helpers.
 
 Covers pure parsing helpers used by the Ctrl+O debug overlay. The
 overlay fetches items from the conversation store and walks
@@ -15,10 +16,10 @@ import logging
 import os
 
 import pytest
-from omnigent_client import PaginatedList
 from prompt_toolkit.document import Document
+from triune_client import PaginatedList
 
-from omnigent.repl._repl import (
+from triune.repl._repl import (
     _SLASH_COMMAND_ALIASES,
     COMMANDS,
     WELCOME_HINTS,
@@ -46,12 +47,12 @@ from omnigent.repl._repl import (
     _tmux_pane_snapshot,
     _tmux_session_alive,
 )
-from omnigent.spec.types import SkillSpec
+from triune.spec.types import SkillSpec
 
 
 def test_parse_sub_agent_handle_returns_raw_handle_dict() -> None:
     """
-    Native omnigent builtins persist the spawn output as a raw
+    Native triune builtins persist the spawn output as a raw
     JSON string encoding the handle dict. The parser should return
     it unchanged.
 
@@ -168,7 +169,7 @@ def test_parse_sub_agent_handle_returns_none_for_garbage(raw: str) -> None:
 
 class _CapturingHost:
     """
-    Minimal :class:`omnigent_ui_sdk.TerminalHost`-shaped stub that
+    Minimal :class:`triune_ui_sdk.TerminalHost`-shaped stub that
     records every ``output(...)`` call.
 
     The real :class:`TerminalHost` writes to prompt-toolkit's UI;
@@ -329,7 +330,7 @@ def test_render_history_item_assistant_message_empty_body_is_silently_skipped() 
     """
     Empty assistant items
     (``[{"type":"output_text","text":""}]``) are persisted by the
-    omnigent workflow alongside every real reply. Rendering them
+    triune workflow alongside every real reply. Rendering them
     would produce a phantom ``◆ <model>`` header with no body — the
     "double-label" regression.
 
@@ -958,7 +959,7 @@ def test_terminal_attach_command_uses_socket_and_target() -> None:
 
 def test_parse_terminal_tool_output_handles_direct_dict() -> None:
     """
-    Direct-JSON shape (default executor / omnigent builtins)
+    Direct-JSON shape (default executor / triune builtins)
     decodes to the inner dict.
     """
     raw = json.dumps({"terminal": "bash", "session": "s1", "status": "launched"})
@@ -996,7 +997,7 @@ def test_reconstruct_terminals_records_owning_conversation() -> None:
     This is the unit-level proof that the cross-conversation
     discovery the e2e test couldn't easily exercise (inline
     sub-agents can't own terminals per the
-    OMNIGENT_TERMINAL_BRIDGE.md design) is wired correctly. A future
+    TRIUNE_TERMINAL_BRIDGE.md design) is wired correctly. A future
     sub-agent shape that DOES own terminals will pick this up
     for free.
     """
@@ -1207,7 +1208,7 @@ def test_render_startup_banner_contains_agent_name() -> None:
     What this proves: the user sees the agent name centered in
     the box on REPL boot. If the assertion fails, the banner
     would render with the mascot art and box border but no
-    visible label — users on a fresh Omnigent session would have
+    visible label — users on a fresh Triune session would have
     no in-banner cue for which agent they're talking to (the
     bottom toolbar shows the model, but the welcome panel is
     where the legacy CLI puts it). Bold ANSI sequence ``\\x1b[1m``
@@ -1216,7 +1217,7 @@ def test_render_startup_banner_contains_agent_name() -> None:
     """
     ansi = _render_startup_banner_ansi("hello world")
     # ``\x1b[1m`` is the SGR Bold sequence; the legacy banner
-    # builder wraps the agent label with it (omnigent/inner/
+    # builder wraps the agent label with it (triune/inner/
     # cli.py:988-989). If the prefix is missing, the agent name
     # would render in the same weight as the dim hint line —
     # the typographic hierarchy that distinguishes them is gone.
@@ -1231,7 +1232,7 @@ def test_render_startup_banner_contains_agent_name() -> None:
 
 def test_render_startup_banner_omits_keybinding_hints() -> None:
     """
-    The Omnigent welcome banner does NOT carry the keybinding hint row.
+    The Triune welcome banner does NOT carry the keybinding hint row.
 
     What this proves: keybinding hints live in the bottom toolbar
     only — duplicating them inside the welcome box widens the
@@ -1251,13 +1252,13 @@ def test_render_startup_banner_omits_keybinding_hints() -> None:
     for legacy_hint in ("ctrl-g debug", "ctrl-d exit"):
         assert legacy_hint not in ansi, (
             f"AP welcome banner contains legacy hint {legacy_hint!r} "
-            f"which doesn't correspond to an Omnigent binding."
+            f"which doesn't correspond to a Triune binding."
         )
 
 
 def test_render_startup_banner_uses_mascot_accent_color() -> None:
     """
-    The Omnigent mode banner box border is rendered in the Omnigent
+    The Triune mode banner box border is rendered in the Triune
     starfish magenta-pink brand accent (truecolor RGB ``#F43BA6`` →
     ``38;2;244;59;166``), matching the bottom toolbar, prompt
     marker, and tool-call glyphs.
@@ -1266,44 +1267,44 @@ def test_render_startup_banner_uses_mascot_accent_color() -> None:
     the bottom toolbar, the prompt marker ``❯``, and the SDK's
     formatter accent together survives the AP-side render. If a
     future change drops the truecolor escape (e.g. by stripping
-    ANSI on the Omnigent path or swapping Rich for raw text), the
+    ANSI on the Triune path or swapping Rich for raw text), the
     banner would render as a plain unstyled box and visually
     diverge from the rest of the UI. The override happens in
-    :func:`omnigent.repl._repl._render_startup_banner_ansi`.
+    :func:`triune.repl._repl._render_startup_banner_ansi`.
     """
     ansi = _render_startup_banner_ansi("agent")
     # ``38;2;244;59;166`` is the SGR truecolor foreground encoding
-    # of #F43BA6 — the Omnigent starfish magenta-pink brand accent
+    # of #F43BA6 — the Triune starfish magenta-pink brand accent
     # (also ``TerminalHost.accent_color`` default). The banner
     # builder injects it for both the box border and the mascot art
-    # on the Omnigent path.
+    # on the Triune path.
     assert "\x1b[38;2;244;59;166m" in ansi, (
-        f"Banner missing Omnigent truecolor accent escape "
+        f"Banner missing Triune truecolor accent escape "
         f"(\\x1b[38;2;244;59;166m); got: {ansi!r}. If this is "
         f"absent, the AP-side override in "
         f"``_render_startup_banner_ansi`` isn't propagating into "
         f"the banner — the box border and mascot art would lose "
         f"the brand magenta, breaking the visual link with the "
-        f"rest of the Omnigent UI."
+        f"rest of the Triune UI."
     )
 
 
 def test_run_banner_uses_magenta_mascot_color() -> None:
     """
-    The ``omnigent run`` banner renders in the starfish
+    The ``triune run`` banner renders in the starfish
     magenta-pink brand accent
     (``MASCOT_ART_COLOR = "#F43BA6"`` → ``38;2;244;59;166``).
-    The default ``art_color`` and the explicit ``--omnigent`` override
+    The default ``art_color`` and the explicit ``--triune`` override
     both resolve to the same brand magenta, so the mascot, box
     border, and prompt marker all read as one accent regardless
     of mode.
     """
-    from omnigent.inner.banner import startup_banner_strings
-    from omnigent.inner.mascots import MASCOT_ART_COLOR
+    from triune.inner.banner import startup_banner_strings
+    from triune.inner.mascots import MASCOT_ART_COLOR
 
     assert MASCOT_ART_COLOR == "#F43BA6", (
         f"MASCOT_ART_COLOR must be the starfish magenta-pink brand "
-        f"accent (#F43BA6) for the ``omnigent run`` welcome "
+        f"accent (#F43BA6) for the ``triune run`` welcome "
         f"banner; got {MASCOT_ART_COLOR!r}."
     )
 
@@ -1318,11 +1319,11 @@ def test_run_banner_uses_magenta_mascot_color() -> None:
 
 def test_render_startup_banner_fits_under_80_columns() -> None:
     """
-    The Omnigent welcome box stays under 80 columns wide even when
+    The Triune welcome box stays under 80 columns wide even when
     paired with the longest example agent name.
 
     What this proves: in an 80-column terminal (the de-facto
-    minimum for a usable shell) the Omnigent banner does not wrap. The
+    minimum for a usable shell) the Triune banner does not wrap. The
     box width is driven by the agent label (the hint row is
     blanked, so ``WELCOME_HINTS`` does not push the box wider).
     If a future change reintroduces the hint text in the box, or
@@ -1357,7 +1358,7 @@ def test_render_startup_banner_shows_remote_server_url() -> None:
 
     What this proves: a user connected with ``--server <url>``
     sees which workspace they're talking to in the welcome
-    banner. A user running ``omnigent run`` against a freshly
+    banner. A user running ``triune run`` against a freshly
     spawned local server doesn't get the noise.
     """
     remote = "https://example.databricks.com"
@@ -1420,7 +1421,7 @@ def test_startup_header_box_includes_folder_model_and_credential() -> None:
     import re
 
     header = _StartupHeader(
-        folder="~/omnigent",
+        folder="~/triune",
         description="Multi-agent coding orchestrator",
         model_label="claude-sonnet-4-6",
         credential="Subscription",
@@ -1431,7 +1432,7 @@ def test_startup_header_box_includes_folder_model_and_credential() -> None:
     assert "Multi-agent coding orchestrator" in plain  # one-line summary row
     assert "claude-sonnet-4-6" in plain  # model row
     assert "Subscription" in plain  # credential row (glyphless — see _header_glyph)
-    assert "~/omnigent" in plain  # working-folder row
+    assert "~/triune" in plain  # working-folder row
     # No separate creds line was requested, so none is appended.
     assert "→" not in plain
 
@@ -1505,13 +1506,13 @@ def test_startup_header_shows_server_version_on_url_line() -> None:
     import re
 
     header = _StartupHeader(
-        folder="~/omnigent",
+        folder="~/triune",
         description=None,
         model_label=None,
         credential=None,
         creds_line=None,
     )
-    remote = "https://omnigent.example.com"
+    remote = "https://triune.example.com"
     plain = re.sub(
         r"\x1b\[[0-9;]*m",
         "",
@@ -1541,7 +1542,7 @@ def test_startup_header_shows_local_server_url_with_version() -> None:
     import re
 
     header = _StartupHeader(
-        folder="~/omnigent",
+        folder="~/triune",
         description=None,
         model_label=None,
         credential=None,
@@ -1561,11 +1562,11 @@ def test_startup_header_shows_local_server_url_with_version() -> None:
 
 
 def test_startup_header_shows_databricks_workspace_url_not_api_mount() -> None:
-    """A Databricks server shows the ``/omnigent`` SPA URL and NO version.
+    """A Databricks server shows the ``/triune`` SPA URL and NO version.
 
     What this proves two things for a workspace mount: (1) the header maps
-    the internal ``/api/2.0/omnigent`` proxy mount to the recognizable
-    workspace ``/omnigent`` URL — a regression rendering the raw
+    the internal ``/api/2.0/triune`` proxy mount to the recognizable
+    workspace ``/triune`` URL — a regression rendering the raw
     ``server_url`` would leak the API path; and (2) the server-version row
     is suppressed even when a version is passed, because a workspace build
     has no meaningful version string to show (its ``/api/version`` returns a
@@ -1580,7 +1581,7 @@ def test_startup_header_shows_databricks_workspace_url_not_api_mount() -> None:
         credential="Subscription",
         creds_line=None,
     )
-    api_mount = "https://e2-dogfood.staging.cloud.databricks.com/api/2.0/omnigent"
+    api_mount = "https://workspace.staging.example.com/api/2.0/triune"
     plain = re.sub(
         r"\x1b\[[0-9;]*m",
         "",
@@ -1591,8 +1592,8 @@ def test_startup_header_shows_databricks_workspace_url_not_api_mount() -> None:
         ),
     )
     # The clean workspace URL is shown, the internal API path is NOT.
-    assert "https://e2-dogfood.staging.cloud.databricks.com/omnigent" in plain
-    assert "/api/2.0/omnigent" not in plain
+    assert "https://workspace.staging.example.com/triune" in plain
+    assert "/api/2.0/triune" not in plain
     # No version row for a Databricks workspace server.
     assert "server " not in plain
     assert "0.3.0.dev0" not in plain
@@ -1608,7 +1609,7 @@ def test_startup_header_omits_server_version_when_unresolved() -> None:
     import re
 
     header = _StartupHeader(
-        folder="~/omnigent",
+        folder="~/triune",
         description=None,
         model_label=None,
         credential=None,
@@ -1630,7 +1631,7 @@ def _run(coro):
 
 
 def _fake_version_client(by_path: dict[str, dict]) -> tuple[object, list[str]]:
-    """Build a fake ``OmnigentClient`` whose ``_http.get`` serves per-path JSON.
+    """Build a fake ``TriuneClient`` whose ``_http.get`` serves per-path JSON.
 
     :param by_path: Maps a request path suffix (e.g. ``"/v1/info"``) to the
         JSON body its response should return.
@@ -1655,7 +1656,7 @@ def _fake_version_client(by_path: dict[str, dict]) -> tuple[object, list[str]]:
             return _FakeResp({})
 
     class _FakeClient:
-        _base_url = "https://omnigent.example.com"
+        _base_url = "https://triune.example.com"
         _http = _FakeHttp()
 
     return _FakeClient(), targets
@@ -1686,7 +1687,7 @@ def test_fetch_server_version_parses_info(payload, expected) -> None:
     client, targets = _fake_version_client({"/v1/info": payload, "/api/version": {}})
     assert _run(_fetch_server_version(client)) == expected
     # The richer capabilities probe is always tried first, via the authed _http.
-    assert targets[0] == "https://omnigent.example.com/v1/info"
+    assert targets[0] == "https://triune.example.com/v1/info"
 
 
 def test_fetch_server_version_falls_back_to_api_version() -> None:
@@ -1708,8 +1709,8 @@ def test_fetch_server_version_falls_back_to_api_version() -> None:
     )
     assert _run(_fetch_server_version(client)) == "0.1.2"
     assert targets == [
-        "https://omnigent.example.com/v1/info",
-        "https://omnigent.example.com/api/version",
+        "https://triune.example.com/v1/info",
+        "https://triune.example.com/api/version",
     ]
 
 
@@ -1727,7 +1728,7 @@ def test_fetch_server_version_never_raises() -> None:
             raise RuntimeError("network down")
 
     class _FakeClient:
-        _base_url = "https://omnigent.example.com"
+        _base_url = "https://triune.example.com"
         _http = _BoomHttp()
 
     assert _run(_fetch_server_version(_FakeClient())) is None
@@ -1817,8 +1818,8 @@ def test_build_startup_header_subscription_credential(tmp_path, monkeypatch) -> 
     regression in the config→header resolution would drop or mislabel
     the credential; a reappearing 🎟️ means _header_glyph was bypassed.
     """
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path))
-    monkeypatch.setenv("OMNIGENT_DISABLE_KEYRING", "1")
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_DISABLE_KEYRING", "1")
     monkeypatch.setenv("HOME", str(tmp_path))
     for var in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY"):
         monkeypatch.delenv(var, raising=False)
@@ -1853,8 +1854,8 @@ def test_build_startup_header_creds_line_hints_first_available(tmp_path, monkeyp
     :func:`first_available_provider`, so the readout cannot disagree with what
     actually launches.
     """
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path))
-    monkeypatch.setenv("OMNIGENT_DISABLE_KEYRING", "1")
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_DISABLE_KEYRING", "1")
     monkeypatch.setenv("HOME", str(tmp_path))
     for var in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY"):
         monkeypatch.delenv(var, raising=False)
@@ -1871,7 +1872,7 @@ def test_build_startup_header_creds_line_hints_first_available(tmp_path, monkeyp
     # Hermetic: ignore a dev machine's ambient providers. A running local Ollama
     # (TCP-probed at localhost:11434) serves openai and would outrank the
     # Databricks fallback under test, so pin detection to none.
-    monkeypatch.setattr("omnigent.onboarding.detected.detect_providers", list)
+    monkeypatch.setattr("triune.onboarding.detected.detect_providers", list)
     header = _build_startup_header(
         "claude-sdk", "Two-headed brainstorming partner.", ["anthropic", "openai"]
     )
@@ -1895,8 +1896,8 @@ def test_build_startup_header_creds_line_includes_pi_surface(tmp_path, monkeypat
     lookup renders "pi → not configured" (no "pi" family exists) or leaks
     the subscription into the Pi segment.
     """
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path))
-    monkeypatch.setenv("OMNIGENT_DISABLE_KEYRING", "1")
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_DISABLE_KEYRING", "1")
     monkeypatch.setenv("HOME", str(tmp_path))
     for var in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY"):
         monkeypatch.delenv(var, raising=False)
@@ -1971,7 +1972,7 @@ async def test_list_all_conversation_items_paginates_past_100(
     ``list_items(limit=100)`` call): the assertion ``len(items)
     == total`` fails with ``100 != 217``.
     """
-    from omnigent.repl._repl import _list_all_conversation_items
+    from triune.repl._repl import _list_all_conversation_items
 
     # Build a 217-item synthetic conversation: enough to require
     # 3 pages (100 + 100 + 17). Item ids encode position so the
@@ -2054,7 +2055,7 @@ async def test_list_all_conversation_items_handles_empty_conversation() -> None:
     Catches a regression where the loop infinite-loops on an
     empty first page or makes redundant fetches.
     """
-    from omnigent.repl._repl import _list_all_conversation_items
+    from triune.repl._repl import _list_all_conversation_items
 
     fetch_count = 0
 
@@ -2088,7 +2089,7 @@ async def test_list_all_conversation_items_falls_back_on_error() -> None:
     so an error mid-pagination should surface a partial item
     list rather than crashing the overlay builder.
     """
-    from omnigent.repl._repl import _list_all_conversation_items
+    from triune.repl._repl import _list_all_conversation_items
 
     fetch_count = 0
 
@@ -2254,7 +2255,7 @@ def test_completer_substring_filters_real_registry() -> None:
 
 def test_completer_matches_skill_display_name_after_name_hits() -> None:
     """A skill is reachable by its display name, ranked after command-name hits."""
-    from omnigent.repl import _repl as repl_mod
+    from triune.repl import _repl as repl_mod
 
     registered = repl_mod.register_skill_commands(
         [
@@ -2291,7 +2292,7 @@ def test_completer_ranks_prefix_before_substring(monkeypatch: pytest.MonkeyPatch
         "/effort": ("Effort", _noop_handler),
         "/model": ("Model", _noop_handler),
     }
-    monkeypatch.setattr("omnigent.repl._repl.COMMANDS", fake)
+    monkeypatch.setattr("triune.repl._repl.COMMANDS", fake)
     names = [name for name, _, _ in _completions_for("/e")]
     # /effort is the only prefix match; /context and /model merely contain
     # "e" (/compact has none), so they rank after it.
@@ -2319,7 +2320,7 @@ def test_completer_matches_name_leaf_after_namespace(monkeypatch: pytest.MonkeyP
     `/superpowers:using-superpowers` even though the name starts with
     `superpowers:`. Failure means the completer is still prefix-only.
     """
-    monkeypatch.setattr("omnigent.repl._repl.COMMANDS", _FAKE_COMMANDS)
+    monkeypatch.setattr("triune.repl._repl.COMMANDS", _FAKE_COMMANDS)
     actual = _completions_for("/using-superpowers")
     names = [name for name, _, _ in actual]
     assert names == ["/superpowers:using-superpowers"]
@@ -2337,7 +2338,7 @@ def test_completer_does_not_match_description(monkeypatch: pytest.MonkeyPatch) -
     unexplained. `window` appears in `/context`'s blurb but not its name, so
     it must yield nothing.
     """
-    monkeypatch.setattr("omnigent.repl._repl.COMMANDS", _FAKE_COMMANDS)
+    monkeypatch.setattr("triune.repl._repl.COMMANDS", _FAKE_COMMANDS)
     assert _completions_for("/window") == []
 
 
@@ -2347,7 +2348,7 @@ def test_completer_no_match_yields_nothing(monkeypatch: pytest.MonkeyPatch) -> N
     closes) — proves matching is a real containment test, not "always show
     everything".
     """
-    monkeypatch.setattr("omnigent.repl._repl.COMMANDS", _FAKE_COMMANDS)
+    monkeypatch.setattr("triune.repl._repl.COMMANDS", _FAKE_COMMANDS)
     assert _completions_for("/zzz") == []
 
 
@@ -2357,7 +2358,7 @@ def test_completer_full_name_still_yields_itself(monkeypatch: pytest.MonkeyPatch
     can press Enter to submit without the popup vanishing. `/context`
     is a substring of its own name.
     """
-    monkeypatch.setattr("omnigent.repl._repl.COMMANDS", _FAKE_COMMANDS)
+    monkeypatch.setattr("triune.repl._repl.COMMANDS", _FAKE_COMMANDS)
     names = [name for name, _, _ in _completions_for("/context")]
     assert names == ["/context"]
 
@@ -2428,7 +2429,7 @@ class _StubFmt:
 
 def test_clear_command_registered_in_help() -> None:
     """``/clear`` is in the COMMANDS registry so /help lists it."""
-    from omnigent.repl._repl import COMMANDS
+    from triune.repl._repl import COMMANDS
 
     assert "/clear" in COMMANDS, "/clear missing — /help would not list it"
     help_text, _ = COMMANDS["/clear"]
@@ -2505,7 +2506,7 @@ class _StubSkillSession(_SessionsChatReplAdapter):
 
 async def test_registered_skill_command_uses_structured_slash_command() -> None:
     """Skill slash commands no longer send a visible ``load_skill`` prompt."""
-    from omnigent.repl import _repl as repl_mod
+    from triune.repl import _repl as repl_mod
 
     skill = SkillSpec(
         name="meta-skill-test",
@@ -2534,7 +2535,7 @@ async def test_registered_skill_command_uses_structured_slash_command() -> None:
 
 def test_register_skill_commands_skips_non_user_invocable() -> None:
     """``user-invocable: false`` skills are not registered as REPL slash commands."""
-    from omnigent.repl import _repl as repl_mod
+    from triune.repl import _repl as repl_mod
 
     invocable = SkillSpec(name="visible-skill", description="d", content="c")
     internal = SkillSpec(name="internal-skill", description="d", content="c", user_invocable=False)
@@ -2549,7 +2550,7 @@ def test_register_skill_commands_skips_non_user_invocable() -> None:
 
 def test_register_skill_commands_skips_invalid_command_names() -> None:
     """Skill names that aren't valid slash-command tokens are skipped + not registered."""
-    from omnigent.repl import _repl as repl_mod
+    from triune.repl import _repl as repl_mod
 
     valid = SkillSpec(name="superpowers:using-superpowers", description="d", content="c")
     namespaced = SkillSpec(name="fe-innovate--innovate", description="d", content="c")
@@ -2569,7 +2570,7 @@ def test_register_skill_commands_skips_invalid_command_names() -> None:
 
 def test_register_skill_commands_labels_command_with_display_name() -> None:
     """A spaced display name labels the ``/<dir>`` command instead of blocking it."""
-    from omnigent.repl import _repl as repl_mod
+    from triune.repl import _repl as repl_mod
 
     skill = SkillSpec(
         name="asd-ste100",
@@ -2625,7 +2626,7 @@ async def test_clear_command_clears_screen_and_resets_session(
     (resets local session state). The old conversation persists
     server-side and is resumable via ``/switch``.
     """
-    from omnigent.repl import _repl as repl_mod
+    from triune.repl import _repl as repl_mod
 
     clear_calls: list[None] = []
     monkeypatch.setattr(repl_mod, "_clear_screen", lambda: clear_calls.append(None))
@@ -2658,7 +2659,7 @@ async def test_new_command_resets_session_without_clearing_screen(
     ``/new`` starts a new conversation but leaves the visible
     scrollback intact — distinguishes it from ``/clear``.
     """
-    from omnigent.repl import _repl as repl_mod
+    from triune.repl import _repl as repl_mod
 
     clear_calls: list[None] = []
     monkeypatch.setattr(repl_mod, "_clear_screen", lambda: clear_calls.append(None))
@@ -2714,7 +2715,7 @@ async def test_clear_command_in_sessions_mode_calls_start_new_conversation(
     Without this, sessions mode would either skip the unbind (if it
     called ``reset()`` only) or double-fire (if it called both).
     """
-    from omnigent.repl import _repl as repl_mod
+    from triune.repl import _repl as repl_mod
 
     clear_calls: list[None] = []
     monkeypatch.setattr(repl_mod, "_clear_screen", lambda: clear_calls.append(None))
@@ -2743,7 +2744,7 @@ async def test_new_command_in_sessions_mode_calls_start_new_conversation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Same dispatch contract as ``/clear`` but ``/new`` does not clear scrollback."""
-    from omnigent.repl import _repl as repl_mod
+    from triune.repl import _repl as repl_mod
 
     clear_calls: list[None] = []
     monkeypatch.setattr(repl_mod, "_clear_screen", lambda: clear_calls.append(None))
@@ -2771,7 +2772,7 @@ async def test_clear_command_renders_error_when_unbind_fails(
     + welcome banner — leaving the REPL on the prior conversation so
     the user can retry.
     """
-    from omnigent.repl import _repl as repl_mod
+    from triune.repl import _repl as repl_mod
 
     clear_calls: list[None] = []
     monkeypatch.setattr(repl_mod, "_clear_screen", lambda: clear_calls.append(None))
@@ -2800,7 +2801,7 @@ async def test_slash_command_exception_renders_inline_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Slash-command failures render instead of escaping background tasks."""
-    from omnigent.repl import _repl as repl_mod
+    from triune.repl import _repl as repl_mod
 
     async def raise_remote_error(
         arg,
@@ -2911,7 +2912,7 @@ async def test_sessions_adapter_retries_transient_elicitation_resolution() -> No
     from unittest.mock import AsyncMock, MagicMock
 
     import httpx
-    from omnigent_client import StreamHooks
+    from triune_client import StreamHooks
 
     client = MagicMock()
     client.sessions.resolve_elicitation = AsyncMock(
@@ -2948,7 +2949,7 @@ async def test_sessions_adapter_contains_repeated_elicitation_transport_failure(
     from unittest.mock import AsyncMock, MagicMock
 
     import httpx
-    from omnigent_client import StreamHooks
+    from triune_client import StreamHooks
 
     client = MagicMock()
     client.sessions.resolve_elicitation = AsyncMock(
@@ -2971,7 +2972,7 @@ async def test_sessions_adapter_contains_repeated_elicitation_transport_failure(
         url=None,
     )
 
-    with caplog.at_level(logging.DEBUG, logger="omnigent.repl._repl"):
+    with caplog.at_level(logging.DEBUG, logger="triune.repl._repl"):
         await adapter._handle_elicitation("conv_abc", event)
 
     assert client.sessions.resolve_elicitation.await_count == 3
@@ -3001,7 +3002,7 @@ async def test_sessions_adapter_surfaces_undeliverable_elicitation_verdict() -> 
     from unittest.mock import AsyncMock, MagicMock
 
     import httpx
-    from omnigent_client import StreamHooks
+    from triune_client import StreamHooks
 
     client = MagicMock()
     client.sessions.resolve_elicitation = AsyncMock(
@@ -3120,10 +3121,10 @@ def test_server_event_to_sdk_event_translates_llm_error_event() -> None:
     emitted by the workflow's except-all handler will be silently dropped
     by the AP-mode REPL and the user will see no error message.
     """
-    from omnigent_client._events import ErrorEvent as _SDKErrorEvent
-    from omnigent_client._types import ErrorInfo
+    from triune_client._events import ErrorEvent as _SDKErrorEvent
+    from triune_client._types import ErrorInfo
 
-    from omnigent.server.schemas import ErrorEvent, RetryErrorDetail
+    from triune.server.schemas import ErrorEvent, RetryErrorDetail
 
     server_event = ErrorEvent(
         type="response.error",
@@ -3154,9 +3155,9 @@ def test_server_event_to_sdk_event_translates_tool_error_event() -> None:
     Failure meaning: tool-failure errors (e.g. retry exhaustion) would
     be silently dropped in AP-mode, hiding the name of the failing tool.
     """
-    from omnigent_client._events import ErrorEvent as _SDKErrorEvent
+    from triune_client._events import ErrorEvent as _SDKErrorEvent
 
-    from omnigent.server.schemas import ErrorEvent, RetryErrorDetail
+    from triune.server.schemas import ErrorEvent, RetryErrorDetail
 
     server_event = ErrorEvent(
         type="response.error",
@@ -3268,11 +3269,11 @@ def test_resume_hint_appends_resume_flag_to_invocation_parts() -> None:
     import shlex
 
     resume_parts = [
-        "omnigent",
+        "triune",
         "run",
         "examples/databricks_coding_agent.yaml",
         "--server",
-        "https://omnigent-app.databricksapps.com",
+        "https://triune-app.databricksapps.com",
         "--profile",
         "oss",
         "--harness",
@@ -3280,8 +3281,8 @@ def test_resume_hint_appends_resume_flag_to_invocation_parts() -> None:
     ]
     hint = shlex.join([*resume_parts, "--resume", "conv_abc"])
     assert hint == (
-        "omnigent run examples/databricks_coding_agent.yaml "
-        "--server https://omnigent-app.databricksapps.com "
+        "triune run examples/databricks_coding_agent.yaml "
+        "--server https://triune-app.databricksapps.com "
         "--profile oss "
         "--harness claude-sdk "
         "--resume conv_abc"
@@ -3307,15 +3308,15 @@ def _openai_key_default_config() -> dict[str, object]:
 
 def test_model_readout_own_auth_acp_harness_reports_agent_not_provider() -> None:
     """
-    Own-auth ACP harnesses must not report an Omnigent provider credential.
+    Own-auth ACP harnesses must not report a Triune provider credential.
 
-    ``acp``/``acp:<slug>`` and ``goose`` spawn without any Omnigent provider
+    ``acp``/``acp:<slug>`` and ``goose`` spawn without any Triune provider
     wiring, but ``default_provider_for_harness`` used to fall through to the
     configured key/gateway default for them (the unmapped pi-style fallback),
     so the readout named a model and credential the session never touches.
     A failure here means that fabrication is back.
     """
-    from omnigent.repl._repl import _build_model_readout_lines
+    from triune.repl._repl import _build_model_readout_lines
 
     config = _openai_key_default_config()
     for harness in ("acp", "acp:droid", "goose"):
@@ -3333,7 +3334,7 @@ def test_model_readout_own_auth_acp_harness_shows_live_override() -> None:
     acp/goose; goose applies it as ``GOOSE_MODEL``), so the readout may not
     hide it or claim the model can't be changed.
     """
-    from omnigent.repl._repl import _build_model_readout_lines
+    from triune.repl._repl import _build_model_readout_lines
 
     config = _openai_key_default_config()
     for harness in ("acp", "goose"):
@@ -3351,7 +3352,7 @@ def test_model_readout_qwen_still_names_routed_provider() -> None:
     so for qwen — unlike acp/goose — the credential readout is truthful and
     must not be declined as "own auth".
     """
-    from omnigent.repl._repl import _build_model_readout_lines
+    from triune.repl._repl import _build_model_readout_lines
 
     lines = _build_model_readout_lines(_openai_key_default_config(), "qwen", None)
     assert any("OpenAI API Key" in line for line in lines), lines
@@ -3369,7 +3370,7 @@ def test_describe_active_credential_declines_own_auth_acp_harnesses() -> None:
     fabricated (a subscription default was already skipped, so it can't pin
     this fix).
     """
-    from omnigent.onboarding.provider_config import describe_active_credential
+    from triune.onboarding.provider_config import describe_active_credential
 
     config = _openai_key_default_config()
     for harness in ("acp", "acp:droid", "goose"):

@@ -8,13 +8,11 @@
 // stop driving Databricks login inside its own BrowserWindow, which SSO providers
 // and Databricks itself are locking down.
 //
-// The OAuth client is a public, first-party Databricks app (client_id "omnigent",
-// PKCE, no secret) registered as a published connector. Optional env:
-//   OMNIGENT_DATABRICKS_OAUTH_CLIENT_ID      (default "omnigent"; override for a custom test app)
-//   OMNIGENT_DATABRICKS_OAUTH_CLIENT_SECRET  (only for a CONFIDENTIAL test app; unset for the public
-//                                        "omnigent" client, which authenticates with PKCE alone)
-//   OMNIGENT_DATABRICKS_OAUTH_SCOPES    (default "all-apis offline_access")
-//   OMNIGENT_DATABRICKS_OAUTH_FORCE_REFRESH=1  (testing: treat the stored access token as always
+// Operators opt in with their own registered client using PKCE.
+//   TRIUNE_DATABRICKS_OAUTH_CLIENT_ID      (required for browser OAuth)
+//   TRIUNE_DATABRICKS_OAUTH_CLIENT_SECRET  (only for a confidential test app)
+//   TRIUNE_DATABRICKS_OAUTH_SCOPES    (default "all-apis offline_access")
+//   TRIUNE_DATABRICKS_OAUTH_FORCE_REFRESH=1  (testing: treat the stored access token as always
 //                                        expired, so the refresh path runs on every connect/reload)
 //
 // The authorize request goes directly to the entered origin's /oidc/v1/authorize.
@@ -32,19 +30,11 @@ const { shell } = require("electron");
 const { base64url, makePkce, runLoopbackAuthorization } = require("./loopback-oauth");
 const { createTokenStore } = require("./token_store");
 
-// The loopback redirect every published client registers. Not configurable: the
-// port is ephemeral per RFC 8252 (Databricks ignores it), and pinning a host,
-// port, or path could only diverge from the registration or squat a fixed port.
+// Register the localhost redirect with the client. The port is ephemeral.
 const REDIRECT_BASE = "http://localhost";
 const DEFAULT_SCOPES = "all-apis offline_access";
-// Public first-party OAuth client (PKCE, no secret), registered as a published
-// connector. Overridable via env so a custom app integration can be used for
-// testing before the published "omnigent" connector exists.
-const OAUTH_CLIENT_ID = (process.env.OMNIGENT_DATABRICKS_OAUTH_CLIENT_ID || "omnigent").trim();
-// The shipped "omnigent" client is public (PKCE, no secret). A confidential
-// custom app used for testing needs its secret sent on token/refresh; unset for
-// a public client, so this is omitted and PKCE alone authenticates.
-const OAUTH_CLIENT_SECRET = (process.env.OMNIGENT_DATABRICKS_OAUTH_CLIENT_SECRET || "").trim();
+const OAUTH_CLIENT_ID = (process.env.TRIUNE_DATABRICKS_OAUTH_CLIENT_ID ?? "").trim();
+const OAUTH_CLIENT_SECRET = (process.env.TRIUNE_DATABRICKS_OAUTH_CLIENT_SECRET || "").trim();
 // Bound on how long we wait for the human to finish logging in in the browser.
 const AUTH_TIMEOUT_MS = 300_000;
 // Per-request network timeout for the token endpoint (and other back-channel
@@ -60,11 +50,8 @@ const EXPIRY_SKEW_SECONDS = 300;
 // hosts (accounts.…databricks.com) since all end in one of these.
 const TRUSTED_HOST_SUFFIXES = [".databricks.com", ".azuredatabricks.net"];
 
-/** Read the optional OAuth config from the environment. */
-function config() {
-  return {
-    scopes: (process.env.OMNIGENT_DATABRICKS_OAUTH_SCOPES ?? DEFAULT_SCOPES).trim(),
-  };
+function requireOAuthClient() {
+  if (!OAUTH_CLIENT_ID) throw new Error("Set TRIUNE_DATABRICKS_OAUTH_CLIENT_ID for browser OAuth.");
 }
 
 /**
@@ -82,7 +69,7 @@ function isTrustedDatabricksOrigin(url) {
   }
 }
 
-// ── Token store (~/.omnigent, encrypted at rest via safeStorage) ─────────────
+// ── Token store (~/.triune, encrypted at rest via safeStorage) ─────────────
 
 const tokenStore = createTokenStore({
   fileName: "databricks_oauth_tokens.json",
@@ -133,7 +120,7 @@ function saveWorkspaceToken(workspaceOrigin, tokens, account) {
 async function postToken(tokenUrl, body, { signal } = {}) {
   signal?.throwIfAborted();
   const endpoint = new URL(tokenUrl);
-  console.log("[omnigent] databricks oauth: token request", {
+  console.log("[triune] databricks oauth: token request", {
     origin: endpoint.origin,
     path: endpoint.pathname,
     grantType: body.get("grant_type"),
@@ -175,7 +162,7 @@ async function postToken(tokenUrl, body, { signal } = {}) {
     requestId,
     outcome: resp.ok ? "accepted" : "rejected",
   });
-  console.log("[omnigent] databricks oauth: token response", {
+  console.log("[triune] databricks oauth: token response", {
     origin: endpoint.origin,
     status: resp.status,
     errorCode,
@@ -243,9 +230,7 @@ async function doRefresh(workspaceOrigin, entry) {
     client_id: OAUTH_CLIENT_ID,
   });
   if (OAUTH_CLIENT_SECRET) body.set("client_secret", OAUTH_CLIENT_SECRET);
-  console.log(
-    `[omnigent] databricks oauth: refreshing token for ${workspaceOrigin} at ${endpoint}`,
-  );
+  console.log(`[triune] databricks oauth: refreshing token for ${workspaceOrigin} at ${endpoint}`);
   let minted;
   try {
     minted = await postToken(endpoint, body);
@@ -255,7 +240,7 @@ async function doRefresh(workspaceOrigin, entry) {
     if (e.status === 400 || e.status === 401) {
       deleteStoredToken(workspaceOrigin);
       console.warn(
-        `[omnigent] databricks oauth: grant dead (HTTP ${e.status}) for ${workspaceOrigin}; ` +
+        `[triune] databricks oauth: grant dead (HTTP ${e.status}) for ${workspaceOrigin}; ` +
           "cleared stored token, will require a fresh login",
       );
     }
@@ -272,7 +257,7 @@ async function doRefresh(workspaceOrigin, entry) {
   };
   saveTokens(workspaceOrigin, next);
   console.log(
-    `[omnigent] databricks oauth: refreshed ${workspaceOrigin} ` +
+    `[triune] databricks oauth: refreshed ${workspaceOrigin} ` +
       `(refresh_token rotated=${rotated}, valid ~${Math.max(0, next.expires_at - Math.floor(Date.now() / 1000))}s)`,
   );
   return next;
@@ -297,6 +282,7 @@ function refreshStoredToken(workspaceOrigin, entry) {
  * @returns {Promise<string>} A bearer access token.
  */
 async function getValidStoredToken(workspaceOrigin) {
+  requireOAuthClient();
   const entry = loadTokens(workspaceOrigin);
   if (!entry || typeof entry.access_token !== "string") {
     throw Object.assign(new Error(`no stored Databricks token for ${workspaceOrigin}`), {
@@ -304,20 +290,20 @@ async function getValidStoredToken(workspaceOrigin) {
     });
   }
   const now = Math.floor(Date.now() / 1000);
-  // Testing lever: OMNIGENT_DATABRICKS_OAUTH_FORCE_REFRESH=1 treats the stored
+  // Testing lever: TRIUNE_DATABRICKS_OAUTH_FORCE_REFRESH=1 treats the stored
   // access token as always expired, so the refresh path runs on every connect
   // and every session-expiry reload — no waiting for real expiry to exercise it.
-  const forceRefresh = process.env.OMNIGENT_DATABRICKS_OAUTH_FORCE_REFRESH === "1";
+  const forceRefresh = process.env.TRIUNE_DATABRICKS_OAUTH_FORCE_REFRESH === "1";
   if (!forceRefresh && typeof entry.expires_at === "number" && entry.expires_at > now) {
     console.log(
-      `[omnigent] databricks oauth: using cached token for ${workspaceOrigin} ` +
+      `[triune] databricks oauth: using cached token for ${workspaceOrigin} ` +
         `(valid ~${entry.expires_at - now}s)`,
     );
     return entry.access_token;
   }
   if (typeof entry.refresh_token === "string" && entry.refresh_token) {
     console.log(
-      `[omnigent] databricks oauth: ${forceRefresh ? "FORCE_REFRESH" : "token expired"} for ` +
+      `[triune] databricks oauth: ${forceRefresh ? "FORCE_REFRESH" : "token expired"} for ` +
         `${workspaceOrigin} → refreshing`,
     );
     return (await refreshStoredToken(workspaceOrigin, entry)).access_token;
@@ -345,12 +331,11 @@ const PREFLIGHT_TIMEOUT_MS = 8_000;
  * not permission to switch authentication mechanisms.
  *
  * @param {string} origin
- * @param {{ signal?: AbortSignal }} [options]
+ * @param {{ signal?: AbortSignal, scopes: string }} options
  * @returns {Promise<boolean>}
  */
-async function probeOAuthClientAvailable(origin, { signal } = {}) {
+async function probeOAuthClientAvailable(origin, { signal, scopes }) {
   signal?.throwIfAborted();
-  const { scopes } = config();
   const query = new URLSearchParams({
     response_type: "code",
     client_id: OAUTH_CLIENT_ID,
@@ -371,7 +356,7 @@ async function probeOAuthClientAvailable(origin, { signal } = {}) {
     // A redirect (Node reports 3xx here; some stacks surface a manual redirect
     // as an opaqueredirect with status 0) is the login challenge → client OK.
     const ok = (resp.status >= 300 && resp.status < 400) || resp.type === "opaqueredirect";
-    console.log("[omnigent] databricks oauth: authorize preflight", {
+    console.log("[triune] databricks oauth: authorize preflight", {
       origin,
       clientId: OAUTH_CLIENT_ID,
       status: resp.status,
@@ -379,29 +364,30 @@ async function probeOAuthClientAvailable(origin, { signal } = {}) {
     });
     if (!ok) {
       console.warn(
-        `[omnigent] databricks oauth: authorize preflight for client ${OAUTH_CLIENT_ID} ` +
+        `[triune] databricks oauth: authorize preflight for client ${OAUTH_CLIENT_ID} ` +
           `returned HTTP ${resp.status} (not a login challenge) — treating client as unavailable`,
       );
     }
     return ok;
   } catch (e) {
     signal?.throwIfAborted();
-    console.warn(`[omnigent] databricks oauth: authorize preflight failed: ${e.message}`);
+    console.warn(`[triune] databricks oauth: authorize preflight failed: ${e.message}`);
     return false;
   }
 }
 
 async function runInteractiveLogin(origin, { signal } = {}) {
   signal?.throwIfAborted();
-  const { scopes } = config();
-  console.log("[omnigent] databricks oauth: interactive login", {
+  requireOAuthClient();
+  const scopes = (process.env.TRIUNE_DATABRICKS_OAUTH_SCOPES ?? DEFAULT_SCOPES).trim();
+  console.log("[triune] databricks oauth: interactive login", {
     origin,
     clientId: OAUTH_CLIENT_ID,
     scopes,
     hasClientSecret: Boolean(OAUTH_CLIENT_SECRET),
   });
   // Fail before opening a browser that cannot complete this client's login.
-  if (!(await probeOAuthClientAvailable(origin, { signal }))) {
+  if (!(await probeOAuthClientAvailable(origin, { signal, scopes }))) {
     signal?.throwIfAborted();
     throw new Error(`OAuth client ${OAUTH_CLIENT_ID} not available at ${origin}`);
   }
@@ -429,7 +415,7 @@ async function runInteractiveLogin(origin, { signal } = {}) {
       return `${origin}/oidc/v1/authorize?${authQuery}`;
     },
     openExternal: (url) => shell.openExternal(url),
-    onOpened: () => console.log("[omnigent] databricks oauth: opened system browser for sign-in"),
+    onOpened: () => console.log("[triune] databricks oauth: opened system browser for sign-in"),
     pages: {
       received: [
         "Databricks sign-in received",
@@ -460,7 +446,7 @@ async function runInteractiveLogin(origin, { signal } = {}) {
     }
     issuerOrigin = new URL(callback.iss).origin;
   }
-  console.log("[omnigent] databricks oauth: validated callback", {
+  console.log("[triune] databricks oauth: validated callback", {
     enteredOrigin: origin,
     issuerOrigin,
     hasIssuer: Boolean(callback.iss),
@@ -475,6 +461,7 @@ async function whenRefreshSettled(origin) {
 }
 
 module.exports = {
+  hasOAuthClient: Boolean(OAUTH_CLIENT_ID),
   deleteStoredToken,
   whenRefreshSettled,
   runInteractiveLogin,

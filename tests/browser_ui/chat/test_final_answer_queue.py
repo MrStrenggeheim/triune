@@ -176,7 +176,7 @@ def test_local_queue_while_child_wake_is_pending(
     chat.update_session(
         status="running",
         active_response_id=turn,
-        labels={"omnigent.startup": "ready"},
+        labels={"triune.startup": "ready"},
         pending_inputs=[
             {
                 "pending_id": "pending-wake",

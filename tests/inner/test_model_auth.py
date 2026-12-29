@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Trusted ucode token adapter tests."""
 
 from __future__ import annotations
@@ -9,8 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.inner._proc import process_alive
-from omnigent.inner.model_auth import (
+from triune.inner._proc import process_alive
+from triune.inner.model_auth import (
     PROVIDER_AUTH_REQUIRED,
     ProviderAuthRequired,
     _resolve_ucode_executable,
@@ -89,9 +90,7 @@ async def test_ucode_replacement_after_validation_fails_before_exec(
         replacement.replace(executable)
         return resolved
 
-    monkeypatch.setattr(
-        "omnigent.inner.model_auth._resolve_ucode_executable", _resolve_then_replace
-    )
+    monkeypatch.setattr("triune.inner.model_auth._resolve_ucode_executable", _resolve_then_replace)
 
     with pytest.raises(ProviderAuthRequired):
         await mint_ucode_token(host=_HOST, profile=_PROFILE)

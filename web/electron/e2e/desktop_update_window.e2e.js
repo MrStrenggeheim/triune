@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Desktop-shell reproduction: the update prompt must not be presented as a
 // separate OS window alongside the app window.
 //
@@ -5,13 +6,13 @@
 // version is published on the update feed; the update prompt card appears
 // bottom-right. Expected: the prompt reads as part of the app window. Observed
 // bug: the prompt is hosted in a second visible, FOCUSABLE top-level OS window
-// (titled "Omnigent Update"), so window switchers / Mission Control / screen
+// (titled "Triune Update"), so window switchers / Mission Control / screen
 // -share pickers list it as another app window and clicking the card moves OS
 // focus out of the app.
 //
 // Run from web/electron, after building the SPA and the overlay bundle:
 //   pnpm --filter web run build && pnpm --filter web run build:overlay
-//   OMNIGENT_PW_NO_SANDBOX=1 xvfb-run -a node --test e2e/desktop_update_window.e2e.js
+//   TRIUNE_PW_NO_SANDBOX=1 xvfb-run -a node --test e2e/desktop_update_window.e2e.js
 // Skips cleanly when electron or playwright aren't installed.
 
 "use strict";
@@ -42,10 +43,10 @@ const FEED_VERSION = "9999.0.0";
 const FEED_YML = [
   `version: ${FEED_VERSION}`,
   "files:",
-  `  - url: Omnigent-${FEED_VERSION}-x86_64.AppImage`,
+  `  - url: Triune-${FEED_VERSION}-x86_64.AppImage`,
   "    sha512: aGVsbG8=",
   "    size: 1024",
-  `path: Omnigent-${FEED_VERSION}-x86_64.AppImage`,
+  `path: Triune-${FEED_VERSION}-x86_64.AppImage`,
   "sha512: aGVsbG8=",
   "releaseDate: '2026-01-01T00:00:00.000Z'",
   "",
@@ -90,7 +91,7 @@ describe(
         `overlay bundle missing at ${OVERLAY_PAGE}. Build it first:\n` +
           "  pnpm --filter web run build:overlay",
       );
-      tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "omni-desktop-e2e-"));
+      tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "triune-desktop-e2e-"));
       server = await spawnServer(tmpDir);
       feed = await startFeed();
     });
@@ -164,7 +165,7 @@ describe(
         /* oxlint-enable no-await-in-loop */
         assert.equal(checked, `ok ${FEED_VERSION}`, `update check never succeeded: ${checked}`);
 
-        // 3. The update prompt card renders ("Omnigent Desktop … is available").
+        // 3. The update prompt card renders ("Triune Desktop … is available").
         const overlayPage = electronApp
           .windows()
           .find((page) => page.url().includes("update-overlay"));
@@ -174,7 +175,7 @@ describe(
         await window.waitForTimeout(1_500);
 
         // 4. THE BUG on macOS: the prompt is hosted in a separate visible,
-        //    focusable OS window ("Omnigent Update"), so Mission Control and
+        //    focusable OS window ("Triune Update"), so Mission Control and
         //    screen-share pickers present it alongside the app. Linux keeps
         //    the default focusability because Electron makes non-focusable
         //    Linux windows unmanaged and always-on-top across all workspaces.

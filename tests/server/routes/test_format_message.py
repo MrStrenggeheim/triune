@@ -1,4 +1,5 @@
-"""Tests for :func:`omnigent.server.routes.comments._format_message`.
+# Modified for Triune.
+"""Tests for :func:`triune.server.routes.comments._format_message`.
 
 ``_format_message`` is a pure function with non-trivial grouping and
 sorting logic — it groups comments by file path (alphabetical order)
@@ -15,8 +16,8 @@ import os
 
 import pytest
 
-from omnigent.entities import Comment
-from omnigent.server.routes.comments import _format_message
+from triune.entities import Comment
+from triune.server.routes.comments import _format_message
 
 
 def _make_comment(

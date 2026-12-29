@@ -170,7 +170,7 @@ import {
   type ProjectPrefillConfig,
   type ProjectPrefillState,
 } from "./projectPrefill";
-import { getOmnigentHostConfig } from "@/lib/host";
+import { getTriuneHostConfig } from "@/lib/host";
 import { readLastAgentId, writeLastAgentId } from "@/lib/agentPreferences";
 import { readDefaultAgentId } from "@/lib/defaultAgentPreferences";
 import {
@@ -234,7 +234,7 @@ import {
 import { isAcpHarnessAgent, selectableSessionAgents } from "@/lib/agentGrouping";
 import { cn } from "@/lib/utils";
 import { CLAUDE_NATIVE_MODELS } from "@/lib/claudeNativeModels";
-import { useOmnigentAnalytics } from "@/lib/analytics";
+import { useTriuneAnalytics } from "@/lib/analytics";
 import { isCurrentServerLocal } from "@/lib/serverOrigin";
 import {
   isNativeCodingAgent,
@@ -323,7 +323,7 @@ import {
   rankMentionEntries,
 } from "@/lib/composerMentions";
 import { BrandLogo } from "@/components/BrandLogo";
-import { PoweredByOmnigent } from "@/components/PoweredByOmnigent";
+import { PoweredByTriune } from "@/components/PoweredByTriune";
 import { SkillPills } from "@/components/SkillPills";
 import { ComposerMicButton } from "@/components/ComposerMicButton";
 import type { CostControlMode } from "@/components/CostRoutingControl";
@@ -631,7 +631,7 @@ export function sessionsSharingDirectory(
 /**
  * Best-effort human-readable message for a failed POST /v1/sessions.
  *
- * Recognizes the OmnigentError shape (``{error: {message}}``) and
+ * Recognizes the TriuneError shape (``{error: {message}}``) and
  * FastAPI's ``{detail}``; falls back to the status code otherwise.
  *
  * @param res Non-OK response from the session-create call.
@@ -742,7 +742,7 @@ function HarnessSetupNotice({
   featureEnabled: boolean;
   onSetup: () => void;
 }) {
-  const { trackClick } = useOmnigentAnalytics();
+  const { trackClick } = useTriuneAnalytics();
   const navigate = useNavigate();
   const acpSettings =
     hostId && harness?.startsWith("acp:")
@@ -818,7 +818,7 @@ export function sanitizeInitialPrompt(prompt: string): string {
  * session lands in the same checkout — which is why it lives beside the
  * workspace grammar below rather than with the server-capability probe.
  */
-export const SANDBOX_REPO_LABEL_KEY = "omnigent.sandbox.repo";
+export const SANDBOX_REPO_LABEL_KEY = "triune.sandbox.repo";
 
 /**
  * Return true when ``url`` is acceptable as a sandbox repository URL.
@@ -1852,7 +1852,7 @@ function LandingComposer({
   // Single send-telemetry point (see handleCreate). Emitting there rather than
   // via the Start button's componentId covers Enter-key sends too, which never
   // submit the form and would otherwise bypass the Button entirely.
-  const { trackClick } = useOmnigentAnalytics();
+  const { trackClick } = useTriuneAnalytics();
   const heading = useHeading();
   const poweredBy = usePoweredBy();
 
@@ -1938,7 +1938,7 @@ function LandingComposer({
   } = useAvailableAgents({
     pinnedAgentIds: [prefillConfig?.agentId, preferredAgentId].filter((id): id is string => !!id),
   });
-  // refetchOnFocus: returning from a terminal `omni setup` must clear the
+  // refetchOnFocus: returning from a terminal `triune setup` must clear the
   // readiness badge even if the live push was missed while the tab was hidden.
   const {
     data: hosts,
@@ -1947,7 +1947,7 @@ function LandingComposer({
   } = useHosts({ refetchOnFocus: true });
 
   // Offer an import affordance on the empty landing: a brand-new user with no
-  // Omnigent sessions can pull in their existing local CLI history. Same query
+  // Triune sessions can pull in their existing local CLI history. Same query
   // key ChatPage already holds, so this reuses the cache. Wait for data before
   // deciding so the button doesn't flash for returning users.
   const { data: conversationsData } = useLoadedConversations();
@@ -2123,7 +2123,7 @@ function LandingComposer({
   // Embed-only docs seam: when the host passes additional docs and managed
   // sandboxes are unavailable, keep the sandbox row visible but disabled and
   // attach a help tooltip with a clickable link.
-  const docsLinks = getOmnigentHostConfig().docsLinks;
+  const docsLinks = getTriuneHostConfig().docsLinks;
   const newSandboxTooltipContent = docsLinks?.newSandbox;
   // Embed-only docs seam for Databricks git auth setup. Standalone leaves this
   // undefined, so no tooltip is rendered.
@@ -2280,7 +2280,7 @@ function LandingComposer({
   }, []);
 
   // Project to file the new session under. Empty = unfiled. Stamped as the
-  // `omni_project` label at create (so the row is filed from its first sidebar
+  // `triune_project` label at create (so the row is filed from its first sidebar
   // appearance), then promoted to first-class `project_id` right after.
   // Pre-filled from the `?project=` param so the sidebar's per-project
   // "new session" pencil lands here with the project already selected.
@@ -3315,7 +3315,7 @@ function LandingComposer({
     [availableCodexModels, sandboxSelected, sandboxCatalog],
   );
   // Devin model *families* (claude-opus-5, swe-2, …). Effort is a separate
-  // axis Omnigent carries as reasoning_effort and the runner recombines onto
+  // axis Triune carries as reasoning_effort and the runner recombines onto
   // the id at launch (resolve_devin_launch_model), so the list stays short
   // instead of enumerating every effort variant.
   const devinModelOptions = useMemo(
@@ -5373,7 +5373,7 @@ function LandingComposer({
   }
 
   // Connect THIS desktop machine as a host for the current server, then select
-  // it — so the user doesn't have to run `omni host` in a terminal first. The
+  // it — so the user doesn't have to run `triune host` in a terminal first. The
   // bridge's controlHost resolves once the host is connected; we then read its
   // id, refresh the host list, and pick it.
   async function connectThisMachine() {
@@ -5713,8 +5713,8 @@ function LandingComposer({
       const initialPrompt = sanitizeInitialPrompt(
         deliverInlineMentions(message, selectedAgent?.harness ?? null),
       );
-      // Native terminal agents open terminal-first: `omnigent.ui: terminal`
-      // tells the UI to render the terminal wrapper, and `omnigent.wrapper`
+      // Native terminal agents open terminal-first: `triune.ui: terminal`
+      // tells the UI to render the terminal wrapper, and `triune.wrapper`
       // selects which CLI bridge the runner launches — the values are the
       // registered wrapper ids the runner keys off, not the display name. The
       // DANGEROUS codex full-bypass opt-in rides along as an extra label (only
@@ -5749,7 +5749,7 @@ function LandingComposer({
         workspaceFromConfigRef.current &&
         prefillConfig?.workspace != null &&
         workspaceTrimmed === prefillConfig.workspace;
-      // When filing into a project by LABEL, stamp its legacy `omni_project`
+      // When filing into a project by LABEL, stamp its legacy `triune_project`
       // label at create so the session is BORN FILED. The sidebar dual-reads
       // project membership from this label OR the first-class `project_id` the
       // follow-up move sets, so the row groups under its project from its very
@@ -5816,7 +5816,7 @@ function LandingComposer({
           // Atomic filing: the server sets first-class `project_id` at create.
           metadata.project_id = createProjectId;
         } else if (selectedProject) {
-          // Born-filed: stamp the project's `omni_project` label so a bundled
+          // Born-filed: stamp the project's `triune_project` label so a bundled
           // session groups under its project from its first sidebar appearance,
           // same as the JSON path (see `createLabels`).
         }
@@ -6123,7 +6123,7 @@ function LandingComposer({
         void queryClient.invalidateQueries({ queryKey: ["project-sessions"] });
       } else if (selectedProject) {
         // Promote the born-filed session to first-class project membership.
-        // The create above already stamped the `omni_project` label (so the
+        // The create above already stamped the `triune_project` label (so the
         // row groups under its project immediately); this move sets the
         // first-class `project_id` and clears that label — the single source
         // of truth after the dual-read transition. Non-fatal if it fails: the
@@ -6141,7 +6141,7 @@ function LandingComposer({
           // useProjectSessions, separate from the global conversations list).
           void queryClient.invalidateQueries({ queryKey: ["project-sessions"] });
         } catch {
-          // Non-fatal: the create already stamped the `omni_project` label, so
+          // Non-fatal: the create already stamped the `triune_project` label, so
           // the session stays filed under its project by label even if this
           // `project_id` promotion fails — the sidebar's dual-read grouping
           // still shows it under the project.
@@ -6320,7 +6320,10 @@ function LandingComposer({
     // Desktop keeps the centered composition; mobile docks the composer.
     <div
       ref={setLandingSurface}
-      className="relative flex min-h-0 flex-1 items-stretch justify-center md:items-center md:pb-24"
+      className={cn(
+        "relative flex min-h-0 flex-1 items-stretch justify-center md:items-center md:pb-24",
+        poweredBy && "max-md:pb-6",
+      )}
       data-testid="new-chat-landing"
     >
       {/* Padding lives inside the 800px cap, so the composer surface reaches
@@ -7214,7 +7217,7 @@ function LandingComposer({
       {poweredBy ? (
         <footer className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center pb-4">
           <div className="pointer-events-auto">
-            <PoweredByOmnigent />
+            <PoweredByTriune />
           </div>
         </footer>
       ) : null}

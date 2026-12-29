@@ -6,11 +6,11 @@ import os
 from pathlib import Path
 
 import pytest
-from omnigent_ui_sdk import RichBlockFormatter
+from triune_ui_sdk import RichBlockFormatter
 
-from omnigent.repl._repl import COMMANDS, handle_slash_command
 from tests._helpers.providers import isolate_provider_resolution
 from tests.repl.helpers import CapturingHost
+from triune.repl._repl import COMMANDS, handle_slash_command
 
 
 class _Session:

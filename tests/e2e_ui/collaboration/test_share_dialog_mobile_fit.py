@@ -1,3 +1,4 @@
+# Modified for Triune.
 """UI: the Share dialog lays out inside its own boundary on a phone viewport.
 
 The iOS/Android apps host this same SPA in a WebView, so the Share modal's
@@ -92,7 +93,7 @@ def test_share_dialog_grant_controls_fit_on_phone_viewport(
         # Grants have loaded (the owner's own row renders) — the dialog is at
         # its final layout.
         expect(dialog.get_by_title(ADMIN_EMAIL)).to_be_visible(timeout=10_000)
-        if os.environ.get("OMNIGENT_E2E_RECORD_DIR"):
+        if os.environ.get("TRIUNE_E2E_RECORD_DIR"):
             page.wait_for_timeout(1_500)
 
         dialog_box = dialog.bounding_box()

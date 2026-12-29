@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { HeaderActionButton } from "@/components/HeaderActionButton";
 import { type CSSProperties, useState } from "react";
 import { PlusIcon, SmilePlusIcon } from "lucide-react";

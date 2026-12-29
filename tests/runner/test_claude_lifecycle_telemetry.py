@@ -18,20 +18,6 @@ from unittest.mock import AsyncMock
 import pytest
 from fastapi import FastAPI, Response
 
-from omnigent.debug_logging import current_session_id_scope, record_to_row
-from omnigent.harnesses.claude_native import bridge, hook, lifecycle
-from omnigent.inner.terminal import TerminalInstance
-from omnigent.runner import create_runner_app
-from omnigent.runner import resource_registry as resource_registry_mod
-from omnigent.runner.app import _session_event_queues_ref
-from omnigent.runner.native.interrupt import NativeInterruptRunner
-from omnigent.runner.resource_registry import (
-    CLAUDE_NATIVE_TERMINAL_ROLE,
-    SessionResourceRegistry,
-    TerminalExitEvent,
-    TerminalLifecycle,
-)
-from omnigent.terminals import TerminalRegistry
 from tests.runner.conftest import (
     _drain_session_event_queue,
     _FakeProcessManager,
@@ -39,6 +25,20 @@ from tests.runner.conftest import (
     _ScriptedHarnessClient,
 )
 from tests.runner.helpers import NullServerClient, make_test_terminal_instance
+from triune.debug_logging import current_session_id_scope, record_to_row
+from triune.harnesses.claude_native import bridge, hook, lifecycle
+from triune.inner.terminal import TerminalInstance
+from triune.runner import create_runner_app
+from triune.runner import resource_registry as resource_registry_mod
+from triune.runner.app import _session_event_queues_ref
+from triune.runner.native.interrupt import NativeInterruptRunner
+from triune.runner.resource_registry import (
+    CLAUDE_NATIVE_TERMINAL_ROLE,
+    SessionResourceRegistry,
+    TerminalExitEvent,
+    TerminalLifecycle,
+)
+from triune.terminals import TerminalRegistry
 
 _SESSION = "synthetic-lifecycle-session"
 
@@ -57,7 +57,7 @@ class _Launch:
 async def launch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(bridge, "_TRUSTED_PARENT", tmp_path)
     monkeypatch.setattr(bridge, "_BRIDGE_ROOT", tmp_path / "bridges")
-    monkeypatch.setenv("OMNIGENT_HARNESS_STDERR_ENABLED", "0")
+    monkeypatch.setenv("TRIUNE_HARNESS_STDERR_ENABLED", "0")
     directory = bridge.prepare_bridge_dir(_SESSION, workspace=tmp_path)
     instance = make_test_terminal_instance("claude", "main", tmp_path)
     instance.command = "isaac"

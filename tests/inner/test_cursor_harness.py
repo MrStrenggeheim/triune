@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the ``harness: cursor`` wrap shape.
 
 Verifies the registry entry (+ ``cursor`` alias), FastAPI routes, and
@@ -15,15 +16,15 @@ from unittest.mock import patch
 
 import pytest
 
-from omnigent.inner import cursor_harness
-from omnigent.runtime.harnesses import _HARNESS_MODULES
+from triune.inner import cursor_harness
+from triune.runtime.harnesses import _HARNESS_MODULES
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-964c1fd8020f5d"
 )
 def test_harness_module_registered_in_module_registry() -> None:
-    assert _HARNESS_MODULES.get("cursor") == "omnigent.inner.cursor_harness"
+    assert _HARNESS_MODULES.get("cursor") == "triune.inner.cursor_harness"
 
 
 @pytest.mark.skipif(
@@ -51,7 +52,7 @@ def test_executor_factory_reads_env_vars(monkeypatch: pytest.MonkeyPatch) -> Non
         captured.update(kwargs)
 
     with patch(
-        "omnigent.inner.cursor_harness.CursorExecutor.__init__",
+        "triune.inner.cursor_harness.CursorExecutor.__init__",
         _fake_init,
     ):
         cursor_harness._build_cursor_executor()
@@ -90,7 +91,7 @@ def test_executor_factory_unset_optional_env_passes_none(
         captured.update(kwargs)
 
     with patch(
-        "omnigent.inner.cursor_harness.CursorExecutor.__init__",
+        "triune.inner.cursor_harness.CursorExecutor.__init__",
         _fake_init,
     ):
         cursor_harness._build_cursor_executor()
@@ -120,7 +121,7 @@ def test_executor_factory_decodes_os_env_and_skills(monkeypatch: pytest.MonkeyPa
         captured.update(kwargs)
 
     with patch(
-        "omnigent.inner.cursor_harness.CursorExecutor.__init__",
+        "triune.inner.cursor_harness.CursorExecutor.__init__",
         _fake_init,
     ):
         cursor_harness._build_cursor_executor()
@@ -138,7 +139,7 @@ def test_malformed_os_env_falls_back_to_default(monkeypatch: pytest.MonkeyPatch)
         captured["os_env"] = kwargs["os_env"]
 
     with patch(
-        "omnigent.inner.cursor_harness.CursorExecutor.__init__",
+        "triune.inner.cursor_harness.CursorExecutor.__init__",
         _fake_init,
     ):
         cursor_harness._build_cursor_executor()

@@ -1,10 +1,11 @@
 # The `devin-native` harness
+<!-- Modified for Triune. -->
 
-`omnigent devin` wraps the resident **Devin CLI** TUI (Cognition) in a
+`triune devin` wraps the resident **Devin CLI** TUI (Cognition) in a
 runner-owned tmux pane and mirrors it into a Triune conversation.
 
 It **replaces** Devin's built-in ACP harness. That row (`devin-acp`, and the
-`omnigent.inner.devin` dialect behind it) was **removed in 0.14**: the id is
+`triune.inner.devin` dialect behind it) was **removed in 0.14**: the id is
 aliased onto `devin-native`, so a session, bundle or `--harness devin-acp`
 script that still names it resolves onto the native wrap instead of failing.
 Nothing that worked is lost — the ACP path never warm-resumed (`COLD_ONLY`, no
@@ -17,7 +18,7 @@ canonicalizes to `acp` and runs the generic executor from the user's own config.
 | `devin-acp` (removed 0.14) | was `devin acp` through the generic ACP executor | Id aliased onto `devin-native` so old references still resolve |
 
 The bare spelling `devin` canonicalizes to `devin-native` (as `opencode` does to
-`opencode-native`), so `--harness devin` and `omnigent devin` both land on the
+`opencode-native`), so `--harness devin` and `triune devin` both land on the
 native wrap; the ACP path keeps its own id, `--harness devin-acp`. A
 user-configured `acp:devin` agent is unaffected. Known break (accepted): a
 session persisted before this cutover with harness `devin` (which meant ACP
@@ -25,7 +26,7 @@ then) resumes on the native wrap, not ACP.
 
     curl -fsSL https://cli.devin.ai/install.sh | bash
     devin auth login
-    omnigent devin
+    triune devin
 
 Triune stores no Devin credential — the CLI writes its own credential file and
 reads it back at spawn. `devin auth status` is a real probe (exit 0 only while
@@ -44,19 +45,19 @@ native harnesses have to reconstruct:
 | `last_assistant_message` (on `Stop`) | The assistant bubble, with no transcript parsing |
 
 So the mirror is hook-driven. Three channels meet in a per-session **bridge
-directory** (`omnigent/devin_native_bridge.py`):
+directory** (`triune/devin_native_bridge.py`):
 
 ```
       web UI ──inject_user_message()──▶ tmux paste-buffer ──▶ devin TUI
                                                                   │
                                                           lifecycle hooks
                                                                   ▼
-                                                    omnigent/devin_native_hook.py
+                                                    triune/devin_native_hook.py
                                                        │                    │
                                         hooks.jsonl ◀──┘                    └──▶ POST /policies/evaluate
                                              │                                   POST /hooks/permission-request
                                              ▼
-                              omnigent/devin_native_forwarder.py
+                              triune/devin_native_forwarder.py
                                              │
                                              ▼
                                 POST /v1/sessions/{id}/events
@@ -85,7 +86,7 @@ Two independent gates, matching `claude-native`:
 * **Triune policy** — `UserPromptSubmit` (request), `PreToolUse` (tool call)
   and `PostToolUse` (tool result) POST to
   `/v1/sessions/{id}/policies/evaluate`. The shared
-  `omnigent/native_policy_hook.py` seam owns the translation, including
+  `triune/native_policy_hook.py` seam owns the translation, including
   fail-closed defaults, so Devin behaves exactly like claude-native and
   codex-native here. An ASK verdict is resolved server-side (the POST parks
   until a human answers) and returns a hard ALLOW/DENY.
@@ -112,8 +113,8 @@ pair against `devin models list --format json`. A family with no such rung (e.g.
 resolves to its own default variant — so a mismatched pair costs effort, not the
 session.
 
-    omnigent devin --model opus --effort xhigh     # -> --model claude-opus-5-xhigh
-    omnigent devin --model gemini --effort max     # -> --model gemini-3.8-flash
+    triune devin --model opus --effort xhigh     # -> --model claude-opus-5-xhigh
+    triune devin --model gemini --effort max     # -> --model gemini-3.8-flash
 
 The picker lists model *families* (48 of them) rather than the ~400 raw variants,
 with each family's real effort rungs attached. The same composition runs for a
@@ -171,10 +172,10 @@ the executor declares `supports_live_message_queue()`.
 
 | File | Role |
 |---|---|
-| `omnigent/harnesses/devin_native/main.py` | CLI launcher, model/effort discovery, daemon+runner plumbing |
-| `omnigent/harnesses/devin_native/bridge.py` | Bridge dir, session config + hook registration, tmux inject/interrupt |
-| `omnigent/harnesses/devin_native/hook.py` | Lifecycle-hook subprocess: record, policy, elicitation |
-| `omnigent/harnesses/devin_native/forwarder.py` | `hooks.jsonl` + ATIF → Triune conversation items |
-| `omnigent/inner/devin_native_executor.py` | Web turn → tmux injection, `/model` switch |
-| `omnigent/inner/devin_native_harness.py` | `harness: devin-native` FastAPI app |
-| `omnigent/runner/native/orchestration.py` | `_auto_create_devin_terminal` / `_launch_devin` |
+| `triune/harnesses/devin_native/main.py` | CLI launcher, model/effort discovery, daemon+runner plumbing |
+| `triune/harnesses/devin_native/bridge.py` | Bridge dir, session config + hook registration, tmux inject/interrupt |
+| `triune/harnesses/devin_native/hook.py` | Lifecycle-hook subprocess: record, policy, elicitation |
+| `triune/harnesses/devin_native/forwarder.py` | `hooks.jsonl` + ATIF → Triune conversation items |
+| `triune/inner/devin_native_executor.py` | Web turn → tmux injection, `/model` switch |
+| `triune/inner/devin_native_harness.py` | `harness: devin-native` FastAPI app |
+| `triune/runner/native/orchestration.py` | `_auto_create_devin_terminal` / `_launch_devin` |

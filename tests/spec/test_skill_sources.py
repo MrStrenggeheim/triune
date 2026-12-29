@@ -1,3 +1,4 @@
+# Modified for Triune.
 from __future__ import annotations
 
 import json
@@ -7,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.spec.skill_sources import (
+from triune.spec.skill_sources import (
     SkillSourceContext,
     _harness_family,
     resolve_harness_skills,
@@ -115,7 +116,7 @@ def test_devin_provider_lists_the_cli_reported_skills(
         calls.append({"cmd": cmd, "cwd": kwargs.get("cwd")})
         return _Result()
 
-    monkeypatch.setattr("omnigent.spec.skill_sources.subprocess.run", _run)
+    monkeypatch.setattr("triune.spec.skill_sources.subprocess.run", _run)
     out = resolve_harness_skills(_ctx(tmp_path, tmp_path), "devin-native")
     assert {s.name for s in out} == {"code-review", "deploy"}
     review = next(s for s in out if s.name == "code-review")
@@ -137,7 +138,7 @@ def test_devin_provider_fails_soft_when_cli_missing(
     def _run(cmd: list[str], **kwargs: object) -> object:
         raise FileNotFoundError("devin not on PATH")
 
-    monkeypatch.setattr("omnigent.spec.skill_sources.subprocess.run", _run)
+    monkeypatch.setattr("triune.spec.skill_sources.subprocess.run", _run)
     assert resolve_harness_skills(_ctx(tmp_path, tmp_path), "devin-native") == []
 
 
@@ -755,7 +756,7 @@ def test_pi_provider_is_bundle_only_noop(tmp_path: Path) -> None:
     """
     Pi loads skills from the bundle (already carried by ``spec.skills``,
     the base layer) and auto-discovers host skills internally — but
-    omnigent can't enumerate Pi's host-skill layout to name/resolve them,
+    triune can't enumerate Pi's host-skill layout to name/resolve them,
     so the provider surfaces nothing extra (under-report rather than list
     a command that won't resolve).
     """
@@ -860,7 +861,7 @@ def test_codex_menu_set_matches_executor_linked_set(tmp_path: Path) -> None:
     SAME skill set from the SAME sources (both via codex_skill_sources +
     select_codex_skill_dirs) — so a / menu entry is always actually linked.
     """
-    from omnigent.inner.codex_executor import (
+    from triune.inner.codex_executor import (
         codex_skill_sources,
         select_codex_skill_dirs,
     )
@@ -1207,7 +1208,7 @@ def test_antigravity_sdk_harness_keeps_the_generic_walk(
     """The in-process Gemini SDK harness is NOT agy and keeps the generic fallback.
 
     It never launches the agy CLI, so ~/.gemini plugins are not its skills; its
-    skills are the omnigent-injected generic ones.
+    skills are the triune-injected generic ones.
     """
     home = tmp_path / "home"
     _write_skill(home / ".claude" / "skills", "claude-only-skill")
@@ -1642,7 +1643,7 @@ def test_plugin_without_usable_commands_root_still_lists_skills(
         (install / "commands").symlink_to("commands")
     monkeypatch.setattr("pathlib.Path.home", lambda: home)
 
-    with caplog.at_level(logging.WARNING, logger="omnigent.spec.skill_sources"):
+    with caplog.at_level(logging.WARNING, logger="triune.spec.skill_sources"):
         names = [
             s.name for s in resolve_harness_skills(_ctx(tmp_path / "ws", home), "claude-native")
         ]
@@ -1747,7 +1748,7 @@ def test_plugin_manifest_command_path_outside_plugin_is_skipped(
     )
     monkeypatch.setattr("pathlib.Path.home", lambda: home)
 
-    with caplog.at_level(logging.WARNING, logger="omnigent.spec.skill_sources"):
+    with caplog.at_level(logging.WARNING, logger="triune.spec.skill_sources"):
         names = [
             s.name for s in resolve_harness_skills(_ctx(tmp_path / "ws", home), "claude-native")
         ]
@@ -1792,7 +1793,7 @@ def test_plugin_manifest_malformed_commands_field_is_logged(
     _write_plugin_manifest(install, commands={"path": "./commands/"})
     monkeypatch.setattr("pathlib.Path.home", lambda: home)
 
-    with caplog.at_level(logging.WARNING, logger="omnigent.spec.skill_sources"):
+    with caplog.at_level(logging.WARNING, logger="triune.spec.skill_sources"):
         names = [
             s.name for s in resolve_harness_skills(_ctx(tmp_path / "ws", home), "claude-native")
         ]

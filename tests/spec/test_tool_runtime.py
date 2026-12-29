@@ -1,8 +1,9 @@
+# Modified for Triune.
 """Tests for the ``runtime: server | client`` tool-spec field.
 
-Covers the end-to-end contract — YAML parser (via the omnigent
+Covers the end-to-end contract — YAML parser (via the triune
 inner-stack loader, which is the entry point every YAML spec
-flows through today), the spec translator, and the omnigent
+flows through today), the spec translator, and the triune
 validator. The runtime path that emits ``action_required`` for
 client-runtime tools lives in a separate stack and is intentionally
 not exercised here.
@@ -14,15 +15,15 @@ import os
 
 import pytest
 
-from omnigent.inner.loader import load_agent_def
-from omnigent.inner.tools import FunctionTool
-from omnigent.spec.types import (
+from triune.inner.loader import load_agent_def
+from triune.inner.tools import FunctionTool
+from triune.spec.types import (
     AgentSpec,
     ExecutorSpec,
     LocalToolInfo,
     ToolRuntime,
 )
-from omnigent.spec.validator import validate
+from triune.spec.validator import validate
 
 
 def _load_tool(name: str, tool_data: object) -> FunctionTool:
@@ -69,7 +70,7 @@ def _minimal_spec(**overrides: object) -> AgentSpec:
 
 
 # ---------------------------------------------------------------
-# Parser (omnigent inner-stack loader) coverage.
+# Parser (triune inner-stack loader) coverage.
 # ---------------------------------------------------------------
 
 

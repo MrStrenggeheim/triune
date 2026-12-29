@@ -14,38 +14,38 @@ import httpx
 import pytest
 import yaml
 
-from omnigent.errors import OmnigentError
-from omnigent.harnesses.claude_native.main import resolve_native_claude_config
-from omnigent.harnesses.codex_native.app_server import resolve_native_codex_launch
-from omnigent.harnesses.opencode_native.provider import resolve_bound_opencode_gateway
-from omnigent.harnesses.pi_native.credentials import (
+from triune.errors import TriuneError
+from triune.harnesses.claude_native.main import resolve_native_claude_config
+from triune.harnesses.codex_native.app_server import resolve_native_codex_launch
+from triune.harnesses.opencode_native.provider import resolve_bound_opencode_gateway
+from triune.harnesses.pi_native.credentials import (
     _live_family_model_entries,
     pi_native_model_options,
     resolve_pi_native_provider,
 )
-from omnigent.host.connect import _build_runner_env, _write_runner_inference_config
-from omnigent.inference_config import inference_config_scope, validate_inference_credentials
-from omnigent.models.model_catalog import (
+from triune.host.connect import _build_runner_env, _write_runner_inference_config
+from triune.inference_config import inference_config_scope, validate_inference_credentials
+from triune.models.model_catalog import (
     _acp_launch_model,
     acp_curated_models,
     list_models_for_worker,
     validate_acp_model,
 )
-from omnigent.runtime.workflow import (
+from triune.runtime.workflow import (
     _build_acp_cli_spawn_env,
     _build_claude_sdk_spawn_env,
     _build_codex_spawn_env,
     _resolve_provider_for_build,
 )
-from omnigent.spec.types import AgentSpec, ExecutorSpec, ProviderAuth
+from triune.spec.types import AgentSpec, ExecutorSpec, ProviderAuth
 
 
 @pytest.fixture(autouse=True)
 def isolated_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path))
-    monkeypatch.setenv("OMNIGENT_DATA_DIR", str(tmp_path / "data"))
-    monkeypatch.setenv("OMNIGENT_HARNESS_TMP_PARENT", str(tmp_path / "harness"))
-    monkeypatch.delenv("OMNIGENT_INFERENCE_CONFIG", raising=False)
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("TRIUNE_HARNESS_TMP_PARENT", str(tmp_path / "harness"))
+    monkeypatch.delenv("TRIUNE_INFERENCE_CONFIG", raising=False)
     monkeypatch.setenv("BIFROST_TEST_KEY", "test-bifrost-token")
     monkeypatch.setenv("UNITY_TEST_KEY", "test-unity-token")
 
@@ -92,7 +92,7 @@ def _spec(harness: str, model: str | None = None, provider: str | None = None) -
         name="inference-test",
         instructions="Test routing.",
         executor=ExecutorSpec(
-            type="omnigent",
+            type="triune",
             model=model,
             config={"harness": harness},
             auth=ProviderAuth(name=provider) if provider else None,
@@ -112,7 +112,7 @@ def test_native_and_sdk_claude_keep_distinct_bindings() -> None:
 
 def test_pi_legacy_config_error_keeps_native_login_fallback(monkeypatch) -> None:
     monkeypatch.setattr(
-        "omnigent.onboarding.provider_config._load_config", Mock(side_effect=OSError("unreadable"))
+        "triune.onboarding.provider_config._load_config", Mock(side_effect=OSError("unreadable"))
     )
     assert resolve_pi_native_provider() is None
 
@@ -120,8 +120,8 @@ def test_pi_legacy_config_error_keeps_native_login_fallback(monkeypatch) -> None
 def test_pi_invalid_saved_profile_does_not_fall_back_to_native_login(
     monkeypatch, tmp_path
 ) -> None:
-    monkeypatch.setenv("OMNIGENT_INFERENCE_CONFIG", str(tmp_path / "missing-profile.json"))
-    with pytest.raises(OmnigentError, match="saved inference configuration"):
+    monkeypatch.setenv("TRIUNE_INFERENCE_CONFIG", str(tmp_path / "missing-profile.json"))
+    with pytest.raises(TriuneError, match="saved inference configuration"):
         resolve_pi_native_provider()
 
 
@@ -130,7 +130,7 @@ def test_pi_invalid_saved_profile_does_not_fall_back_to_native_login(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6e355e3a5ee0be"
 )
 def test_unbound_host_keeps_its_explicit_provider_and_model(harness, tmp_path) -> None:
-    from omnigent.runner.app import _HARNESS_MODEL_ENV_KEY, _build_spawn_env_from_spec
+    from triune.runner.app import _HARNESS_MODEL_ENV_KEY, _build_spawn_env_from_spec
 
     config = _profile()
     config.pop("inference")
@@ -148,7 +148,7 @@ def test_unbound_host_keeps_its_explicit_provider_and_model(harness, tmp_path) -
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1d39b9fe5cd254"
 )
 def test_bound_sdk_selected_model_precedes_an_obsolete_spec_pin(harness: str) -> None:
-    from omnigent.runner.app import _HARNESS_MODEL_ENV_KEY, _build_spawn_env_from_spec
+    from triune.runner.app import _HARNESS_MODEL_ENV_KEY, _build_spawn_env_from_spec
 
     profile = _profile()
     profile["inference"] = {
@@ -169,7 +169,7 @@ def test_bound_sdk_selected_model_precedes_an_obsolete_spec_pin(harness: str) ->
 
 
 def test_sdk_harness_override_resolves_its_own_provider_binding() -> None:
-    from omnigent.runner.app import _build_spawn_env_from_spec
+    from triune.runner.app import _build_spawn_env_from_spec
 
     with inference_config_scope(_profile()):
         env = _build_spawn_env_from_spec(
@@ -202,8 +202,8 @@ def test_bound_claude_sdk_preserves_a_literal_anthropic_prefix() -> None:
 async def test_bound_pi_sdk_preserves_literal_suffix_through_executor_factory(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from omnigent.inner.pi_harness import _build_pi_executor
-    from omnigent.runtime.workflow import _build_pi_spawn_env
+    from triune.inner.pi_harness import _build_pi_executor
+    from triune.runtime.workflow import _build_pi_spawn_env
 
     profile = _profile()
     profile["inference"] = {
@@ -219,8 +219,8 @@ async def test_bound_pi_sdk_preserves_literal_suffix_through_executor_factory(
         env = _build_pi_spawn_env(_spec("pi"))
     for name, value in env.items():
         monkeypatch.setenv(name, value)
-    monkeypatch.setattr("omnigent.inner.pi_harness.resolve_harness_path", lambda _: "/fake/pi")
-    monkeypatch.setattr("omnigent.inner.pi_executor._fetch_shell_command_token", lambda _: "token")
+    monkeypatch.setattr("triune.inner.pi_harness.resolve_harness_path", lambda _: "/fake/pi")
+    monkeypatch.setattr("triune.inner.pi_executor._fetch_shell_command_token", lambda _: "token")
     executor = _build_pi_executor()
     assert await executor._resolve_model(None) == "private/model[large]"
     assert env["HARNESS_PI_GATEWAY_OPENAI_WIRE_API"] == "responses"
@@ -228,7 +228,7 @@ async def test_bound_pi_sdk_preserves_literal_suffix_through_executor_factory(
 
 @pytest.mark.asyncio
 async def test_bound_claude_launch_never_falls_back_to_cli_login() -> None:
-    from omnigent.runner.native.orchestration import _auto_create_claude_terminal
+    from triune.runner.native.orchestration import _auto_create_claude_terminal
 
     resources = Mock(terminal_registry=None)
     resources.launch_required_terminal = AsyncMock()
@@ -268,7 +268,7 @@ def test_codex_binding_routes_without_spec_auth_or_family_default() -> None:
 
 
 def test_explicit_conflicting_provider_is_rejected() -> None:
-    with inference_config_scope(_profile()), pytest.raises(OmnigentError, match="conflicts"):
+    with inference_config_scope(_profile()), pytest.raises(TriuneError, match="conflicts"):
         _resolve_provider_for_build(
             _spec("claude-native", provider="bifrost"), harness_type="claude-sdk"
         )
@@ -278,12 +278,12 @@ def test_bound_codex_does_not_fallback_when_credential_disappears(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.delenv("BIFROST_TEST_KEY")
-    monkeypatch.delenv("OMNIGENT_BIFROST_TEST_KEY", raising=False)
+    monkeypatch.delenv("TRIUNE_BIFROST_TEST_KEY", raising=False)
     with inference_config_scope(_profile()), pytest.raises(ValueError, match="cannot route Codex"):
         resolve_native_codex_launch(model=None)
 
 
-@pytest.mark.parametrize("model", ["databricks-literal/model-b", "omnigent/model-a"])
+@pytest.mark.parametrize("model", ["databricks-literal/model-b", "triune/model-a"])
 @pytest.mark.parametrize("selection", ["default", "literal", "picker"])
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-19068c931548a2"
@@ -315,7 +315,7 @@ def test_pi_single_model_policy_preserves_literal_ids_and_stays_curated(
         ]
         prefix = str(option["model"]).split("/", 1)[0]
         for unlisted in ("unlisted", f"{prefix}/unlisted"):
-            with pytest.raises(OmnigentError, match="configured model list"):
+            with pytest.raises(TriuneError, match="configured model list"):
                 resolve_pi_native_provider(model=unlisted)
 
 
@@ -323,18 +323,16 @@ def test_pi_single_model_policy_preserves_literal_ids_and_stays_curated(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9b2b11db25cf04"
 )
 def test_pi_picker_preserves_models_with_colliding_ids() -> None:
-    models = ["model-a", "omnigent-openai/model-a"]
+    models = ["model-a", "triune-openai/model-a"]
     profile = _profile()
     profile["inference"] = {
         "harnesses": {"pi-native": {"provider": "bifrost", "model_allowlist": models}}
     }
     with inference_config_scope(profile):
         options = pi_native_model_options()
-        assert {row["model"] for row in options} == {
-            f"omnigent-openai/{model}" for model in models
-        }
+        assert {row["model"] for row in options} == {f"triune-openai/{model}" for model in models}
         for model in models:
-            option = next(row for row in options if row["model"] == f"omnigent-openai/{model}")
+            option = next(row for row in options if row["model"] == f"triune-openai/{model}")
             provider = resolve_pi_native_provider(model=str(option["model"]))
             assert provider is not None
             assert provider.model == model
@@ -359,7 +357,7 @@ def test_acp_slug_binding_preserves_one_model_restriction() -> None:
         assert _acp_launch_model(spec) == "databricks-literal/model-b"
         assert acp_curated_models(spec) == ("databricks-literal/model-b",)
         validate_acp_model(spec, None)
-        with pytest.raises(OmnigentError, match="configured model list"):
+        with pytest.raises(TriuneError, match="configured model list"):
             validate_acp_model(spec, "model-a")
         assert acp_curated_models(_spec("acp:other")) == ()
 
@@ -377,7 +375,7 @@ def test_opencode_uses_bound_gateway_and_exact_model() -> None:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ad97dc65d64e51"
 )
 def test_bound_qwen_rejects_a_responses_only_endpoint() -> None:
-    from omnigent.runtime.workflow import _build_qwen_spawn_env
+    from triune.runtime.workflow import _build_qwen_spawn_env
 
     profile = {
         "providers": {
@@ -401,7 +399,7 @@ def test_jcode_binding_avoids_connect_and_isolates_session_config(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     broker = Mock(side_effect=AssertionError("Bifrost must not activate the Databricks broker"))
-    monkeypatch.setattr("omnigent.host.jcode_databricks.connect_jcode_gateway_env", broker)
+    monkeypatch.setattr("triune.host.jcode_databricks.connect_jcode_gateway_env", broker)
     with inference_config_scope(_profile()):
         first = _build_acp_cli_spawn_env(_spec("jcode"), harness="jcode", session_id="first")
         second = _build_acp_cli_spawn_env(
@@ -409,7 +407,7 @@ def test_jcode_binding_avoids_connect_and_isolates_session_config(
         )
     assert first["JCODE_HOME"] != second["JCODE_HOME"]
     config = tomllib.loads((Path(first["JCODE_HOME"]) / "config.toml").read_text())
-    assert config["providers"]["omnigent"]["base_url"] == "https://bifrost.example/v1"
+    assert config["providers"]["triune"]["base_url"] == "https://bifrost.example/v1"
     assert config["provider"]["default_model"] == "model-a"
     assert second["HARNESS_ACP_MODEL"] == "databricks-literal/model-b"
     assert "test-bifrost-token" not in (Path(first["JCODE_HOME"]) / "config.toml").read_text()
@@ -434,7 +432,7 @@ def test_saved_runner_config_keeps_old_route_after_host_profile_edit(
     }
     (tmp_path / "config.yaml").write_text(yaml.safe_dump(edited))
     current = resolve_native_claude_config(spec=_spec("claude-native"))
-    monkeypatch.setenv("OMNIGENT_INFERENCE_CONFIG", str(saved))
+    monkeypatch.setenv("TRIUNE_INFERENCE_CONFIG", str(saved))
     resumed = resolve_native_claude_config(spec=_spec("claude-native"))
     assert current is not None and resumed is not None
     assert current.env["ANTHROPIC_BASE_URL"] == "https://bifrost.example/anthropic"
@@ -457,7 +455,7 @@ def test_saved_credential_references_survive_runner_launch(
     validate_inference_credentials(profile)
     with monkeypatch.context() as host:
         host.setattr(
-            "omnigent.onboarding.provider_config.load_config",
+            "triune.onboarding.provider_config.load_config",
             Mock(side_effect=OSError("unreadable"))
             if host_config_unreadable
             else Mock(return_value={}),
@@ -467,9 +465,9 @@ def test_saved_credential_references_survive_runner_launch(
                 "CUSTOM_GATEWAY_KEY": "saved-test-token",
                 "UNRELATED_SECRET": "private",
                 "HOME": str(tmp_path),
-                "OMNIGENT_CONFIG_HOME": str(tmp_path),
+                "TRIUNE_CONFIG_HOME": str(tmp_path),
             },
-            server_url="https://omnigent.example",
+            server_url="https://triune.example",
             runner_id="runner",
             binding_token="binding",
             workspace="/tmp",
@@ -491,10 +489,10 @@ def test_ordinary_host_keeps_legacy_credential_forwarding(monkeypatch) -> None:
     config = _profile()
     config.pop("inference")
     config["providers"]["bifrost"]["openai"]["api_key_ref"] = "$CUSTOM_GATEWAY_KEY"
-    monkeypatch.setattr("omnigent.onboarding.provider_config.load_config", lambda: config)
+    monkeypatch.setattr("triune.onboarding.provider_config.load_config", lambda: config)
     env = _build_runner_env(
         {"CUSTOM_GATEWAY_KEY": "private", "UNITY_TEST_KEY": "legacy-token"},
-        server_url="https://omnigent.example",
+        server_url="https://triune.example",
         runner_id="runner",
         binding_token="binding",
         workspace="/tmp",
@@ -510,7 +508,7 @@ def test_ordinary_host_keeps_legacy_credential_forwarding(monkeypatch) -> None:
 def test_host_ucode_configures_only_connected_harness_bindings(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from omnigent.host.connect import _generate_ucode_configs
+    from triune.host.connect import _generate_ucode_configs
 
     profile = _profile()
     providers = profile["providers"]
@@ -522,14 +520,14 @@ def test_host_ucode_configures_only_connected_harness_bindings(
     assert isinstance(harnesses, dict)
     harnesses["pi"] = {"provider": "bifrost"}
     monkeypatch.setattr(
-        "omnigent.inner.databricks_executor._read_databrickscfg_host",
+        "triune.inner.databricks_executor._read_databrickscfg_host",
         lambda profile: "https://unity.example",
     )
     monkeypatch.setattr(
-        "omnigent.host.databricks_credential.broker_token_command", lambda host: "broker-token"
+        "triune.host.databricks_credential.broker_token_command", lambda host: "broker-token"
     )
     configure = Mock()
-    monkeypatch.setattr("omnigent.onboarding.ucode_setup.configure_ucode_for_sandbox", configure)
+    monkeypatch.setattr("triune.onboarding.ucode_setup.configure_ucode_for_sandbox", configure)
     with inference_config_scope(profile):
         _generate_ucode_configs()
     assert configure.call_args.kwargs["agents"] == ("claude",)
@@ -545,7 +543,7 @@ def test_host_ucode_configures_only_connected_harness_bindings(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2145d21b3074ae"
 )
 def test_worker_catalog_intersects_live_inventory_without_rejecting_private_aliases() -> None:
-    from omnigent.models import model_catalog
+    from triune.models import model_catalog
 
     model_catalog._listing_cache.clear()
     transport = httpx.MockTransport(
@@ -567,7 +565,7 @@ def test_worker_catalog_intersects_live_inventory_without_rejecting_private_alia
 
 
 def test_child_dispatch_keeps_bound_provider_model_ids_literal() -> None:
-    from omnigent.runner.tool_dispatch import _dispatch_model_mismatch, _normalize_subagent_model
+    from triune.runner.tool_dispatch import _dispatch_model_mismatch, _normalize_subagent_model
 
     with inference_config_scope(_profile()):
         assert _dispatch_model_mismatch("codex-native", "model-a") is None
@@ -605,17 +603,17 @@ def test_pi_mixed_shortlist_registers_each_models_wire() -> None:
         provider = resolve_pi_native_provider()
     assert provider is not None
     rendered = provider.to_models_config()["providers"]
-    assert rendered["omnigent"]["api"] == "anthropic-messages"
-    assert [row["id"] for row in rendered["omnigent"]["models"]] == ["claude-primary"]
-    assert rendered["omnigent-openai"]["api"] == "openai-responses"
-    assert [row["id"] for row in rendered["omnigent-openai"]["models"]] == ["gpt-primary"]
+    assert rendered["triune"]["api"] == "anthropic-messages"
+    assert [row["id"] for row in rendered["triune"]["models"]] == ["claude-primary"]
+    assert rendered["triune-openai"]["api"] == "openai-responses"
+    assert [row["id"] for row in rendered["triune-openai"]["models"]] == ["gpt-primary"]
 
 
 @pytest.mark.parametrize(
     ("selection", "model", "api"),
     [
-        ("omnigent/claude-primary", "claude-primary", "anthropic-messages"),
-        ("omnigent-openai/gpt-primary", "gpt-primary", "openai-responses"),
+        ("triune/claude-primary", "claude-primary", "anthropic-messages"),
+        ("triune-openai/gpt-primary", "gpt-primary", "openai-responses"),
         ("gpt-primary", "gpt-primary", "openai-responses"),
         (None, "claude-primary", "anthropic-messages"),
     ],
@@ -626,7 +624,7 @@ def test_pi_mixed_shortlist_registers_each_models_wire() -> None:
 def test_pi_bound_accepts_managed_picker_selection(
     selection: str | None, model: str, api: str
 ) -> None:
-    """A persisted picker value (``omnigent/<model>``) resumes against the allowlist."""
+    """A persisted picker value (``triune/<model>``) resumes against the allowlist."""
     with inference_config_scope(_pi_mixed_shortlist_profile()):
         provider = resolve_pi_native_provider(model=selection)
     assert provider is not None
@@ -636,12 +634,12 @@ def test_pi_bound_accepts_managed_picker_selection(
 
 
 @pytest.mark.parametrize(
-    "selection", ["omnigent/unlisted", "omnigent-openai/unlisted", "other/claude-primary"]
+    "selection", ["triune/unlisted", "triune-openai/unlisted", "other/claude-primary"]
 )
 def test_pi_bound_rejects_unlisted_or_unmanaged_picker_selection(selection: str) -> None:
     with (
         inference_config_scope(_pi_mixed_shortlist_profile()),
-        pytest.raises(OmnigentError, match="configured model list"),
+        pytest.raises(TriuneError, match="configured model list"),
     ):
         resolve_pi_native_provider(model=selection)
 
@@ -650,7 +648,7 @@ def test_pi_bound_rejects_unlisted_or_unmanaged_picker_selection(selection: str)
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3e148b330241e5"
 )
 def test_acp_override_uses_selected_agents_inference_binding(tmp_path: Path) -> None:
-    from omnigent.runner.app import _build_spawn_env_from_spec
+    from triune.runner.app import _build_spawn_env_from_spec
 
     (tmp_path / "config.yaml").write_text(
         yaml.safe_dump(
@@ -674,6 +672,6 @@ def test_acp_override_uses_selected_agents_inference_binding(tmp_path: Path) -> 
             "model-a",
             "databricks-literal/model-b",
         ]
-        with pytest.raises(OmnigentError, match="configured model list"):
+        with pytest.raises(TriuneError, match="configured model list"):
             _build_spawn_env_from_spec(spec, "acp:custom", model_override="unlisted")
     assert spec.executor.config["harness"] == "acp:other"

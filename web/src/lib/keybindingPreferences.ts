@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { isMacPlatform } from "./hotkeys";
 import { getCurrentUserId, subscribeIdentity } from "./identity";
-import { getOmnigentServerIdentity, getEmbedRoot } from "./host";
+import { getTriuneServerIdentity, getEmbedRoot } from "./host";
 import { isElectronShell, isNativeShell } from "./nativeBridge";
 import {
   bindingKeys,
@@ -21,7 +21,7 @@ import {
   type WhenId,
 } from "./keybindingRegistry";
 
-export const KEYBINDINGS_CHANGED = "omnigent:keybindings-changed";
+export const KEYBINDINGS_CHANGED = "triune:keybindings-changed";
 export function shortcutEnvironment(): BindingEnvironment {
   return {
     isMac: isMacPlatform(),
@@ -32,14 +32,14 @@ export function shortcutEnvironment(): BindingEnvironment {
 export function keybindingStorageKey(
   environment = shortcutEnvironment(),
   viewer = getCurrentUserId() ?? "anonymous",
-  server = getOmnigentServerIdentity() || window.location.origin,
+  server = getTriuneServerIdentity() || window.location.origin,
 ): string {
   const platform = environment.isMac
     ? "mac"
     : /Win/i.test(navigator.platform)
       ? "windows"
       : "linux";
-  return `omnigent:keybindings:v1:${JSON.stringify([server, viewer, environment.runtime, environment.native ? "native" : "browser", platform])}`;
+  return `triune:keybindings:v1:${JSON.stringify([server, viewer, environment.runtime, environment.native ? "native" : "browser", platform])}`;
 }
 export function readKeybindingOverrides(
   key = keybindingStorageKey(),

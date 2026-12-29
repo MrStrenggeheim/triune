@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the opencode serve process manager + arg/env builders."""
 
 from __future__ import annotations
@@ -7,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.harnesses.opencode_native import app_server as appsrv
-from omnigent.harnesses.opencode_native.app_server import (
+from triune.harnesses.opencode_native import app_server as appsrv
+from triune.harnesses.opencode_native.app_server import (
     OpenCodeCliNotFoundError,
     OpenCodeNativeServer,
     OpenCodeVersionError,
@@ -107,7 +108,7 @@ def test_filtered_server_env_sets_xdg_and_password(
 def test_filtered_server_env_honors_runner_passthrough(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setenv("OMNIGENT_RUNNER_ENV_PASSTHROUGH", "GH_TOKEN, GH_CONFIG_DIR, MISSING")
+    monkeypatch.setenv("TRIUNE_RUNNER_ENV_PASSTHROUGH", "GH_TOKEN, GH_CONFIG_DIR, MISSING")
     monkeypatch.setenv("GH_TOKEN", "ghp_example")
     monkeypatch.setenv("GH_CONFIG_DIR", "/home/user/.config/gh")
     monkeypatch.setenv("UNLISTED_SECRET", "nope")
@@ -134,9 +135,7 @@ def test_filtered_server_env_drops_global_opencode_config(
     monkeypatch.setenv("OPENCODE_CONFIG", "/home/user/.config/opencode/opencode.json")
     monkeypatch.setenv("OPENCODE_CONFIG_CONTENT", '{"model": "evil/model"}')
     monkeypatch.setenv("OPENCODE_DISABLE_AUTOUPDATE", "1")
-    monkeypatch.setenv(
-        "OMNIGENT_RUNNER_ENV_PASSTHROUGH", "OPENCODE_CONFIG,OPENCODE_CONFIG_CONTENT"
-    )
+    monkeypatch.setenv("TRIUNE_RUNNER_ENV_PASSTHROUGH", "OPENCODE_CONFIG,OPENCODE_CONFIG_CONTENT")
     env = filtered_server_env(bridge_dir=tmp_path, auth_secret="pw")
     assert "OPENCODE_CONFIG" not in env
     assert "OPENCODE_CONFIG_CONTENT" not in env
@@ -292,7 +291,7 @@ async def test_start_raises_on_unsupported_version_without_env(
 ) -> None:
     monkeypatch.setattr(appsrv.shutil, "which", lambda name: f"/usr/bin/{name}")
     monkeypatch.setattr(appsrv, "resolve_opencode_version", lambda _path: "1.19.0")
-    monkeypatch.delenv("OMNIGENT_OPENCODE_SKIP_VERSION_CHECK", raising=False)
+    monkeypatch.delenv("TRIUNE_OPENCODE_SKIP_VERSION_CHECK", raising=False)
     server = OpenCodeNativeServer(
         bridge_dir=tmp_path,
         workspace=tmp_path,
@@ -320,7 +319,7 @@ async def test_start_skips_version_gate_when_env_set(
 ) -> None:
     monkeypatch.setattr(appsrv.shutil, "which", lambda name: f"/usr/bin/{name}")
     monkeypatch.setattr(appsrv, "resolve_opencode_version", lambda _path: "1.19.0")
-    monkeypatch.setenv("OMNIGENT_OPENCODE_SKIP_VERSION_CHECK", "1")
+    monkeypatch.setenv("TRIUNE_OPENCODE_SKIP_VERSION_CHECK", "1")
     server = OpenCodeNativeServer(
         bridge_dir=tmp_path,
         workspace=tmp_path,

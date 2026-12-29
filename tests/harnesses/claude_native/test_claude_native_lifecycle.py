@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Lifecycle evidence survives real hook recording, rotations, and bounded history."""
 
 from __future__ import annotations
@@ -14,9 +15,9 @@ from types import SimpleNamespace
 import pytest
 from filelock import FileLock
 
-from omnigent._platform import stable_user_id
-from omnigent.harnesses.claude_native import bridge, hook, lifecycle
-from omnigent.inner.terminal_lifecycle import (
+from triune._platform import stable_user_id
+from triune.harnesses.claude_native import bridge, hook, lifecycle
+from triune.inner.terminal_lifecycle import (
     TERMINAL_INSTANCE_ID_ENV,
     TERMINAL_LAUNCH_ID_ENV,
     TerminalLifecycleTrace,
@@ -29,7 +30,7 @@ _INSTANCE_ID = "a" * 32
 def launch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, TerminalLifecycleTrace]:
     monkeypatch.setattr(bridge, "_TRUSTED_PARENT", tmp_path)
     monkeypatch.setattr(bridge, "_BRIDGE_ROOT", tmp_path)
-    monkeypatch.setenv("OMNIGENT_HARNESS_STDERR_ENABLED", "0")
+    monkeypatch.setenv("TRIUNE_HARNESS_STDERR_ENABLED", "0")
     directory = bridge.prepare_bridge_dir("session-a", workspace=tmp_path)
     trace = TerminalLifecycleTrace(session_id="session-a")
     for key, value in trace.launch_environment(_INSTANCE_ID).items():
@@ -441,7 +442,7 @@ def test_prepare_bridge_dir_preserves_launch_evidence_until_bridge_cleanup(
     assert _read(launch) == original
     assert bridge.prune_orphaned_bridge_dirs() == 0
 
-    monkeypatch.setattr("omnigent.inner.terminal._process_alive", lambda _pid: False)
+    monkeypatch.setattr("triune.inner.terminal._process_alive", lambda _pid: False)
     assert bridge.prune_orphaned_bridge_dirs() == 1
     assert not directory.exists()
     assert _read(launch)["read_status"] == "not_found"
@@ -483,13 +484,13 @@ def test_generated_session_end_command_records_evidence_in_an_isolated_process(
 ) -> None:
     monkeypatch.setattr(bridge, "_TRUSTED_PARENT", tmp_path)
     monkeypatch.setattr(
-        bridge, "_BRIDGE_ROOT", tmp_path / f"omnigent-{stable_user_id()}" / "claude-native"
+        bridge, "_BRIDGE_ROOT", tmp_path / f"triune-{stable_user_id()}" / "claude-native"
     )
     directory = bridge.prepare_bridge_dir("synthetic-session", workspace=tmp_path)
     trace = TerminalLifecycleTrace(session_id="synthetic-session")
     for key, value in trace.launch_environment(_INSTANCE_ID).items():
         monkeypatch.setenv(key, value)
-    monkeypatch.setenv("OMNIGENT_HARNESS_STDERR_ENABLED", "0")
+    monkeypatch.setenv("TRIUNE_HARNESS_STDERR_ENABLED", "0")
     settings = bridge.build_hook_settings(directory)
     for name, fields in (
         ("SessionStart", {"source": "startup"}),

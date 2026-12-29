@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Global agent preference through Settings and the actual new-chat composer."""
 
 from __future__ import annotations
@@ -34,7 +35,7 @@ def test_global_agent_default_yields_to_project(
         host_row["configured_harnesses"] = {"claude-native": True, "codex-native": True}
         page.route("**/v1/hosts", lambda route: route.fulfill(json={"hosts": [host_row]}))
         page.add_init_script(
-            f"localStorage.setItem('omnigent:last-host-choice', {json.dumps(host.host_id)});"
+            f"localStorage.setItem('triune:last-host-choice', {json.dumps(host.host_id)});"
         )
         created = client.post(
             "/v1/projects",
@@ -68,9 +69,7 @@ def test_global_agent_default_yields_to_project(
             gallery = f"{live_server}/settings/harnesses"
             page.goto(gallery)
             # A browser can still have a saved agent from the former gallery selector.
-            page.evaluate(
-                "id => localStorage.setItem('omnigent:default-agent-id', id)", first["id"]
-            )
+            page.evaluate("id => localStorage.setItem('triune:default-agent-id', id)", first["id"])
             page.reload()
             expect(page.get_by_role("combobox", name="New sessions use")).to_have_count(0)
             page.get_by_test_id("harness-settings-claude-native").click()
@@ -78,7 +77,7 @@ def test_global_agent_default_yields_to_project(
             models.get_by_role("combobox", name="Default model", exact=True).click()
             page.get_by_role("option", name="Opus", exact=True).click()
             saved_models = page.evaluate(
-                "JSON.parse(localStorage.getItem('omnigent:default-model-by-harness'))"
+                "JSON.parse(localStorage.getItem('triune:default-model-by-harness'))"
             )
             assert saved_models["claude-native"] == "opus"
             page.goto(gallery)
@@ -89,13 +88,11 @@ def test_global_agent_default_yields_to_project(
             models.get_by_role("combobox", name="Default model", exact=True).click()
             page.get_by_role("option", name="test-codex", exact=True).click()
             saved_models = page.evaluate(
-                "JSON.parse(localStorage.getItem('omnigent:default-model-by-harness'))"
+                "JSON.parse(localStorage.getItem('triune:default-model-by-harness'))"
             )
             assert saved_models["codex-native"] == "test-codex"
             assert saved_models["claude-native"] == "opus"
-            assert (
-                page.evaluate("localStorage.getItem('omnigent:default-agent-id')") == first["id"]
-            )
+            assert page.evaluate("localStorage.getItem('triune:default-agent-id')") == first["id"]
             page.screenshot(
                 path=str(Path(request.config.getoption("output")) / "global-agent-setting.png"),
                 animations="disabled",
@@ -105,9 +102,7 @@ def test_global_agent_default_yields_to_project(
             expect(selected).to_have_attribute("aria-label", re.compile("Claude"), timeout=30_000)
             page.goto(f"{live_server}/?project={project['name']}")
             expect(selected).to_have_attribute("aria-label", re.compile("Codex"), timeout=30_000)
-            assert (
-                page.evaluate("localStorage.getItem('omnigent:default-agent-id')") == first["id"]
-            )
+            assert page.evaluate("localStorage.getItem('triune:default-agent-id')") == first["id"]
         finally:
             deleted = client.delete(f"/v1/projects/{project['id']}")
             assert deleted.status_code in {200, 204}, deleted.text

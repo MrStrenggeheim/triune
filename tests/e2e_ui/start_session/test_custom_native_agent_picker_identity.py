@@ -1,8 +1,9 @@
+# Modified for Triune.
 """E2E: custom claude-native agents registered at startup keep their own picker rows.
 
-Boots a real ``omnigent server`` with ``--agent autoresearch.yaml`` (a user
-template) and ``OMNIGENT_BUILTIN_AGENT_DIRS=teamresearch.yaml`` (a seeded
-built-in), plus a real ``omnigent host`` so the landing picker is enabled. Both
+Boots a real ``triune server`` with ``--agent autoresearch.yaml`` (a user
+template) and ``TRIUNE_BUILTIN_AGENT_DIRS=teamresearch.yaml`` (a seeded
+built-in), plus a real ``triune host`` so the landing picker is enabled. Both
 the New Chat picker and the Project settings default-agent picker are checked;
 they read the same agent list.
 """
@@ -62,7 +63,7 @@ class ServerRig:
 
 
 def spawn_server(server_tmp: Path) -> ServerRig:
-    """Start ``omnigent server --agent autoresearch.yaml`` with ``teamresearch`` seeded by env."""
+    """Start ``triune server --agent autoresearch.yaml`` with ``teamresearch`` seeded by env."""
     template_path = server_tmp / f"{TEMPLATE_AGENT_NAME}.yaml"
     template_path.write_text(_agent_yaml(TEMPLATE_AGENT_NAME))
     seeded_path = server_tmp / f"{SEEDED_AGENT_NAME}.yaml"
@@ -75,8 +76,8 @@ def spawn_server(server_tmp: Path) -> ServerRig:
 
     env = {
         **os.environ,
-        "OMNIGENT_WEB_UI_DIST": str(_BUILD_OUTPUT),
-        "OMNIGENT_BUILTIN_AGENT_DIRS": str(seeded_path),
+        "TRIUNE_WEB_UI_DIST": str(_BUILD_OUTPUT),
+        "TRIUNE_BUILTIN_AGENT_DIRS": str(seeded_path),
     }
     apply_server_env(env, _REPO_ROOT)
     with open(log_path, "w") as log_handle:
@@ -84,7 +85,7 @@ def spawn_server(server_tmp: Path) -> ServerRig:
             [
                 server_executable(),
                 "-c",
-                "from omnigent.cli import main; main()",
+                "from triune.cli import main; main()",
                 "server",
                 "--host",
                 "127.0.0.1",
@@ -117,7 +118,7 @@ def spawn_server(server_tmp: Path) -> ServerRig:
         time.sleep(_HEALTH_POLL_INTERVAL_S)
     terminate_process(proc)
     raise RuntimeError(
-        f"omnigent server not healthy within {_HEALTH_TIMEOUT_S:.0f}s on {base_url} "
+        f"triune server not healthy within {_HEALTH_TIMEOUT_S:.0f}s on {base_url} "
         f"({last_error}).\n{log_path.read_text()[-3000:]}"
     )
 
@@ -130,14 +131,14 @@ class HostRig:
 
 
 def spawn_host(base_url: str, host_tmp: Path) -> HostRig:
-    """Register this machine on *base_url* with a real ``omnigent host`` and wait until online."""
+    """Register this machine on *base_url* with a real ``triune host`` and wait until online."""
     claude_dir = host_tmp / "claude-config"
     claude_dir.mkdir(parents=True, exist_ok=True)
     (claude_dir / ".claude.json").write_text(json.dumps({"hasCompletedOnboarding": True}))
     env = {
         **os.environ,
-        "OMNIGENT_SKIP_ONBOARD": "1",
-        "OMNIGENT_CONFIG_HOME": str(host_tmp / "config"),
+        "TRIUNE_SKIP_ONBOARD": "1",
+        "TRIUNE_CONFIG_HOME": str(host_tmp / "config"),
         "CLAUDE_CONFIG_DIR": str(claude_dir),
         # A gateway-style token makes the host report claude-native as configured;
         # no session is ever launched.
@@ -159,7 +160,7 @@ def spawn_host(base_url: str, host_tmp: Path) -> HostRig:
             [
                 sys.executable,
                 "-m",
-                "omnigent",
+                "triune",
                 "host",
                 "--server",
                 base_url,
@@ -175,7 +176,7 @@ def spawn_host(base_url: str, host_tmp: Path) -> HostRig:
     while time.monotonic() < deadline:
         if proc.poll() is not None:
             raise RuntimeError(
-                f"omnigent host exited with {proc.returncode}: {log_path.read_text()[-3000:]}"
+                f"triune host exited with {proc.returncode}: {log_path.read_text()[-3000:]}"
             )
         try:
             hosts = httpx.get(f"{base_url}/v1/hosts", timeout=5.0).json().get("hosts", [])
@@ -186,7 +187,7 @@ def spawn_host(base_url: str, host_tmp: Path) -> HostRig:
             return HostRig(proc, online[0], log_path)
         time.sleep(1.0)
     terminate_process(proc)
-    raise RuntimeError(f"omnigent host never came online: {log_path.read_text()[-3000:]}")
+    raise RuntimeError(f"triune host never came online: {log_path.read_text()[-3000:]}")
 
 
 def catalog_rows(base_url: str) -> dict[str, dict[str, object]]:
@@ -275,7 +276,7 @@ def test_custom_native_agents_keep_their_own_picker_rows(
     expect(seeded_row).to_be_visible(timeout=10_000)
     expect(seeded_row).to_contain_text(re.compile(SEEDED_AGENT_NAME, re.IGNORECASE))
     expect(page.locator(f'[role="menuitemcheckbox"][title^="{STOCK_LABEL}"]')).to_have_count(1)
-    if os.environ.get("OMNIGENT_E2E_RECORD_DIR"):
+    if os.environ.get("TRIUNE_E2E_RECORD_DIR"):
         # Hold the resolved picker so a recording ends on the three distinct rows.
         page.wait_for_timeout(2_000)
 

@@ -10,13 +10,13 @@ from unittest.mock import AsyncMock, MagicMock
 import httpx
 import pytest
 
-from omnigent.harnesses.codex_native import forwarder as fwd
-from omnigent.harnesses.codex_native.bridge import (
+from triune.harnesses.codex_native import forwarder as fwd
+from triune.harnesses.codex_native.bridge import (
     CodexNativeBridgeState,
     codex_home_for_bridge_dir,
     write_bridge_state,
 )
-from omnigent.harnesses.codex_native.forwarder import _persist_codex_compaction_item
+from triune.harnesses.codex_native.forwarder import _persist_codex_compaction_item
 
 # ---------------------------------------------------------------------------
 # _persist_codex_compaction_item

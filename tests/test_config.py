@@ -1,4 +1,5 @@
-"""Tests for shared Omnigent config loading."""
+# Modified for Triune.
+"""Tests for shared Triune config loading."""
 
 from __future__ import annotations
 
@@ -6,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
-import omnigent.config as _config_module
-from omnigent.config import (
+import triune.config as _config_module
+from triune.config import (
     _merge_effective_config,
     github_account_preference,
     global_config_path,
@@ -26,20 +27,20 @@ def test_effective_config_keeps_user_harness_launch_settings(
     config_home = tmp_path / "home"
     project = tmp_path / "project"
     config_home.mkdir()
-    (project / ".omnigent").mkdir(parents=True)
+    (project / ".triune").mkdir(parents=True)
     (config_home / "config.yaml").write_text(
         "harness:\n  default: claude-sdk\n  claude-sdk:\n    command: /global/claude\n"
         "  codex:\n    command: /global/codex\n    args: [--config, k=v]\n"
     )
-    (project / ".omnigent" / "config.yaml").write_text(
+    (project / ".triune" / "config.yaml").write_text(
         "harness:\n  default: codex\n  codex:\n    command: /local/codex\n"
         "    args: [--project-option]\n  pi:\n    command: /local/pi\n"
     )
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(config_home))
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(config_home))
     monkeypatch.chdir(project)
 
     if loader == "cli":
-        from omnigent.cli import _load_effective_config
+        from triune.cli import _load_effective_config
 
         cfg = _load_effective_config()
     else:
@@ -54,7 +55,7 @@ def test_effective_config_keeps_user_harness_launch_settings(
     assert harness["claude-sdk"] == {"command": "/global/claude"}
     assert harness["codex"] == {"command": "/global/codex", "args": ["--config", "k=v"]}
     assert "pi" not in harness
-    from omnigent.harness_startup_config import resolve_harness_args, resolve_harness_command
+    from triune.harness_startup_config import resolve_harness_args, resolve_harness_command
 
     assert resolve_harness_command("codex", default="codex", cfg=cfg) == "/global/codex"
     assert resolve_harness_args("codex", ["--verbose"], cfg=cfg) == [
@@ -98,14 +99,14 @@ def test_project_config_cannot_select_the_server(
     config_home = tmp_path / "home"
     project = tmp_path / "project"
     config_home.mkdir()
-    (project / ".omnigent").mkdir(parents=True)
+    (project / ".triune").mkdir(parents=True)
     (config_home / "config.yaml").write_text(
         f"server: {global_server}\n" if global_server else "{}\n"
     )
-    (project / ".omnigent" / "config.yaml").write_text(
+    (project / ".triune" / "config.yaml").write_text(
         "server: https://project.example.com\nprofile: project-profile\n"
     )
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(config_home))
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(config_home))
     monkeypatch.chdir(project)
     cfg = load_effective_config(workspace=project if explicit_workspace else None)
     assert cfg.get("server") == global_server
@@ -115,7 +116,7 @@ def test_project_config_cannot_select_the_server(
 def test_global_config_path_respects_config_home(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
     assert global_config_path() == tmp_path / "config.yaml"
 
 
@@ -125,10 +126,10 @@ def test_effective_config_merges_project_over_user(
     config_home = tmp_path / "home"
     project = tmp_path / "project"
     config_home.mkdir()
-    (project / ".omnigent").mkdir(parents=True)
+    (project / ".triune").mkdir(parents=True)
     (config_home / "config.yaml").write_text("profile: global\nmodel: global-model\n")
-    (project / ".omnigent" / "config.yaml").write_text("profile: local\n")
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(config_home))
+    (project / ".triune" / "config.yaml").write_text("profile: local\n")
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(config_home))
     monkeypatch.chdir(project)
 
     assert load_effective_config() == {"profile": "local", "model": "global-model"}
@@ -142,17 +143,17 @@ def test_effective_config_uses_explicit_workspace(
     workspace = tmp_path / "project"
     other_project = tmp_path / "other"
     config_home.mkdir()
-    (workspace / ".omnigent").mkdir(parents=True)
-    (other_project / ".omnigent").mkdir(parents=True)
+    (workspace / ".triune").mkdir(parents=True)
+    (other_project / ".triune").mkdir(parents=True)
     (config_home / "config.yaml").write_text(
         "profile: global\nharness:\n  claude-native:\n    command: global-claude\n"
         "    args: [--verbose]\n"
     )
-    (workspace / ".omnigent" / "config.yaml").write_text(
+    (workspace / ".triune" / "config.yaml").write_text(
         "harness:\n  claude-native:\n    command: project-claude\n"
     )
-    (other_project / ".omnigent" / "config.yaml").write_text("profile: wrong-project\n")
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(config_home))
+    (other_project / ".triune" / "config.yaml").write_text("profile: wrong-project\n")
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(config_home))
     monkeypatch.chdir(other_project)
 
     def missing_cwd() -> Path:
@@ -175,14 +176,14 @@ def test_effective_config_workspace_without_project_config(
     config_home.mkdir()
     workspace.mkdir()
     (config_home / "config.yaml").write_text("profile: global\n")
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(config_home))
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(config_home))
 
     assert load_effective_config(workspace=workspace) == {"profile": "global"}
 
 
 def test_github_account_preference_round_trip(tmp_path: Path) -> None:
     cfg = tmp_path / "config.yaml"
-    key = "/Users/daniel.lok/omnigent"
+    key = "/Users/daniel.lok/triune"
     assert github_account_preference(key, cfg) is None
     set_github_account_preference(key, "daniellok-db", cfg)
     assert github_account_preference(key, cfg) == "daniellok-db"
@@ -192,16 +193,16 @@ def test_github_account_preference_round_trip(tmp_path: Path) -> None:
 
 def test_set_github_account_preference_preserves_other_workspaces(tmp_path: Path) -> None:
     cfg = tmp_path / "config.yaml"
-    set_github_account_preference("/Users/daniel.lok/omnigent", "daniellok-db", cfg)
+    set_github_account_preference("/Users/daniel.lok/triune", "daniellok-db", cfg)
     set_github_account_preference("/Users/daniel.lok/mlflow", "daniel-lok_data", cfg)
     # A second workspace's pref doesn't clobber the first.
-    assert github_account_preference("/Users/daniel.lok/omnigent", cfg) == "daniellok-db"
+    assert github_account_preference("/Users/daniel.lok/triune", cfg) == "daniellok-db"
     assert github_account_preference("/Users/daniel.lok/mlflow", cfg) == "daniel-lok_data"
 
 
 def test_set_github_account_preference_clear(tmp_path: Path) -> None:
     cfg = tmp_path / "config.yaml"
-    key = "/Users/daniel.lok/omnigent"
+    key = "/Users/daniel.lok/triune"
     set_github_account_preference(key, "daniellok-db", cfg)
     set_github_account_preference(key, "", cfg)  # empty clears the entry
     assert github_account_preference(key, cfg) is None
@@ -209,21 +210,21 @@ def test_set_github_account_preference_clear(tmp_path: Path) -> None:
 
 def test_save_global_config_preserves_unrelated_keys(tmp_path: Path) -> None:
     cfg = tmp_path / "config.yaml"
-    set_github_account_preference("/Users/daniel.lok/omnigent", "daniellok-db", cfg)
+    set_github_account_preference("/Users/daniel.lok/triune", "daniellok-db", cfg)
     save_global_config({"default_agent": "/x/agent.yaml"}, path=cfg)
     # The general writer merges rather than truncating: both keys survive.
-    assert github_account_preference("/Users/daniel.lok/omnigent", cfg) == "daniellok-db"
+    assert github_account_preference("/Users/daniel.lok/triune", cfg) == "daniellok-db"
     assert load_global_config(cfg).get("default_agent") == "/x/agent.yaml"
 
 
 def test_save_global_config_respects_config_home(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path))
-    set_github_account_preference("/Users/daniel.lok/omnigent", "daniellok-db")
-    # Written to (and read back from) OMNIGENT_CONFIG_HOME/config.yaml.
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
+    set_github_account_preference("/Users/daniel.lok/triune", "daniellok-db")
+    # Written to (and read back from) TRIUNE_CONFIG_HOME/config.yaml.
     assert (tmp_path / "config.yaml").exists()
-    assert github_account_preference("/Users/daniel.lok/omnigent") == "daniellok-db"
+    assert github_account_preference("/Users/daniel.lok/triune") == "daniellok-db"
 
 
 def test_load_local_config_returns_empty_when_cwd_deleted(
@@ -249,7 +250,7 @@ def test_load_effective_config_returns_global_when_cwd_deleted(
     config_home = tmp_path / "home"
     config_home.mkdir()
     (config_home / "config.yaml").write_text("model: global-model\n")
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(config_home))
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(config_home))
 
     deleted = tmp_path / "deleted_dir"
     deleted.mkdir()
@@ -283,8 +284,8 @@ def test_load_local_config_explicit_path_unaffected_by_missing_cwd(
 def test_adopted_preferences_flow_from_yaml_to_launch_without_rewriting_files(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    from omnigent.harness_startup_config import resolve_harness_args, resolve_harness_config
-    from omnigent.preferences import (
+    from triune.harness_startup_config import resolve_harness_args, resolve_harness_config
+    from triune.preferences import (
         PluginIdentity,
         PreferenceContext,
         PreferenceIdentity,
@@ -297,9 +298,9 @@ def test_adopted_preferences_flow_from_yaml_to_launch_without_rewriting_files(
     config_home = tmp_path / "home"
     project = tmp_path / "project"
     config_home.mkdir()
-    (project / ".omnigent").mkdir(parents=True)
+    (project / ".triune").mkdir(parents=True)
     global_path = config_home / "config.yaml"
-    project_path = project / ".omnigent" / "config.yaml"
+    project_path = project / ".triune" / "config.yaml"
     global_path.write_text(
         "model: stale-global\nopencode_model: stale-opencode\nprofile: local-profile\n"
         "harness:\n  default: claude-sdk\n  codex-native:\n"
@@ -307,7 +308,7 @@ def test_adopted_preferences_flow_from_yaml_to_launch_without_rewriting_files(
     )
     project_path.write_text("harness:\n  codex-native:\n    args: [--profile, project]\n")
     original = [path.read_bytes() for path in (global_path, project_path)]
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(config_home))
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(config_home))
     identity = PreferenceIdentity("authority", "user", "workspace")
     context = PreferenceContext(identity, "laptop")
     model = PreferenceKey(PreferenceKind.MODEL, "model")
@@ -364,7 +365,7 @@ def test_adopted_preferences_flow_from_yaml_to_launch_without_rewriting_files(
 
 
 def test_cli_and_runtime_preserve_legacy_resolution(monkeypatch):
-    import omnigent.cli as cli
+    import triune.cli as cli
 
     global_cfg = {
         "model": "global",
@@ -384,7 +385,7 @@ def test_cli_and_runtime_preserve_legacy_resolution(monkeypatch):
 
 
 def test_preference_adoption_requires_context_and_owns_project_layer():
-    from omnigent.preferences import (
+    from triune.preferences import (
         PreferenceContext,
         PreferenceIdentity,
         PreferenceLayer,
@@ -420,8 +421,8 @@ def test_preference_adoption_requires_context_and_owns_project_layer():
     ],
 )
 def test_adopted_preferences_keep_legacy_project_clears(harness, project):
-    from omnigent.harness_startup_config import resolve_harness_args
-    from omnigent.preferences import (
+    from triune.harness_startup_config import resolve_harness_args
+    from triune.preferences import (
         PreferenceContext,
         PreferenceIdentity,
         PreferenceLayer,

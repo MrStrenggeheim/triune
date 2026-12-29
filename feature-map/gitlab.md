@@ -1,4 +1,5 @@
 # GitLab merge requests
+<!-- Modified for Triune. -->
 
 GitLab sessions show their merge requests in the shared pull request panel,
 composer controls, and Canvas cards. The execution host's authenticated `glab`
@@ -27,7 +28,7 @@ reads the MR; agent CLI and MCP writes associate it with the session.
 
 ## Driving it with the repro environment
 
-Preconditions: use the [Verify Triune skill](skills/verify-omnigent/SKILL.md)
+Preconditions: use the [Verify Triune skill](skills/verify-triune/SKILL.md)
 and start an isolated instance. Browser fixtures replace GitLab resource
 responses; they exercise the actual shared UI without contacting GitLab.
 

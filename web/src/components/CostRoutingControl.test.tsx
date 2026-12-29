@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { cleanup } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -96,7 +97,7 @@ describe("isSubagentRoutingSession", () => {
       isSubagentRoutingSession({
         ...top,
         harness: "pi",
-        labels: { "omnigent.wrapper": "cursor-native-ui" },
+        labels: { "triune.wrapper": "cursor-native-ui" },
       }),
     ).toBe(false);
   });

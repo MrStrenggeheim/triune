@@ -1,3 +1,4 @@
+# Modified for Triune.
 name: UI Snapshot Failure Comment
 
 # When the UI Snapshot compare gate fails on a PR, upsert a PR comment with how
@@ -38,7 +39,7 @@ jobs:
     steps:
       - name: Upsert the failure comment
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
           HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
@@ -59,7 +60,7 @@ jobs:
           # runs on ubuntu-latest, so bash arrays are fine.
           if [ "$HEAD_REPO" = "$REPO" ]; then
             opts=(
-              "- **Label the PR (recommended):** add the \`update-ui-snapshot\` label — the bot regenerates the baseline in the pinned image, pushes it back here, and re-runs the checks."
+              "- **Label the PR:** add the \`update-ui-snapshot\` label and review the PNG artifact from UI Snapshot Update before committing the changed baselines."
               "- **Locally with Docker:** run \`tests/e2e_ui/visual/regen_baseline_docker.sh\`, review the PNG, then commit + push."
             )
           else

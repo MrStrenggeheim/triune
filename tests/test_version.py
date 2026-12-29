@@ -1,4 +1,5 @@
-"""Tests for the version source of truth (``omnigent.version``)."""
+# Modified for Triune.
+"""Tests for the version source of truth (``triune.version``)."""
 
 from __future__ import annotations
 
@@ -8,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.version import VERSION
+from triune.version import VERSION
 
 
 @pytest.mark.skipif(
@@ -44,6 +45,6 @@ def test_version_matches_pyproject() -> None:
     data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
     pyproject_version = data["project"]["version"]
     assert pyproject_version == VERSION, (
-        f"pyproject.toml version {pyproject_version!r} != omnigent.version.VERSION "
+        f"pyproject.toml version {pyproject_version!r} != triune.version.VERSION "
         f"{VERSION!r}; run `python scripts/sync_version_py.py`"
     )

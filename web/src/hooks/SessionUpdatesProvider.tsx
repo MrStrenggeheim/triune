@@ -162,7 +162,7 @@ function applyItemsToCache(
           ("project_id" in wire && (wire.project_id ?? null) !== (row.project_id ?? null)) ||
           (wire.labels &&
             (wire.labels[PROJECT_LABEL_KEY] !== row.labels?.[PROJECT_LABEL_KEY] ||
-              Boolean(wire.labels["omnigent.pinned"]) !== Boolean(row.labels?.["omnigent.pinned"])))
+              Boolean(wire.labels["triune.pinned"]) !== Boolean(row.labels?.["triune.pinned"])))
         ) {
           if (before) affectedParents.add(before);
           if (after) affectedParents.add(after);
@@ -216,7 +216,7 @@ function applyItemsToCache(
           isChildPage &&
           (branchParent(nextRow) !== parentId ||
             Boolean(nextRow.archived) !== Boolean(row.archived) ||
-            Boolean(nextRow.labels?.["omnigent.pinned"]))
+            Boolean(nextRow.labels?.["triune.pinned"]))
         )
           moved.add(row.id);
         else if (!isChildPage && branchParent(nextRow) !== branchParent(row)) lineageChanged = true;
@@ -375,7 +375,7 @@ function applyItemsToCache(
           ...retainSidebarUpdatedAt(item, row.sidebar_updated_at),
           labels: {
             ...(item.labels ?? row.labels),
-            ["omnigent.pinned"]: row.labels["omnigent.pinned"],
+            ["triune.pinned"]: row.labels["triune.pinned"],
           },
         };
       })
@@ -544,7 +544,7 @@ export function SessionUpdatesProvider({ children }: { children: ReactNode }) {
 
   // Freeze the fallback slice key (the modal host over all seen sessions) once
   // the session list first loads, then start the updates socket — which keys
-  // its `?omnigent_slice_key=` off that frozen value. Gating start() on the
+  // its `?triune_slice_key=` off that frozen value. Gating start() on the
   // latch (rather than starting eagerly) matters ONLY for this WS: it's a
   // persistent connection, so starting pre-latch (empty map → no key) and then
   // re-keying would force a reconnect. Ordinary `authenticatedFetch` fallback

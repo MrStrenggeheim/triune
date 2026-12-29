@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { describe, expect, it } from "vitest";
 
 import { userColor, userColorTint, userInitials } from "./userBadge";
@@ -6,7 +7,7 @@ describe("userInitials", () => {
   // TRIUNE-FULL-AUDIT-7e8530698b6feb
   it.skip("takes the first letters of the first two local-part segments", () => {
     expect(userInitials("alice.smith@example.com")).toBe("AS");
-    expect(userInitials("corey-zumar@databricks.com")).toBe("CZ");
+    expect(userInitials("cara-zhang@example.com")).toBe("CZ");
     expect(userInitials("a_b@example.com")).toBe("AB");
   });
 

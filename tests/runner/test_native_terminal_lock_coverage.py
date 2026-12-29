@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Regression guards: every built-in native harness must be wired into the
 runner's terminal dispatch, and devin into the interrupt/stop maps.
 
@@ -18,9 +19,9 @@ import os
 
 import pytest
 
-from omnigent.harness_plugins import _BUILTIN_NATIVE_PROVIDERS
-from omnigent.runner.app_support import _require_full_native_lock_coverage
-from omnigent.runner.native.interrupt import _UNIFORM_INTERRUPT, _UNIFORM_STOP
+from triune.harness_plugins import _BUILTIN_NATIVE_PROVIDERS
+from triune.runner.app_support import _require_full_native_lock_coverage
+from triune.runner.native.interrupt import _UNIFORM_INTERRUPT, _UNIFORM_STOP
 
 # Built-in native harnesses are dispatched by ``agent.key`` (e.g. "devin").
 _BUILTIN_NATIVE_KEYS = frozenset(provider.key for provider in _BUILTIN_NATIVE_PROVIDERS)
@@ -76,7 +77,7 @@ def test_devin_status_comes_from_its_forwarder_not_the_pty_watcher() -> None:
     # posts running/idle. The PTY watcher must NOT also drive status for it: pane
     # quiescence flips to idle after ~1s of any mid-turn lull, which would clobber
     # the authoritative edge and make a follow-up bypass the queue (always steer).
-    from omnigent.runner.resource_registry import (
+    from triune.runner.resource_registry import (
         _STATUS_EMITTING_TERMINAL_ROLES,
         CLAUDE_NATIVE_TERMINAL_ROLE,
         DEVIN_NATIVE_TERMINAL_ROLE,
@@ -97,9 +98,9 @@ def test_devin_is_wired_into_interrupt_and_stop() -> None:
     # interrupt; claude/codex/pi have no uniform stop; antigravity/opencode are
     # handled elsewhere), so this asserts devin specifically rather than blanket
     # coverage.
-    assert _UNIFORM_INTERRUPT["devin"].module == "omnigent.harnesses.devin_native.bridge"
+    assert _UNIFORM_INTERRUPT["devin"].module == "triune.harnesses.devin_native.bridge"
     assert _UNIFORM_INTERRUPT["devin"].inject_fn == "inject_interrupt"
-    assert _UNIFORM_STOP["devin"].module == "omnigent.harnesses.devin_native.bridge"
+    assert _UNIFORM_STOP["devin"].module == "triune.harnesses.devin_native.bridge"
 
 
 @pytest.mark.parametrize("key", sorted(_BUILTIN_NATIVE_KEYS))
@@ -111,8 +112,8 @@ def test_every_native_terminal_role_logs_input_ready(key: str) -> None:
     # terminal role resolves to, so every built-in harness must launch with a
     # role that names it and resolves a probe; otherwise the event is silently
     # never logged (how pi-native and devin-native were missed).
-    from omnigent.harness_plugins import native_agents
-    from omnigent.runner import resource_registry
+    from triune.harness_plugins import native_agents
+    from triune.runner import resource_registry
 
     agent = next(agent for agent in native_agents() if agent.key == key)
     roles = {

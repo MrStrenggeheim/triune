@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Integration tests for BE-2 additions on the session URL surface.
 
 This PR adds two things on top of main's existing ``/v1/sessions/*``
@@ -30,11 +31,11 @@ import os
 import httpx
 import pytest
 
-from omnigent.entities.conversation import MessageData, NewConversationItem
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 from tests.server.helpers import (
     create_test_session,
 )
+from triune.entities.conversation import MessageData, NewConversationItem
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 
 pytestmark = pytest.mark.asyncio
 
@@ -280,8 +281,8 @@ async def test_delete_session_when_runner_offline(client: httpx.AsyncClient) -> 
     server-owned state (tasks, files, the conversation row) so the
     chat actually disappears from the UI.
     """
-    from omnigent.errors import ErrorCode, OmnigentError
-    from omnigent.runtime import _globals, set_runner_router
+    from triune.errors import ErrorCode, TriuneError
+    from triune.runtime import _globals, set_runner_router
 
     snapshot = await create_test_session(client)
     conv_id = snapshot["id"]
@@ -289,7 +290,7 @@ async def test_delete_session_when_runner_offline(client: httpx.AsyncClient) -> 
     class _OfflineRunnerRouter:
         def client_for_session_resources(self, session_id: str) -> object:
             del session_id
-            raise OmnigentError(
+            raise TriuneError(
                 "runner 'runner_token_offline' is offline",
                 code=ErrorCode.RUNNER_UNAVAILABLE,
             )
@@ -326,10 +327,10 @@ async def test_delete_session_cancels_relays_waiting_out_runner_grace(
     Otherwise the grace expiry would fail the deleted session's (and its
     sub-agent's) turn with ``runner_disconnected``.
     """
-    from omnigent.errors import ErrorCode, OmnigentError
-    from omnigent.runtime import _globals, set_runner_router
-    from omnigent.server.routes import sessions as sessions_module
-    from omnigent.server.routes._sessions import orchestration
+    from triune.errors import ErrorCode, TriuneError
+    from triune.runtime import _globals, set_runner_router
+    from triune.server.routes import sessions as sessions_module
+    from triune.server.routes._sessions import orchestration
 
     monkeypatch.setattr(orchestration, "RUNNER_DISCONNECT_GRACE_S", 60.0)
     monkeypatch.setattr(orchestration, "_RELAY_RETRY_INTERVAL_S", 0.01)
@@ -340,7 +341,7 @@ async def test_delete_session_cancels_relays_waiting_out_runner_grace(
     class _OfflineRunnerRouter:
         def client_for_session_resources(self, session_id: str) -> object:
             del session_id
-            raise OmnigentError(
+            raise TriuneError(
                 "runner 'runner_dropped' is offline",
                 code=ErrorCode.RUNNER_UNAVAILABLE,
             )

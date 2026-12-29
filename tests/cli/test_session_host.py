@@ -1,14 +1,15 @@
+# Modified for Triune.
 """Session host affinity and its integration with CLI authentication."""
 
 from __future__ import annotations
 
 import httpx
 import pytest
-from omnigent_client import OmnigentClient
+from triune_client import TriuneClient
 
-from omnigent.chat import _DatabricksTokenAuth
-from omnigent.cli_auth import OMNIGENT_SLICE_KEY_HEADER
-from omnigent.session_host import get_session_host, route_session_request, set_session_host
+from triune.chat import _DatabricksTokenAuth
+from triune.cli_auth import TRIUNE_SLICE_KEY_HEADER
+from triune.session_host import get_session_host, route_session_request, set_session_host
 
 
 def test_set_session_host_clears_on_empty() -> None:
@@ -27,7 +28,7 @@ def _slice_key(auth: _DatabricksTokenAuth, url: str) -> str | None:
     flow = auth.auth_flow(httpx.Request("GET", url))
     request = next(flow)
     flow.close()
-    return request.headers.get(OMNIGENT_SLICE_KEY_HEADER)
+    return request.headers.get(TRIUNE_SLICE_KEY_HEADER)
 
 
 def test_auth_keys_by_session_host_on_workspace_mount() -> None:
@@ -37,7 +38,7 @@ def test_auth_keys_by_session_host_on_workspace_mount() -> None:
     URL), and the auth resolves the host from the session→host map. On the
     workspace mount the routing header rides; an unmapped session sends none.
     """
-    mount = "https://acme.databricks.com/api/2.0/omnigent"
+    mount = "https://acme.databricks.com/api/2.0/triune"
     set_session_host("conv_1", "host_abc")
 
     keyed = _DatabricksTokenAuth(server_url=mount, session_id="conv_1")
@@ -68,11 +69,11 @@ async def test_request_routing_follows_the_target_session(
     monkeypatch: pytest.MonkeyPatch, target_host: str | None
 ) -> None:
     """The SDK hook overrides stale auth routing without changing shared headers."""
-    monkeypatch.setenv("OMNIGENT_HOST_SLICE_KEY_ENABLED", "1")
-    monkeypatch.setenv("OMNIGENT_RUNNER_SLICE_KEY", "host_fallback")
-    monkeypatch.setenv("OMNIGENT_REMOTE_AUTH_TOKEN", "test-token")
-    monkeypatch.setattr("omnigent.cli_auth.load_databricks_org_id", lambda _url: "1234")
-    mount = "http://127.0.0.1/api/2.0/omnigent"
+    monkeypatch.setenv("TRIUNE_HOST_SLICE_KEY_ENABLED", "1")
+    monkeypatch.setenv("TRIUNE_RUNNER_SLICE_KEY", "host_fallback")
+    monkeypatch.setenv("TRIUNE_REMOTE_AUTH_TOKEN", "test-token")
+    monkeypatch.setattr("triune.cli_auth.load_databricks_org_id", lambda _url: "1234")
+    mount = "http://127.0.0.1/api/2.0/triune"
     set_session_host("conv_old", "host_old")
     set_session_host("conv_new", target_host)
     auth = _DatabricksTokenAuth(server_url=mount, session_id="conv_old")
@@ -80,17 +81,17 @@ async def test_request_routing_follows_the_target_session(
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.headers["Authorization"] == "Bearer test-token"
         assert request.headers["X-Databricks-Org-Id"] == "1234"
-        route = request.url.path.removeprefix("/api/2.0/omnigent/v1/")
+        route = request.url.path.removeprefix("/api/2.0/triune/v1/")
         if route in {"agents", "hosts", "runners"}:
-            assert request.headers[OMNIGENT_SLICE_KEY_HEADER] == "host_fallback"
+            assert request.headers[TRIUNE_SLICE_KEY_HEADER] == "host_fallback"
             return httpx.Response(200, json={"data": [], "hosts": []})
         assert route == "sessions/conv_new"
-        assert request.headers[OMNIGENT_SLICE_KEY_HEADER] == (target_host or "host_fallback")
+        assert request.headers[TRIUNE_SLICE_KEY_HEADER] == (target_host or "host_fallback")
         return httpx.Response(
             200, json={"id": "conv_new", "agent_id": "ag_new", "status": "idle", "created_at": 0}
         )
 
-    async with OmnigentClient(mount, auth=auth, request_hooks=[route_session_request]) as client:
+    async with TriuneClient(mount, auth=auth, request_hooks=[route_session_request]) as client:
         async with httpx.MockTransport(handler) as transport:
             with monkeypatch.context() as patcher:
                 patcher.setattr(client._http, "_transport", transport)
@@ -98,7 +99,7 @@ async def test_request_routing_follows_the_target_session(
                 assert await client.sessions.list_registered_agents() == []
                 assert await client.sessions.list_launch_hosts() == []
                 assert await client.sessions.resolve_online_runner() is None
-                assert OMNIGENT_SLICE_KEY_HEADER not in client._http.headers
+                assert TRIUNE_SLICE_KEY_HEADER not in client._http.headers
 
 
 @pytest.mark.asyncio
@@ -117,15 +118,15 @@ async def test_request_routing_follows_the_target_session(
 async def test_request_routing_only_interprets_session_routes(
     monkeypatch: pytest.MonkeyPatch, path: str, body: bytes, content_type: str, expected_host: str
 ) -> None:
-    monkeypatch.setenv("OMNIGENT_HOST_SLICE_KEY_ENABLED", "1")
-    monkeypatch.setenv("OMNIGENT_RUNNER_SLICE_KEY", "host_fallback")
+    monkeypatch.setenv("TRIUNE_HOST_SLICE_KEY_ENABLED", "1")
+    monkeypatch.setenv("TRIUNE_RUNNER_SLICE_KEY", "host_fallback")
     set_session_host("conv/encoded", "host_encoded")
     request = httpx.Request(
         "POST",
-        f"http://127.0.0.1/api/2.0/omnigent{path}",
+        f"http://127.0.0.1/api/2.0/triune{path}",
         content=body,
-        headers={OMNIGENT_SLICE_KEY_HEADER: "host_existing", "content-type": content_type},
+        headers={TRIUNE_SLICE_KEY_HEADER: "host_existing", "content-type": content_type},
     )
     await route_session_request(request)
-    assert request.headers[OMNIGENT_SLICE_KEY_HEADER] == expected_host
+    assert request.headers[TRIUNE_SLICE_KEY_HEADER] == expected_host
     assert request.content == body

@@ -11,10 +11,10 @@ from typing import Any
 
 import pytest
 
-from omnigent.entities.conversation import CompactionData
-from omnigent.harnesses.claude_native.bridge import read_transcript_items_since
-from omnigent.harnesses.claude_native.compaction import compacted_context
-from omnigent.harnesses.claude_native.main import (
+from triune.entities.conversation import CompactionData
+from triune.harnesses.claude_native.bridge import read_transcript_items_since
+from triune.harnesses.claude_native.compaction import compacted_context
+from triune.harnesses.claude_native.main import (
     _claude_transcript_records_from_session_items,
 )
 
@@ -25,6 +25,9 @@ def _records(
     compacted_messages: list[dict[str, Any]],
     later_items: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
+    from triune.entities.triune_coverage import bind_snapshot
+
+    compacted_messages = bind_snapshot("conversation-test", compacted_messages)
     return _claude_transcript_records_from_session_items(
         [
             {
@@ -329,7 +332,7 @@ def test_snapshot_overlap_deduplicates_tool_items_but_preserves_repeated_prompt(
         {
             "id": uuid.uuid5(
                 uuid.NAMESPACE_URL,
-                f"omnigent-external-item:conversation-test:{item.source_id}",
+                f"triune-external-item:conversation-test:{item.source_id}",
             ).hex,
             "type": item.item_type,
             **item.data,

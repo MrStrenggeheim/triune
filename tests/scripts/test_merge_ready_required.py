@@ -1,3 +1,4 @@
+# Modified for Triune.
 """``required.sh``'s ``is_allow_skip`` under evaluate-checks.sh's shell options."""
 
 from __future__ import annotations

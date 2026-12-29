@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Persisted, per-device preference for how a message sent while the agent is
 // busy is dispatched.
 //
@@ -9,7 +10,7 @@
 // dispatch preference — no account or session state changes — so it lives in
 // localStorage like the other `*Preferences` helpers.
 
-const STORAGE_KEY = "omnigent:always-steer";
+const STORAGE_KEY = "triune:always-steer";
 
 export const DEFAULT_ALWAYS_STEER = false;
 

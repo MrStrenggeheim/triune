@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Scheduled-task mutations require approval even without configured guardrails.
 
 ``build_policy_engine`` injects the mandatory approval guards into every engine
@@ -14,12 +15,12 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 
-from omnigent.entities import Conversation
-from omnigent.policies.types import EvaluationContext
-from omnigent.runtime.policies.builder import any_policies_apply, build_policy_engine
-from omnigent.spec.parser import parse
-from omnigent.spec.types import AgentSpec, Phase, PolicyAction
-from omnigent.stores.conversation_store.sqlalchemy_store import (
+from triune.entities import Conversation
+from triune.policies.types import EvaluationContext
+from triune.runtime.policies.builder import any_policies_apply, build_policy_engine
+from triune.spec.parser import parse
+from triune.spec.types import AgentSpec, Phase, PolicyAction
+from triune.stores.conversation_store.sqlalchemy_store import (
     SqlAlchemyConversationStore,
 )
 
@@ -43,7 +44,7 @@ async def test_only_the_current_runner_can_suppress_the_scheduling_guard(
         kind="sub_agent" if child else "default",
         parent_conversation_id=parent.id if child else None,
         runner_id="current",
-        labels={"omnigent.codex_native.approval_mode": "full-access"},
+        labels={"triune.codex_native.approval_mode": "full-access"},
     )
     ctx = EvaluationContext(
         phase=Phase.TOOL_CALL,
@@ -82,7 +83,7 @@ async def test_only_the_current_runner_can_suppress_the_scheduling_guard(
 
 @pytest.mark.asyncio
 async def test_codex_requires_the_applied_profile_on_the_exact_live_turn(tmp_path: Path) -> None:
-    from omnigent.runner.scheduling_permissions import codex_turn_has_full_access
+    from triune.runner.scheduling_permissions import codex_turn_has_full_access
 
     rollout = tmp_path / "sessions" / "rollout.jsonl"
     rollout.parent.mkdir()
@@ -145,8 +146,8 @@ def _no_guardrails_spec(
 async def test_scheduling_authority_is_read_from_the_bound_runner_and_exact_session(
     conversation_store: SqlAlchemyConversationStore, monkeypatch: pytest.MonkeyPatch, child: bool
 ) -> None:
-    from omnigent.server.routes._sessions import helpers
-    from omnigent.server.scheduling_permissions import scheduling_full_access
+    from triune.server.routes._sessions import helpers
+    from triune.server.scheduling_permissions import scheduling_full_access
 
     parent = conversation_store.create_conversation(runner_id="runner")
     conv = (
@@ -154,7 +155,7 @@ async def test_scheduling_authority_is_read_from_the_bound_runner_and_exact_sess
             kind="sub_agent",
             parent_conversation_id=parent.id,
             runner_id="runner",
-            labels={"omnigent.wrapper": "codex-native-ui-subagent"},
+            labels={"triune.wrapper": "codex-native-ui-subagent"},
         )
         if child
         else parent

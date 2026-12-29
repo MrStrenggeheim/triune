@@ -1,5 +1,5 @@
 {
-  "name": "omnigent-desktop-electron",
+  "name": "triune-desktop-electron",
   "productName": "Triune",
   "version": "0.18.1",
   "description": "Triune desktop shell (Electron edition) — a thin native wrapper around the server-served web UI.",
@@ -18,11 +18,11 @@
     "start": "electron .",
     "dev": "electron .",
     "test": "node --test",
-    "build": "electron-builder -c.appId=ai.omnigent.desktop-dev -c.productName='Triune Dev' -c.directories.output=dist-dev -c.extraMetadata.omnigentBuild=dev",
-    "build:mac": "electron-builder --mac -c.appId=ai.omnigent.desktop-dev -c.productName='Triune Dev' -c.directories.output=dist-dev -c.extraMetadata.omnigentBuild=dev",
-    "build:mac:release": "OMNIGENT_NOTARIZE_DMG=true electron-builder --mac -c.mac.notarize=true -c.dmg.sign=true",
-    "build:linux": "electron-builder --linux -c.appId=ai.omnigent.desktop-dev -c.productName='Triune Dev' -c.directories.output=dist-dev -c.extraMetadata.omnigentBuild=dev",
-    "build:win": "electron-builder --win -c.appId=ai.omnigent.desktop-dev -c.productName='Triune Dev' -c.directories.output=dist-dev -c.extraMetadata.omnigentBuild=dev",
+    "build": "electron-builder -c.appId=io.github.mrstrenggeheim.triune.desktop-dev -c.productName='Triune Dev' -c.directories.output=dist-dev -c.extraMetadata.triuneBuild=dev",
+    "build:mac": "electron-builder --mac -c.appId=io.github.mrstrenggeheim.triune.desktop-dev -c.productName='Triune Dev' -c.directories.output=dist-dev -c.extraMetadata.triuneBuild=dev",
+    "build:mac:release": "TRIUNE_NOTARIZE_DMG=true electron-builder --mac -c.mac.notarize=true -c.dmg.sign=true",
+    "build:linux": "electron-builder --linux -c.appId=io.github.mrstrenggeheim.triune.desktop-dev -c.productName='Triune Dev' -c.directories.output=dist-dev -c.extraMetadata.triuneBuild=dev",
+    "build:win": "electron-builder --win -c.appId=io.github.mrstrenggeheim.triune.desktop-dev -c.productName='Triune Dev' -c.directories.output=dist-dev -c.extraMetadata.triuneBuild=dev",
     "build:overlay": "pnpm --filter web run build:overlay && pnpm --filter web run build:server-selector-v2",
     "predev": "pnpm run build:overlay",
     "prestart": "pnpm run build:overlay",
@@ -39,7 +39,7 @@
     "playwright": "^1.62.1"
   },
   "build": {
-    "appId": "ai.omnigent.desktop",
+    "appId": "io.github.mrstrenggeheim.triune.desktop",
     "productName": "Triune",
     "directories": {
       "output": "dist"
@@ -48,7 +48,7 @@
       {
         "name": "Triune session link",
         "schemes": [
-          "omnigent"
+          "triune"
         ]
       }
     ],
@@ -72,10 +72,21 @@
       "return-banner/**/*",
       "connection-loading/**/*",
       "reconnect-overlay/**/*",
-      "icons/**/*",
+      "icons/icon.png",
       "overlay/**/*"
     ],
     "extraResources": [
+      {
+        "from": "../../",
+        "to": "legal",
+        "filter": [
+          "LICENSE",
+          "NOTICE",
+          "LICENSING.md",
+          "MODIFICATIONS.md",
+          "LICENSES/*.txt"
+        ]
+      },
       {
         "from": "../platform-assets",
         "to": "platform-assets",
@@ -92,7 +103,6 @@
       "category": "public.app-category.developer-tools",
       "icon": "icons/icon.icns",
       "artifactName": "${productName}-${version}-${arch}-mac.${ext}",
-      "identity": "Databricks, Inc. (8RMX4WU6F8)",
       "hardenedRuntime": true,
       "entitlements": "signing/entitlements.mac.plist",
       "entitlementsInherit": "signing/entitlements.mac.inherit.plist",
@@ -129,10 +139,10 @@
     },
     "dmg": {
       "artifactName": "${productName}-${version}-${arch}.${ext}",
-      "background": "dmg/background.tiff",
+      "backgroundColor": "#FFFFFF",
       "window": {
         "width": 640,
-        "height": 465
+        "height": 260
       },
       "iconSize": 96,
       "contents": [

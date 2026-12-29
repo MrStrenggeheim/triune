@@ -1,8 +1,9 @@
+// Modified for Triune.
 // Persisted, per-device preference for which Inbox tab is selected ("All" /
 // "Unread" / "Awaiting response"), so a viewer who only wants approvals — or
 // only new agent replies — lands on that view after a reload.
 
-const STORAGE_KEY = "omnigent:inbox-filter";
+const STORAGE_KEY = "triune:inbox-filter";
 
 /** Which slice of the Inbox is shown. */
 export type InboxFilter = "all" | "unread" | "awaiting";

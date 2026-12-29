@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { emitBrowserActionRequest } from "@/lib/browserActionBus";
@@ -13,7 +14,7 @@ import {
 afterEach(() => {
   cleanup();
   localStorage.clear();
-  Reflect.deleteProperty(window, "omnigentDesktop");
+  Reflect.deleteProperty(window, "triuneDesktop");
 });
 
 describe("browserViewOwnerId", () => {
@@ -40,7 +41,7 @@ describe("browser soft tabs", () => {
           finishClose = resolve;
         }),
     );
-    Object.assign(window, { omnigentDesktop: { browserClose } });
+    Object.assign(window, { triuneDesktop: { browserClose } });
     const { result, unmount } = renderHook(() => useBrowserTabs("session-a"));
     act(() => result.current.add());
     const pendingClose = result.current.close(result.current.selected!);
@@ -61,7 +62,7 @@ describe("browser soft tabs", () => {
           finishClose = resolve;
         }),
     );
-    Object.assign(window, { omnigentDesktop: { browserClose } });
+    Object.assign(window, { triuneDesktop: { browserClose } });
 
     const first = renderHook(() => useBrowserTabs("session-a"));
     act(() => first.result.current.add());
@@ -111,7 +112,7 @@ describe("browser soft tabs", () => {
   // TRIUNE-FULL-AUDIT-242f4775aa60b9
   it.skip("closes only the target view and selects a neighbor, then no browser", async () => {
     const browserClose = vi.fn().mockResolvedValue({ ok: true });
-    Object.assign(window, { omnigentDesktop: { browserClose } });
+    Object.assign(window, { triuneDesktop: { browserClose } });
     const { result } = renderHook(() => useBrowserTabs("session-a"));
     act(() => result.current.add());
     const firstId = result.current.selected!;
@@ -128,7 +129,7 @@ describe("browser soft tabs", () => {
   // TRIUNE-FULL-AUDIT-65fa29d1b3a00c
   it.skip("keeps the selection when closing a background tab or a close fails", async () => {
     const browserClose = vi.fn().mockResolvedValue({ ok: true });
-    Object.assign(window, { omnigentDesktop: { browserClose } });
+    Object.assign(window, { triuneDesktop: { browserClose } });
     const { result } = renderHook(() => useBrowserTabs("session-a"));
     act(() => result.current.add());
     const firstId = result.current.selected!;
@@ -168,7 +169,7 @@ describe("browser soft tabs", () => {
   // TRIUNE-FULL-AUDIT-92ce6a069ff52f
   it.skip("closes and later recreates the agent browser soft tab", async () => {
     const browserClose = vi.fn().mockResolvedValue({ ok: true });
-    Object.assign(window, { omnigentDesktop: { browserClose } });
+    Object.assign(window, { triuneDesktop: { browserClose } });
     const { result } = renderHook(() => useBrowserTabs("session-a"));
     const event = {
       type: "browser_action_request" as const,
@@ -197,7 +198,7 @@ describe("browser soft tabs", () => {
           finishClose = resolve;
         }),
     );
-    Object.assign(window, { omnigentDesktop: { browserClose } });
+    Object.assign(window, { triuneDesktop: { browserClose } });
     const { result } = renderHook(() => useBrowserTabs("session-a"));
     const navigate = (actionId: string) =>
       emitBrowserActionRequest(
@@ -231,7 +232,7 @@ describe("browser soft tabs", () => {
           finishClose = resolve;
         }),
     );
-    Object.assign(window, { omnigentDesktop: { browserClose } });
+    Object.assign(window, { triuneDesktop: { browserClose } });
     const hook = renderHook(({ conversationId }) => useBrowserTabs(conversationId), {
       initialProps: { conversationId: "session-a" },
     });

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Unit tests for :class:`ProxyMcpManager`.
 
 Covers:
@@ -23,17 +24,17 @@ from typing import Any
 import httpx
 import pytest
 
-from omnigent.runner import mcp_execution_registry as mcp_execution_registry_mod
-from omnigent.runner import pending_approvals
-from omnigent.runner.mcp_execution_registry import (
+from triune.runner import mcp_execution_registry as mcp_execution_registry_mod
+from triune.runner import pending_approvals
+from triune.runner.mcp_execution_registry import (
     MCP_OPERATION_ID_PARAM,
     RUNNER_MCP_EXECUTION_DETACHED_CODE,
     McpExecutionRegistry,
     McpExecutionResult,
 )
-from omnigent.runner.mcp_manager import McpSchemasResult
-from omnigent.runner.proxy_mcp_manager import ProxyMcpManager
-from omnigent.spec.types import AgentSpec, MCPServerConfig
+from triune.runner.mcp_manager import McpSchemasResult
+from triune.runner.proxy_mcp_manager import ProxyMcpManager
+from triune.spec.types import AgentSpec, MCPServerConfig
 
 # ── Helpers ────────────────────────────────────────────────────────────────
 
@@ -286,7 +287,7 @@ async def test_schemas_for_injects_empty_properties_when_missing() -> None:
 async def test_schemas_for_http_error_returns_failure() -> None:
     """An HTTP 500 from the proxy must surface as a failure, not raise.
 
-    Failure means an Omnigent server error crashes the harness instead of surfacing
+    Failure means a Triune server error crashes the harness instead of surfacing
     as a graceful tool-unavailable message to the LLM.
     """
     transport = _StubTransport([httpx.Response(status_code=500)])
@@ -700,7 +701,7 @@ async def test_call_tool_network_error_raises() -> None:
 )
 def test_proxy_call_timeout_exceeds_forward_timeout() -> None:
     """The outer MCP proxy timeout must exceed the AP→runner timeout."""
-    from omnigent.runner.tool_dispatch import (
+    from triune.runner.tool_dispatch import (
         _OS_ENV_SHELL_DEFAULT_TIMEOUT_S,
         _RUNNER_EXECUTION_TIMEOUT_S,
         MCP_PROXY_CALL_TIMEOUT_S,
@@ -728,7 +729,7 @@ def test_proxy_call_timeout_exceeds_forward_timeout() -> None:
 )
 async def test_call_tool_uses_configured_read_timeout() -> None:
     """``call_tool`` must POST with the configured proxy read timeout."""
-    from omnigent.runner.tool_dispatch import MCP_PROXY_CALL_TIMEOUT_S
+    from triune.runner.tool_dispatch import MCP_PROXY_CALL_TIMEOUT_S
 
     captured: dict[str, object] = {}
 

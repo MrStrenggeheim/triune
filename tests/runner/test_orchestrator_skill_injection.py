@@ -1,10 +1,11 @@
-"""Tests for ``build-omnigent`` skill injection into native agent bundles.
+# Modified for Triune.
+"""Tests for ``build-triune`` skill injection into native agent bundles.
 
 The injector resolved its source path by counting ``.parent``s off its own
 module file. Moving the module one package deeper left the count stale, so
 the source directory did not exist and the ``not source.is_dir()`` guard
 returned on every call — silently injecting nothing for every
-``omnigent claude`` / ``omnigent codex`` user.
+``triune claude`` / ``triune codex`` user.
 
 These tests pin the observable outcome (the skill lands in the bundle and
 the Codex consumer resolves it) rather than the path expression, so the
@@ -18,13 +19,13 @@ from pathlib import Path
 
 import pytest
 
-import omnigent
-from omnigent.inner.codex_executor import codex_skill_sources, select_codex_skill_dirs
-from omnigent.runner.native.orchestration import (
+import triune
+from triune.inner.codex_executor import codex_skill_sources, select_codex_skill_dirs
+from triune.runner.native.orchestration import (
     _ensure_orchestrator_skills_in_bundle,
 )
 
-SKILL_NAME = "build-omnigent"
+SKILL_NAME = "build-triune"
 
 
 @pytest.mark.skipif(
@@ -32,7 +33,7 @@ SKILL_NAME = "build-omnigent"
 )
 def test_skill_source_lives_in_the_installed_package() -> None:
     """The canonical source directory ships inside the package."""
-    source = Path(omnigent.__file__).resolve().parent / "onboarding" / "agent" / "skills"
+    source = Path(triune.__file__).resolve().parent / "onboarding" / "agent" / "skills"
     assert (source / SKILL_NAME / "SKILL.md").is_file()
 
 
@@ -40,7 +41,7 @@ def test_skill_source_lives_in_the_installed_package() -> None:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-86a67e314ec767"
 )
 def test_injects_skill_into_empty_bundle(tmp_path: Path) -> None:
-    """A bare bundle gets a usable ``skills/build-omnigent`` with content."""
+    """A bare bundle gets a usable ``skills/build-triune`` with content."""
     _ensure_orchestrator_skills_in_bundle(tmp_path, None)
 
     target = tmp_path / "skills" / SKILL_NAME

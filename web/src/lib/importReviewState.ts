@@ -4,7 +4,7 @@
 
 import { useSyncExternalStore } from "react";
 
-const KEY_PREFIX = "omnigent:imports-reviewed:";
+const KEY_PREFIX = "triune:imports-reviewed:";
 
 export function importsReviewed(hostId: string): boolean {
   if (typeof window === "undefined") return true;

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: right rail shell soft tab and file viewer.
 
 Execution-logs coverage was dropped: that surface used to be a
@@ -276,7 +277,7 @@ def test_file_viewer_download_saves_the_complete_file(
     through the real server and runner, and compare every byte. Single-line
     Markdown must also render its read-only prefix without a parser overflow.
     """
-    from omnigent.runner.environment_filesystem import _MAX_READ_BYTES
+    from triune.runner.environment_filesystem import _MAX_READ_BYTES
 
     base_url, session_id = seeded_session
     # Listing the root materializes a fresh session's workspace on the

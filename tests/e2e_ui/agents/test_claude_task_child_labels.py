@@ -1,3 +1,4 @@
+# Modified for Triune.
 """UI journey: Claude Code Task children are labeled by their task, not by
 opaque runtime IDs.
 
@@ -5,7 +6,7 @@ Claude Code spawns sub-agents internally via its Task tool; the claude-native
 forwarder registers each one with the server through the
 ``external_subagent_start`` event, which titles the child row
 ``"{agent_type}:{subagent_id}"`` and stores the Task tool's forwarded
-``description`` as the ``omnigent.claude_native.description`` label. The web
+``description`` as the ``triune.claude_native.description`` label. The web
 UI is expected to label each child by that task description (agent type as a
 fallback), keeping the runtime ID only for correlation — but both the Agents
 rail (``childPrimaryLabel`` in ``SubagentsPanel``) and the composer's
@@ -61,7 +62,7 @@ def claude_task_children(
     claude-native forwarder POSTs when Claude Code's Task tool spawns a
     sub-agent — that is what stamps the ``claude-code-native-ui-subagent``
     wrapper label, the ``"{agent_type}:{subagent_id}"`` title, and the
-    ``omnigent.claude_native.description`` label the UI must surface.
+    ``triune.claude_native.description`` label the UI must surface.
 
     :returns: ``(base_url, parent_id, [(child_id, task_payload), ...])``.
     """
@@ -101,9 +102,9 @@ def test_agents_rail_labels_task_children_by_description(
     # carrying the runtime-ID title shape the UI must not surface.
     for child_id, task in children:
         child = httpx.get(f"{base_url}/v1/sessions/{child_id}", timeout=10.0).json()
-        assert child["labels"]["omnigent.wrapper"] == "claude-code-native-ui-subagent"
+        assert child["labels"]["triune.wrapper"] == "claude-code-native-ui-subagent"
         assert child["title"] == f"{task['agent_type']}:{task['subagent_id']}"
-        assert child["labels"]["omnigent.claude_native.description"] == task["description"]
+        assert child["labels"]["triune.claude_native.description"] == task["description"]
 
     page.goto(f"{base_url}/c/{parent_id}")
     open_right_rail(page)

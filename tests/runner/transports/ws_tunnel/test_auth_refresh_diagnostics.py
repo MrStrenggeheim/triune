@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Token refresh observations preserve cache, exceptions and credential privacy."""
 
 import json
@@ -5,7 +6,7 @@ import logging
 
 import pytest
 
-from omnigent.runner.transports.ws_tunnel import serve
+from triune.runner.transports.ws_tunnel import serve
 
 
 @pytest.mark.asyncio

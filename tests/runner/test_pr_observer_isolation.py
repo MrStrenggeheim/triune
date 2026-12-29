@@ -1,3 +1,4 @@
+# Modified for Triune.
 """A failing git provider cannot change a tool result or hide another provider's PRs.
 
 Fake providers share the dispatcher with GitHub and the real session PR registry.
@@ -20,20 +21,20 @@ from threading import Event
 
 import pytest
 
-import omnigent.git_providers as provider_registry
-from omnigent.git_providers import (
+import triune.git_providers as provider_registry
+from tests.runner.git_provider_fixtures import register_provider
+from triune.git_providers import (
     FacetModules,
     Instances,
     ParsedPullRequest,
     ParsedRemote,
     reset_for_tests,
 )
-from omnigent.runner import pr_observer
-from omnigent.runner.git_providers import ShellPrOp, ShellSegment
-from omnigent.runner.git_providers.tool_output import pr_reference, result_objects
-from omnigent.runner.pr_observer import extract_prs, observe_tool_completion
-from omnigent.runner.session_prs import PullRequestRef, SessionPrRegistry
-from tests.runner.git_provider_fixtures import register_provider
+from triune.runner import pr_observer
+from triune.runner.git_providers import ShellPrOp, ShellSegment
+from triune.runner.git_providers.tool_output import pr_reference, result_objects
+from triune.runner.pr_observer import extract_prs, observe_tool_completion
+from triune.runner.session_prs import PullRequestRef, SessionPrRegistry
 
 SESSION = "conv_isolation"
 HOST = "git.example.test"
@@ -132,15 +133,15 @@ Install = Callable[..., Facet]
 @pytest.fixture(autouse=True)
 def isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[None]:
     """Use the built-in providers with no host settings, a fresh store, and no past failures."""
-    monkeypatch.setattr(provider_registry, "PROVIDER_MODULES", ("omnigent.git_providers.github",))
+    monkeypatch.setattr(provider_registry, "PROVIDER_MODULES", ("triune.git_providers.github",))
     monkeypatch.setattr(provider_registry.importlib.metadata, "entry_points", lambda **_: ())
     for name in (
-        "OMNIGENT_GIT_PROVIDER_GITHUB_HOSTS",
+        "TRIUNE_GIT_PROVIDER_GITHUB_HOSTS",
         "GH_HOST",
     ):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("GH_CONFIG_DIR", str(tmp_path / "gh"))
-    monkeypatch.setenv("OMNIGENT_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("TRIUNE_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setattr(pr_observer, "_failed_providers", set())
     reset_for_tests()
     yield

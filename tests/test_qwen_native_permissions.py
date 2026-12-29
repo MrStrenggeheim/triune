@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Unit tests for the qwen-native tool-approval mirror.
 
 Covers everything a live ``qwen`` TUI isn't needed for, with the file + HTTP
@@ -29,9 +30,9 @@ from pathlib import Path
 import httpx
 import pytest
 
-from omnigent.harnesses.qwen_native import permissions as qnp
-from omnigent.harnesses.qwen_native.bridge import events_file_path, input_file_path
-from omnigent.harnesses.qwen_native.permissions import (
+from triune.harnesses.qwen_native import permissions as qnp
+from triune.harnesses.qwen_native.bridge import events_file_path, input_file_path
+from triune.harnesses.qwen_native.permissions import (
     parse_can_use_tool,
     qwen_permission_elicitation_id,
 )

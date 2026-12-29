@@ -27,7 +27,7 @@ function installBridge(status: UpdateStatus, config: UpdateConfig = DEFAULT_CONF
       return unsubscribe;
     }),
   };
-  (window as unknown as Record<string, unknown>).omnigentDesktop = {
+  (window as unknown as Record<string, unknown>).triuneDesktop = {
     kind: "electron",
     setBadgeCount: vi.fn(),
     notify: vi.fn(),
@@ -43,13 +43,13 @@ function installBridge(status: UpdateStatus, config: UpdateConfig = DEFAULT_CONF
 beforeEach(() => {
   toast.dismiss();
   render(<Toaster />);
-  delete (window as unknown as Record<string, unknown>).omnigentDesktop;
+  delete (window as unknown as Record<string, unknown>).triuneDesktop;
 });
 
 afterEach(() => {
   cleanup();
   toast.dismiss();
-  delete (window as unknown as Record<string, unknown>).omnigentDesktop;
+  delete (window as unknown as Record<string, unknown>).triuneDesktop;
 });
 
 describe("UpdateBanner", () => {

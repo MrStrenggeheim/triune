@@ -26,13 +26,13 @@ from websockets.exceptions import (
 from websockets.frames import Close
 from websockets.http11 import Response
 
-from omnigent.runner.identity import (
-    OMNIGENT_INTERNAL_WS_ORIGIN,
+from triune.runner.identity import (
     RUNNER_TUNNEL_TOKEN_HEADER,
+    TRIUNE_INTERNAL_WS_ORIGIN,
 )
-from omnigent.runner.transports.ws_tunnel import serve as serve_module
-from omnigent.runner.transports.ws_tunnel.diagnostics import TunnelDiagnostics
-from omnigent.runner.transports.ws_tunnel.frames import (
+from triune.runner.transports.ws_tunnel import serve as serve_module
+from triune.runner.transports.ws_tunnel.diagnostics import TunnelDiagnostics
+from triune.runner.transports.ws_tunnel.frames import (
     RUNNER_IDLE_SHUTDOWN_CLOSE_REASON,
     PingFrame,
     RequestCancelFrame,
@@ -42,7 +42,7 @@ from omnigent.runner.transports.ws_tunnel.frames import (
     WSOpenFrame,
     encode_frame,
 )
-from omnigent.runner.transports.ws_tunnel.serve import (
+from triune.runner.transports.ws_tunnel.serve import (
     _handle_tunnel_frame,
     _serve_tunnel_once,
     _websocket_auth_redirect_url,
@@ -384,7 +384,7 @@ async def test_serve_tunnel_fails_loud_on_http_auth_rejection(
     :param monkeypatch: Pytest monkeypatch fixture.
     :returns: None.
     """
-    from omnigent.runner.transports.ws_tunnel.serve import (
+    from triune.runner.transports.ws_tunnel.serve import (
         _HTTP_AUTH_REJECTION_FATAL_ATTEMPTS,
     )
 
@@ -448,11 +448,11 @@ async def test_serve_tunnel_no_credential_error_after_streak(
     :param monkeypatch: Pytest monkeypatch fixture.
     :returns: None.
     """
-    from omnigent.runner.transports.ws_tunnel.serve import (
+    from triune.runner.transports.ws_tunnel.serve import (
         _HTTP_AUTH_REJECTION_FATAL_ATTEMPTS,
     )
 
-    monkeypatch.delenv("OMNIGENT_WRAPPER_COMMAND", raising=False)
+    monkeypatch.delenv("TRIUNE_WRAPPER_COMMAND", raising=False)
     attempt = 0
 
     async def _serve_once(app: Any, *, auth_token: str | None = None, **_kwargs: Any) -> None:
@@ -480,7 +480,7 @@ async def test_serve_tunnel_no_credential_error_after_streak(
     with pytest.raises(serve_module.RunnerTunnelAuthRejectedError) as exc_info:
         await serve_tunnel(
             _noop_app,
-            server_url="https://ws.cloud.databricks.com/api/2.0/omnigent?o=123",
+            server_url="https://ws.cloud.databricks.com/api/2.0/triune?o=123",
             runner_id="runner_no_credential",
             runner_version="0.1.0",
             auth_token_factory=lambda: None,
@@ -489,7 +489,7 @@ async def test_serve_tunnel_no_credential_error_after_streak(
     message = str(exc_info.value)
     assert attempt == _HTTP_AUTH_REJECTION_FATAL_ATTEMPTS
     assert message.startswith(serve_module.RUNNER_TUNNEL_NO_CREDENTIAL_PREFIX)
-    assert "login https://ws.cloud.databricks.com/omnigent?o=123` " in message
+    assert "login https://ws.cloud.databricks.com/triune?o=123` " in message
 
 
 class _SignInFactory:
@@ -536,7 +536,7 @@ async def test_serve_tunnel_waits_for_a_pending_sign_in_then_connects(
     tmp_path,
 ) -> None:
     """A never-connected runner polls a pending sign-in instead of upgrading without a token."""
-    from omnigent.runner.identity import RUNNER_CONNECT_MARKER_ENV_VAR, sign_in_pending_marker_path
+    from triune.runner.identity import RUNNER_CONNECT_MARKER_ENV_VAR, sign_in_pending_marker_path
 
     marker = tmp_path / "runner.connected"
     monkeypatch.setenv(RUNNER_CONNECT_MARKER_ENV_VAR, str(marker))
@@ -555,7 +555,7 @@ async def test_serve_tunnel_waits_for_a_pending_sign_in_then_connects(
     with pytest.raises(asyncio.CancelledError):
         await serve_tunnel(
             _noop_app,
-            server_url="https://ws.cloud.databricks.com/api/2.0/omnigent",
+            server_url="https://ws.cloud.databricks.com/api/2.0/triune",
             runner_id="runner_sign_in_wait",
             runner_version="0.1.0",
             auth_token_factory=factory,
@@ -647,7 +647,7 @@ async def test_serve_tunnel_fails_once_the_sign_in_is_no_longer_pending(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A sign-in that stops being pending without a token fails like any missing credential."""
-    from omnigent.runner.transports.ws_tunnel.serve import _HTTP_AUTH_REJECTION_FATAL_ATTEMPTS
+    from triune.runner.transports.ws_tunnel.serve import _HTTP_AUTH_REJECTION_FATAL_ATTEMPTS
 
     factory = _SignInFactory(pending_calls=2, token=None)
     attempts = 0
@@ -664,7 +664,7 @@ async def test_serve_tunnel_fails_once_the_sign_in_is_no_longer_pending(
     with pytest.raises(RuntimeError) as exc_info:
         await serve_tunnel(
             _noop_app,
-            server_url="https://ws.cloud.databricks.com/api/2.0/omnigent",
+            server_url="https://ws.cloud.databricks.com/api/2.0/triune",
             runner_id="runner_sign_in_required",
             runner_version="0.1.0",
             auth_token_factory=factory,
@@ -679,7 +679,7 @@ async def test_serve_tunnel_bounds_the_wait_for_a_pending_sign_in(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A sign-in still pending at the budget fails the launch as before."""
-    from omnigent.runner.transports.ws_tunnel.serve import (
+    from triune.runner.transports.ws_tunnel.serve import (
         _HTTP_AUTH_REJECTION_FATAL_ATTEMPTS,
         _SIGN_IN_PENDING_POLL_INTERVAL_S,
         _SIGN_IN_PENDING_WAIT_S,
@@ -700,7 +700,7 @@ async def test_serve_tunnel_bounds_the_wait_for_a_pending_sign_in(
     with pytest.raises(RuntimeError, match="no credential available"):
         await serve_tunnel(
             _noop_app,
-            server_url="https://ws.cloud.databricks.com/api/2.0/omnigent",
+            server_url="https://ws.cloud.databricks.com/api/2.0/triune",
             runner_id="runner_sign_in_timeout",
             runner_version="0.1.0",
             auth_token_factory=factory,
@@ -752,7 +752,7 @@ async def test_serve_tunnel_reads_sign_in_pending_off_the_event_loop(
         with pytest.raises(asyncio.CancelledError):
             await serve_tunnel(
                 _noop_app,
-                server_url="https://ws.cloud.databricks.com/api/2.0/omnigent",
+                server_url="https://ws.cloud.databricks.com/api/2.0/triune",
                 runner_id="runner_sign_in_flag_off_loop",
                 runner_version="0.1.0",
                 auth_token_factory=factory,
@@ -771,12 +771,12 @@ async def test_serve_tunnel_reads_sign_in_pending_off_the_event_loop(
 async def test_serve_tunnel_reauth_hint_uses_wrapper_command(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """``OMNIGENT_WRAPPER_COMMAND`` names the wrapper CLI in the login hint.
+    """``TRIUNE_WRAPPER_COMMAND`` names the wrapper CLI in the login hint.
 
     :param monkeypatch: Pytest monkeypatch fixture.
     :returns: None.
     """
-    monkeypatch.setenv("OMNIGENT_WRAPPER_COMMAND", "isaac omni")
+    monkeypatch.setenv("TRIUNE_WRAPPER_COMMAND", "isaac triune")
 
     async def _serve_once(app: Any, **_kwargs: Any) -> None:
         """Raise 401.
@@ -798,7 +798,7 @@ async def test_serve_tunnel_reauth_hint_uses_wrapper_command(
 
     with pytest.raises(
         RuntimeError,
-        match=r"run `isaac omni login https://example.databricksapps\.com` to re-authenticate",
+        match=r"run `isaac triune login https://example.databricksapps\.com` to re-authenticate",
     ):
         await serve_tunnel(
             _noop_app,
@@ -881,7 +881,7 @@ async def test_serve_tunnel_fails_loud_on_auth_redirect(
     :param monkeypatch: Pytest monkeypatch fixture.
     :returns: None.
     """
-    monkeypatch.delenv("OMNIGENT_WRAPPER_COMMAND", raising=False)
+    monkeypatch.delenv("TRIUNE_WRAPPER_COMMAND", raising=False)
     login_url = (
         "https://example.databricks.com/oidc/oauth2/v2.0/authorize"
         "?client_id=abc&response_type=code"
@@ -969,12 +969,12 @@ async def test_serve_tunnel_fails_loud_on_auth_redirect(
 async def test_serve_tunnel_auth_redirect_hint_uses_wrapper_command(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """``OMNIGENT_WRAPPER_COMMAND`` names the wrapper CLI in the redirect hints.
+    """``TRIUNE_WRAPPER_COMMAND`` names the wrapper CLI in the redirect hints.
 
     :param monkeypatch: Pytest monkeypatch fixture.
     :returns: None.
     """
-    monkeypatch.setenv("OMNIGENT_WRAPPER_COMMAND", "isaac omni")
+    monkeypatch.setenv("TRIUNE_WRAPPER_COMMAND", "isaac triune")
 
     async def _serve_once(app: Any, **_kwargs: Any) -> None:
         """Redirect every upgrade to the OAuth login page.
@@ -1007,9 +1007,9 @@ async def test_serve_tunnel_auth_redirect_hint_uses_wrapper_command(
     message = str(exc_info.value)
     assert message.startswith(serve_module.RUNNER_TUNNEL_REJECTION_PREFIX)
     # Both hints name the wrapper the user actually runs, not the naked binary.
-    assert "`isaac omni login https://example.databricksapps.com` to re-authenticate" in message
-    assert "run `isaac omni setup` to configure credentials" in message
-    assert "`omnigent " not in message
+    assert "`isaac triune login https://example.databricksapps.com` to re-authenticate" in message
+    assert "run `isaac triune setup` to configure credentials" in message
+    assert "`triune " not in message
 
 
 @pytest.mark.asyncio
@@ -1249,12 +1249,12 @@ async def test_serve_tunnel_once_sends_bearer_header(
     monkeypatch.setattr(websockets, "connect", _fake_connect)
     # No recorded ?o= selector, so no workspace-routing header rides the
     # handshake (keeps the asserted header set exact).
-    monkeypatch.setattr("omnigent.cli_auth.load_databricks_org_id", lambda _server_url: None)
+    monkeypatch.setattr("triune.cli_auth.load_databricks_org_id", lambda _server_url: None)
 
     import logging
 
-    caplog.set_level(logging.INFO, logger="omnigent.runner.transports.ws_tunnel.serve")
-    monkeypatch.setenv("OMNIGENT_RUNNER_PRIMARY_SESSION_ID", "session_auth")
+    caplog.set_level(logging.INFO, logger="triune.runner.transports.ws_tunnel.serve")
+    monkeypatch.setenv("TRIUNE_RUNNER_PRIMARY_SESSION_ID", "session_auth")
     connected: list[int] = []
     close = await _serve_tunnel_once(
         _noop_app,
@@ -1305,7 +1305,7 @@ async def test_serve_tunnel_once_sends_bearer_header(
     # addition to the bearer and tunnel-binding token.
     assert kwargs == {
         "additional_headers": {
-            "Origin": OMNIGENT_INTERNAL_WS_ORIGIN,
+            "Origin": TRIUNE_INTERNAL_WS_ORIGIN,
             "Authorization": "Bearer tok-auth",
             RUNNER_TUNNEL_TOKEN_HEADER: "bind-token",
         },
@@ -1316,8 +1316,8 @@ async def test_serve_tunnel_once_sends_bearer_header(
         "ping_timeout": serve_module.TUNNEL_KEEPALIVE_PING_TIMEOUT_S,
     }
     assert isinstance(captured["sent"], str)
-    from omnigent.inner.native_attachments import CAP_FILESYSTEM_ATTACHMENTS
-    from omnigent.runner.transports.ws_tunnel.frames import HelloFrame, decode_frame
+    from triune.inner.native_attachments import CAP_FILESYSTEM_ATTACHMENTS
+    from triune.runner.transports.ws_tunnel.frames import HelloFrame, decode_frame
 
     hello = decode_frame(captured["sent"])
     assert isinstance(hello, HelloFrame)
@@ -1382,13 +1382,13 @@ async def test_serve_tunnel_once_sends_org_header(
 
     monkeypatch.setattr(websockets, "connect", _fake_connect)
     monkeypatch.setattr(
-        "omnigent.cli_auth.load_databricks_org_id", lambda _server_url: "2850744067564480"
+        "triune.cli_auth.load_databricks_org_id", lambda _server_url: "4000000000000040"
     )
 
     await _serve_tunnel_once(
         _noop_app,
         tunnel_url="wss://acme.databricks.com/v1/runners/r/tunnel",
-        server_url="https://acme.databricks.com/api/2.0/omnigent",
+        server_url="https://acme.databricks.com/api/2.0/triune",
         runner_id="r",
         runner_version="0.1.0",
         auth_token="tok",
@@ -1396,7 +1396,7 @@ async def test_serve_tunnel_once_sends_org_header(
 
     headers = captured["headers"]
     assert isinstance(headers, dict)
-    assert headers["X-Databricks-Org-Id"] == "2850744067564480"
+    assert headers["X-Databricks-Org-Id"] == "4000000000000040"
 
 
 class _CleanCloseCtx:
@@ -1488,7 +1488,7 @@ async def test_runner_close_freezes_pending_response_send(
     """Cancelling dispatch tasks during disconnect cannot hide an outstanding send."""
     import websockets
 
-    from omnigent.runner.transports.ws_tunnel import diagnostics as diagnostics_module
+    from triune.runner.transports.ws_tunnel import diagnostics as diagnostics_module
 
     monkeypatch.setattr(diagnostics_module, "_SAMPLE_INTERVAL_S", 0.005)
     monkeypatch.setattr(diagnostics_module, "_SLOW_OPERATION_S", 0.01)
@@ -1640,7 +1640,7 @@ async def test_serve_tunnel_once_reraises_received_recycle_close_code(
     import websockets
 
     monkeypatch.setattr(websockets, "connect", lambda *_a, **_kw: _CleanCloseCtx(1001))
-    monkeypatch.setattr("omnigent.cli_auth.load_databricks_org_id", lambda _url: None)
+    monkeypatch.setattr("triune.cli_auth.load_databricks_org_id", lambda _url: None)
 
     with pytest.raises(ConnectionClosedOK):
         await _serve_tunnel_once(
@@ -1667,7 +1667,7 @@ async def test_serve_tunnel_once_swallows_non_recycle_clean_close(
     import websockets
 
     monkeypatch.setattr(websockets, "connect", lambda *_a, **_kw: _CleanCloseCtx(1000))
-    monkeypatch.setattr("omnigent.cli_auth.load_databricks_org_id", lambda _url: None)
+    monkeypatch.setattr("triune.cli_auth.load_databricks_org_id", lambda _url: None)
 
     # No exception -> the function returned normally, same as today's
     # ``async for`` swallow of an ordinary clean close.
@@ -1790,7 +1790,7 @@ def _install_shutdown_fake_ws(monkeypatch: pytest.MonkeyPatch) -> _ShutdownFakeW
         return _Ctx()
 
     monkeypatch.setattr(websockets, "connect", _fake_connect)
-    monkeypatch.setattr("omnigent.cli_auth.load_databricks_org_id", lambda _server_url: None)
+    monkeypatch.setattr("triune.cli_auth.load_databricks_org_id", lambda _server_url: None)
     return ws
 
 
@@ -1956,7 +1956,7 @@ async def test_serve_tunnel_disconnect_row_names_local_shutdown(
     """
     import logging
 
-    caplog.set_level(logging.INFO, logger="omnigent.runner.transports.ws_tunnel.serve")
+    caplog.set_level(logging.INFO, logger="triune.runner.transports.ws_tunnel.serve")
     shutdown_event = asyncio.Event()
 
     async def _serve_once(app: Any, *, on_connected: Any = None, **_kwargs: Any) -> None:
@@ -2012,7 +2012,7 @@ async def test_serve_tunnel_disconnect_row_names_clean_close_frames(
     """
     import logging
 
-    caplog.set_level(logging.INFO, logger="omnigent.runner.transports.ws_tunnel.serve")
+    caplog.set_level(logging.INFO, logger="triune.runner.transports.ws_tunnel.serve")
     outcomes = iter(["clean_close", "stop"])
 
     async def _serve_once(app: Any, *, on_connected: Any = None, **_kwargs: Any) -> Any:
@@ -2447,7 +2447,7 @@ async def test_serve_tunnel_401_without_factory_is_fatal(
     :param monkeypatch: Pytest monkeypatch fixture.
     :returns: None.
     """
-    from omnigent.runner.transports.ws_tunnel.serve import (
+    from triune.runner.transports.ws_tunnel.serve import (
         _HTTP_AUTH_REJECTION_FATAL_ATTEMPTS,
     )
 
@@ -2599,7 +2599,7 @@ async def test_serve_tunnel_403_persistent_is_fatal_with_factory(
     :param monkeypatch: Pytest monkeypatch fixture.
     :returns: None.
     """
-    from omnigent.runner.transports.ws_tunnel.serve import (
+    from triune.runner.transports.ws_tunnel.serve import (
         _HTTP_AUTH_REJECTION_FATAL_ATTEMPTS,
     )
 
@@ -2671,7 +2671,7 @@ async def test_serve_tunnel_403_without_factory_is_fatal(
     :param monkeypatch: Pytest monkeypatch fixture.
     :returns: None.
     """
-    from omnigent.runner.transports.ws_tunnel.serve import (
+    from triune.runner.transports.ws_tunnel.serve import (
         _HTTP_AUTH_REJECTION_FATAL_ATTEMPTS,
     )
 
@@ -2856,7 +2856,7 @@ async def _capture_connect_kwargs(
 
     captured: dict[str, Any] = {}
     monkeypatch.setattr(websockets, "connect", _StubConnect(captured))
-    monkeypatch.setattr("omnigent.cli_auth.databricks_request_headers", lambda *_a, **_k: {})
+    monkeypatch.setattr("triune.cli_auth.databricks_request_headers", lambda *_a, **_k: {})
     await _serve_tunnel_once(
         None,  # type: ignore[arg-type]  # app unused: the stub ws closes immediately
         tunnel_url=tunnel_url,
@@ -3073,7 +3073,7 @@ async def test_server_silence_reconnects_despite_protocol_pongs(
     protocol_pong = asyncio.Event()
     timeout_s = 0.4 if application_traffic else 0.1
     monkeypatch.setattr(serve_module, "RUNNER_TUNNEL_SILENCE_TIMEOUT_S", timeout_s, raising=False)
-    monkeypatch.setattr("omnigent.cli_auth.load_databricks_org_id", lambda _url: None)
+    monkeypatch.setattr("triune.cli_auth.load_databricks_org_id", lambda _url: None)
 
     async def peer(ws: ServerConnection) -> None:
         await ws.recv()  # Runner hello.
@@ -3127,7 +3127,7 @@ async def test_server_silence_reconnects_the_runner(
     hellos: list[dict[str, Any]] = []
     reconnects: list[bool] = []
     monkeypatch.setattr(serve_module, "RUNNER_TUNNEL_SILENCE_TIMEOUT_S", 0.1, raising=False)
-    monkeypatch.setattr("omnigent.cli_auth.load_databricks_org_id", lambda _url: None)
+    monkeypatch.setattr("triune.cli_auth.load_databricks_org_id", lambda _url: None)
 
     async def reconnected() -> None:
         reconnects.append(True)
@@ -3244,7 +3244,7 @@ async def test_serve_tunnel_once_suspend_resume_aborts_tunnel(
         await asyncio.Event().wait()
 
     monkeypatch.setattr(websockets, "connect", lambda *_a, **_kw: _Ctx())
-    monkeypatch.setattr("omnigent.cli_auth.load_databricks_org_id", lambda _url: None)
+    monkeypatch.setattr("triune.cli_auth.load_databricks_org_id", lambda _url: None)
     monkeypatch.setattr(serve_module, "watch_for_resume", _fake_watch)
 
     noted: list[bool] = []
@@ -3547,7 +3547,7 @@ async def test_serve_tunnel_resets_backoff_after_stable_connection_drops(
     """
     import logging
 
-    caplog.set_level(logging.INFO, logger="omnigent.runner.transports.ws_tunnel.serve")
+    caplog.set_level(logging.INFO, logger="triune.runner.transports.ws_tunnel.serve")
     outcomes = iter(["error", "error", "stable_drop", "stop"])
     sleeps: list[float] = []
     handshakes: list[tuple[int, bool, float | None]] = []
@@ -3935,7 +3935,7 @@ async def test_application_silence_preserves_connection_owned_requests(
 
 @pytest.mark.asyncio
 async def test_pending_sign_in_cancellation_clears_launch_marker(tmp_path, monkeypatch) -> None:
-    from omnigent.runner.identity import RUNNER_CONNECT_MARKER_ENV_VAR, sign_in_pending_marker_path
+    from triune.runner.identity import RUNNER_CONNECT_MARKER_ENV_VAR, sign_in_pending_marker_path
 
     marker = tmp_path / "runner.connected"
     monkeypatch.setenv(RUNNER_CONNECT_MARKER_ENV_VAR, str(marker))

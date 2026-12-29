@@ -1,4 +1,6 @@
+// Modified for Triune.
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { expect, within } from "storybook/test";
 import { ChatStoreSeed } from "@/storybook/StoryProviders";
 import {
   TerminalFirstContextProvider,
@@ -30,7 +32,7 @@ const meta = {
   tags: ["visual-snapshot"],
   decorators: [
     (Story) => (
-      <div className="flex min-h-36 w-[720px] items-center justify-center rounded-xl border bg-background p-4">
+      <div className="flex min-h-36 w-[min(720px,calc(100vw-3rem))] items-center justify-center rounded-xl border bg-background p-4">
         <Story />
       </div>
     ),
@@ -52,16 +54,18 @@ export const SandboxProvisioningRow: Story = {
 };
 
 export const TerminalSpinUpHero: Story = {
+  name: "Sandbox Starting Agent Hero",
   decorators: [
     (Story) => (
-      <ChatStoreSeed seed={{ sandboxStatus: null }}>
-        <TerminalFirstContextProvider value={terminalContext({ terminalStartingUp: true })}>
-          <Story />
-        </TerminalFirstContextProvider>
+      <ChatStoreSeed seed={{ sandboxStatus: { stage: "connecting", error: null } }}>
+        <Story />
       </ChatStoreSeed>
     ),
   ],
   render: () => <RunnerStartingIndicator variant="hero" />,
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByRole("status")).toBeVisible();
+  },
 };
 
 export const SandboxFailed: Story = {

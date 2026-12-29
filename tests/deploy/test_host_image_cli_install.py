@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Regression tests for managed host image CLI availability."""
 
 from __future__ import annotations
@@ -62,12 +63,12 @@ def test_extra_cli_rows_match_harness_install_table() -> None:
     """install-harness-cli.sh's npm + goose rows stay in sync with _HARNESS_INSTALL.
 
     The script resolves ``EXTRA_HARNESS_CLIS`` names to the same npm package
-    and default pin the runtime installs via ``omnigent setup``, behind a
+    and default pin the runtime installs via ``triune setup``, behind a
     "keep in sync" comment. A drift would bake a package or pin the runtime
     then rejects (opencode's runtime gate bounds 1.18.x), so assert the two
     tables agree instead of trusting the comment.
     """
-    from omnigent.onboarding import harness_install as hi
+    from triune.onboarding import harness_install as hi
 
     script = (_ROOT / "deploy/docker/install-harness-cli.sh").read_text()
 

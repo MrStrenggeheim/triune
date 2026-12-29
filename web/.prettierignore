@@ -1,7 +1,11 @@
+# Modified for Triune.
 node_modules
 dist
 storybook-static
-../omnigent/server/static/web-ui
+../triune/server/static/web-ui
+# Electron's Vite outputs include generated dependency notices.
+electron/overlay/
+electron/server-selector-v2/
 src/components/ui
 package-lock.json
 

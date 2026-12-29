@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Deploy the Omnigent Slack bot to a Databricks App via Asset Bundles.
+# Modified for Triune.
+"""Deploy the Triune Slack bot to a Databricks App via Asset Bundles.
 
-Builds a wheel for the ``omnigent-slack`` package, generates an app-level
+Builds a wheel for the ``triune-slack`` package, generates an app-level
 ``pyproject.toml`` that depends on that wheel (with the bot's runtime deps
 inlined from the source ``pyproject.toml``), copies the wheel into ``src/``,
 then wraps ``databricks bundle deploy`` + ``databricks bundle run``.
@@ -19,8 +20,8 @@ Runs unchanged from a laptop or CI. Re-runnable; every step is idempotent.
 
 Usage:
     uv run python integrations/slack/deploy/databricks/deploy.py \\
-        --app-name omnigent-slack --profile <your-profile> \\
-        --secret-scope omnigent-slack \\
+        --app-name triune-slack --profile <your-profile> \\
+        --secret-scope triune-slack \\
         --server-url https://<server-app>.databricksapps.com
 
 See ``README.md`` in this directory for the full guide (secret scope
@@ -39,11 +40,11 @@ import tomllib
 from pathlib import Path
 
 # Must match resources.apps.<key> and bundle.name in databricks.yml.
-_BUNDLE_RESOURCE_KEY = "omnigent-slack"
+_BUNDLE_RESOURCE_KEY = "triune-slack"
 
 # Distribution / import names of the package being deployed.
-_DIST_NAME = "omnigent-slack"
-_WHEEL_PREFIX = "omnigent_slack-"
+_DIST_NAME = "triune-slack"
+_WHEEL_PREFIX = "triune_slack-"
 
 _APP_REQUIRES_PYTHON = ">=3.12,<3.13"
 
@@ -110,7 +111,7 @@ def _stamp_version(new_version: str) -> str:
 
 
 def _build_wheel() -> Path:
-    """Build the omnigent-slack wheel into the package's dist/, return its path."""
+    """Build the triune-slack wheel into the package's dist/, return its path."""
     root = _slack_root()
     dist = root / "dist"
     # Sweep stale wheels so we pick exactly the one we just built.
@@ -178,7 +179,7 @@ def _write_app_pyproject(wheel: Path, deploy_version: str) -> None:
     dep_lines = "".join(f"  {_toml_string(d)},\n" for d in deps)
     pyproject = (
         "[project]\n"
-        'name = "omnigent-slack-databricks-app"\n'
+        'name = "triune-slack-databricks-app"\n'
         'version = "0.0.0"\n'
         f"requires-python = {_toml_string(_APP_REQUIRES_PYTHON)}\n"
         "dependencies = [\n"
@@ -238,7 +239,7 @@ def main() -> None:
     parser.add_argument(
         "--server-url",
         required=True,
-        help="Base URL of the Omnigent server app the bot talks to.",
+        help="Base URL of the Triune server app the bot talks to.",
     )
     parser.add_argument(
         "--oauth-client-id",

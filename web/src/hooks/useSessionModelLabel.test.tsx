@@ -1,6 +1,7 @@
+// Modified for Triune.
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getOmnigentServerIdentity } from "@/lib/host";
+import { getTriuneServerIdentity } from "@/lib/host";
 import { getCurrentUserId, resolveIdentity } from "@/lib/identity";
 import {
   getSessionModelLabelCacheKey,
@@ -11,7 +12,7 @@ import {
 import type { NativeModelOption } from "@/lib/types";
 import { SESSION_MODEL_LABEL_WAIT_MS, useSessionModelLabel } from "./useSessionModelLabel";
 
-vi.mock("@/lib/host", () => ({ getOmnigentServerIdentity: vi.fn() }));
+vi.mock("@/lib/host", () => ({ getTriuneServerIdentity: vi.fn() }));
 vi.mock("@/lib/identity", () => ({ getCurrentUserId: vi.fn(), resolveIdentity: vi.fn() }));
 
 const scope: SessionModelLabelScope = {
@@ -57,7 +58,7 @@ function cacheKey() {
 beforeEach(() => {
   localStorage.clear();
   vi.useFakeTimers();
-  vi.mocked(getOmnigentServerIdentity).mockReturnValue("server-a");
+  vi.mocked(getTriuneServerIdentity).mockReturnValue("server-a");
   vi.mocked(getCurrentUserId).mockReturnValue("user-a");
   vi.mocked(resolveIdentity).mockResolvedValue("user-a");
 });
@@ -203,7 +204,7 @@ describe("useSessionModelLabel", () => {
   // TRIUNE-FULL-AUDIT-8977bcb3a2531d
   it.skip.each([
     ["codex-native", "system.ai.gpt-6-astra", "system.ai.gpt-6-astra"],
-    ["pi-native", "omnigent-openai/system.ai.gpt-6-astra", "system.ai.gpt-6-astra"],
+    ["pi-native", "triune-openai/system.ai.gpt-6-astra", "system.ai.gpt-6-astra"],
     ["claude-native", "opus", "system.ai.claude-opus-5"],
   ])("keeps %s labels formatted across catalog loss and reload", (harness, id, wireModel) => {
     const props = { ...defaults, scope: { ...scope, harness }, model: id };
@@ -220,7 +221,7 @@ describe("useSessionModelLabel", () => {
   });
 
   // TRIUNE-FULL-AUDIT-737944ec6fb788
-  it.skip.each(["system.ai.gpt-6-astra", "omnigent-openai/system.ai.gpt-6-astra"])(
+  it.skip.each(["system.ai.gpt-6-astra", "triune-openai/system.ai.gpt-6-astra"])(
     "formats an existing raw cached label for %s before metadata arrives",
     (reported) => {
       const key = getSessionModelLabelCacheKey(scope, reported);
@@ -236,7 +237,7 @@ describe("useSessionModelLabel", () => {
 
   // TRIUNE-FULL-AUDIT-981bafe96e3c50
   it.skip("preserves deliberate cached display names with catalog prefixes", () => {
-    const reported = "omnigent-openai/system.ai.gpt-6-astra";
+    const reported = "triune-openai/system.ai.gpt-6-astra";
     const label = "system.ai.gpt-6-astra (team)";
     writeSessionModelLabelCache(getSessionModelLabelCacheKey(scope, reported), label);
     expect(renderLabel({ model: reported }).result.current.label).toBe(label);
@@ -350,7 +351,7 @@ describe("useSessionModelLabel", () => {
     rerender(defaults);
     expect(result.current).toEqual(loading);
     vi.mocked(getCurrentUserId).mockReturnValue("user-a");
-    vi.mocked(getOmnigentServerIdentity).mockReturnValue("server-b");
+    vi.mocked(getTriuneServerIdentity).mockReturnValue("server-b");
     rerender(defaults);
     expect(result.current).toEqual(loading);
   });

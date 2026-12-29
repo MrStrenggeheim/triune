@@ -1,3 +1,4 @@
+# Modified for Triune.
 """OIDC integration tests for the global (default) policies routes.
 
 The default-policies router (``/v1/policies``) gates purely on the
@@ -22,19 +23,19 @@ import pytest
 import pytest_asyncio
 from fastapi import FastAPI
 
-from omnigent.runtime.agent_cache import AgentCache
-from omnigent.server.app import create_app
-from omnigent.server.auth import UnifiedAuthProvider
-from omnigent.server.oidc import OIDCConfig, mint_session_cookie
-from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
-from omnigent.stores.artifact_store.local import LocalArtifactStore
-from omnigent.stores.comment_store.sqlalchemy_store import SqlAlchemyCommentStore
-from omnigent.stores.conversation_store.sqlalchemy_store import (
+from triune.runtime.agent_cache import AgentCache
+from triune.server.app import create_app
+from triune.server.auth import UnifiedAuthProvider
+from triune.server.oidc import OIDCConfig, mint_session_cookie
+from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
+from triune.stores.artifact_store.local import LocalArtifactStore
+from triune.stores.comment_store.sqlalchemy_store import SqlAlchemyCommentStore
+from triune.stores.conversation_store.sqlalchemy_store import (
     SqlAlchemyConversationStore,
 )
-from omnigent.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
-from omnigent.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
-from omnigent.stores.policy_store.sqlalchemy_store import SqlAlchemyPolicyStore
+from triune.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
+from triune.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
+from triune.stores.policy_store.sqlalchemy_store import SqlAlchemyPolicyStore
 
 pytestmark = pytest.mark.asyncio
 
@@ -121,7 +122,7 @@ def _policy_payload(**overrides: object) -> dict:
     base: dict = {
         "name": "oidc_policy",
         "type": "python",
-        "handler": "omnigent.policies.builtins.safety.ask_on_os_tools",
+        "handler": "triune.policies.builtins.safety.ask_on_os_tools",
     }
     base.update(overrides)  # type: ignore[arg-type]
     return base

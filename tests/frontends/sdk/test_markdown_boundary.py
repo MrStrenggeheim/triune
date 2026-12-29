@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Direct unit tests for ``_find_stable_markdown_boundary``.
 
 Exercises edge cases not covered by the indirect tests in
@@ -11,7 +12,7 @@ from __future__ import annotations
 import os
 
 import pytest
-from omnigent_ui_sdk.terminal._formatter import _find_stable_markdown_boundary
+from triune_ui_sdk.terminal._formatter import _find_stable_markdown_boundary
 
 
 @pytest.mark.skipif(

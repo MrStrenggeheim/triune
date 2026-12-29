@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { Component, type ReactNode } from "react";
 import { isChunkLoadError, reloadAfterChunkError } from "@/lib/chunkLoadRecovery";
 import { Button } from "@/components/ui/button";

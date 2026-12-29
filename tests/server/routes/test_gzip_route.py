@@ -12,7 +12,7 @@ import pytest
 from starlette.datastructures import Headers
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from omnigent.server.routes._gzip_route import (
+from triune.server.routes._gzip_route import (
     SKIP_GZIP_STATE_KEY,
     GZipJSONMiddleware,
     _StateAwareGZipResponder,

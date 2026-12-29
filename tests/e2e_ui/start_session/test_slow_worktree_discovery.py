@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Starting a session does not wait for the host's git worktree listing.
 
 The composer lists the picked directory's worktrees for its worktree control;
@@ -52,7 +53,7 @@ async def _drive_slow_worktree_discovery(base_url: str, session_id: str) -> None
             await page.route(_WORKTREES_RE, slow_worktrees)
             await page.add_init_script(
                 f"""window.localStorage.setItem(
-                    "omnigent:recent-workspaces",
+                    "triune:recent-workspaces",
                     JSON.stringify({{ {_HOST_ID}: ["/work/repo"] }})
                 );"""
             )

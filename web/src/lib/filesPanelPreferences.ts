@@ -1,3 +1,4 @@
+// Modified for Triune.
 // App-global Explorer preferences, shared across Files and Changes surfaces.
 
 import { type ChangedSort, isValidSort } from "@/lib/changedSort";
@@ -9,8 +10,8 @@ export interface FilesPanelPreferences {
   showAgentChanges: boolean;
 }
 
-const STORAGE_KEY = "omnigent:files-panel-preferences";
-const CHANGE_EVENT = "omnigent:files-panel-preferences-changed";
+const STORAGE_KEY = "triune:files-panel-preferences";
+const CHANGE_EVENT = "triune:files-panel-preferences-changed";
 
 export const DEFAULT_FILES_PANEL_PREFERENCES: FilesPanelPreferences = {
   sort: "alpha",

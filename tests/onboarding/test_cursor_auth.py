@@ -1,7 +1,7 @@
-"""Tests for ``omnigent/onboarding/cursor_auth.py`` — the Cursor API-key store.
+"""Tests for ``triune/onboarding/cursor_auth.py`` — the Cursor API-key store.
 
 Cursor's ``CURSOR_API_KEY`` lives in a dedicated top-level ``cursor:`` config
-block (not the shared global ``auth:``) and the omnigent secret store, resolved
+block (not the shared global ``auth:``) and the triune secret store, resolved
 with the same ``resolve_secret`` resolver the provider families use. These
 tests isolate the config + secret store to a tmp dir (file backend, no OS
 keychain) and assert the read/resolve/configured helpers behave — including the
@@ -18,9 +18,9 @@ from pathlib import Path
 import pytest
 import yaml
 
-from omnigent.onboarding import cursor_auth, extra_install
-from omnigent.onboarding import secrets as secret_store
-from omnigent.onboarding.cursor_auth import (
+from triune.onboarding import cursor_auth, extra_install
+from triune.onboarding import secrets as secret_store
+from triune.onboarding.cursor_auth import (
     CURSOR_SECRET_NAME,
     cursor_api_key_configured,
     cursor_api_key_ref,
@@ -39,8 +39,8 @@ def _isolate(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
 
     :returns: The tmp config-home dir, so a test can write a ``config.yaml``.
     """
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path))
-    monkeypatch.setenv("OMNIGENT_DISABLE_KEYRING", "1")
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_DISABLE_KEYRING", "1")
     monkeypatch.delenv("CURSOR_API_KEY", raising=False)
     return tmp_path
 
@@ -154,7 +154,7 @@ def test_inline_api_key_field_accepted(_isolate: Path, monkeypatch: pytest.Monke
 def test_dangling_keychain_ref_is_soft_none(_isolate: Path) -> None:
     """A reference to a never-stored keychain entry resolves softly to ``None``.
 
-    Failure (an ``OmnigentError`` escaping) would crash a cursor run / the
+    Failure (an ``TriuneError`` escaping) would crash a cursor run / the
     setup readout on a deleted secret instead of falling back to cursor's own
     login.
     """
@@ -243,8 +243,8 @@ def test_cursor_install_command_prefers_uv(
         "install",
         "--python",
         "/opt/venv/bin/python",
-        f"omnigent-client @ {extra_source}#subdirectory=sdks/python-client",
-        f"omnigent-ui-sdk @ {extra_source}#subdirectory=sdks/ui",
+        f"triune-client @ {extra_source}#subdirectory=sdks/python-client",
+        f"triune-ui-sdk @ {extra_source}#subdirectory=sdks/ui",
         f"triune[cursor] @ {extra_source}",
     ]
     assert not any("index" in part for part in cmd)
@@ -266,8 +266,8 @@ def test_cursor_install_command_falls_back_to_pip(
         "-m",
         "pip",
         "install",
-        f"omnigent-client @ {extra_source}#subdirectory=sdks/python-client",
-        f"omnigent-ui-sdk @ {extra_source}#subdirectory=sdks/ui",
+        f"triune-client @ {extra_source}#subdirectory=sdks/python-client",
+        f"triune-ui-sdk @ {extra_source}#subdirectory=sdks/ui",
         f"triune[cursor] @ {extra_source}",
     ]
     assert not any("index" in part for part in cmd)
@@ -288,9 +288,9 @@ def test_cursor_install_command_uv_tool(
         "install",
         "--force",
         "--with",
-        f"omnigent-client @ {extra_source}#subdirectory=sdks/python-client",
+        f"triune-client @ {extra_source}#subdirectory=sdks/python-client",
         "--with",
-        f"omnigent-ui-sdk @ {extra_source}#subdirectory=sdks/ui",
+        f"triune-ui-sdk @ {extra_source}#subdirectory=sdks/ui",
         f"triune[cursor] @ {extra_source}",
     ]
 
@@ -330,8 +330,8 @@ def test_install_cursor_sdk_runs_command_then_rechecks(
             "-m",
             "pip",
             "install",
-            f"omnigent-client @ {extra_source}#subdirectory=sdks/python-client",
-            f"omnigent-ui-sdk @ {extra_source}#subdirectory=sdks/ui",
+            f"triune-client @ {extra_source}#subdirectory=sdks/python-client",
+            f"triune-ui-sdk @ {extra_source}#subdirectory=sdks/ui",
             f"triune[cursor] @ {extra_source}",
         ]
     ]

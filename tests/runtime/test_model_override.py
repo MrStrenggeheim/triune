@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Unit tests for the workflow-level ``_apply_request_model_override`` helper.
 
 Mirrors the shape of :mod:`tests.runtime.test_reasoning_effort_validation`
@@ -15,8 +16,8 @@ import os
 
 import pytest
 
-from omnigent.runtime.workflow import _apply_request_model_override
-from omnigent.spec.types import LLMConfig
+from triune.runtime.workflow import _apply_request_model_override
+from triune.spec.types import LLMConfig
 
 
 @pytest.mark.skipif(

@@ -1,9 +1,10 @@
+# Modified for Triune.
 """E2E: MCP tool calls must survive a remote MCP server restart.
 
 When a remote streamable-HTTP MCP server restarts (new
 process, session ids lost), the next ``tools/call`` on the stale
 ``Mcp-Session-Id`` fails with ``McpError: Session terminated``
-(code ``32600``). ``_is_connection_error`` in ``omnigent/tools/mcp.py``
+(code ``32600``). ``_is_connection_error`` in ``triune/tools/mcp.py``
 only classifies ``CONNECTION_CLOSED`` (``-32000``) as a connection
 error, so ``_call_tool_with_reconnect`` re-raises immediately instead
 of reconnecting — every subsequent tool call in the conversation fails

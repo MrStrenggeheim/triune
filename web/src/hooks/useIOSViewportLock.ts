@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { useEffect } from "react";
 
 import {
@@ -30,7 +31,7 @@ export function useIOSViewportLock(): void {
     const apply = () => {
       frame = 0;
       root.style.setProperty(
-        "--omnigent-viewport-height",
+        "--triune-viewport-height",
         `${Math.round(getIOSKeyboardViewportHeight() ?? viewport.height)}px`,
       );
       resetPan();
@@ -59,7 +60,7 @@ export function useIOSViewportLock(): void {
       window.removeEventListener("scroll", resetPan);
       window.removeEventListener("orientationchange", schedule);
       window.removeEventListener("resize", schedule);
-      root.style.removeProperty("--omnigent-viewport-height");
+      root.style.removeProperty("--triune-viewport-height");
     };
   }, []);
 }

@@ -114,7 +114,7 @@ it.each(["wait_agent", "functions.wait_agent"])(
             id: sessionId,
             session_name: nativeThread,
             agent_name: "Worker",
-            labels: { "omnigent.codex_native.agent_nickname": "Curie" },
+            labels: { "triune.codex_native.agent_nickname": "Curie" },
           },
         ]);
       });

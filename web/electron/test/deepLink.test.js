@@ -1,6 +1,7 @@
+// Modified for Triune.
 // Unit tests for the deep-link decision logic (src/deepLink.js), run with
 // `node --test` (no extra deps, no Electron). Two pure functions:
-//   - parseOmnigentDeepLink: scheme inference + path validation
+//   - parseTriuneDeepLink: scheme inference + path validation
 //   - chooseDeepLinkStrategy: the window-selection decision table
 //
 // The behavior of the inferred http(s) scheme mirrors src/url.js (loopback →
@@ -10,77 +11,74 @@
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
 
-const { parseOmnigentDeepLink, chooseDeepLinkStrategy } = require("../src/deepLink");
+const { parseTriuneDeepLink, chooseDeepLinkStrategy } = require("../src/deepLink");
 
-describe("parseOmnigentDeepLink", () => {
+describe("parseTriuneDeepLink", () => {
   it("parses a loopback host with a port as http", () => {
-    assert.deepEqual(parseOmnigentDeepLink("omnigent://localhost:8000/c/conv_abc"), {
+    assert.deepEqual(parseTriuneDeepLink("triune://localhost:8000/c/conv_abc"), {
       origin: "http://localhost:8000",
       path: "/c/conv_abc",
     });
-    assert.deepEqual(parseOmnigentDeepLink("omnigent://127.0.0.1:8000/c/x"), {
+    assert.deepEqual(parseTriuneDeepLink("triune://127.0.0.1:8000/c/x"), {
       origin: "http://127.0.0.1:8000",
       path: "/c/x",
     });
   });
 
   it("parses a remote host as https", () => {
-    assert.deepEqual(parseOmnigentDeepLink("omnigent://my-workspace.cloud.databricks.com/c/x"), {
+    assert.deepEqual(parseTriuneDeepLink("triune://my-workspace.cloud.databricks.com/c/x"), {
       origin: "https://my-workspace.cloud.databricks.com",
       path: "/c/x",
     });
   });
 
   it("preserves a non-default port on a remote host", () => {
-    assert.deepEqual(parseOmnigentDeepLink("omnigent://example.com:8443/c/x"), {
+    assert.deepEqual(parseTriuneDeepLink("triune://example.com:8443/c/x"), {
       origin: "https://example.com:8443",
       path: "/c/x",
     });
   });
 
   it("accepts an IPv6 loopback host as http", () => {
-    assert.deepEqual(parseOmnigentDeepLink("omnigent://[::1]:8000/c/x"), {
+    assert.deepEqual(parseTriuneDeepLink("triune://[::1]:8000/c/x"), {
       origin: "http://[::1]:8000",
       path: "/c/x",
     });
   });
 
   it("accepts an optional trailing slash on the path", () => {
-    assert.equal(
-      parseOmnigentDeepLink("omnigent://localhost:8000/c/conv_abc/").path,
-      "/c/conv_abc/",
-    );
+    assert.equal(parseTriuneDeepLink("triune://localhost:8000/c/conv_abc/").path, "/c/conv_abc/");
   });
 
   it("drops a query string and hash (v1 forwards only the path)", () => {
-    const parsed = parseOmnigentDeepLink("omnigent://localhost:8000/c/conv_abc?reply=1#frag");
+    const parsed = parseTriuneDeepLink("triune://localhost:8000/c/conv_abc?reply=1#frag");
     assert.equal(parsed.path, "/c/conv_abc");
     assert.equal(parsed.origin, "http://localhost:8000");
   });
 
-  it("rejects a non-omnigent scheme", () => {
-    assert.equal(parseOmnigentDeepLink("https://localhost:8000/c/x"), null);
-    assert.equal(parseOmnigentDeepLink("vscode://localhost/c/x"), null);
+  it("rejects a non-triune scheme", () => {
+    assert.equal(parseTriuneDeepLink("https://localhost:8000/c/x"), null);
+    assert.equal(parseTriuneDeepLink("vscode://localhost/c/x"), null);
   });
 
   it("rejects a link with no host", () => {
-    assert.equal(parseOmnigentDeepLink("omnigent://"), null);
-    assert.equal(parseOmnigentDeepLink("omnigent:///c/x"), null);
+    assert.equal(parseTriuneDeepLink("triune://"), null);
+    assert.equal(parseTriuneDeepLink("triune:///c/x"), null);
   });
 
   it("rejects non-/c/<id> paths", () => {
-    assert.equal(parseOmnigentDeepLink("omnigent://localhost:8000/inbox"), null);
-    assert.equal(parseOmnigentDeepLink("omnigent://localhost:8000/settings/appearance"), null);
-    assert.equal(parseOmnigentDeepLink("omnigent://localhost:8000/c/"), null); // empty id
-    assert.equal(parseOmnigentDeepLink("omnigent://localhost:8000/c/a/b"), null); // nested path
-    assert.equal(parseOmnigentDeepLink("omnigent://localhost:8000/"), null);
+    assert.equal(parseTriuneDeepLink("triune://localhost:8000/inbox"), null);
+    assert.equal(parseTriuneDeepLink("triune://localhost:8000/settings/appearance"), null);
+    assert.equal(parseTriuneDeepLink("triune://localhost:8000/c/"), null); // empty id
+    assert.equal(parseTriuneDeepLink("triune://localhost:8000/c/a/b"), null); // nested path
+    assert.equal(parseTriuneDeepLink("triune://localhost:8000/"), null);
   });
 
   it("rejects unparseable / non-string input", () => {
-    assert.equal(parseOmnigentDeepLink("not a url"), null);
-    assert.equal(parseOmnigentDeepLink(null), null);
-    assert.equal(parseOmnigentDeepLink(undefined), null);
-    assert.equal(parseOmnigentDeepLink(123), null);
+    assert.equal(parseTriuneDeepLink("not a url"), null);
+    assert.equal(parseTriuneDeepLink(null), null);
+    assert.equal(parseTriuneDeepLink(undefined), null);
+    assert.equal(parseTriuneDeepLink(123), null);
   });
 });
 

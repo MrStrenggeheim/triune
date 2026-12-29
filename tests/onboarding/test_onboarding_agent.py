@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the built-in onboarding agent spec and skills."""
 
 from __future__ import annotations
@@ -7,16 +8,16 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.spec.parser import parse
+from triune.spec.parser import parse
 
 
 def onboarding_agent_dir() -> Path:
     """
     Return the path to the built-in onboarding agent directory.
 
-    :returns: Absolute path to ``omnigent/onboarding/agent/``.
+    :returns: Absolute path to ``triune/onboarding/agent/``.
     """
-    return Path(__file__).parent.parent.parent / "omnigent" / "onboarding" / "agent"
+    return Path(__file__).parent.parent.parent / "triune" / "onboarding" / "agent"
 
 
 @pytest.mark.skipif(
@@ -45,9 +46,9 @@ def test_onboarding_agent_has_expected_skills(
     skill_names = sorted(s.name for s in spec.skills)
     # These are the three skills defined in the design doc, in sorted order.
     assert skill_names == [
-        "build-omnigent",
+        "build-triune",
         "detect-framework",
-        "omnigent-knowledge",
+        "triune-knowledge",
     ], f"Expected exactly the three designed skills, got {skill_names}."
 
 

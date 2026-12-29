@@ -1,3 +1,4 @@
+# Modified for Triune.
 import json
 import subprocess
 import sys
@@ -6,9 +7,9 @@ _SERVER_PROBE = r"""
 import json, sys
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from omnigent.server.routes.sessions import create_sessions_router
-from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.server.routes.sessions import create_sessions_router
+from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 database, mode = sys.argv[1:3]
 store = SqlAlchemyConversationStore(database); agents = SqlAlchemyAgentStore(database)
 if mode == "report":

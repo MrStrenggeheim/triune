@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: a claude-native first prompt must survive a slow-to-become-ready terminal.
 
 On a host where connecting/booting the Claude Code terminal is slow, the
@@ -17,7 +18,7 @@ sandbox hosts: the terminal *would* have become ready given more time.
 What this test drives
 ---------------------
 The rig launches the session's Claude Code terminal through a wrapper
-(``OMNIGENT_CLAUDE_PATH``, the documented harness-command override) that
+(``TRIUNE_CLAUDE_PATH``, the documented harness-command override) that
 prints boot output — so ``capture-pane`` frames are non-empty, matching the
 reported "0 empty captures" — sleeps past the base readiness budget, and only
 then exec's the real ``claude`` CLI. So the terminal becomes ready *late*,
@@ -42,11 +43,11 @@ starting its boot delay. PR coverage uses a 2s base budget and a 4s delay;
 nightly retains the production 30s budget and 45s delay. Browser setup cannot
 consume the delay. The real ``claude``
 CLI runs against the mock LLM (a mock anthropic provider is
-written into the rig's isolated ``OMNIGENT_CONFIG_HOME``), so no live
+written into the rig's isolated ``TRIUNE_CONFIG_HOME``), so no live
 Anthropic credentials are needed and the delivered turn gets a mock reply.
 
 The rig mirrors ``test_codex_native_headless_login_timeout``: a dedicated
-server + runner pair (own ``HOME`` / ``OMNIGENT_CONFIG_HOME``) so the wrapper
+server + runner pair (own ``HOME`` / ``TRIUNE_CONFIG_HOME``) so the wrapper
 binary and the temp config cannot leak into other tests.
 """
 
@@ -214,7 +215,7 @@ def _rig_python(work: Path, gate_started: Path, *, ready_timeout_s: float | None
 
     The claude-native bridge invokes its hook scripts (the transcript
     forwarder that mirrors the TUI into the web session) as
-    ``<runner python> -I -m omnigent...``. ``-I`` drops ``PYTHONPATH``, so
+    ``<runner python> -I -m triune...``. ``-I`` drops ``PYTHONPATH``, so
     when this checkout is importable only via ``PYTHONPATH`` (the CI
     worktree layout) every hook dies with ``ModuleNotFoundError`` and the
     web transcript never receives the delivered turn. A dedicated venv
@@ -240,16 +241,16 @@ def _rig_python(work: Path, gate_started: Path, *, ready_timeout_s: float | None
     # hook, and site only executes ``.pth`` files from real site dirs — a
     # directory added via another ``.pth`` line doesn't get its hooks run.
     roots = [str(_REPO_ROOT)]
-    for pkg in ("omnigent_client", "omnigent_ui_sdk"):
+    for pkg in ("triune_client", "triune_ui_sdk"):
         spec = importlib.util.find_spec(pkg)
         if spec is not None and spec.origin:
             root = str(Path(spec.origin).resolve().parents[1])
             if root not in roots:
                 roots.append(root)
-    (site_packages / "omnigent_slow_ready_gate.py").write_text(
+    (site_packages / "triune_slow_ready_gate.py").write_text(
         "import json, time\n"
         "from pathlib import Path\n"
-        "from omnigent.harnesses.claude_native import bridge\n"
+        "from triune.harnesses.claude_native import bridge\n"
         f"gate_started = Path({str(gate_started)!r})\n"
         "wait_for_prompt = bridge._wait_for_claude_prompt_ready\n"
         "def observe_wait(socket_path, tmux_target, *, timeout_s, bridge_dir=None, "
@@ -263,8 +264,8 @@ def _rig_python(work: Path, gate_started: Path, *, ready_timeout_s: float | None
         "bridge_dir=bridge_dir, extend_for_slow_boot=extend_for_slow_boot)\n"
         "bridge._wait_for_claude_prompt_ready = observe_wait\n"
     )
-    (site_packages / "omnigent_rig.pth").write_text(
-        "\n".join([*roots, parent_purelib, "import omnigent_slow_ready_gate"]) + "\n"
+    (site_packages / "triune_rig.pth").write_text(
+        "\n".join([*roots, parent_purelib, "import triune_slow_ready_gate"]) + "\n"
     )
     return str(venv_dir / "bin" / "python")
 
@@ -294,7 +295,7 @@ def test_slow_ready_wrapper_waits_for_delivery(tmp_path: Path) -> None:
                 "-I",
                 "-c",
                 "import json\nfrom pathlib import Path\n"
-                "from omnigent.harnesses.claude_native import bridge\n"
+                "from triune.harnesses.claude_native import bridge\n"
                 f"assert not Path({str(gate_started)!r}).exists()\n"
                 "bridge._capture_pane = lambda *_: '────────────────\\n❯ \\n────────────────'\n"
                 "bridge._wait_for_claude_prompt_ready('/tmp/sock', 'main', timeout_s=0.0, "
@@ -335,11 +336,11 @@ def slow_ready_claude_session(
     """A claude-native wrapper session whose Claude terminal becomes ready late.
 
     Spawns a dedicated server + runner whose claude-native harness command
-    (``OMNIGENT_CLAUDE_PATH``) is the slow-ready wrapper, with an isolated
-    ``HOME`` / ``OMNIGENT_CONFIG_HOME`` carrying a mock anthropic provider
+    (``TRIUNE_CLAUDE_PATH``) is the slow-ready wrapper, with an isolated
+    ``HOME`` / ``TRIUNE_CONFIG_HOME`` carrying a mock anthropic provider
     (so the real ``claude`` boots against the mock LLM without live
     credentials), then creates and binds the same claude-native wrapper
-    session ``omnigent claude`` ships.
+    session ``triune claude`` ships.
 
     :returns: Server, session, readiness marker, boot delay and optional base budget.
     """
@@ -381,30 +382,30 @@ def slow_ready_claude_session(
     base_url = f"http://127.0.0.1:{port}"
     binding_token = secrets.token_urlsafe(32)
 
-    from omnigent.runner.identity import token_bound_runner_id
+    from triune.runner.identity import token_bound_runner_id
 
     runner_id = token_bound_runner_id(binding_token)
 
     shared_env = {
         **_no_proxy_env(),
         "PYTHONPATH": f"{_REPO_ROOT}{os.pathsep}{os.environ.get('PYTHONPATH', '')}",
-        "OMNIGENT_CONFIG_HOME": str(config_home),
+        "TRIUNE_CONFIG_HOME": str(config_home),
         "HOME": str(home_dir),
         # Force the mock provider even if the CI env carries a real
         # LLM_API_KEY: the rig must exercise the readiness gate, not a live
         # gateway.
         "LLM_API_KEY": "",
     }
-    server_env = {**shared_env, "OMNIGENT_RUNNER_TUNNEL_TOKEN": binding_token}
+    server_env = {**shared_env, "TRIUNE_RUNNER_TUNNEL_TOKEN": binding_token}
     runner_env = {
         **shared_env,
-        "OMNIGENT_RUNNER_ID": runner_id,
-        "OMNIGENT_RUNNER_TUNNEL_BINDING_TOKEN": binding_token,
-        "OMNIGENT_RUNNER_PARENT_PID": str(os.getpid()),
+        "TRIUNE_RUNNER_ID": runner_id,
+        "TRIUNE_RUNNER_TUNNEL_BINDING_TOKEN": binding_token,
+        "TRIUNE_RUNNER_PARENT_PID": str(os.getpid()),
         "RUNNER_SERVER_URL": base_url,
         # The fault injection: the runner's claude-native terminal launches
         # the slow-ready wrapper instead of the real Claude Code CLI directly.
-        "OMNIGENT_CLAUDE_PATH": str(wrapper),
+        "TRIUNE_CLAUDE_PATH": str(wrapper),
     }
 
     server_log = work / "server.log"
@@ -419,7 +420,7 @@ def slow_ready_claude_session(
             [
                 rig_python,
                 "-m",
-                "omnigent.cli",
+                "triune.cli",
                 "server",
                 "--host",
                 "127.0.0.1",
@@ -436,7 +437,7 @@ def slow_ready_claude_session(
             cwd=str(_REPO_ROOT),
         )
         runner_proc = subprocess.Popen(
-            [rig_python, "-m", "omnigent.runner._entry"],
+            [rig_python, "-m", "triune.runner._entry"],
             env=runner_env,
             stdout=runner_handle,
             stderr=subprocess.STDOUT,

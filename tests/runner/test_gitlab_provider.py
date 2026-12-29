@@ -1,3 +1,4 @@
+# Modified for Triune.
 """GitLab data becomes shared-panel payloads without losing fork/revision identity."""
 
 from __future__ import annotations
@@ -11,10 +12,10 @@ from unittest.mock import Mock
 
 import pytest
 
-from omnigent.git_providers import reset_for_tests
-from omnigent.runner.git_providers import gitlab as module
-from omnigent.runner.gitlab_client import GitLabClient, GitLabError, GitLabTimeoutError
-from omnigent.runner.session_prs import PullRequestRef
+from triune.git_providers import reset_for_tests
+from triune.runner.git_providers import gitlab as module
+from triune.runner.gitlab_client import GitLabClient, GitLabError, GitLabTimeoutError
+from triune.runner.session_prs import PullRequestRef
 
 URL = "https://gitlab.com/team/sub/project/-/merge_requests/7"
 HEAD, BASE = "a" * 40, "b" * 40
@@ -200,7 +201,7 @@ def test_explicit_reference_keeps_live_branch_and_uses_iid(root: str, api: Mock)
 def test_discovery_accepts_project_path_case(
     root: str, api: Mock, mr: dict, remote_project: str
 ) -> None:
-    from omnigent.runner import pr_resource
+    from triune.runner import pr_resource
 
     subprocess.run(
         [
@@ -233,10 +234,10 @@ def test_attached_mr_and_title_accept_project_path_case(
     tmp_path: Path,
     stored_mixed_case: bool,
 ) -> None:
-    from omnigent.runner import pr_resource
-    from omnigent.runner.session_prs import SessionPrRegistry
+    from triune.runner import pr_resource
+    from triune.runner.session_prs import SessionPrRegistry
 
-    monkeypatch.setenv("OMNIGENT_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("TRIUNE_DATA_DIR", str(tmp_path / "data"))
     mixed_url = URL.replace("team/sub/project", "Team/Sub/Project")
     reference = ref()
     if stored_mixed_case:
@@ -274,7 +275,7 @@ def test_fork_mr_discovery_follows_push_remote_precedence(
     push_default: str | None,
     push_remote: str | None,
 ) -> None:
-    from omnigent.runner import pr_resource
+    from triune.runner import pr_resource
 
     for args in (
         ["remote", "set-url", "origin", "https://gitlab.com/team/sub/project.git"],
@@ -307,7 +308,7 @@ def test_fork_mr_discovery_follows_push_remote_precedence(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f8fe3a23d38f95"
 )
 def test_https_username_remote_resolves_through_generic_panel(root: str, api: Mock) -> None:
-    from omnigent.runner import pr_resource
+    from triune.runner import pr_resource
 
     subprocess.run(
         [
@@ -390,9 +391,9 @@ def test_no_current_mr_is_an_authenticated_empty_state(root: str, api: Mock) -> 
 def test_discovery_failure_preserves_successful_project_access(
     root: str, api: Mock, mr: dict, monkeypatch: pytest.MonkeyPatch, problem: str, message: str
 ) -> None:
-    from omnigent.runner import pr_resource
+    from triune.runner import pr_resource
 
-    monkeypatch.setenv("OMNIGENT_DATA_DIR", str(Path(root) / "data"))
+    monkeypatch.setenv("TRIUNE_DATA_DIR", str(Path(root) / "data"))
 
     def list_response(path: str, **_query):
         if "fork%2Fsub%2Fproject" in path:
@@ -689,7 +690,7 @@ def test_title_timeout_contract(root: str, api: Mock) -> None:
 def test_public_timeouts_are_actionable_and_titles_keep_timeout_signal(
     root: str, monkeypatch: pytest.MonkeyPatch, operation: str, expired: bool
 ) -> None:
-    from omnigent.runner import gitlab_client
+    from triune.runner import gitlab_client
 
     monkeypatch.setattr(gitlab_client, "REQUEST_BUDGET_SECONDS", -1 if expired else 8)
     run = Mock(side_effect=subprocess.TimeoutExpired(["glab"], 8))
@@ -758,10 +759,10 @@ def test_binary_or_metadata_only_file_is_listed_without_text_patch(
 def test_generic_panel_inference_attach_selection_files_and_removal(
     root: str, api: Mock, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    from omnigent.runner import pr_resource
-    from omnigent.runner.session_prs import SessionPrRegistry
+    from triune.runner import pr_resource
+    from triune.runner.session_prs import SessionPrRegistry
 
-    monkeypatch.setenv("OMNIGENT_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("TRIUNE_DATA_DIR", str(tmp_path / "data"))
     session = "gitlab-panel"
     info = pr_resource.pr_info(root, session_id=session)
     assert info["pr"]["url"] == URL and info["provider"] == "gitlab"
@@ -797,10 +798,10 @@ def test_generic_panel_inference_attach_selection_files_and_removal(
 def test_generic_attach_failure_does_not_persist(
     root: str, api: Mock, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    from omnigent.runner import pr_resource
-    from omnigent.runner.session_prs import SessionPrRegistry
+    from triune.runner import pr_resource
+    from triune.runner.session_prs import SessionPrRegistry
 
-    monkeypatch.setenv("OMNIGENT_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("TRIUNE_DATA_DIR", str(tmp_path / "data"))
     api.object.side_effect = GitLabError("Access denied")
     with pytest.raises(ValueError, match="Access denied"):
         pr_resource.update_session_pr(root, "gitlab-panel", URL, "attach")
@@ -813,10 +814,10 @@ def test_generic_attach_failure_does_not_persist(
 def test_private_port_remote_resolves_through_generic_panel(
     root: str, api: Mock, mr: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from omnigent.runner import pr_resource
+    from triune.runner import pr_resource
 
     host = "git.example.test:8443"
-    monkeypatch.setenv("OMNIGENT_GIT_PROVIDER_GITLAB_HOSTS", host)
+    monkeypatch.setenv("TRIUNE_GIT_PROVIDER_GITLAB_HOSTS", host)
     subprocess.run(
         ["git", "-C", root, "remote", "set-url", "origin", f"https://{host}/fork/sub/project.git"],
         check=True,
@@ -843,9 +844,7 @@ def test_private_port_remote_resolves_through_generic_panel(
 def test_invalid_identity_or_state_is_not_served(
     root: str, api: Mock, mr: dict, fields: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv(
-        "OMNIGENT_GIT_PROVIDER_GITLAB_HOSTS", "git.example.test:8443,gitlab.com:8443"
-    )
+    monkeypatch.setenv("TRIUNE_GIT_PROVIDER_GITLAB_HOSTS", "git.example.test:8443,gitlab.com:8443")
     mr.update(fields)
     info = module.PULL_REQUESTS.reference_info(root, ref())
     assert info["pr"] is None and info["warnings"]

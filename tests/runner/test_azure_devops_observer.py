@@ -1,4 +1,5 @@
-"""Tests for :mod:`omnigent.runner.git_providers.azure_devops_observer`.
+# Modified for Triune.
+"""Tests for :mod:`triune.runner.git_providers.azure_devops_observer`.
 
 The segments are built directly, as the observer hands them to a facet after it
 splits a shell command and drops environment prefixes and wrappers.
@@ -12,14 +13,14 @@ from typing import Any
 
 import pytest
 
-from omnigent.runner.git_providers import ShellPrOp, ShellSegment
-from omnigent.runner.git_providers.azure_devops import PULL_REQUESTS
-from omnigent.runner.git_providers.azure_devops_observer import (
+from triune.runner.git_providers import ShellPrOp, ShellSegment
+from triune.runner.git_providers.azure_devops import PULL_REQUESTS
+from triune.runner.git_providers.azure_devops_observer import (
     mcp_prs,
     pr_from_object,
     shell_pr_operations,
 )
-from omnigent.runner.session_prs import PullRequestRef
+from triune.runner.session_prs import PullRequestRef
 
 ORG = "https://dev.azure.com/contoso"
 WEB_URL = "https://dev.azure.com/contoso/web/_git/app"

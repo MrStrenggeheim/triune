@@ -7,7 +7,7 @@ import { readDefaultAgentId } from "./defaultAgentPreferences";
 import { readDefaultModel } from "./defaultModelPreferences";
 import { readDefaultBaseBranch } from "./baseBranchPreferences";
 import { readLastHarness } from "./harnessPreferences";
-import { getOmnigentServerIdentity } from "./host";
+import { getTriuneServerIdentity } from "./host";
 import { readLastHostChoice, readLastSandboxProvider } from "./hostPreferences";
 import { getCurrentUserId } from "./identity";
 import { readHarnessOptions } from "./modePreferences";
@@ -83,11 +83,11 @@ export type NewChatPermissionPreview = z.infer<typeof permissionPreviewSchema>;
 export type NewChatWorkspacePreview = z.infer<typeof workspacePreviewSchema>;
 export type NewChatPickerOptions = z.infer<typeof pickerOptionsSchema>;
 
-const pickerPrefix = "omnigent:new-chat-picker:v3:";
+const pickerPrefix = "triune:new-chat-picker:v3:";
 
 export function getNewChatPickerCacheKey(project?: string, userId?: string | null): string | null {
   if (project === undefined) return null;
-  const server = getOmnigentServerIdentity();
+  const server = getTriuneServerIdentity();
   const user = userId === undefined ? getCurrentUserId() : userId;
   if (!server || !user) return null;
   return pickerPrefix + JSON.stringify([server, getBasePath(), user, project]);
@@ -127,7 +127,7 @@ function pickerViewer(key: string): string | null {
   // Options, permissions and workspace entries append a suffix after the scope tuple.
   const [server, base, user] = JSON.parse(key.slice(pickerPrefix.length, key.lastIndexOf("]") + 1));
   const current = getCurrentUserId();
-  if (server !== getOmnigentServerIdentity() || base !== getBasePath()) return null;
+  if (server !== getTriuneServerIdentity() || base !== getBasePath()) return null;
   if (current && current !== user) return null;
   return typeof user === "string" ? user : null;
 }

@@ -318,7 +318,7 @@ async def _drive_unsupported_harness(base_url: str, session_id: str, *, evidence
 
             await page.route("**/v1/sandbox-providers/*/harnesses/*/model-options*", models)
             await page.add_init_script(
-                "window.localStorage.setItem('omnigent:last-agent-id', 'ag_codex_e2e')"
+                "window.localStorage.setItem('triune:last-agent-id', 'ag_codex_e2e')"
             )
             await page.goto(base_url)
             await page.get_by_test_id("new-chat-landing-input").fill("Reply with READY.")

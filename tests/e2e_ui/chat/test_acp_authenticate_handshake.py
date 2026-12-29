@@ -1,11 +1,12 @@
+# Modified for Triune.
 """E2E: a turn on an ACP agent that requires ``authenticate`` must complete.
 
 Grok Build (``grok agent stdio``) advertises ACP ``authMethods`` on
 ``initialize`` — including ``cached_token`` when ``~/.grok/auth.json`` holds a
 valid token — and marks it as ``_meta.defaultAuthMethodId``. The agent then
 rejects ``session/new`` with ``Authentication required`` until the client sends
-``authenticate``. Omnigent's generic ACP executor
-(``omnigent/inner/acp_executor.py``) goes ``initialize`` -> ``session/new``
+``authenticate``. Triune's generic ACP executor
+(``triune/inner/acp_executor.py``) goes ``initialize`` -> ``session/new``
 without ever sending ``authenticate``, so every turn on such an agent dies
 with ``inner executor error: ACP session/new failed: Authentication required``
 even though the cached credentials are valid and ready to use.
@@ -109,7 +110,7 @@ for line in sys.stdin:
 
 
 def _acp_launcher_bundle(agent_command: str) -> bytes:
-    """Gzip-tar the launcher YAML ``omni run --harness acp:<slug>`` generates.
+    """Gzip-tar the launcher YAML ``triune run --harness acp:<slug>`` generates.
 
     Calls the CLI's real materializer so the uploaded spec is byte-for-byte
     the one no-AGENT run dispatch produces for a generic ACP agent — the same
@@ -118,8 +119,8 @@ def _acp_launcher_bundle(agent_command: str) -> bytes:
     :param agent_command: Command line that launches the fake ACP agent.
     :returns: The gzipped tarball bytes for the multipart session create.
     """
-    from omnigent.cli import _materialize_harness_launcher_file
-    from omnigent.onboarding.acp_auth import AcpAgentEntry
+    from triune.cli import _materialize_harness_launcher_file
+    from triune.onboarding.acp_auth import AcpAgentEntry
 
     launcher = _materialize_harness_launcher_file(
         harness=f"acp:{_ACP_SLUG}",

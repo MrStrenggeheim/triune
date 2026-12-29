@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the host daemon lifecycle guard (flock + record self-monitor)."""
 
 from __future__ import annotations
@@ -14,9 +15,9 @@ from pathlib import Path
 import httpx
 import pytest
 
-from omnigent.host import connect
-from omnigent.host.connect import HostProcess
-from omnigent.host.daemon_lifecycle import (
+from triune.host import connect
+from triune.host.connect import HostProcess
+from triune.host.daemon_lifecycle import (
     WORKSPACE_DISCOVERY_BUDGET_S,
     DaemonLifecycleLock,
     HostDaemonRecord,
@@ -28,8 +29,8 @@ from omnigent.host.daemon_lifecycle import (
     record_flock_is_held,
     write_daemon_record,
 )
-from omnigent.host.identity import HostIdentity
-from omnigent.util.tls import client_ssl_context
+from triune.host.identity import HostIdentity
+from triune.util.tls import client_ssl_context
 
 
 def _write_record(path: Path, pid: int) -> None:
@@ -53,7 +54,7 @@ def _write_record(path: Path, pid: int) -> None:
         ),
         ("https://X.Example.COM/api/#/", "https://x.example.com/api#/"),
         ("https://[2001:DB8::1]:443/", "https://[2001:db8::1]"),
-        ("unix:///tmp/omnigent.sock/", "unix:///tmp/omnigent.sock"),
+        ("unix:///tmp/triune.sock/", "unix:///tmp/triune.sock"),
     ],
 )
 def test_normalize_daemon_target(server_url: str | None, expected: str) -> None:
@@ -72,11 +73,11 @@ def test_equivalent_server_urls_share_record_path(tmp_path: Path) -> None:
 
 def test_daemon_targets_differ_per_workspace_on_one_account_host(tmp_path: Path) -> None:
     """Daemons for two workspaces behind one account host must not share a record."""
-    server = "https://acct.example.com/api/2.0/omnigent"
+    server = "https://acct.example.com/api/2.0/triune"
     prod = normalize_daemon_target(server, org_id="111")
     canary = normalize_daemon_target(server, org_id="222")
 
-    assert prod == "https://acct.example.com/api/2.0/omnigent?o=111"
+    assert prod == "https://acct.example.com/api/2.0/triune?o=111"
     assert daemon_record_path(prod, base_dir=tmp_path) != daemon_record_path(
         canary, base_dir=tmp_path
     )
@@ -93,8 +94,8 @@ def test_daemon_targets_differ_per_workspace_on_one_account_host(tmp_path: Path)
     ("target", "expected"),
     [
         (
-            "https://acct.example.com/api/2.0/omnigent?o=111",
-            "https://acct.example.com/api/2.0/omnigent",
+            "https://acct.example.com/api/2.0/triune?o=111",
+            "https://acct.example.com/api/2.0/triune",
         ),
         ("https://x.example.com/api?next=/&o=1", "https://x.example.com/api?next=%2F"),
         ("https://x.example.com/api", "https://x.example.com/api"),
@@ -109,7 +110,7 @@ def test_daemon_target_server_url_drops_only_the_workspace_key(target: str, expe
 def test_find_daemon_record_reuses_legacy_url_spelling(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from omnigent import cli
+    from triune import cli
 
     monkeypatch.setattr(cli, "_HOST_PID_PATH", tmp_path / "host.pid")
     legacy_target = "https://X.Example.COM:443/api"
@@ -132,7 +133,7 @@ def test_find_daemon_record_reuses_legacy_url_spelling(
 def test_reuse_legacy_record_probes_its_original_lock_path(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from omnigent import cli
+    from triune import cli
 
     monkeypatch.setattr(cli, "_HOST_PID_PATH", tmp_path / "host.pid")
     legacy_target = "https://X.Example.COM:443/api"
@@ -262,28 +263,26 @@ def test_background_daemon_claims_record_before_connecting(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The elected child owns and records the target before opening a tunnel."""
-    from omnigent.host import _daemon_entry
-    from omnigent.host import identity as identity_module
-    from omnigent.process_logging import DATA_DIR_ENV_VAR
+    from triune.host import _daemon_entry
+    from triune.host import identity as identity_module
+    from triune.process_logging import DATA_DIR_ENV_VAR
 
-    target = "https://server.example.com/api/2.0/omnigent"
+    target = "https://server.example.com/api/2.0/triune"
     log_path = tmp_path / "host.log"
     monkeypatch.setenv(DATA_DIR_ENV_VAR, str(tmp_path))
-    monkeypatch.setenv("OMNIGENT_HOST_DAEMON_CONFIG_SIG", "config-signature")
-    monkeypatch.setattr(sys, "argv", ["omnigent.host._daemon_entry", "--server", target])
+    monkeypatch.setenv("TRIUNE_HOST_DAEMON_CONFIG_SIG", "config-signature")
+    monkeypatch.setattr(sys, "argv", ["triune.host._daemon_entry", "--server", target])
     monkeypatch.setattr(
-        "omnigent.process_logging.configure_process_logging", lambda *_a, **_kw: log_path
+        "triune.process_logging.configure_process_logging", lambda *_a, **_kw: log_path
     )
     monkeypatch.setattr(
         identity_module,
         "load_or_create_host_identity",
         lambda: HostIdentity(host_id=_HOST_ID, name="elected"),
     )
+    monkeypatch.setattr("triune.cli_auth._token_file_path", lambda: tmp_path / "auth_tokens.json")
     monkeypatch.setattr(
-        "omnigent.cli_auth._token_file_path", lambda: tmp_path / "auth_tokens.json"
-    )
-    monkeypatch.setattr(
-        "omnigent.host.daemon_lifecycle.probe_workspace_id",
+        "triune.host.daemon_lifecycle.probe_workspace_id",
         lambda url, *, org_id=None, **_kwargs: "7",
     )
 
@@ -297,7 +296,7 @@ def test_background_daemon_claims_record_before_connecting(
         assert other.try_acquire() is False
         connected.append(f"{server_url}|{daemon_target}")
 
-    monkeypatch.setattr("omnigent.host.connect.run_host_process", _run)
+    monkeypatch.setattr("triune.host.connect.run_host_process", _run)
 
     _daemon_entry.main()
 
@@ -322,19 +321,19 @@ def test_background_daemon_loser_exits_before_connecting(
     It leaves the live owner's record alone, and a child that yields to the
     workspace's daemon removes its own record and releases its target lock.
     """
-    from omnigent.host import _daemon_entry
-    from omnigent.host import identity as identity_module
-    from omnigent.process_logging import DATA_DIR_ENV_VAR
+    from triune.host import _daemon_entry
+    from triune.host import identity as identity_module
+    from triune.process_logging import DATA_DIR_ENV_VAR
 
-    target = "https://server.example.com/api/2.0/omnigent"
+    target = "https://server.example.com/api/2.0/triune"
     monkeypatch.setenv(DATA_DIR_ENV_VAR, str(tmp_path))
-    monkeypatch.setattr(sys, "argv", ["omnigent.host._daemon_entry", "--server", target])
+    monkeypatch.setattr(sys, "argv", ["triune.host._daemon_entry", "--server", target])
     monkeypatch.setattr(
-        "omnigent.process_logging.configure_process_logging",
+        "triune.process_logging.configure_process_logging",
         lambda *_a, **_kw: tmp_path / "loser.log",
     )
     monkeypatch.setattr(
-        "omnigent.host.connect.run_host_process",
+        "triune.host.connect.run_host_process",
         lambda **_kw: pytest.fail("losing daemon must not connect"),
     )
     monkeypatch.setattr(
@@ -342,11 +341,9 @@ def test_background_daemon_loser_exits_before_connecting(
         "load_or_create_host_identity",
         lambda: HostIdentity(host_id=_HOST_ID, name="loser"),
     )
+    monkeypatch.setattr("triune.cli_auth._token_file_path", lambda: tmp_path / "auth_tokens.json")
     monkeypatch.setattr(
-        "omnigent.cli_auth._token_file_path", lambda: tmp_path / "auth_tokens.json"
-    )
-    monkeypatch.setattr(
-        "omnigent.host.daemon_lifecycle.probe_workspace_id",
+        "triune.host.daemon_lifecycle.probe_workspace_id",
         lambda url, *, org_id=None, **_kwargs: "7",
     )
     record_path = daemon_record_path(target, base_dir=tmp_path)
@@ -371,7 +368,7 @@ def test_background_daemon_loser_exits_before_connecting(
 
 
 def _record(target: str, pid: int) -> HostDaemonRecord:
-    from omnigent import cli
+    from triune import cli
 
     return cli._HostDaemonRecord(
         pid=pid,
@@ -386,7 +383,7 @@ def _record(target: str, pid: int) -> HostDaemonRecord:
 def test_daemon_owner_is_live_flock_then_pid(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from omnigent import cli
+    from triune import cli
 
     monkeypatch.setattr(cli, "_HOST_PID_PATH", tmp_path / "host.pid")
     target = "local"
@@ -414,7 +411,7 @@ def test_daemon_owner_is_live_flock_then_pid(
 def test_live_daemon_conflict_uses_flock_then_pid(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from omnigent import cli
+    from triune import cli
 
     monkeypatch.setattr(cli, "_HOST_PID_PATH", tmp_path / "host.pid")
     target = "local"
@@ -436,7 +433,7 @@ def test_live_daemon_conflict_uses_flock_then_pid(
 def test_live_daemon_conflict_probes_legacy_record_lock_path(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from omnigent import cli
+    from triune import cli
 
     monkeypatch.setattr(cli, "_HOST_PID_PATH", tmp_path / "host.pid")
     legacy_target = "https://X.Example.COM:443/api"
@@ -510,8 +507,8 @@ async def test_monitor_startup_grace_before_first_ownership(
             await monitor
 
 
-_VANITY = "https://vanity.databricks.com/api/2.0/omnigent"
-_WORKSPACE_HOST = "https://dbc-1.cloud.databricks.com/api/2.0/omnigent"
+_VANITY = "https://vanity.databricks.com/api/2.0/triune"
+_WORKSPACE_HOST = "https://dbc-1.cloud.databricks.com/api/2.0/triune"
 _HOST_ID = "a" * 32
 _APP_A = "https://app-a.aws.databricksapps.com"
 _APP_B = "https://app-b.aws.databricksapps.com"
@@ -608,11 +605,9 @@ def test_find_same_workspace_daemon(
     live: bool,
     matches: bool,
 ) -> None:
-    from omnigent.cli_auth import store_databricks_auth
+    from triune.cli_auth import store_databricks_auth
 
-    monkeypatch.setattr(
-        "omnigent.cli_auth._token_file_path", lambda: tmp_path / "auth_tokens.json"
-    )
+    monkeypatch.setattr("triune.cli_auth._token_file_path", lambda: tmp_path / "auth_tokens.json")
     for server_url, org_id in logins.items():
         store_databricks_auth(server_url, "https://dbc-1.cloud.databricks.com", org_id=org_id)
 
@@ -626,11 +621,9 @@ def test_find_same_workspace_daemon(
 def test_find_same_workspace_daemon_skips_local_records(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from omnigent.cli_auth import store_databricks_auth
+    from triune.cli_auth import store_databricks_auth
 
-    monkeypatch.setattr(
-        "omnigent.cli_auth._token_file_path", lambda: tmp_path / "auth_tokens.json"
-    )
+    monkeypatch.setattr("triune.cli_auth._token_file_path", lambda: tmp_path / "auth_tokens.json")
     store_databricks_auth(_VANITY, "https://dbc-1.cloud.databricks.com", org_id="1")
     local = HostDaemonRecord(
         pid=4242,
@@ -658,16 +651,12 @@ def test_find_same_workspace_daemon_uses_recorded_and_probed_workspace_ids(
     The server wins over a stale login record, as in
     :func:`resolve_daemon_workspace_id`.
     """
-    from omnigent.cli_auth import store_databricks_auth
+    from triune.cli_auth import store_databricks_auth
 
-    monkeypatch.setattr(
-        "omnigent.cli_auth._token_file_path", lambda: tmp_path / "auth_tokens.json"
-    )
+    monkeypatch.setattr("triune.cli_auth._token_file_path", lambda: tmp_path / "auth_tokens.json")
     store_databricks_auth(_VANITY, "https://dbc-1.cloud.databricks.com", org_id="2")
     recorded = dataclasses.replace(_server_record(_WORKSPACE_HOST), workspace_id="1")
-    dead = dataclasses.replace(
-        _server_record("https://dead.databricks.com/api/2.0/omnigent"), pid=7
-    )
+    dead = dataclasses.replace(_server_record("https://dead.databricks.com/api/2.0/triune"), pid=7)
     probed: list[tuple[str, str | None]] = []
 
     def _probe(url: str, *, org_id: str | None = None) -> str | None:
@@ -694,9 +683,7 @@ def test_find_same_workspace_daemon_matches_host_id_spellings(
     """The server canonicalizes host ids, so a dashed spelling is the same host."""
     import uuid
 
-    monkeypatch.setattr(
-        "omnigent.cli_auth._token_file_path", lambda: tmp_path / "auth_tokens.json"
-    )
+    monkeypatch.setattr("triune.cli_auth._token_file_path", lambda: tmp_path / "auth_tokens.json")
     dashed = str(uuid.UUID(_HOST_ID)).upper()
     record = dataclasses.replace(_server_record(_WORKSPACE_HOST, host_id=dashed), workspace_id="1")
 
@@ -714,11 +701,9 @@ def test_find_same_workspace_daemon_matches_host_id_spellings(
 def test_find_same_workspace_daemon_legacy_only_skips_lock_holders(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from omnigent.cli_auth import store_databricks_auth
+    from triune.cli_auth import store_databricks_auth
 
-    monkeypatch.setattr(
-        "omnigent.cli_auth._token_file_path", lambda: tmp_path / "auth_tokens.json"
-    )
+    monkeypatch.setattr("triune.cli_auth._token_file_path", lambda: tmp_path / "auth_tokens.json")
     store_databricks_auth(_WORKSPACE_HOST, "https://dbc-1.cloud.databricks.com", org_id="1")
     holder = dataclasses.replace(_server_record(_WORKSPACE_HOST), workspace_id="1")
     legacy = _server_record(_WORKSPACE_HOST)
@@ -741,12 +726,10 @@ def test_resolve_daemon_workspace_id_prefers_the_server(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The server's answer beats a stale login record; the record covers a silent server."""
-    from omnigent.cli_auth import store_databricks_auth
-    from omnigent.host.daemon_lifecycle import resolve_daemon_workspace_id
+    from triune.cli_auth import store_databricks_auth
+    from triune.host.daemon_lifecycle import resolve_daemon_workspace_id
 
-    monkeypatch.setattr(
-        "omnigent.cli_auth._token_file_path", lambda: tmp_path / "auth_tokens.json"
-    )
+    monkeypatch.setattr("triune.cli_auth._token_file_path", lambda: tmp_path / "auth_tokens.json")
     store_databricks_auth(_VANITY, "https://dbc-1.cloud.databricks.com", org_id="2")
     sent: list[str | None] = []
 
@@ -788,19 +771,17 @@ def test_workspace_lock_admits_one_daemon_per_host_and_workspace(tmp_path: Path)
 @pytest.fixture
 def _daemon_registry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Point the daemon registry and login records at *tmp_path*."""
-    monkeypatch.setattr("omnigent.host.daemon_lifecycle.data_dir", lambda: tmp_path)
+    monkeypatch.setattr("triune.host.daemon_lifecycle.data_dir", lambda: tmp_path)
+    monkeypatch.setattr("triune.cli_auth._token_file_path", lambda: tmp_path / "auth_tokens.json")
     monkeypatch.setattr(
-        "omnigent.cli_auth._token_file_path", lambda: tmp_path / "auth_tokens.json"
-    )
-    monkeypatch.setattr(
-        "omnigent.host.daemon_lifecycle.probe_workspace_id",
+        "triune.host.daemon_lifecycle.probe_workspace_id",
         lambda url, *, org_id=None, **_kwargs: "1",
     )
     return tmp_path
 
 
 def test_daemon_yields_when_another_daemon_holds_the_workspace(_daemon_registry: Path) -> None:
-    from omnigent.host._daemon_entry import _claim_workspace
+    from triune.host._daemon_entry import _claim_workspace
 
     holder = DaemonLifecycleLock.for_workspace(_HOST_ID, "1")
     assert holder.try_acquire() is True
@@ -818,7 +799,7 @@ def test_daemon_yields_to_an_older_version_daemon_on_the_workspace(
     _daemon_registry: Path,
 ) -> None:
     """A live daemon without the workspace lock still owns the workspace."""
-    from omnigent.host._daemon_entry import _claim_workspace
+    from triune.host._daemon_entry import _claim_workspace
 
     legacy = _server_record(_WORKSPACE_HOST, pid=os.getpid())
     legacy_lock = DaemonLifecycleLock.for_target(legacy.target)
@@ -842,7 +823,7 @@ def test_daemon_without_flock_yields_to_current_workspace_record(
     _daemon_registry: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Without a working workspace lock, a live current-version record still wins."""
-    from omnigent.host._daemon_entry import _claim_workspace
+    from triune.host._daemon_entry import _claim_workspace
 
     current = dataclasses.replace(
         _server_record(_WORKSPACE_HOST, pid=os.getpid()), workspace_id="1"
@@ -866,9 +847,9 @@ def test_daemon_bounds_its_total_workspace_probe_time(
     _daemon_registry: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Probes of several older daemons share one budget, below the launcher's claim wait."""
-    from omnigent import cli
-    from omnigent.host import _daemon_entry
-    from omnigent.host._daemon_entry import _claim_workspace
+    from triune import cli
+    from triune.host import _daemon_entry
+    from triune.host._daemon_entry import _claim_workspace
 
     clock = [0.0]
     monkeypatch.setattr(_daemon_entry.time, "monotonic", lambda: clock[0])
@@ -879,11 +860,11 @@ def test_daemon_bounds_its_total_workspace_probe_time(
         clock[0] += timeout_s  # Every probe runs to its deadline.
         return "1" if url == _VANITY else None
 
-    monkeypatch.setattr("omnigent.host.daemon_lifecycle.probe_workspace_id", _probe)
+    monkeypatch.setattr("triune.host.daemon_lifecycle.probe_workspace_id", _probe)
     legacy_locks = []
     for index in range(3):
         legacy = _server_record(
-            f"https://legacy-{index}.example.com/api/2.0/omnigent", pid=os.getpid()
+            f"https://legacy-{index}.example.com/api/2.0/triune", pid=os.getpid()
         )
         legacy_lock = DaemonLifecycleLock.for_target(legacy.target)
         assert legacy_lock.try_acquire() is True
@@ -912,9 +893,9 @@ def test_yielding_daemon_removes_its_record_left_from_before_a_restart_exec(
     _daemon_registry: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """After a same-pid exec, the record written before it is this process's own."""
-    from omnigent.host._daemon_entry import _drop_own_record
+    from triune.host._daemon_entry import _drop_own_record
 
-    monkeypatch.setattr("omnigent.process_logging.data_dir", lambda: _daemon_registry)
+    monkeypatch.setattr("triune.process_logging.data_dir", lambda: _daemon_registry)
     own = dataclasses.replace(_server_record(_VANITY), pid=os.getpid())
     write_daemon_record(own, update_legacy_pidfile=True)
     other = dataclasses.replace(_server_record(_WORKSPACE_HOST), pid=os.getpid() + 1)
@@ -932,10 +913,10 @@ def test_yielding_daemon_removes_its_record_left_from_before_a_restart_exec(
 def test_daemon_skips_the_workspace_check_when_the_workspace_is_unknown(
     _daemon_registry: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from omnigent.host._daemon_entry import _claim_workspace
+    from triune.host._daemon_entry import _claim_workspace
 
     monkeypatch.setattr(
-        "omnigent.host.daemon_lifecycle.probe_workspace_id",
+        "triune.host.daemon_lifecycle.probe_workspace_id",
         lambda url, *, org_id=None, **_kwargs: None,
     )
 
@@ -948,7 +929,7 @@ def test_daemon_skips_the_workspace_check_when_the_workspace_is_unknown(
 def test_read_daemon_records_loads_old_records_and_skips_lock_files(
     _daemon_registry: Path,
 ) -> None:
-    from omnigent.host.daemon_lifecycle import read_daemon_records
+    from triune.host.daemon_lifecycle import read_daemon_records
 
     old = _server_record(_WORKSPACE_HOST)
     path = daemon_record_path(old.target)
@@ -1001,8 +982,8 @@ def test_record_owner_is_live_without_flock_never_signals(
     import subprocess
     import time
 
-    from omnigent.host import daemon_lifecycle
-    from omnigent.host.daemon_lifecycle import record_owner_is_live
+    from triune.host import daemon_lifecycle
+    from triune.host.daemon_lifecycle import record_owner_is_live
 
     monkeypatch.setattr(daemon_lifecycle, "record_flock_is_held", lambda _path: None)
 
@@ -1086,10 +1067,10 @@ def test_probe_workspace_id_reads_the_org_header(
     [
         # Userinfo is dropped, so the probe sends no credentials.
         (
-            "https://user:secret@example.databricks.com:8443/api/2.0/omnigent",
-            "https://example.databricks.com:8443/api/2.0/omnigent/v1/me",
+            "https://user:secret@example.databricks.com:8443/api/2.0/triune",
+            "https://example.databricks.com:8443/api/2.0/triune/v1/me",
         ),
-        ("http://[::1]:8000/api/2.0/omnigent", "http://[::1]:8000/api/2.0/omnigent/v1/me"),
+        ("http://[::1]:8000/api/2.0/triune", "http://[::1]:8000/api/2.0/triune/v1/me"),
         # Malformed and non-HTTP URLs are never requested.
         ("file:///etc/passwd", None),
         ("https://[::1/api", None),
@@ -1141,18 +1122,18 @@ def test_daemon_entry_keys_by_workspace_but_connects_to_the_bare_url(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """The background daemon's record key carries ``?o=``; its server URL does not."""
-    import omnigent.host.connect as connect
-    import omnigent.host.crash_reporting as crash_reporting
-    import omnigent.host.daemon_lifecycle as daemon_lifecycle
-    import omnigent.process_logging as process_logging
-    from omnigent.host import _daemon_entry
+    import triune.host.connect as connect
+    import triune.host.crash_reporting as crash_reporting
+    import triune.host.daemon_lifecycle as daemon_lifecycle
+    import triune.process_logging as process_logging
+    from triune.host import _daemon_entry
 
-    server = "https://acct.example.com/api/2.0/omnigent"
+    server = "https://acct.example.com/api/2.0/triune"
     monkeypatch.setattr("sys.argv", ["_daemon_entry", "--server", server])
-    from omnigent.cli_auth import PINNED_DATABRICKS_ORG_ENV_VAR
+    from triune.cli_auth import PINNED_DATABRICKS_ORG_ENV_VAR
 
     monkeypatch.setenv(PINNED_DATABRICKS_ORG_ENV_VAR, f"{server}?o=111")
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path / "config"))
     # Process plumbing the record logic doesn't depend on.
     monkeypatch.setattr(process_logging, "ensure_stdio_survives_unencodable_output", lambda: None)
     monkeypatch.setattr(

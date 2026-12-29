@@ -25,7 +25,7 @@ from release_origin import RELEASE, latest, update_status
 LOCAL = Path(__file__).resolve().parent
 UNIT = "triune-release-update.service"
 CONTROL = Path("/usr/local/sbin/triune-release-control")
-STATE = Path.home() / ".omnigent"
+STATE = Path.home() / ".triune"
 REQUEST = "published-update-request.json"
 
 
@@ -85,10 +85,10 @@ def prerequisites():
     if command("/usr/bin/systemctl", "show", UNIT, "-p", "NeedDaemonReload", "--value") != "no":
         raise ValueError("The managed unit requires daemon-reload.")
     if command(
-        "/usr/bin/systemctl", "show", "omnigent-server.service", "-p", "MainPID", "--value"
+        "/usr/bin/systemctl", "show", "triune-server.service", "-p", "MainPID", "--value"
     ) != str(os.getppid()):
         raise ValueError("This process does not own the managed server.")
-    for unit in ("omnigent.target", "omnigent-server.service", "omnigent-host.service"):
+    for unit in ("triune.target", "triune-server.service", "triune-host.service"):
         command("/usr/bin/systemctl", "is-active", "--quiet", unit)
     if (
         command("/usr/bin/sudo", "-n", "--", str(CONTROL), stdin="probe\n")
@@ -121,6 +121,8 @@ class _SettledQuestion(_QueueRecord):
 
 class _DraftScope(_QueueRecord):
     host_id: str | None
+    requested_host_id: str | None = Field(default=None, pattern=r"\S")
+    sub_agent_name: str | None = Field(default=None, pattern=r"\S")
     agent_id: str | None
     workspace: str | None
     workspace_revision: str | None
@@ -164,7 +166,7 @@ class _SuspendedDraft(_QueueRecord):
     queueId: str = Field(min_length=1, max_length=128)
     stableId: str = Field(pattern=r"^[0-9a-f]{32}$")
     scope: _DraftScope
-    headers: dict[Literal["x-omnigent-background-session-titles"], str]
+    headers: dict[Literal["x-triune-background-session-titles"], str]
     text: str = Field(max_length=1_000_000)
     event: _DraftEvent
     command: Literal["compact"] | None = None
@@ -180,6 +182,7 @@ class _SuspendedDraft(_QueueRecord):
         texts = [block.text for block in data.content if isinstance(block, _DraftText)]
         return (
             not self.queueId.startswith("interrupted_")
+            and not (self.scope.host_id and self.scope.requested_host_id)
             and self.stableId == data.stable_id
             and self.text == "\n".join(texts)
             and (
@@ -226,19 +229,19 @@ def _queue_is_idle(payload) -> bool:
 
 
 def idle():
-    from omnigent.db.enum_codecs import SCHEDULED_TASK_RUN_STATUS, SESSION_LIVE_STATUS
-    from omnigent.stores.conversation_store import PENDING_INPUT_RESPONSE_ID
+    from triune.db.enum_codecs import SCHEDULED_TASK_RUN_STATUS, SESSION_LIVE_STATUS
+    from triune.stores.conversation_store import PENDING_INPUT_RESPONSE_ID
 
     with sqlite3.connect((STATE / "chat.db").as_uri() + "?mode=ro", uri=True) as db:
         db.execute("BEGIN")
         if db.execute(
             "SELECT 1 FROM conversations c WHERE NOT EXISTS "
-            "(SELECT 1 FROM omnigent_conversation_metadata m "
+            "(SELECT 1 FROM triune_conversation_metadata m "
             "WHERE m.workspace_id = c.workspace_id AND m.id = c.id) LIMIT 1"
         ).fetchone():
             return False
         if db.execute(
-            "SELECT 1 FROM omnigent_conversation_metadata WHERE live_status IS NULL "
+            "SELECT 1 FROM triune_conversation_metadata WHERE live_status IS NULL "
             "OR live_status NOT IN (?, ?) "
             "OR pending_elicitation_count IS NULL OR pending_elicitation_count != 0 "
             "OR runner_id IS NOT NULL OR host_id IS NOT NULL OR terminal_launch_args IS NOT NULL "
@@ -259,7 +262,7 @@ def idle():
             return False
         return all(
             _queue_is_idle(payload)
-            for (payload,) in db.execute("SELECT payload FROM omnigent_message_queues")
+            for (payload,) in db.execute("SELECT payload FROM triune_message_queues")
         )
 
 

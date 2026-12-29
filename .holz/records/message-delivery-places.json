@@ -27,8 +27,8 @@
     "id": "render-interrupted-follow-up"
   },
   "files": [
-    "omnigent/server/message_delivery.py",
-    "omnigent/runner/input_custody.py",
+    "triune/server/message_delivery.py",
+    "triune/runner/input_custody.py",
     "web/src/store/chatStore.ts",
     "web/src/pages/QueuedMessagesStrip.tsx",
     "web/src/components/chat/chatBubbleParts.tsx",

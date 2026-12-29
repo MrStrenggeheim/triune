@@ -1,4 +1,5 @@
-"""Unit tests for :mod:`omnigent.runtime.user_session_stream`.
+# Modified for Triune.
+"""Unit tests for :mod:`triune.runtime.user_session_stream`.
 
 The per-user discovery fan-out is workspace-namespaced: the same user key can
 belong to several workspaces on one pod, so a ``session_added`` (or hosts /
@@ -12,8 +13,8 @@ import asyncio
 
 import pytest
 
-from omnigent.db.db_models import workspace_scope
-from omnigent.runtime import user_session_stream
+from triune.db.db_models import workspace_scope
+from triune.runtime import user_session_stream
 
 
 @pytest.fixture(autouse=True)

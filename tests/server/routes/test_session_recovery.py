@@ -10,14 +10,14 @@ from uuid import uuid4
 
 import pytest
 
-from omnigent.db.db_models import workspace_scope
-from omnigent.entities.conversation import MessageData, NewConversationItem, ResourceEventData
-from omnigent.errors import ErrorCode, OmnigentError
-from omnigent.runtime import inflight_text, session_stream
-from omnigent.server.routes.sessions import _stream_live_events
-from omnigent.server.session_recovery import SessionRecovery
-from omnigent.stores.conversation_store import PENDING_INPUT_RESPONSE_ID
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.db.db_models import workspace_scope
+from triune.entities.conversation import MessageData, NewConversationItem, ResourceEventData
+from triune.errors import ErrorCode, TriuneError
+from triune.runtime import inflight_text, session_stream
+from triune.server.routes.sessions import _stream_live_events
+from triune.server.session_recovery import SessionRecovery
+from triune.stores.conversation_store import PENDING_INPUT_RESPONSE_ID
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 
 
 async def _allowed():
@@ -332,11 +332,11 @@ async def test_delta_replay_rechecks_authorization_before_point_reads(saved, mon
         nonlocal authorizations
         authorizations += 1
         if authorizations > 1:
-            raise OmnigentError("Conversation not found", code=ErrorCode.NOT_FOUND)
+            raise TriuneError("Conversation not found", code=ErrorCode.NOT_FOUND)
 
     read = Mock(wraps=store.get_item)
     monkeypatch.setattr(store, "get_item", read)
-    with pytest.raises(OmnigentError):
+    with pytest.raises(TriuneError):
         await _events(
             SessionRecovery(
                 store,
@@ -413,9 +413,9 @@ async def test_replay_authorization_and_read_failure_are_not_swallowed(saved, mo
     store.append(sid, [_message()])
 
     async def denied():
-        raise OmnigentError("Conversation not found", code=ErrorCode.NOT_FOUND)
+        raise TriuneError("Conversation not found", code=ErrorCode.NOT_FOUND)
 
-    with pytest.raises(OmnigentError):
+    with pytest.raises(TriuneError):
         await _events(SessionRecovery(store, sid, denied, enabled=True))
     monkeypatch.setattr(store, "list_items", Mock(side_effect=RuntimeError("DB unavailable")))
     gen = _stream_live_events(
@@ -458,7 +458,7 @@ async def test_heartbeat_deadline_survives_a_busy_queue():
 
 
 async def test_duplicate_append_and_framework_receipt_revision(saved):
-    from omnigent.entities.communication import MessageCommunication
+    from triune.entities.communication import MessageCommunication
 
     store, sid = saved
     stable_id = uuid4().hex
@@ -479,9 +479,9 @@ async def test_duplicate_append_and_framework_receipt_revision(saved):
 
 
 async def test_saved_pending_snapshot_and_consumed_metadata_include_position(saved):
-    from omnigent.runtime import pending_inputs
-    from omnigent.server.routes.sessions import _publish_input_consumed
-    from omnigent.server.startup_inputs import ManagedStartupInputs
+    from triune.runtime import pending_inputs
+    from triune.server.routes.sessions import _publish_input_consumed
+    from triune.server.startup_inputs import ManagedStartupInputs
 
     store, sid = saved
     [pending] = store.append(sid, [_message(response_id=PENDING_INPUT_RESPONSE_ID)])
@@ -503,7 +503,7 @@ async def test_saved_pending_snapshot_and_consumed_metadata_include_position(sav
 async def test_replay_pages_are_bounded_and_keep_captured_highwater(saved, monkeypatch):
     store, sid = saved
     originals = store.append(sid, [_message(str(index)) for index in range(7)])
-    monkeypatch.setattr("omnigent.server.session_recovery._REPLAY_PAGE_SIZE", 2)
+    monkeypatch.setattr("triune.server.session_recovery._REPLAY_PAGE_SIZE", 2)
     original_read = store.list_items
     calls = []
 
@@ -686,7 +686,7 @@ async def test_window_delta_and_live_tail_ignore_old_mutation_outside_loaded_ran
 def _delete_canonical(store, sid, item_id):
     from sqlalchemy import delete
 
-    from omnigent.db.db_models import SqlConversationItem, current_workspace_id
+    from triune.db.db_models import SqlConversationItem, current_workspace_id
 
     with store._conv_session("test_delete_canonical") as session:
         session.execute(
@@ -833,11 +833,11 @@ async def test_window_pages_reauthorize_before_read_and_projection(saved, monkey
         nonlocal count
         count += 1
         if count == 4:
-            raise OmnigentError("Revoked", code=ErrorCode.NOT_FOUND)
+            raise TriuneError("Revoked", code=ErrorCode.NOT_FOUND)
 
     read = Mock(wraps=store.list_items)
     monkeypatch.setattr(store, "list_items", read)
-    with pytest.raises(OmnigentError):
+    with pytest.raises(TriuneError):
         await _events(
             SessionRecovery(
                 store,
@@ -852,8 +852,8 @@ async def test_window_pages_reauthorize_before_read_and_projection(saved, monkey
 
 
 async def test_window_question_receipt_identity_redaction_and_old_pending_consumption(saved):
-    from omnigent.runtime.pending_inputs import make_pending_id
-    from omnigent.server.routes._question_receipts import record_question_receipt
+    from triune.runtime.pending_inputs import make_pending_id
+    from triune.server.routes._question_receipts import record_question_receipt
 
     store, sid = saved
     [pending] = store.append(sid, [_message(response_id=PENDING_INPUT_RESPONSE_ID)])
@@ -923,7 +923,7 @@ async def test_window_question_receipt_identity_redaction_and_old_pending_consum
 async def test_window_activity_projection_preserves_membership_and_source_permissions(
     saved, allowed
 ):
-    from omnigent.server.subagent_activity import recover_subagent_activity
+    from triune.server.subagent_activity import recover_subagent_activity
 
     store, sid = saved
     store.append(sid, [_message("older")])
@@ -980,8 +980,8 @@ async def test_window_activity_projection_preserves_membership_and_source_permis
 async def test_versioned_replay_and_live_cursor_share_atomic_sqlite_revision(saved):
     from sqlalchemy import delete
 
-    from omnigent.db.db_models import SqlConversationItem
-    from omnigent.server.session_recovery import feed_epoch
+    from triune.db.db_models import SqlConversationItem
+    from triune.server.session_recovery import feed_epoch
 
     store, sid = saved
     journal = store.transcript_journal
@@ -1043,7 +1043,7 @@ async def test_versioned_replay_and_live_cursor_share_atomic_sqlite_revision(sav
 
 
 async def test_versioned_amendment_replays_the_old_position_and_resets_expired_cursor(saved):
-    from omnigent.server.session_recovery import feed_epoch
+    from triune.server.session_recovery import feed_epoch
 
     store, sid = saved
     journal = store.transcript_journal

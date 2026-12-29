@@ -1,10 +1,11 @@
+# Modified for Triune.
 """delayed_echo fixture tool (slow; exercises async dispatch ↔ auto-delivery)."""
 
 from __future__ import annotations
 
 import time
 
-from omnigent_client.tools import tool
+from triune_client.tools import tool
 
 
 @tool

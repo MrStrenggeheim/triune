@@ -891,7 +891,7 @@ def test_launch_bindings_and_usage_switch_are_independent_per_session(
     for chat in (first, second):
         chat.agent_id = agent_id
         chat.update_session(
-            labels={"omnigent.wrapper": "codex-native-ui"}, reasoning_effort="medium"
+            labels={"triune.wrapper": "codex-native-ui"}, reasoning_effort="medium"
         )
         contract.json(f"/v1/sessions/{chat.session_id}/codex_goal", {"goal": None})
         chat.set_catalog(harness=harness, models=catalog, selected_model=model["id"])
@@ -953,7 +953,7 @@ def test_launch_bindings_and_usage_switch_are_independent_per_session(
         contract.json(f"/v1/hosts/{host_id}/worktrees", list_payload([]))
     workspaces = {first.host_id: ["/workspace"], other_host: ["/workspace"]}
     page.add_init_script(
-        "localStorage.setItem('omnigent:recent-workspaces', "
+        "localStorage.setItem('triune:recent-workspaces', "
         f"JSON.stringify({json.dumps(workspaces)}))"
     )
 
@@ -1093,9 +1093,9 @@ def test_launch_bindings_and_usage_switch_are_independent_per_session(
     # A previous release stored a preferred local profile in this browser.
     legacy_scope = ["preferred", first.base_url, "", "local", first.host_id, harness]
     page.add_init_script(
-        "localStorage.setItem('omnigent:harness-account:' + "
+        "localStorage.setItem('triune:harness-account:' + "
         f"JSON.stringify({json.dumps(legacy_scope)}), {json.dumps(REVIEW['id'])});"
-        f"localStorage.setItem('omnigent:last-agent-id', {json.dumps(agent_id)})"
+        f"localStorage.setItem('triune:last-agent-id', {json.dumps(agent_id)})"
     )
     page.goto(first.base_url)
     select_host(first.host_id)
@@ -1438,7 +1438,7 @@ def test_conditional_host_actions_use_the_same_list(
     touch = preview_appearance
     if not touch:
         page.add_init_script(
-            """window.omnigentDesktop = {
+            """window.triuneDesktop = {
                 kind: 'electron',
                 getHostIdentity: async () => ({cliInstalled: true, hostId: 'fixture-desktop'}),
                 controlHost: async action => {

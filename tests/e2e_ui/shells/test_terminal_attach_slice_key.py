@@ -1,6 +1,7 @@
+# Modified for Triune.
 """E2E: the terminal-attach WebSocket routing key is gated on the deployment.
 
-The host_id slice key (``?omnigent_slice_key=<host_id>`` on the attach WS —
+The host_id slice key (``?triune_slice_key=<host_id>`` on the attach WS —
 ``buildAttachUrl`` in ``web/src/components/blocks/TerminalView.tsx``) pins a
 session's terminal to the replica holding its runner tunnel on a host-sharded
 deployment. It is deliberately gated: only a deployment that runs the sharding
@@ -48,7 +49,7 @@ def test_terminal_attach_ws_omits_slice_key_on_unsharded_server(
     """Opening a shell attaches without a slice key on an unsharded server.
 
     Captures every WebSocket the page opens, drives a real shell launch, and
-    asserts the attach socket's URL carries no ``omnigent_slice_key`` — the
+    asserts the attach socket's URL carries no ``triune_slice_key`` — the
     standalone SPA installs no host fetcher, so the routing-key gate must
     suppress it. A regression that emitted the key unconditionally (dirtying an
     unsharded server, or mis-routing) would add the selector here.
@@ -81,7 +82,7 @@ def test_terminal_attach_ws_omits_slice_key_on_unsharded_server(
         page.wait_for_timeout(200)
 
     assert attach_ws_urls, "no terminal-attach WebSocket was opened"
-    assert all("omnigent_slice_key" not in url for url in attach_ws_urls), (
+    assert all("triune_slice_key" not in url for url in attach_ws_urls), (
         "an unsharded standalone server (no host fetcher) must not emit a slice "
         f"key on the terminal-attach WS; saw: {attach_ws_urls!r}"
     )

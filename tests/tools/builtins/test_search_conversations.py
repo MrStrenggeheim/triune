@@ -1,4 +1,5 @@
-"""Unit tests for :mod:`omnigent.tools.builtins.search_conversations`."""
+# Modified for Triune.
+"""Unit tests for :mod:`triune.tools.builtins.search_conversations`."""
 
 from __future__ import annotations
 
@@ -8,13 +9,13 @@ from typing import Any
 
 import pytest
 
-from omnigent.entities.conversation import (
+from triune.entities.conversation import (
     FunctionCallData,
     FunctionCallOutputData,
     MessageData,
 )
-from omnigent.tools.base import ToolContext
-from omnigent.tools.builtins.search_conversations import (
+from triune.tools.base import ToolContext
+from triune.tools.builtins.search_conversations import (
     SearchConversationsTool,
     _extract_text,
     _format_results,
@@ -110,7 +111,7 @@ def test_invoke_returns_results(monkeypatch: pytest.MonkeyPatch) -> None:
         ),
     ]
     monkeypatch.setattr(
-        "omnigent.runtime.get_conversation_store",
+        "triune.runtime.get_conversation_store",
         lambda: _FakeConversationStore(items),
     )
 
@@ -125,7 +126,7 @@ def test_invoke_returns_results(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_invoke_no_results(monkeypatch: pytest.MonkeyPatch) -> None:
     """invoke() returns empty results with a message."""
     monkeypatch.setattr(
-        "omnigent.runtime.get_conversation_store",
+        "triune.runtime.get_conversation_store",
         lambda: _FakeConversationStore([]),
     )
 
@@ -164,7 +165,7 @@ def test_invoke_respects_limit(monkeypatch: pytest.MonkeyPatch) -> None:
     items = [_FakeItem(f"item_{i}", f"conv_{i}", i, "message", _message_data()) for i in range(20)]
     store = _FakeConversationStore(items)
     monkeypatch.setattr(
-        "omnigent.runtime.get_conversation_store",
+        "triune.runtime.get_conversation_store",
         lambda: store,
     )
 
@@ -177,7 +178,7 @@ def test_invoke_caps_limit(monkeypatch: pytest.MonkeyPatch) -> None:
     """invoke() caps large limits before querying the store."""
     store = _FakeConversationStore([])
     monkeypatch.setattr(
-        "omnigent.runtime.get_conversation_store",
+        "triune.runtime.get_conversation_store",
         lambda: store,
     )
 
@@ -243,7 +244,7 @@ def test_search_without_context_never_queries_global_store(monkeypatch):
     def forbidden():
         pytest.fail("Unauthenticated global search")
 
-    monkeypatch.setattr("omnigent.runtime.get_conversation_store", forbidden)
+    monkeypatch.setattr("triune.runtime.get_conversation_store", forbidden)
     result = json.loads(
         SearchConversationsTool().invoke(
             '{"query":"private"}', ToolContext(task_id="t", agent_id="a")

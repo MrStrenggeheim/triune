@@ -11,19 +11,19 @@ from pathlib import Path
 import httpx
 import pytest
 
-from omnigent.harnesses.claude_native import forwarder
-from omnigent.harnesses.claude_native.bridge import (
-    read_transcript_items_from_offset,
-    read_transcript_items_since_with_position,
-    record_hook_event,
-)
-from omnigent.harnesses.claude_native.forwarder import (
-    forward_claude_transcript_to_session,
-)
 from tests.harnesses.claude_native.forwarder._support import (
     _get_recorded_item_request,
     _get_recorded_request,
     _start_recording_server,
+)
+from triune.harnesses.claude_native import forwarder
+from triune.harnesses.claude_native.bridge import (
+    read_transcript_items_from_offset,
+    read_transcript_items_since_with_position,
+    record_hook_event,
+)
+from triune.harnesses.claude_native.forwarder import (
+    forward_claude_transcript_to_session,
 )
 
 
@@ -148,11 +148,11 @@ async def test_shell_resources_hold_failed_delivery_and_restore_native_ids_acros
 @pytest.mark.asyncio
 async def test_forwarder_posts_visible_transcript_items(tmp_path: Path) -> None:
     """
-    The background forwarder reads Claude JSONL and posts Omnigent items.
+    The background forwarder reads Claude JSONL and posts Triune items.
 
     This catches the real-Claude failure where a terminal-originated
     prompt/tool/output sequence was written to Claude's transcript
-    but no process tailed that transcript into the Omnigent session
+    but no process tailed that transcript into the Triune session
     stream.
     """
     bridge_dir = tmp_path / "bridge"
@@ -330,7 +330,7 @@ async def test_forwarder_posts_web_injected_terminal_transcript_items(tmp_path: 
     Web-injected messages still surface only after Claude records them.
 
     The ``claude-native`` executor no longer owns transcript streaming
-    for Omnigent turns. This fails if a leftover pause/cursor path suppresses
+    for Triune turns. This fails if a leftover pause/cursor path suppresses
     terminal-originated output after a web message was typed into Claude.
     """
     bridge_dir = tmp_path / "bridge"
@@ -390,8 +390,8 @@ async def test_forwarder_posts_web_injected_terminal_transcript_items(tmp_path: 
 
 
 async def test_native_prompt_receipt_is_forwarded_as_structured_input_id(tmp_path):
-    from omnigent.harnesses.claude_native import bridge
-    from omnigent.native.input_diagnostics import input_delivery_scope
+    from triune.harnesses.claude_native import bridge
+    from triune.native.input_diagnostics import input_delivery_scope
 
     input_id = "c" * 32
     text = "An application instruction"

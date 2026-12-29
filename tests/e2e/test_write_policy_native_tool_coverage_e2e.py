@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: built-in write policies must cover Claude Code's NotebookEdit.
 
 Two built-in policies promise complete coverage of file-mutating tools and are
@@ -20,7 +21,7 @@ Journey (per policy): attach the built-in policy to a live session → Claude
 Code's ``PreToolUse`` hook posts the tool call to
 ``POST /v1/sessions/{id}/policies/evaluate`` (the exact wire path the
 claude-native harness takes for every native tool call; driven here with the
-same request shape ``omnigent.harnesses.claude_native.hook._main_evaluate_policy``
+same request shape ``triune.harnesses.claude_native.hook._main_evaluate_policy``
 sends) → the verdict must be ``POLICY_ACTION_DENY``. Control legs prove the
 same journey with ``Write`` (and ``MultiEdit`` for read_only_os) DENYs today,
 so a failure is specifically the ``NotebookEdit`` coverage gap.
@@ -33,11 +34,11 @@ from typing import Any
 import httpx
 import pytest
 
-from omnigent.runner.identity import OMNIGENT_INTERNAL_WS_ORIGIN
 from tests._helpers.session import bundle_files, post_session_bundle
+from triune.runner.identity import TRIUNE_INTERNAL_WS_ORIGIN
 
-_READ_ONLY_HANDLER = "omnigent.policies.builtins.orchestration.read_only_os"
-_WORKTREE_GUARD_HANDLER = "omnigent.policies.builtins.orchestration.worktree_guard"
+_READ_ONLY_HANDLER = "triune.policies.builtins.orchestration.read_only_os"
+_WORKTREE_GUARD_HANDLER = "triune.policies.builtins.orchestration.worktree_guard"
 
 
 def _create_bare_session(http_client: httpx.Client) -> str:
@@ -60,7 +61,7 @@ def _create_bare_session(http_client: httpx.Client) -> str:
     }
     bundle = bundle_files({f"{name}.yaml": yaml.dump(config).encode()})
     resp = post_session_bundle(
-        http_client.post, "/v1/sessions", bundle, headers={"Origin": OMNIGENT_INTERNAL_WS_ORIGIN}
+        http_client.post, "/v1/sessions", bundle, headers={"Origin": TRIUNE_INTERNAL_WS_ORIGIN}
     )
     assert resp.status_code in (200, 201), f"session create failed: {resp.text[:500]}"
     return str(resp.json()["session_id"])
@@ -91,7 +92,7 @@ def _evaluate_tool_call(
     """POST a ``PHASE_TOOL_CALL`` evaluate request; return the verdict string.
 
     Same body shape the claude-native ``evaluate-policy`` hook sends for a
-    ``PreToolUse`` event (see ``omnigent.harnesses.claude_native.hook``).
+    ``PreToolUse`` event (see ``triune.harnesses.claude_native.hook``).
     """
     resp = http_client.post(
         f"/v1/sessions/{session_id}/policies/evaluate",

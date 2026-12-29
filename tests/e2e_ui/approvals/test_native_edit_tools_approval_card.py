@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: "Require Approval for File & Shell Operations" must gate MultiEdit/NotebookEdit.
 
 The ``ask_on_os_tools`` builtin (UI name "Require Approval for File & Shell
@@ -19,7 +20,7 @@ On the buggy build the ``Edit`` control leg works (card renders, approve
 resolves it), but the ``MultiEdit`` / ``NotebookEdit`` legs fail: the evaluate
 endpoint returns ``POLICY_ACTION_ALLOW`` immediately, no card ever appears,
 and the file would be written with no approval. Root cause:
-``_NATIVE_OS_TOOLS`` in ``omnigent/policies/builtins/safety.py`` lists only
+``_NATIVE_OS_TOOLS`` in ``triune/policies/builtins/safety.py`` lists only
 ``{Bash, Read, Write, Edit, Glob, Grep}``.
 """
 
@@ -60,7 +61,7 @@ def _attach_approval_policy(base_url: str, session_id: str) -> None:
         json={
             "name": "require-approval-file-shell",
             "type": "python",
-            "handler": "omnigent.policies.builtins.safety.ask_on_os_tools",
+            "handler": "triune.policies.builtins.safety.ask_on_os_tools",
         },
         timeout=15.0,
     )

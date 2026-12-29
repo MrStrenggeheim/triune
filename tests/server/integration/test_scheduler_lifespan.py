@@ -1,7 +1,7 @@
 # Modified for Triune.
 """Tests for the recurring-task scheduler's FastAPI lifespan wiring.
 
-Verifies that :func:`omnigent.server.app.create_app`, when given a
+Verifies that :func:`triune.server.app.create_app`, when given a
 ``scheduled_task_store``, starts an :class:`ScheduledTaskScheduler` on lifespan
 entry (arming a timer per active task) and stops it on exit. When no store is
 supplied the scheduler is absent entirely.
@@ -18,25 +18,25 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from fastapi import FastAPI
 
-from omnigent.db.db_models import workspace_scope
-from omnigent.runtime.agent_cache import AgentCache
-from omnigent.server.app import create_app
-from omnigent.server.managed_hosts import ManagedSandboxDeployment
-from omnigent.server.scheduled.config import ScheduledTaskSchedulerConfig
-from omnigent.server.scheduled.dispatch_scheduler import (
+from triune.db.db_models import workspace_scope
+from triune.runtime.agent_cache import AgentCache
+from triune.server.app import create_app
+from triune.server.managed_hosts import ManagedSandboxDeployment
+from triune.server.scheduled.config import ScheduledTaskSchedulerConfig
+from triune.server.scheduled.dispatch_scheduler import (
     PersistentTaskScheduler,
     ScheduledTaskDispatchHooks,
 )
-from omnigent.server.scheduled.scheduler import ScheduledTaskScheduler
-from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
-from omnigent.stores.artifact_store.local import LocalArtifactStore
-from omnigent.stores.conversation_store.sqlalchemy_store import (
+from triune.server.scheduled.scheduler import ScheduledTaskScheduler
+from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
+from triune.stores.artifact_store.local import LocalArtifactStore
+from triune.stores.conversation_store.sqlalchemy_store import (
     SqlAlchemyConversationStore,
 )
-from omnigent.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
-from omnigent.stores.host_store import HostStore
-from omnigent.stores.scheduled_task_store import ScheduledTaskStore
-from omnigent.stores.scheduled_task_store.sqlalchemy_store import (
+from triune.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
+from triune.stores.host_store import HostStore
+from triune.stores.scheduled_task_store import ScheduledTaskStore
+from triune.stores.scheduled_task_store.sqlalchemy_store import (
     SqlAlchemyScheduledTaskStore,
 )
 
@@ -201,11 +201,11 @@ async def test_lifespan_database_switch_dispatches_claim_and_drains(
     # Create a task whose persisted occurrence is already due at server startup.
     import time
 
-    from omnigent.entities import ScheduledTask
-    from omnigent.server.scheduled.dispatch_scheduler import StartupLease
-    from omnigent.stores.scheduled_task_store import sqlalchemy_store
+    from triune.entities import ScheduledTask
+    from triune.server.scheduled.dispatch_scheduler import StartupLease
+    from triune.stores.scheduled_task_store import sqlalchemy_store
 
-    monkeypatch.setenv("OMNIGENT_FEATURES", "automations_v2")
+    monkeypatch.setenv("TRIUNE_FEATURES", "automations_v2")
     monkeypatch.setattr(sqlalchemy_store, "now_epoch", lambda: int(time.time()) - 3600)
     store = SqlAlchemyScheduledTaskStore(db_uri)
     store.configure_dispatch(True)
@@ -218,7 +218,7 @@ async def test_lifespan_database_switch_dispatches_claim_and_drains(
     if config_source == "empty_yaml":
         config_path = tmp_path / "server.yaml"
         config_path.write_text("scheduled_task_scheduler:\n")
-        monkeypatch.setenv("OMNIGENT_CONFIG", str(config_path))
+        monkeypatch.setenv("TRIUNE_CONFIG", str(config_path))
     elif config_source != "defaults":
         config_path = tmp_path / "server.yaml"
         config_path.write_text(
@@ -230,7 +230,7 @@ async def test_lifespan_database_switch_dispatches_claim_and_drains(
             "  max_startups: 3\n"
             "  recovery_seconds: 15\n"
         )
-        monkeypatch.setenv("OMNIGENT_CONFIG", str(config_path))
+        monkeypatch.setenv("TRIUNE_CONFIG", str(config_path))
         settings = ScheduledTaskSchedulerConfig(
             poll_seconds=5,
             renewal_seconds=10,
@@ -290,9 +290,9 @@ async def test_automations_v2_flag_off_keeps_timers_even_with_hooks(
     features: str | None,
 ) -> None:
     if features is None:
-        monkeypatch.delenv("OMNIGENT_FEATURES", raising=False)
+        monkeypatch.delenv("TRIUNE_FEATURES", raising=False)
     else:
-        monkeypatch.setenv("OMNIGENT_FEATURES", features)
+        monkeypatch.setenv("TRIUNE_FEATURES", features)
     fire, recover = AsyncMock(), AsyncMock()
     store = SqlAlchemyScheduledTaskStore(db_uri)
     store.configure_dispatch(True)
@@ -345,7 +345,7 @@ async def test_builtin_dispatch_records_offline_host_and_deduplicates_manual(
     tmp_path,
     monkeypatch,
 ):
-    monkeypatch.setenv("OMNIGENT_FEATURES", "automations_v2")
+    monkeypatch.setenv("TRIUNE_FEATURES", "automations_v2")
     store = SqlAlchemyScheduledTaskStore(db_uri)
     app = _build_app(db_uri, tmp_path, scheduled_task_store=store)
     async with app.router.lifespan_context(app):
@@ -380,7 +380,7 @@ async def test_automations_v2_flag_requires_dispatch_dependencies(
     has_store: bool,
     has_hooks: bool,
 ) -> None:
-    monkeypatch.setenv("OMNIGENT_FEATURES", "automations_v2")
+    monkeypatch.setenv("TRIUNE_FEATURES", "automations_v2")
     with pytest.raises(ValueError, match="automations_v2 requires"):
         _build_app(
             db_uri,
@@ -393,7 +393,7 @@ async def test_automations_v2_flag_requires_dispatch_dependencies(
 async def test_automations_v2_rejects_store_without_dispatch_operations(
     runtime_init: None, db_uri: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("OMNIGENT_FEATURES", "automations_v2")
+    monkeypatch.setenv("TRIUNE_FEATURES", "automations_v2")
     with pytest.raises(TypeError, match="does not implement the operations"):
         _build_app(
             db_uri,
@@ -421,7 +421,7 @@ async def test_automations_v2_rejects_invalid_scheduler_config_at_app_creation(
     settings,
     message: str,
 ) -> None:
-    monkeypatch.setenv("OMNIGENT_FEATURES", "automations_v2")
+    monkeypatch.setenv("TRIUNE_FEATURES", "automations_v2")
     with pytest.raises(ValueError, match=message):
         _build_app(
             db_uri,
@@ -442,7 +442,7 @@ async def test_legacy_startup_retries_without_skipping_cursor_reset(
 ):
     from tests._helpers.polling import poll_until_async
 
-    monkeypatch.setenv("OMNIGENT_FEATURES", "-automations_v2")
+    monkeypatch.setenv("TRIUNE_FEATURES", "-automations_v2")
     store = SqlAlchemyScheduledTaskStore(db_uri)
     store.configure_dispatch(True)
     task = store.create(
@@ -497,7 +497,7 @@ async def test_persistent_startup_uses_configured_retry(
 ):
     from tests._helpers.polling import poll_until_async
 
-    monkeypatch.setenv("OMNIGENT_FEATURES", "automations_v2")
+    monkeypatch.setenv("TRIUNE_FEATURES", "automations_v2")
     start = PersistentTaskScheduler.start
     attempts = 0
 
@@ -530,7 +530,7 @@ async def test_persistent_startup_uses_configured_retry(
 
 
 async def test_legacy_rejects_invalid_retry_interval(runtime_init, db_uri, tmp_path, monkeypatch):
-    monkeypatch.setenv("OMNIGENT_FEATURES", "-automations_v2")
+    monkeypatch.setenv("TRIUNE_FEATURES", "-automations_v2")
     with pytest.raises(ValueError, match="startup_retry_seconds"):
         _build_app(
             db_uri,
@@ -557,7 +557,7 @@ async def test_legacy_startup_database_work_leaves_event_loop_responsive(
         assert release.wait(10), "Database read blocked the event loop"
         return original()
 
-    monkeypatch.setenv("OMNIGENT_FEATURES", "-automations_v2")
+    monkeypatch.setenv("TRIUNE_FEATURES", "-automations_v2")
     monkeypatch.setattr(store, operation, blocked)
     app = _build_app(db_uri, tmp_path, scheduled_task_store=store)
     lifespan = app.router.lifespan_context(app)
@@ -601,7 +601,7 @@ async def test_shutdown_waits_for_cursor_reset_without_starting_timers(
         finally:
             finished.set()
 
-    monkeypatch.setenv("OMNIGENT_FEATURES", "-automations_v2")
+    monkeypatch.setenv("TRIUNE_FEATURES", "-automations_v2")
     monkeypatch.setattr(store, "reset_dispatch_cursors", blocked_reset)
     load_tasks = Mock(wraps=store.list_active_all_workspaces)
     monkeypatch.setattr(store, "list_active_all_workspaces", load_tasks)
@@ -639,11 +639,11 @@ async def test_shutdown_waits_for_cursor_reset_without_starting_timers(
 async def test_shutdown_stops_scheduling_before_sandbox_reaper(
     runtime_init, db_uri, tmp_path, monkeypatch, mode
 ):
-    from omnigent.server.managed_hosts import ManagedSandboxConfig, ManagedSandboxReaperConfig
-    from omnigent.server.managed_sandbox_reaper import ManagedSandboxReaper
+    from triune.server.managed_hosts import ManagedSandboxConfig, ManagedSandboxReaperConfig
+    from triune.server.managed_sandbox_reaper import ManagedSandboxReaper
 
     monkeypatch.setenv(
-        "OMNIGENT_FEATURES", "automations_v2" if mode == "persistent" else "-automations_v2"
+        "TRIUNE_FEATURES", "automations_v2" if mode == "persistent" else "-automations_v2"
     )
     store = SqlAlchemyScheduledTaskStore(db_uri)
     if mode == "retrying":
@@ -726,7 +726,7 @@ async def test_shutdown_during_legacy_read_does_not_wait_or_arm_late_timers(
         finally:
             loop.call_soon_threadsafe(finished.set)
 
-    monkeypatch.setenv("OMNIGENT_FEATURES", "-automations_v2")
+    monkeypatch.setenv("TRIUNE_FEATURES", "-automations_v2")
     monkeypatch.setattr(store, "list_active_all_workspaces", fail_then_block)
     app = _build_app(
         db_uri,

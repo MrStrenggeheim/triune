@@ -1,3 +1,4 @@
+# Modified for Triune.
 name: e2e-subagent-gate
 description: |
   E2E fixture: sub-agent elicitation tunneling.
@@ -30,7 +31,7 @@ tools:
         type: function
         on: [request]
         function:
-          path: omnigent.policies.function.make_fixed_action_callable
+          path: triune.policies.function.make_fixed_action_callable
           arguments:
             action: ask
             reason: Confirm the worker may process this delegation.

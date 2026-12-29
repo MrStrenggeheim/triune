@@ -1,4 +1,5 @@
-"""Migration coverage for saved inference configuration on Omnigent metadata."""
+# Modified for Triune.
+"""Migration coverage for saved inference configuration on Triune metadata."""
 
 from __future__ import annotations
 
@@ -12,18 +13,18 @@ import sqlalchemy as sa
 from alembic import command
 from sqlalchemy.dialects import mysql
 
-from omnigent.db.compression import CompressedText
-from omnigent.db.db_models import (
+from triune.db.compression import CompressedText
+from triune.db.db_models import (
     ConversationBase,
-    OmnigentBase,
     SqlConversation,
     SqlConversationMetadata,
+    TriuneBase,
 )
-from omnigent.db.utils import _build_alembic_config
+from triune.db.utils import _build_alembic_config
 
 _PREVIOUS_REVISION = "ar1b2c3d4e5f"
 _REVISION = "hi1b2c3d4e5f"
-_TABLE = "omnigent_conversation_metadata"
+_TABLE = "triune_conversation_metadata"
 
 
 def _upgrade(uri: str, engine: sa.Engine, revision: str) -> None:
@@ -45,7 +46,7 @@ def _downgrade(uri: str, engine: sa.Engine, revision: str) -> None:
 )
 def test_snapshot_model_uses_compressed_blob_without_changing_ap_schema() -> None:
     metadata_table = SqlConversationMetadata.__table__
-    assert metadata_table.metadata is OmnigentBase.metadata
+    assert metadata_table.metadata is TriuneBase.metadata
     snapshot = metadata_table.c.inference_snapshot
     assert snapshot.nullable
     assert isinstance(snapshot.type, CompressedText)
@@ -69,7 +70,7 @@ def test_mysql_snapshot_migration_uses_longtext() -> None:
     config.output_buffer = output
     command.upgrade(config, f"{_PREVIOUS_REVISION}:{_REVISION}", sql=True)
     assert (
-        "ALTER TABLE omnigent_conversation_metadata ADD COLUMN inference_snapshot LONGTEXT"
+        "ALTER TABLE triune_conversation_metadata ADD COLUMN inference_snapshot LONGTEXT"
         in output.getvalue()
     )
 
@@ -112,7 +113,7 @@ def test_snapshot_migration_preserves_rows_and_round_trips_large_json(tmp_path: 
             )
             connection.execute(
                 sa.text(
-                    "INSERT INTO omnigent_conversation_metadata "
+                    "INSERT INTO triune_conversation_metadata "
                     "(workspace_id, id, kind, runner_id, host_id, workspace) "
                     "VALUES (0, :id, 1, 'runner-1', :id, '/workspace')"
                 ),
@@ -132,14 +133,14 @@ def test_snapshot_migration_preserves_rows_and_round_trips_large_json(tmp_path: 
             assert connection.scalar(sa.text(f"SELECT inference_snapshot FROM {_TABLE}")) is None
             connection.execute(
                 sa.text(
-                    "UPDATE omnigent_conversation_metadata "
+                    "UPDATE triune_conversation_metadata "
                     "SET inference_snapshot = :snapshot WHERE id = :id"
                 ),
                 {"id": old_id, "snapshot": snapshot_json},
             )
             connection.execute(
                 sa.text(
-                    "INSERT INTO omnigent_conversation_metadata (workspace_id, id, kind) "
+                    "INSERT INTO triune_conversation_metadata (workspace_id, id, kind) "
                     "VALUES (0, :id, 1)"
                 ),
                 {"id": new_id},

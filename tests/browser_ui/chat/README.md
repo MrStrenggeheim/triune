@@ -1,7 +1,8 @@
 # Browser chat contract
+<!-- Modified for Triune. -->
 
 `chat_session_contract` renders the real built SPA at `handle.url` without an
-Omnigent server, runner, database, or model. It sits on the strict
+Triune server, runner, database, or model. It sits on the strict
 `browser_contract` guard, so any undeclared API, SSE, or WebSocket dependency
 fails the test.
 

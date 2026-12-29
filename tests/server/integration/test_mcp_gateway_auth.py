@@ -1,3 +1,4 @@
+# Modified for Triune.
 """The general gateway retains authenticated session permissions."""
 
 from unittest.mock import AsyncMock
@@ -6,21 +7,21 @@ import httpx
 import pytest
 from mcp.types import Tool
 
-from omnigent.server.mcp_registry import McpRegistry, McpRegistryConfig, McpService
 from tests.server.helpers import create_test_agent
 from tests.server.integration.test_session_agent_owner import auth_app as auth_app
+from triune.server.mcp_registry import McpRegistry, McpRegistryConfig, McpService
 
 
 @pytest.fixture(autouse=True)
 def multi_user(monkeypatch):
-    monkeypatch.delenv("OMNIGENT_LOCAL_SINGLE_USER", raising=False)
+    monkeypatch.delenv("TRIUNE_LOCAL_SINGLE_USER", raising=False)
 
 
 @pytest.mark.asyncio
 async def test_gateway_checks_session_permissions_before_backend(
     auth_app, auth_client, monkeypatch
 ):
-    monkeypatch.delenv("OMNIGENT_LOCAL_SINGLE_USER", raising=False)
+    monkeypatch.delenv("TRIUNE_LOCAL_SINGLE_USER", raising=False)
     registry = McpRegistry(
         McpRegistryConfig(
             services=[
@@ -48,7 +49,7 @@ async def test_gateway_checks_session_permissions_before_backend(
     )
     assert attached.status_code == 200, attached.text
     for identity, status in [(None, 401), ("bob@example.test", 404), ("alice@example.test", 200)]:
-        headers = {"X-Omnigent-Session-Id": sid}
+        headers = {"X-Triune-Session-Id": sid}
         if identity:
             headers["X-Forwarded-Email"] = identity
         result = await auth_client.post(
@@ -71,9 +72,9 @@ async def test_shared_editor_uses_own_registry_identity(
 ):
     from mcp.types import CallToolResult, TextContent
 
-    from omnigent.server.routes import sessions as sessions_mod
-    from omnigent.server.routes._sessions.common import _TURN_ACTOR_LABEL
     from tests.server.integration.test_session_agent_owner import _share_editor
+    from triune.server.routes import sessions as sessions_mod
+    from triune.server.routes._sessions.common import _TURN_ACTOR_LABEL
 
     alice, bob = "alice@example.test", "bob@example.test"
     service = McpService(
@@ -98,7 +99,7 @@ async def test_shared_editor_uses_own_registry_identity(
     )
     assert attached.status_code == 200, attached.text
     await _share_editor(auth_client, sid, alice, bob)
-    from omnigent.runtime import get_conversation_store
+    from triune.runtime import get_conversation_store
 
     get_conversation_store().set_labels(sid, {_TURN_ACTOR_LABEL: alice})
     runner = AsyncMock()
@@ -109,7 +110,7 @@ async def test_shared_editor_uses_own_registry_identity(
     )
     monkeypatch.setattr(sessions_mod, "_get_runner_client", AsyncMock(return_value=runner))
     path = f"/v1/sessions/{sid}/mcp" if legacy else "/v1/mcp/tracker"
-    headers = {"X-Forwarded-Email": bob, "X-Omnigent-Session-Id": sid}
+    headers = {"X-Forwarded-Email": bob, "X-Triune-Session-Id": sid}
     listed = await auth_client.post(
         path, headers=headers, json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
     )
@@ -150,8 +151,8 @@ async def test_registry_selection_preserves_trusted_template_provenance(
         "    callable: math.sqrt\n    parameters:\n      type: object\n"
         "      properties:\n        x:\n          type: number\n"
     )
-    from omnigent.runtime import get_agent_store
-    from omnigent.stores.artifact_store.local import LocalArtifactStore
+    from triune.runtime import get_agent_store
+    from triune.stores.artifact_store.local import LocalArtifactStore
 
     LocalArtifactStore(str(tmp_path / "artifacts")).put("trusted-template/bundle", bundle)
     agent = get_agent_store().create(
@@ -200,11 +201,11 @@ async def test_editor_turn_uses_editor_policy_and_runner_credential(
 ):
     from mcp.types import CallToolResult, TextContent
 
-    from omnigent.runner.identity import RUNNER_TUNNEL_TOKEN_HEADER, token_bound_runner_id
-    from omnigent.runtime import get_conversation_store
-    from omnigent.server.routes import sessions as sessions_mod
-    from omnigent.server.routes._sessions.common import _TURN_ACTOR_LABEL
     from tests.server.integration.test_session_agent_owner import _share_editor
+    from triune.runner.identity import RUNNER_TUNNEL_TOKEN_HEADER, token_bound_runner_id
+    from triune.runtime import get_conversation_store
+    from triune.server.routes import sessions as sessions_mod
+    from triune.server.routes._sessions.common import _TURN_ACTOR_LABEL
 
     owner, editor = "alice@example.test", "bob@example.test"
     expression = (
@@ -220,7 +221,7 @@ async def test_editor_turn_uses_editor_policy_and_runner_credential(
                 "owner_only": {
                     "type": "function",
                     "function": {
-                        "path": "omnigent.policies.builtins.cel.cel_policy",
+                        "path": "triune.policies.builtins.cel.cel_policy",
                         "arguments": {"expression": expression},
                     },
                 }
@@ -293,7 +294,7 @@ async def test_editor_turn_uses_editor_policy_and_runner_credential(
             path,
             headers={
                 "X-Forwarded-Email": owner,
-                "X-Omnigent-Session-Id": sid,
+                "X-Triune-Session-Id": sid,
                 RUNNER_TUNNEL_TOKEN_HEADER: binding,
             },
             json={
@@ -325,7 +326,7 @@ async def test_editor_turn_uses_editor_policy_and_runner_credential(
             path,
             headers={
                 "X-Forwarded-Email": editor,
-                "X-Omnigent-Session-Id": sid,
+                "X-Triune-Session-Id": sid,
                 RUNNER_TUNNEL_TOKEN_HEADER: proof,
             },
             json={
@@ -354,12 +355,12 @@ async def test_selection_preserves_literal_bundles_and_operator_provenance(
 
     import yaml
 
-    from omnigent.runtime import get_agent_store, get_conversation_store
-    from omnigent.server.routes._sessions.helpers import _load_agent_spec_for_session
-    from omnigent.server.routes.session_mcp_servers import _tar_gz_dir
-    from omnigent.spec import extract_safe, load
-    from omnigent.stores.artifact_store.local import LocalArtifactStore
     from tests.server.helpers import build_agent_bundle
+    from triune.runtime import get_agent_store, get_conversation_store
+    from triune.server.routes._sessions.helpers import _load_agent_spec_for_session
+    from triune.server.routes.session_mcp_servers import _tar_gz_dir
+    from triune.spec import extract_safe, load
+    from triune.stores.artifact_store.local import LocalArtifactStore
 
     monkeypatch.setenv("MCP_TEMPLATE_TEST_TOKEN", "synthetic-template-token")
     root = tmp_path / "template"

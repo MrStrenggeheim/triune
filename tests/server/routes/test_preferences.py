@@ -8,27 +8,27 @@ from uuid import uuid4
 import httpx
 import pytest
 
-from omnigent.runtime.agent_cache import AgentCache
-from omnigent.server.app import create_app
-from omnigent.server.auth import UnifiedAuthProvider
-from omnigent.server.preference_requests import PreferencePolicy
-from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
-from omnigent.stores.artifact_store.local import LocalArtifactStore
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
-from omnigent.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
-from omnigent.stores.orchestration_preference_store.sqlalchemy_store import (
+from triune.runtime.agent_cache import AgentCache
+from triune.server.app import create_app
+from triune.server.auth import UnifiedAuthProvider
+from triune.server.preference_requests import PreferencePolicy
+from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
+from triune.stores.artifact_store.local import LocalArtifactStore
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
+from triune.stores.orchestration_preference_store.sqlalchemy_store import (
     SqlAlchemyOrchestrationPreferenceStore,
 )
-from omnigent.stores.preference_store.sqlalchemy_store import SqlAlchemyPreferenceStore
+from triune.stores.preference_store.sqlalchemy_store import SqlAlchemyPreferenceStore
 
 
 async def test_vault_owner_workspace_scope_and_concurrent_writes(db_uri, tmp_path, monkeypatch):
     import asyncio
     import base64
 
-    from omnigent.db.db_models import workspace_scope
+    from triune.db.db_models import workspace_scope
 
-    monkeypatch.setenv("OMNIGENT_LOCAL_SINGLE_USER", "0")
+    monkeypatch.setenv("TRIUNE_LOCAL_SINGLE_USER", "0")
     store = SqlAlchemyPreferenceStore(db_uri, authority_id="test-authority")
     artifacts = LocalArtifactStore(str(tmp_path / "artifacts"))
     app = create_app(
@@ -92,7 +92,7 @@ async def test_vault_owner_workspace_scope_and_concurrent_writes(db_uri, tmp_pat
 
 @pytest.mark.parametrize("auth_mode", ["keyword", "positional", "disabled"])
 async def test_authenticated_preference_operations(db_uri, tmp_path, monkeypatch, auth_mode):
-    monkeypatch.setenv("OMNIGENT_LOCAL_SINGLE_USER", "0")
+    monkeypatch.setenv("TRIUNE_LOCAL_SINGLE_USER", "0")
     store = SqlAlchemyPreferenceStore(db_uri, authority_id="test-authority")
     orchestration_store = SqlAlchemyOrchestrationPreferenceStore(db_uri)
     artifacts = LocalArtifactStore(str(tmp_path / "artifacts"))
@@ -129,8 +129,8 @@ async def test_authenticated_preference_operations(db_uri, tmp_path, monkeypatch
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
     ) as client:
-        from omnigent.db.db_models import workspace_scope
-        from omnigent.server.feature_flags import Feature, FeatureFlags
+        from triune.db.db_models import workspace_scope
+        from triune.server.feature_flags import Feature, FeatureFlags
 
         orchestration_path = "/v1/preferences/session-orchestration"
         alice_headers = {} if auth_mode == "disabled" else {"X-Forwarded-Email": "alice"}
@@ -383,7 +383,7 @@ async def test_preferences_not_mounted_by_default(client):
 async def test_configuration_body_limit_before_parsing(db_uri):
     from fastapi import FastAPI
 
-    from omnigent.server.routes.preferences import create_preferences_router
+    from triune.server.routes.preferences import create_preferences_router
 
     app = FastAPI()
     store = SqlAlchemyPreferenceStore(db_uri, authority_id="bounded-test")

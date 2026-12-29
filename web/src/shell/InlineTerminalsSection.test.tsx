@@ -1,3 +1,4 @@
+// Modified for Triune.
 import type * as UseTerminalsModule from "@/hooks/useTerminals";
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";

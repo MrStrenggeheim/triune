@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for accounts auth route helper functions.
 
 The full accounts auth flow requires an account store with passwords,
@@ -10,7 +11,7 @@ import os
 
 import pytest
 
-from omnigent.server.routes.accounts_auth import (
+from triune.server.routes.accounts_auth import (
     _redact_for_log,
     _validate_username,
 )

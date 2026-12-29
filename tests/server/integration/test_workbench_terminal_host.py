@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Manual terminal lifetime through real server and host control tunnels."""
 
 from __future__ import annotations
@@ -10,12 +11,12 @@ import httpx
 import pytest
 from websockets.sync.client import connect
 
-from omnigent.server.auth import LEVEL_OWNER
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
-from omnigent.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
 from tests._helpers.host import isolated_host
 from tests._helpers.live_server import isolated_local_server
 from tests._helpers.polling import poll_until
+from triune.server.auth import LEVEL_OWNER
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
 
 
 @pytest.mark.skipif(shutil.which("tmux") is None, reason="tmux unavailable")

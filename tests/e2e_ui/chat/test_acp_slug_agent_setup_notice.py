@@ -1,6 +1,7 @@
+# Modified for Triune.
 """E2E: a configured, launchable ``acp:<slug>`` agent must not be flagged "needs setup".
 
-A real server seeded from an ``acp:`` block, a real ``omnigent host`` daemon
+A real server seeded from an ``acp:`` block, a real ``triune host`` daemon
 carrying the same block, and a stdio ACP agent standing in for the ``traex``
 binary, so New Chat renders the daemon's actual readiness map.
 """
@@ -39,12 +40,12 @@ _REPLY_TIMEOUT_MS = 120_000
 _HOST_BOOTSTRAP = (
     "import json, os, sys, yaml\n"
     "from pathlib import Path\n"
-    "path = Path(os.environ['OMNIGENT_CONFIG_HOME']) / 'config.yaml'\n"
+    "path = Path(os.environ['TRIUNE_CONFIG_HOME']) / 'config.yaml'\n"
     "config = yaml.safe_load(path.read_text()) or {}\n"
     "config.update(json.loads(sys.argv[1]))\n"
     "path.write_text(yaml.safe_dump(config))\n"
     "sys.argv = [sys.argv[0], *sys.argv[2:]]\n"
-    "from omnigent.cli import main\n"
+    "from triune.cli import main\n"
     "main()\n"
 )
 
@@ -69,7 +70,7 @@ def acp_host_stack(
         }
     }
     server_root = root / "server"
-    server_config = server_root / "server-home" / ".omnigent" / "config.yaml"
+    server_config = server_root / "server-home" / ".triune" / "config.yaml"
     server_config.parent.mkdir(parents=True)
     server_config.write_text(yaml.safe_dump(acp_block))
     workspace = root / "workspace"
@@ -133,7 +134,7 @@ def test_configured_acp_slug_agent_shows_no_setup_notice(
 ) -> None:
     """A returning user with TraeX selected sees no readiness notice, and TraeX replies.
 
-    ``omnigent:last-agent-id`` is the key the picker persists, so seeding it
+    ``triune:last-agent-id`` is the key the picker persists, so seeding it
     selects TraeX the way a real return visit would.
     """
     base_url = acp_host_stack["base_url"]
@@ -144,10 +145,10 @@ def test_configured_acp_slug_agent_shows_no_setup_notice(
     page: Page = request.getfixturevalue("page")
     page.add_init_script(
         "window.localStorage.setItem("
-        '"omnigent:recent-workspaces", '
+        '"triune:recent-workspaces", '
         f"JSON.stringify({json.dumps({host['host_id']: [acp_host_stack['workspace']]})}));"
         "window.localStorage.setItem("
-        f'"omnigent:last-agent-id", {json.dumps(agent["id"])})'
+        f'"triune:last-agent-id", {json.dumps(agent["id"])})'
     )
     page.goto(f"{base_url}/")
     page.get_by_test_id("new-chat-landing-input").wait_for(state="visible", timeout=30_000)
@@ -159,7 +160,7 @@ def test_configured_acp_slug_agent_shows_no_setup_notice(
     # The notice derives synchronously from the selected host's readiness map,
     # which the SPA already holds once the host is selectable, so it is either
     # rendered with the selected agent or not at all.
-    if os.environ.get("OMNIGENT_E2E_RECORD_DIR"):
+    if os.environ.get("TRIUNE_E2E_RECORD_DIR"):
         page.wait_for_timeout(2_500)  # hold on the composer so the recording captures it
     page.screenshot(path=str(shots / "composer-notice.png"))
     notice_text = _notice_text(page.get_by_test_id("new-chat-landing-harness-warning"))

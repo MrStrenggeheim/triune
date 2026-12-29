@@ -56,7 +56,7 @@ export function useInlinePreviewBoundary(
       viewport?.removeEventListener("scroll", measure);
     };
   }, [ref, inline, onHeight, fraction]);
-  const viewportCap = `calc((var(--omnigent-viewport-height, 100dvh) - var(--omnigent-safe-top, 0px) - var(--omnigent-safe-bottom, 0px)) * ${fraction})`;
+  const viewportCap = `calc((var(--triune-viewport-height, 100dvh) - var(--triune-safe-top, 0px) - var(--triune-safe-bottom, 0px)) * ${fraction})`;
   return inline
     ? { maxHeight: height ? `min(${height}px, ${viewportCap})` : viewportCap }
     : undefined;

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """
 Integration tests for DENY policies declared in agent YAML
 targeting specific tools.
@@ -36,7 +37,7 @@ pytestmark = pytest.mark.asyncio
 
 POLICY_REGISTRY = [
     {
-        "handler": "omnigent.policies.function.make_fixed_action_callable",
+        "handler": "triune.policies.function.make_fixed_action_callable",
         "kind": "factory",
     }
 ]
@@ -44,7 +45,7 @@ POLICY_REGISTRY = [
 
 @pytest.fixture(autouse=True)
 def _register_test_policy_handlers() -> Iterator[None]:
-    from omnigent.policies.registry import load_registry
+    from triune.policies.registry import load_registry
 
     # HTTP uploads accept custom policies only when the server registers them.
     load_registry([__name__])
@@ -52,7 +53,7 @@ def _register_test_policy_handlers() -> Iterator[None]:
     load_registry()
 
 
-_MAKE_FIXED = "omnigent.policies.function.make_fixed_action_callable"
+_MAKE_FIXED = "triune.policies.function.make_fixed_action_callable"
 
 
 # ── Helpers ─────────────────────────────────────────────────

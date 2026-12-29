@@ -171,7 +171,7 @@ describe("ToolCard rendering", () => {
     "keeps %s receipts and details readable without dummy parameters",
     (state, output, status) => {
       const { container } = renderCard({
-        name: "mcp__omnigent__sys_session_create",
+        name: "mcp__triune__sys_session_create",
         arguments: {},
         output,
         state,

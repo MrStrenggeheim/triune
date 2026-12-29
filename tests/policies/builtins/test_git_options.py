@@ -1,10 +1,11 @@
+# Modified for Triune.
 """Policy classifiers account for Git's global options."""
 
 import pytest
 
-from omnigent.policies.builtins.github import _classify_git, github_policy
-from omnigent.policies.builtins.working_dir import _classify_git as _classify_directory
 from tests.policies.builtins.helpers import tool_call_event
+from triune.policies.builtins.github import _classify_git, github_policy
+from triune.policies.builtins.working_dir import _classify_git as _classify_directory
 
 
 @pytest.mark.parametrize(

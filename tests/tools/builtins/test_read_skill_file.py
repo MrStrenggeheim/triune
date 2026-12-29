@@ -1,4 +1,5 @@
-"""Tests for omnigent.tools.builtins.read_skill_file."""
+# Modified for Triune.
+"""Tests for triune.tools.builtins.read_skill_file."""
 
 from __future__ import annotations
 
@@ -7,9 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.spec.types import SkillSpec
-from omnigent.tools.base import ToolContext
-from omnigent.tools.builtins import ReadSkillFileTool
+from triune.spec.types import SkillSpec
+from triune.tools.base import ToolContext
+from triune.tools.builtins import ReadSkillFileTool
 
 
 @pytest.fixture()

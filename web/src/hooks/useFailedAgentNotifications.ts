@@ -1,7 +1,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { useNavigate } from "@/lib/routing";
 import { getBasePath } from "@/lib/basePath";
-import { getOmnigentServerIdentity } from "@/lib/host";
+import { getTriuneServerIdentity } from "@/lib/host";
 import { getCurrentUserId, isLoginRedirectPending, subscribeIdentity } from "@/lib/identity";
 import { getNotificationSnapshot, notify, toast } from "@/lib/notifications";
 import { subagentName, subagentTaskDescription } from "@/lib/subagentActivity";
@@ -15,7 +15,7 @@ let watchingIdentity = false;
 
 function getScope(): string | null {
   const viewer = getCurrentUserId();
-  const server = getOmnigentServerIdentity();
+  const server = getTriuneServerIdentity();
   return viewer && server && !isLoginRedirectPending()
     ? prefix + JSON.stringify([server, getBasePath(), viewer]) + ":"
     : null;

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Native model refusals propagate through the runner to the public session API."""
 
 from __future__ import annotations
@@ -16,29 +17,6 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from omnigent.harnesses.claude_native import bridge as claude_bridge
-from omnigent.harnesses.claude_native import main as claude_native
-from omnigent.harnesses.codex_native import app_server
-from omnigent.harnesses.codex_native import bridge as codex_bridge
-from omnigent.inner.databricks_executor import DatabricksAuthError
-from omnigent.runner import create_runner_app, native_controls
-from omnigent.runner._entry import _RunnerDatabricksAuth
-from omnigent.runner.transports.ws_tunnel.frames import (
-    Frame,
-    HelloFrame,
-    RequestFrame,
-    ResponseEndFrame,
-    ResponseHeadFrame,
-    decode_frame,
-)
-from omnigent.runner.transports.ws_tunnel.registry import RunnerSession, TunnelRegistry
-from omnigent.runner.transports.ws_tunnel.serve import dispatch_via_asgi
-from omnigent.runner.transports.ws_tunnel.transport import WSTunnelTransport
-from omnigent.runtime import session_stream
-from omnigent.server.routes.sessions import routes_core
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
-from omnigent.stores.host_store import HostStore
-from omnigent.terminals.registry import TerminalRegistry
 from tests.runner.conftest import (
     _FakeProcessManager,
     _ScriptedHarnessClient,
@@ -48,6 +26,29 @@ from tests.runner.helpers import make_test_terminal_instance
 from tests.runner.native_helpers import _harness_spec
 from tests.server.helpers import create_test_agent
 from tests.server.integration.test_codex_model_change_after_idle_reap import _LoopbackCodex
+from triune.harnesses.claude_native import bridge as claude_bridge
+from triune.harnesses.claude_native import main as claude_native
+from triune.harnesses.codex_native import app_server
+from triune.harnesses.codex_native import bridge as codex_bridge
+from triune.inner.databricks_executor import DatabricksAuthError
+from triune.runner import create_runner_app, native_controls
+from triune.runner._entry import _RunnerDatabricksAuth
+from triune.runner.transports.ws_tunnel.frames import (
+    Frame,
+    HelloFrame,
+    RequestFrame,
+    ResponseEndFrame,
+    ResponseHeadFrame,
+    decode_frame,
+)
+from triune.runner.transports.ws_tunnel.registry import RunnerSession, TunnelRegistry
+from triune.runner.transports.ws_tunnel.serve import dispatch_via_asgi
+from triune.runner.transports.ws_tunnel.transport import WSTunnelTransport
+from triune.runtime import session_stream
+from triune.server.routes.sessions import routes_core
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.stores.host_store import HostStore
+from triune.terminals.registry import TerminalRegistry
 
 _QUESTION = """\
 ────────────────────────────────────────────────────────────────────────────────
@@ -221,7 +222,7 @@ async def native_session(
         "/v1/sessions",
         json={
             "agent_id": agent["id"],
-            "labels": {"omnigent.wrapper": wrapper},
+            "labels": {"triune.wrapper": wrapper},
             "model_override": previous_model,
             "reasoning_effort": "high",
         },
@@ -323,7 +324,7 @@ async def native_session(
                 )
                 assert initialized.status_code == 201, initialized.text
                 monkeypatch.setattr(
-                    "omnigent.server.routes.sessions._get_runner_client",
+                    "triune.server.routes.sessions._get_runner_client",
                     AsyncMock(return_value=runner),
                 )
                 monkeypatch.setattr(
@@ -533,7 +534,7 @@ async def test_refused_model_change_keeps_the_new_replicas_same_selection(
     """A stale refusal cannot restore over the same model confirmed on another replica."""
     import time
 
-    from omnigent.server.routes.sessions import routes_events
+    from triune.server.routes.sessions import routes_events
 
     session = native_session
     assert session.claude is not None

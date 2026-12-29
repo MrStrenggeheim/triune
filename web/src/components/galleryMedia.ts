@@ -1,6 +1,6 @@
 // PolyForm Noncommercial 1.0.0; see LICENSING.md.
 // Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
-import { getOmnigentHostConfig } from "@/lib/host";
+import { getTriuneHostConfig } from "@/lib/host";
 import { authenticatedFetch, subscribeIdentity } from "@/lib/identity";
 import { readPreviewBlob } from "@/lib/previewBytes";
 import { sessionMetadataAuthority } from "@/lib/sessionsApi";
@@ -18,7 +18,7 @@ const decoded = new Set<string>();
 let bytes = 0;
 let authority = "";
 let observingIdentity = false;
-let fetcher = getOmnigentHostConfig().fetcher;
+let fetcher = getTriuneHostConfig().fetcher;
 
 function evict(path: string) {
   const entry = media.get(path);
@@ -36,7 +36,7 @@ function syncMediaAuthority() {
     subscribeIdentity(syncMediaAuthority);
   }
   const current = sessionMetadataAuthority();
-  const nextFetcher = getOmnigentHostConfig().fetcher;
+  const nextFetcher = getTriuneHostConfig().fetcher;
   if (current === authority && nextFetcher === fetcher) return;
   authority = current;
   fetcher = nextFetcher;
@@ -58,7 +58,7 @@ export function clearGalleryMedia(sessionId: string) {
 
 export function peekSessionImage(path: string) {
   if (!media.has(path)) return undefined;
-  if (sessionMetadataAuthority() !== authority || getOmnigentHostConfig().fetcher !== fetcher)
+  if (sessionMetadataAuthority() !== authority || getTriuneHostConfig().fetcher !== fetcher)
     return undefined;
   return media.get(path)?.src;
 }

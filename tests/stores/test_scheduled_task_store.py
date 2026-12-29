@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for :class:`SqlAlchemyScheduledTaskStore`.
 
 Exercises ``create``, ``get``, ``list``, ``list_active``, ``update``,
@@ -12,8 +13,8 @@ import uuid
 
 import pytest
 
-from omnigent.db.db_models import current_workspace_id, workspace_scope
-from omnigent.stores.scheduled_task_store.sqlalchemy_store import SqlAlchemyScheduledTaskStore
+from triune.db.db_models import current_workspace_id, workspace_scope
+from triune.stores.scheduled_task_store.sqlalchemy_store import SqlAlchemyScheduledTaskStore
 
 pytestmark = pytest.mark.usefixtures("frozen_recurrence_clock")
 
@@ -1423,7 +1424,7 @@ def test_dispatch_insert_failure_rolls_back_schedule(
     from sqlalchemy import event
     from sqlalchemy.exc import IntegrityError, StatementError
 
-    from omnigent.db.db_models import SqlScheduledTaskRun
+    from triune.db.db_models import SqlScheduledTaskRun
 
     def insert_duplicate(mapper, connection, run):
         connection.execute(
@@ -1462,7 +1463,7 @@ def test_dispatch_insert_failure_rolls_back_schedule(
 def test_dispatch_pagination_with_equal_times(store: SqlAlchemyScheduledTaskStore) -> None:
     from sqlalchemy import update
 
-    from omnigent.db.db_models import SqlScheduledTask
+    from triune.db.db_models import SqlScheduledTask
 
     tasks = []
     for workspace in (31, 32, 33):
@@ -1549,7 +1550,7 @@ def test_schedule_edits_and_run_now_metadata(store: SqlAlchemyScheduledTaskStore
 
 @pytest.mark.parametrize("dispatch_enabled", [False, True])
 def test_metadata_update_does_not_calculate_null_cursor(store, monkeypatch, dispatch_enabled):
-    from omnigent.stores.scheduled_task_store import sqlalchemy_store
+    from triune.stores.scheduled_task_store import sqlalchemy_store
 
     task = _due_task(store)
     # A paused task has no next occurrence; neither metadata nor prompt edits
@@ -1573,7 +1574,7 @@ def test_metadata_update_does_not_calculate_null_cursor(store, monkeypatch, disp
 def test_duplicate_occurrence_advances_cursor_without_another_run(store):
     from sqlalchemy import update
 
-    from omnigent.db.db_models import SqlScheduledTask
+    from triune.db.db_models import SqlScheduledTask
 
     task = _due_task(store)
     now = task.next_run_at
@@ -1621,7 +1622,7 @@ def test_legacy_schedule_initialization_does_not_overwrite_edit(
 ) -> None:
     from sqlalchemy import update
 
-    from omnigent.db.db_models import SqlScheduledTask
+    from triune.db.db_models import SqlScheduledTask
 
     task = _due_task(store)
     with store._session_immediate("test_legacy_task") as session:
@@ -1727,9 +1728,9 @@ def test_delete_racing_claim_preserves_any_claim_that_won(
 def test_cursor_reset_commits_bounded_pages_and_can_resume(store, monkeypatch):
     from sqlalchemy import update
 
-    from omnigent.db.db_models import SqlScheduledTask
-    from omnigent.db.enum_codecs import encode_scheduled_task_state
-    from omnigent.stores.scheduled_task_store import sqlalchemy_store
+    from triune.db.db_models import SqlScheduledTask
+    from triune.db.enum_codecs import encode_scheduled_task_state
+    from triune.stores.scheduled_task_store import sqlalchemy_store
 
     monkeypatch.setattr(store, "_cleanup_batch_size", 2)
     tasks = []
@@ -1862,9 +1863,9 @@ def test_dispatch_support_rejects_d1(store, monkeypatch):
 def test_deleted_running_claim_expires_without_a_read(store, monkeypatch, fired_at_present):
     from sqlalchemy import update
 
-    from omnigent.db.db_models import SqlScheduledTaskRun
-    from omnigent.server.scheduled.run_reconciler import STALE_RUN_MAX_AGE_SECONDS
-    from omnigent.stores.scheduled_task_store import sqlalchemy_store
+    from triune.db.db_models import SqlScheduledTaskRun
+    from triune.server.scheduled.run_reconciler import STALE_RUN_MAX_AGE_SECONDS
+    from triune.stores.scheduled_task_store import sqlalchemy_store
 
     task = _due_task(store)
     scheduled = task.next_run_at

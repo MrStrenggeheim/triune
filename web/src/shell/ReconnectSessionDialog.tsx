@@ -37,7 +37,7 @@ const RUN_DESCRIPTION =
  * {@link SessionLiveness} variants that leave the session unreachable:
  *
  * - `host_offline` — the session is host-bound and the host tunnel is
- *   down. The owner reconnects the host (`omnigent host`); a
+ *   down. The owner reconnects the host (`triune host`); a
  *   non-owner can't reach that machine, so cloning is their only path.
  * - `local_stranded` — not host-bound and the runner is down. Whoever
  *   started it relaunches from their machine via the wrapper's resume
@@ -49,20 +49,20 @@ export type ReconnectState = "host_offline" | "local_stranded";
  * Build the CLI command the user pastes to bring an unreachable session
  * back. Two forms, picked by `state`:
  *
- * 1. `host_offline` — `omnigent host` re-registers the host
+ * 1. `host_offline` — `triune host` re-registers the host
  *    machine; the server relaunches the session's runner on demand once
  *    it's back. No `--resume` and no agent YAML (the host launches
  *    whatever the session was bound to), regardless of wrapper.
  * 2. `local_stranded` — the session isn't host-bound, so the user
  *    relaunches a runner directly. claude-native sessions
- *    (`wrapper === "claude-code-native-ui"`) use `omnigent claude
- *    --resume <id>`; everything else uses the generic `omnigent run
+ *    (`wrapper === "claude-code-native-ui"`) use `triune claude
+ *    --resume <id>`; everything else uses the generic `triune run
  *    path/to/agent.yaml --resume <id>`.
  *
- * The native wrapper is resolved from the `omnigent.wrapper` label, then
+ * The native wrapper is resolved from the `triune.wrapper` label, then
  * the canonical `harness` — a pre-native session (e.g. a legacy `devin-acp`
  * row) can carry no wrapper label yet still be a native harness, and the
- * generic `omnigent run` form cannot resume it.
+ * generic `triune run` form cannot resume it.
  *
  * The Databricks profile stays a placeholder in every form — it's
  * per-deployment and not knowable from the browser.
@@ -86,9 +86,9 @@ export function buildReconnectCommand({
   if (state === "host_offline") {
     return ["triune host \\", `  --server ${quotedServerUrl}`].join("\n");
   }
-  // Every native TUI wrapper resumes through its own verb (`omnigent devin
+  // Every native TUI wrapper resumes through its own verb (`triune devin
   // --resume …`), and the verb is the registry key — the generic
-  // `omnigent run <agent.yaml>` below cannot resume one at all, so it was wrong
+  // `triune run <agent.yaml>` below cannot resume one at all, so it was wrong
   // for every native harness except claude. Fall back to the canonical harness
   // when there's no wrapper label (a label-less pre-native session).
   const nativeAgent = nativeCodingAgentForWrapper(wrapper) ?? nativeCodingAgentForHarness(harness);
@@ -126,8 +126,8 @@ export function buildReconnectCommand({
  * The default tab is Reconnect, except for the non-owner `host_offline`
  * case where reconnecting is impossible and Clone is the only action.
  *
- * @param wrapper - The conversation's `omnigent.wrapper` label
- *   (`"claude-code-native-ui"` for `omnigent claude` sessions). Picks
+ * @param wrapper - The conversation's `triune.wrapper` label
+ *   (`"claude-code-native-ui"` for `triune claude` sessions). Picks
  *   the `local_stranded` command form.
  * @param harness - The conversation's canonical harness, used to pick the
  *   `local_stranded` command form when no wrapper label is present.

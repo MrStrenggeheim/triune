@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Push status identifies the updated remote branch without inspecting the checkout."""
 
 from __future__ import annotations
@@ -8,10 +9,10 @@ from unittest.mock import Mock
 
 import pytest
 
-from omnigent.runner import github_resource
-from omnigent.runner.git_providers import github_push
-from omnigent.runner.git_providers.github_push import push_operation, pushed_prs
-from omnigent.runner.pr_observer import _shell_segments
+from triune.runner import github_resource
+from triune.runner.git_providers import github_push
+from triune.runner.git_providers.github_push import push_operation, pushed_prs
+from triune.runner.pr_observer import _shell_segments
 
 PR_URL = "https://github.com/upstream/project/pull/42"
 PUSH_OUTPUT = (

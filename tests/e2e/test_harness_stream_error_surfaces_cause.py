@@ -1,3 +1,4 @@
+# Modified for Triune.
 """A native harness stream failure surfaces as an opaque
 ``Harness stream connection error.`` with the real cause discarded.
 
@@ -10,7 +11,7 @@ User journey (native harness, e.g. kimi-native parking on ``Trust this folder?``
    error.`` -- the real transport exception text is thrown away, and the live
    terminal pane (the most diagnostic thing available) is never attached.
 
-The runner's proxy exception handler (``omnigent/runner/app.py``, the
+The runner's proxy exception handler (``triune/runner/app.py``, the
 ``except (httpx.HTTPError, RuntimeError)`` arm of ``proxy_stream``) logs the real
 exception via ``_logger.exception()`` but builds a *fixed* user-visible payload::
 
@@ -28,7 +29,7 @@ This is an e2e test of the runner's public HTTP contract
 feeds the web chat -- driven in-process over ASGI with a harness whose stream
 drops mid-flight, exactly as the reaper-kill / trust-prompt failure does in
 production. It drives the *real* ``proxy_stream`` code; only the harness
-subprocess and Omnigent server are test doubles.
+subprocess and Triune server are test doubles.
 
 Facet 1 (``test_stream_failure_discards_real_cause``): the user-facing
 ``response.failed`` event must carry the real transport cause, not only the
@@ -62,12 +63,12 @@ from typing import Any
 import httpx
 import pytest
 
-from omnigent.runner import app as runner_app
-from omnigent.runner import create_runner_app
-from omnigent.spec.types import AgentSpec, ExecutorSpec
-from omnigent.terminals.registry import TerminalRegistry
 from tests.runner.conftest import _FakeProcessManager, _ScriptedHarnessClient, _sse
 from tests.runner.helpers import NullServerClient, make_test_terminal_instance
+from triune.runner import app as runner_app
+from triune.runner import create_runner_app
+from triune.spec.types import AgentSpec, ExecutorSpec
+from triune.terminals.registry import TerminalRegistry
 
 # The real, knowable transport cause the harness stream dies with. Mirrors a
 # kimi CLI parked at its workspace-trust prompt: the information exists (it is
@@ -277,7 +278,7 @@ async def test_stream_failure_omits_live_terminal_pane(tmp_path: Path) -> None:
     native_spec = AgentSpec(
         spec_version=1,
         name="kimi-agent",
-        executor=ExecutorSpec(type="omnigent", config={"harness": "kimi-native"}),
+        executor=ExecutorSpec(type="triune", config={"harness": "kimi-native"}),
     )
 
     async def _resolver(agent_id: str, session_id: str | None = None) -> AgentSpec:
@@ -328,7 +329,7 @@ async def test_stream_failure_omits_live_terminal_pane(tmp_path: Path) -> None:
 
 def _failed_statuses(conv_id: str) -> list[dict[str, Any]]:
     """Drain the ``session.status: failed`` events the runner published for *conv_id*."""
-    from omnigent.runner.app import _session_event_queues_ref
+    from triune.runner.app import _session_event_queues_ref
 
     queue = _session_event_queues_ref.get(conv_id)
     statuses: list[dict[str, Any]] = []
@@ -361,7 +362,7 @@ async def test_stream_severed_by_required_terminal_exit_reports_the_exit(
     (OMNI-5626 / #5558). The turn must instead fail as ``required_terminal_exited``
     carrying the pane's last output, and it must fail exactly once.
     """
-    from omnigent.runner.app import _session_event_queues_ref
+    from triune.runner.app import _session_event_queues_ref
 
     # The harness is parked on its readiness wait and never reports back, so the
     # release proceeds once the (shortened) grace for the live stream expires.
@@ -393,7 +394,7 @@ async def test_stream_severed_by_required_terminal_exit_reports_the_exit(
     native_spec = AgentSpec(
         spec_version=1,
         name="claude-agent",
-        executor=ExecutorSpec(type="omnigent", config={"harness": "claude-native"}),
+        executor=ExecutorSpec(type="triune", config={"harness": "claude-native"}),
     )
 
     async def _resolver(agent_id: str, session_id: str | None = None) -> AgentSpec:
@@ -536,7 +537,7 @@ async def test_required_terminal_exit_lets_the_harness_report_its_own_failure(
     live stream converge, so the one failure the user sees is the harness's own
     readiness diagnosis, and the harness is released once the stream has ended.
     """
-    from omnigent.runner.app import _session_event_queues_ref
+    from triune.runner.app import _session_event_queues_ref
 
     conv_id = "5626ead1245985f541fd686eb2a32b73"
     terminal_registry = TerminalRegistry()
@@ -565,7 +566,7 @@ async def test_required_terminal_exit_lets_the_harness_report_its_own_failure(
     native_spec = AgentSpec(
         spec_version=1,
         name="claude-agent",
-        executor=ExecutorSpec(type="omnigent", config={"harness": "claude-native"}),
+        executor=ExecutorSpec(type="triune", config={"harness": "claude-native"}),
     )
 
     async def _resolver(agent_id: str, session_id: str | None = None) -> AgentSpec:

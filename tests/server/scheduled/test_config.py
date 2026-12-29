@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Scheduler settings reject unsafe timing and capacity values before startup."""
 
 import os
@@ -5,7 +6,7 @@ import os
 import pytest
 from pydantic import ValidationError
 
-from omnigent.server.scheduled.config import ScheduledTaskSchedulerConfig
+from triune.server.scheduled.config import ScheduledTaskSchedulerConfig
 
 
 @pytest.mark.parametrize("field", list(ScheduledTaskSchedulerConfig.model_fields))

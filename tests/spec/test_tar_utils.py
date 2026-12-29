@@ -1,4 +1,5 @@
-"""Tests for omnigent.spec.tar_utils."""
+# Modified for Triune.
+"""Tests for triune.spec.tar_utils."""
 
 from __future__ import annotations
 
@@ -9,7 +10,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from omnigent.spec.tar_utils import ExtractionError, extract_safe
+from triune.spec.tar_utils import ExtractionError, extract_safe
 
 
 def _create_tar(tmp_path: Path, members: dict[str, bytes | str]) -> Path:

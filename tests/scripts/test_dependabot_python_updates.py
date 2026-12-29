@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Default eligibility preserves Python manifests and validates new transitive pins."""
 
 from __future__ import annotations

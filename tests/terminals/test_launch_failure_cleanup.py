@@ -18,9 +18,9 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from omnigent.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec, TerminalEnvSpec
-from omnigent.inner.terminal import TerminalCreateResult, TerminalInstance
-from omnigent.terminals import TerminalRegistry, registry
+from triune.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec, TerminalEnvSpec
+from triune.inner.terminal import TerminalCreateResult, TerminalInstance
+from triune.terminals import TerminalRegistry, registry
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.timeout(20)]
 requires_tmux = pytest.mark.skipif(shutil.which("tmux") is None, reason="tmux is required")

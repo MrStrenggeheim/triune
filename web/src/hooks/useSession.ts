@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Single-conversation snapshot hook keyed on conversation id.
 //
 // Shares the ``["session", id]`` TanStack Query cache with

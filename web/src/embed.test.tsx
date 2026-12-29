@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { readFileSync } from "node:fs";
 import { cleanup, render } from "@testing-library/react";
 import { createPortal } from "react-dom";
@@ -6,7 +7,7 @@ import { transform } from "lightningcss";
 import { parse } from "postcss";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { scopeCss } from "../vite.embed.config";
-import { OmnigentApp } from "./embed";
+import { TriuneApp } from "./embed";
 import { getEmbedRoot } from "./lib/host";
 
 // Exercise the embed's real providers and native detection without loading
@@ -63,13 +64,13 @@ describe("macOS Electron embed", () => {
     ["Windows Electron", "Windows NT 10.0", true, false],
   ])("scopes window chrome correctly in %s", (_name, platform, electron, expected) => {
     vi.spyOn(window.navigator, "userAgent", "get").mockReturnValue(`Mozilla/5.0 (${platform})`);
-    vi.stubGlobal("omnigentDesktop", electron ? { kind: "electron" } : undefined);
+    vi.stubGlobal("triuneDesktop", electron ? { kind: "electron" } : undefined);
     const { container, getByRole } = render(
       <MemoryRouter>
-        <OmnigentApp fetcher={fetcher} />
+        <TriuneApp fetcher={fetcher} />
       </MemoryRouter>,
     );
-    const scope = container.querySelector(".omnigent-app")!;
+    const scope = container.querySelector(".triune-app")!;
     expect(scope.getAttribute("data-electron-mac")).toBe(expected ? "true" : null);
     expect(document.documentElement).not.toHaveAttribute("data-electron-mac");
 
@@ -119,7 +120,7 @@ describe("embed color scheme", () => {
   ])("re-applies the foreground color on the %s portal root", (_name, isDarkMode) => {
     render(
       <MemoryRouter>
-        <OmnigentApp fetcher={fetcher} isDarkMode={isDarkMode} />
+        <TriuneApp fetcher={fetcher} isDarkMode={isDarkMode} />
       </MemoryRouter>,
     );
 

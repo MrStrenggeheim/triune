@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Persisted, per-device preference for which slice the sidebar's session list
 // shows ("All sessions" / "My sessions" / "Shared sessions" / "Archived
 // sessions").
@@ -9,7 +10,7 @@
 // account or session state is changed — so it lives in localStorage like the
 // other `*Preferences` helpers.
 
-const STORAGE_KEY = "omnigent:session-filter";
+const STORAGE_KEY = "triune:session-filter";
 
 /**
  * Which slice of sessions the sidebar shows. Mirrors the sidebar's tab
@@ -25,7 +26,7 @@ export type SessionFilter = "all" | "mine" | "shared" | "archived";
 export const DEFAULT_SESSION_FILTER: SessionFilter = "mine";
 
 const SESSION_FILTERS = new Set<string>(["all", "mine", "shared", "archived"]);
-const PROJECT_ARCHIVE_FILTER_KEY = "omnigent:show-archived-projects";
+const PROJECT_ARCHIVE_FILTER_KEY = "triune:show-archived-projects";
 
 export function readShowArchivedProjects(): boolean {
   if (typeof window === "undefined") return false;

@@ -1,4 +1,5 @@
-# A contributor comments `/rerun` on a PR to re-run its failed CI **on the
+# Modified for Triune.
+# The owner comments `/rerun` on a PR to re-run its failed CI **on the
 # existing head commit** -- no empty commit, no rebase, so no push event and
 # no new head for the custom approval evaluator to validate. Use for flaky-test
 # recovery instead of pushing a throwaway commit that resets checks and requires
@@ -6,14 +7,9 @@
 #
 # CI here runs entirely against the in-process mock LLM (no gateway spend), so
 # a re-run costs only Actions minutes; `cancel-in-progress` on each suite caps
-# concurrent burn. Polly AI Review (the one real-LLM path) is gated by
-# maintainer approval elsewhere and is intentionally NOT re-run here.
+# concurrent usage.
 #
-# Authorization: the PR author (so fork contributors can re-run their own PR)
-# OR a write-access commenter (OWNER/MEMBER/COLLABORATOR). `issue_comment` runs
-# from the base repo, so its token is writable even for fork PRs and is not
-# held behind the fork-approval gate -- unlike `pull_request_target`, this
-# needs no privileged `workflow_run` relay (cf. rerun-security-gate*.yml).
+# Only the repository owner can request a rerun.
 name: Rerun CI on /rerun comment
 
 on:
@@ -40,20 +36,12 @@ jobs:
       # it, and the step dies with "Resource not accessible by integration".
       pull-requests: write  # resolve the PR head SHA + post the result comment
       issues: write         # react to the triggering comment
-    # PR comment, body starts with `/rerun`, not a bot, in this repo, AND the
-    # commenter is the PR author or has write access. `issue.user.login` is the
-    # PR author; `comment.user.login` is the commenter.
     if: >-
-      github.repository == 'omnigent-ai/omnigent'
+      github.repository == 'MrStrenggeheim/triune'
       && github.event.issue.pull_request != null
       && startsWith(github.event.comment.body, '/rerun')
       && !endsWith(github.actor, '[bot]')
-      && (
-        github.event.comment.author_association == 'OWNER'
-        || github.event.comment.author_association == 'MEMBER'
-        || github.event.comment.author_association == 'COLLABORATOR'
-        || github.event.comment.user.login == github.event.issue.user.login
-      )
+      && github.event.comment.author_association == 'OWNER'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -99,7 +87,7 @@ jobs:
           # Latest run per workflow for this SHA, restricted to `pull_request`
           # events -- this is the test-suite set (CI, Lint, E2E, E2E UI,
           # Integration, Docker build, web Tests). It deliberately EXCLUDES the
-          # merge machinery (Merge Ready, Maintainer Approval, Polly) which run
+          # merge machinery (Merge Ready, Maintainer Approval) which run
           # on pull_request_target / workflow_run / issue_comment, so `/rerun`
           # never re-triggers a gate or the real-LLM review.
           mapfile -t FAILED < <(

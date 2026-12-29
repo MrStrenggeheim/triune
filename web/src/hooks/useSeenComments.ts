@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Client-side tracking of which file comments the user has seen.
 //
 // Stores { commentId: wallClockSeconds } in localStorage. A comment is
@@ -16,7 +17,7 @@
 
 import { useSyncExternalStore } from "react";
 
-const STORAGE_KEY = "omnigent:seen-comment-ids";
+const STORAGE_KEY = "triune:seen-comment-ids";
 
 // Seen ids accumulate forever (comments have no client-visible
 // lifecycle end), so cap the registry and drop the oldest entries

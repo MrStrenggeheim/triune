@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { Terminal } from "@xterm/xterm";
 import { describe, expect, it } from "vitest";
 import { CodexTerminalPalette, codexTerminalTheme } from "./CodexTerminalPalette";

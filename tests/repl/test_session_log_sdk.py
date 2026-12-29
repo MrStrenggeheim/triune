@@ -1,4 +1,5 @@
-"""Unit tests for the SDK-driven and helper paths of ``omnigent.repl._session_log``."""
+# Modified for Triune.
+"""Unit tests for the SDK-driven and helper paths of ``triune.repl._session_log``."""
 
 from __future__ import annotations
 
@@ -9,10 +10,10 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from omnigent_client import PaginatedList, StaleCursorError
+from triune_client import PaginatedList, StaleCursorError
 
-from omnigent.repl import _session_log
-from omnigent.repl._session_log import (
+from triune.repl import _session_log
+from triune.repl._session_log import (
     _build_node_async,
     _build_node_sync,
     _extract_child_conversation_ids,
@@ -24,7 +25,7 @@ from omnigent.repl._session_log import (
     write_logs_zip,
     write_session_log,
 )
-from omnigent.stores.conversation_store import ConversationNotFoundError
+from triune.stores.conversation_store import ConversationNotFoundError
 
 
 def _spawn_output(conversation_id: str) -> str:
@@ -92,7 +93,7 @@ def test_default_log_zip_path_includes_session_slug(tmp_path: Path) -> None:
     path = default_log_zip_path(tmp_path, session_id="conv/abc")
 
     assert path.parent == tmp_path
-    assert path.name.startswith("omnigent-logs-conv_abc-")
+    assert path.name.startswith("triune-logs-conv_abc-")
     assert path.suffix == ".zip"
 
 
@@ -105,7 +106,7 @@ def test_default_log_zip_path_without_session_uses_module_default(
     path = default_log_zip_path()
 
     assert path.parent == tmp_path
-    stamp = path.name.removeprefix("omnigent-logs-").removesuffix(".zip")
+    stamp = path.name.removeprefix("triune-logs-").removesuffix(".zip")
     # A session-less name is just the timestamp: YYYYMMDD-HHMMSS.
     assert len(stamp) == 15 and stamp[8] == "-"
 
@@ -156,7 +157,7 @@ def test_write_logs_zip_defaults_to_session_named_bundle(
 
     assert count == 1
     assert zip_path.parent == tmp_path / "out"
-    assert zip_path.name.startswith("omnigent-logs-conv_1-")
+    assert zip_path.name.startswith("triune-logs-conv_1-")
     with zipfile.ZipFile(zip_path) as zf:
         assert zf.read("logs/cli.log") == b"hello"
 
@@ -236,7 +237,7 @@ async def test_write_session_log_dumps_tree_with_children(tmp_path: Path) -> Non
     )
 
     payload = json.loads(path.read_text(encoding="utf-8"))
-    assert payload["format"] == "omnigent-conversation"
+    assert payload["format"] == "triune-conversation"
     assert payload["version"] == 1
     assert payload["agent_name"] == "agent_x"
     root = payload["conversation"]

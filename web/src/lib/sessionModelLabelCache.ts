@@ -1,5 +1,6 @@
+// Modified for Triune.
 import { z } from "zod";
-import { getOmnigentServerIdentity } from "./host";
+import { getTriuneServerIdentity } from "./host";
 import { getCurrentUserId } from "./identity";
 
 const MAX_AGE_MS = 24 * 60 * 60 * 1000;
@@ -16,10 +17,10 @@ export function getSessionModelLabelCacheKey(
   scope: SessionModelLabelScope,
   model: string | null,
 ): string | null {
-  const server = getOmnigentServerIdentity();
+  const server = getTriuneServerIdentity();
   const user = getCurrentUserId();
   if (server === null || user === null || scope.sessionId === null || !model) return null;
-  return `omnigent:session-model-label:v1:${JSON.stringify([
+  return `triune:session-model-label:v1:${JSON.stringify([
     server,
     user,
     scope.sessionId,

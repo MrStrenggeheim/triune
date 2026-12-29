@@ -1,10 +1,11 @@
+# Modified for Triune.
 """Validation for native session directory suggestions, without filesystem access."""
 
 from typing import Any
 
 import pytest
 
-from omnigent.server.routes._sessions.helpers import _claude_native_permission_directories
+from triune.server.routes._sessions.helpers import _claude_native_permission_directories
 
 
 def test_permission_directories_preserve_exact_paths_and_ignore_mode_suggestions() -> None:

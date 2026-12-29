@@ -10,11 +10,11 @@ from pathlib import Path
 import httpx
 import pytest
 
-from omnigent.harnesses.qwen_native import bridge as qnb
-from omnigent.harnesses.qwen_native.resume import ensure_local_qwen_resume_session
-from omnigent.harnesses.replay_budget import budget_text
-from omnigent.harnesses.resume_policy import ResumeUnavailable
-from omnigent.runner.app import _build_qwen_fork_recording, _persist_qwen_external_session_id
+from triune.harnesses.qwen_native import bridge as qnb
+from triune.harnesses.qwen_native.resume import ensure_local_qwen_resume_session
+from triune.harnesses.replay_budget import budget_text
+from triune.harnesses.resume_policy import ResumeUnavailable
+from triune.runner.app import _build_qwen_fork_recording, _persist_qwen_external_session_id
 
 
 class _RecordingClient:

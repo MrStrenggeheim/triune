@@ -1,4 +1,5 @@
-"""Tests for omnigent.cli._host_shorten — terminal display truncation."""
+# Modified for Triune.
+"""Tests for triune.cli._host_shorten — terminal display truncation."""
 
 from __future__ import annotations
 
@@ -6,7 +7,7 @@ import os
 
 import pytest
 
-from omnigent.cli import _host_shorten
+from triune.cli import _host_shorten
 
 
 @pytest.mark.parametrize("max_chars", [0, 1, 2, 3, 4, 5, 10, 24])

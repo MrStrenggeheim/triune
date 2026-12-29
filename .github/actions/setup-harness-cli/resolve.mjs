@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { createHash } from "node:crypto";
 import { appendFile, readFile } from "node:fs/promises";
 import path from "node:path";
@@ -52,8 +53,8 @@ export function resolveHarness({
       : useLock
         ? spec.lockDigest.slice(0, 16)
         : "unlocked";
-  const cachePath = path.join(runnerTemp, "omnigent-harness-cache", harness, version, platform);
-  const installPath = path.join(runnerTemp, "omnigent-harness-clis", harness, version);
+  const cachePath = path.join(runnerTemp, "triune-harness-cache", harness, version, platform);
+  const installPath = path.join(runnerTemp, "triune-harness-clis", harness, version);
   return {
     cacheKey: `harness-cli-${cacheNamespace}-${spec.kind}-${harness}-${platform}-${version}-${integrityKey}`,
     cachePath,

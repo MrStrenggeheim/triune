@@ -522,7 +522,7 @@ function FilesPanelContent({
       const next = absolutePath === workspaceRoot ? null : absolutePath;
       if (browseOwner) setPanelFolder(browseOwner, next);
       window.dispatchEvent(
-        new CustomEvent("omnigent:browse-location-changed", {
+        new CustomEvent("triune:browse-location-changed", {
           detail: {
             conversationId,
             ...(workspaceId ? { workspaceId } : {}),

@@ -1,13 +1,13 @@
 // Modified for Triune.
-// Omnigent desktop shell — Electron edition.
+// Triune desktop shell — Electron edition.
 //
 // A deliberately thin Electron wrapper around the existing web UI. It bundles
 // small shell-owned surfaces (setup, About, update notices); the real
-// application UI is the SPA served by the Omnigent server itself. At startup we read a persisted
+// application UI is the SPA served by the Triune server itself. At startup we read a persisted
 // server URL and, if present, load it directly so the user lands in the same
 // UI they'd see in a browser — now with OS-native notifications and a
 // dock/taskbar badge (wired up on the web side via `src/lib/nativeBridge.ts`,
-// which detects the Electron preload on `window.omnigentDesktop`).
+// which detects the Electron preload on `window.triuneDesktop`).
 //
 // The "load the server's own SPA" model means there is ZERO UI duplication
 // here: change the web app and the desktop app changes with it on next launch.
@@ -41,7 +41,7 @@ const { registerFileReveal } = require("./fileReveal");
 const fs = require("node:fs");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
-const { omnigentBuild } = require("../package.json");
+const { triuneBuild } = require("../package.json");
 const { execFile } = require("node:child_process");
 const { registerLocalhostCors } = require("./localhost_cors");
 const {
@@ -61,7 +61,7 @@ const {
   parseManifestAuth,
   sanitizeServerName,
 } = require("./url");
-const { parseOmnigentDeepLink, chooseDeepLinkStrategy } = require("./deepLink");
+const { parseTriuneDeepLink, chooseDeepLinkStrategy } = require("./deepLink");
 const {
   parseServerLabels,
   serverLabel,
@@ -89,6 +89,7 @@ const isaac = require("./isaac");
 const { registerSessionExpiryReload } = require("./session-expiry");
 const { ensureDatabricksSession } = require("./databricks-session");
 const {
+  hasOAuthClient,
   deleteStoredToken: forgetDatabricksToken,
   expireStoredAccessToken,
   removeStoredRefreshToken,
@@ -113,7 +114,7 @@ const {
   macApplicationMenu,
   settingsMenuItem,
 } = require("./settingsNavigation");
-const omnigentCli = require("./omnigent_cli");
+const triuneCli = require("./triune_cli");
 const serverManager = require("./server_manager");
 const { diagnostics } = require("./diagnostics");
 
@@ -135,9 +136,9 @@ const SERVER_SELECTOR_V2_PAGE = path.join(
 );
 const SERVER_SELECTOR_V2_PAGE_URL = pathToFileURL(SERVER_SELECTOR_V2_PAGE);
 
-/** True when OMNIGENT_SERVER_SELECTOR_V2 forces the wizard on (CI/dev override). */
+/** True when TRIUNE_SERVER_SELECTOR_V2 forces the wizard on (CI/dev override). */
 function serverSelectorV2EnvForced() {
-  return process.env.OMNIGENT_SERVER_SELECTOR_V2 === "1";
+  return process.env.TRIUNE_SERVER_SELECTOR_V2 === "1";
 }
 
 /** V2 defaults on for MDM-enabled Databricks macOS users. */
@@ -177,39 +178,38 @@ function setupPagePath() {
  * The wizard's Vite dev-server URL, used only in an unpackaged build with the
  * wizard enabled. Defaults to the fixed port the `dev:server-selector-v2` script
  * pins (see web/vite.server-selector-v2.config.ts);
- * OMNIGENT_SERVER_SELECTOR_V2_DEV_URL overrides it. Null when not applicable, so
+ * TRIUNE_SERVER_SELECTOR_V2_DEV_URL overrides it. Null when not applicable, so
  * a packaged build always loads the file://.
  */
 function serverSelectorV2DevUrl() {
   if (app.isPackaged || !serverSelectorV2Enabled()) return null;
   return (
-    process.env.OMNIGENT_SERVER_SELECTOR_V2_DEV_URL ||
-    "http://localhost:5174/server-selector-v2.html"
+    process.env.TRIUNE_SERVER_SELECTOR_V2_DEV_URL || "http://localhost:5174/server-selector-v2.html"
   );
 }
 
 /**
  * Dev-only onboarding mock, driven by env vars so the wizard's four desktop
  * variants can be exercised in the real Electron shell without MDM / a real
- * server. Translates OMNIGENT_ONBOARDING_MOCK* into the `?mock=1&…` query the
+ * server. Translates TRIUNE_ONBOARDING_MOCK* into the `?mock=1&…` query the
  * renderer's mockSetup.ts reads. Empty (no query) unless the mock is on, and
  * never active in a packaged build. See web/src/pages/onboarding/mockSetup.ts.
  *
- *   OMNIGENT_ONBOARDING_MOCK=1                 enable
- *   OMNIGENT_ONBOARDING_MOCK_MANAGED=url,url   MDM-preset servers
- *   OMNIGENT_ONBOARDING_MOCK_RECENTS=url,url   recent servers
- *   OMNIGENT_ONBOARDING_MOCK_INSTALLED=1       returning user
+ *   TRIUNE_ONBOARDING_MOCK=1                 enable
+ *   TRIUNE_ONBOARDING_MOCK_MANAGED=url,url   MDM-preset servers
+ *   TRIUNE_ONBOARDING_MOCK_RECENTS=url,url   recent servers
+ *   TRIUNE_ONBOARDING_MOCK_INSTALLED=1       returning user
  *
  * @returns {string} A query string without the leading "?", or "".
  */
 function onboardingMockSearch() {
-  if (app.isPackaged || process.env.OMNIGENT_ONBOARDING_MOCK !== "1") return "";
+  if (app.isPackaged || process.env.TRIUNE_ONBOARDING_MOCK !== "1") return "";
   const p = new URLSearchParams({ mock: "1" });
-  if (process.env.OMNIGENT_ONBOARDING_MOCK_MANAGED)
-    p.set("managed", process.env.OMNIGENT_ONBOARDING_MOCK_MANAGED);
-  if (process.env.OMNIGENT_ONBOARDING_MOCK_RECENTS)
-    p.set("recents", process.env.OMNIGENT_ONBOARDING_MOCK_RECENTS);
-  if (process.env.OMNIGENT_ONBOARDING_MOCK_INSTALLED === "1") p.set("installed", "1");
+  if (process.env.TRIUNE_ONBOARDING_MOCK_MANAGED)
+    p.set("managed", process.env.TRIUNE_ONBOARDING_MOCK_MANAGED);
+  if (process.env.TRIUNE_ONBOARDING_MOCK_RECENTS)
+    p.set("recents", process.env.TRIUNE_ONBOARDING_MOCK_RECENTS);
+  if (process.env.TRIUNE_ONBOARDING_MOCK_INSTALLED === "1") p.set("installed", "1");
   return p.toString();
 }
 
@@ -218,7 +218,7 @@ function onboardingMockSearch() {
  * (a query string without the leading "?", or empty).
  *
  * In dev with the wizard flag on, try the Vite dev server over http (so the
- * wizard gets HMR — it still runs in this window, keeping the omnigentSetup
+ * wizard gets HMR — it still runs in this window, keeping the triuneSetup
  * bridge). If that server isn't running, loadURL rejects and we fall back to
  * the bundled file:// page. Prod always loads file://. Returns the load promise.
  *
@@ -287,7 +287,7 @@ const POPUP_PRELOAD = path.join(__dirname, "popup_preload.js");
 /** Absolute path to the app icon (PNG works for the macOS dock at runtime). */
 const ICON_PNG = path.join(__dirname, "..", "icons", "icon.png");
 
-const isDevBuild = !app.isPackaged || omnigentBuild === "dev";
+const isDevBuild = !app.isPackaged || triuneBuild === "dev";
 const getUserDefault =
   !app.isPackaged && process.platform === "darwin"
     ? getDevUserDefault
@@ -651,16 +651,17 @@ function beginConnectionAttempt(win, requestId) {
 
 function reportConnectionProgress(win, attempt, phase) {
   if (!attempt.requestId || win.isDestroyed() || connectionAttempts.get(win) !== attempt) return;
-  win.webContents.send("omnigent:connection-progress", { requestId: attempt.requestId, phase });
+  win.webContents.send("triune:connection-progress", { requestId: attempt.requestId, phase });
 }
 
 function usesBrowserAuth(url) {
   if (databricksAuthMode === undefined) {
     databricksAuthMode = readDatabricksAuthMode({
+      hasOAuthClient,
       registerDefaults: systemPreferences.registerDefaults?.bind(systemPreferences),
       getUserDefault: systemPreferences.getUserDefault?.bind(systemPreferences),
     });
-    console.log(`[omnigent] databricks auth: selected workspace auth mode=${databricksAuthMode}`);
+    console.log(`[triune] databricks auth: selected workspace auth mode=${databricksAuthMode}`);
   }
   return usesDatabricksBrowserAuth(url, databricksAuthMode);
 }
@@ -704,7 +705,7 @@ function showConnectFailure(win, url, message) {
 function stopReconnect(win) {
   const state = reconnects.get(win);
   if (!state) return cancelReconnect(win);
-  console.log("[omnigent] databricks auth: reconnect cancelled", {
+  console.log("[triune] databricks auth: reconnect cancelled", {
     origin: originOf(state.serverUrl),
     attempt: state.attempt,
   });
@@ -738,7 +739,7 @@ function scheduleReconnect(win, serverUrl, returnUrl, { hint, finalMessage, netw
     network,
   };
   const origin = originOf(serverUrl);
-  console.log("[omnigent] databricks auth: reconnect scheduled", {
+  console.log("[triune] databricks auth: reconnect scheduled", {
     origin,
     attempt: state.attempt,
     delayMs,
@@ -753,7 +754,7 @@ function scheduleReconnect(win, serverUrl, returnUrl, { hint, finalMessage, netw
     }
     // Another load (e.g. a deep link) is already reconnecting this window.
     if (connectionAttempts.get(win)?.pending) return;
-    console.log("[omnigent] databricks auth: reconnecting", { origin, attempt: state.attempt });
+    console.log("[triune] databricks auth: reconnecting", { origin, attempt: state.attempt });
     // Another transient failure re-enters scheduleReconnect with this state still set.
     loadServerUrl(win, serverUrl, undefined, { loadUrl: state.returnUrl }).catch((error) => {
       if (error.name === "AbortError" && reconnects.get(win) === state) cancelReconnect(win);
@@ -778,7 +779,7 @@ function restartReconnectsOnWake() {
     for (const win of windows.keys()) {
       const state = reconnects.get(win);
       if (!state || win.isDestroyed()) continue;
-      console.log("[omnigent] databricks auth: reconnect restarted", {
+      console.log("[triune] databricks auth: reconnect restarted", {
         origin: originOf(state.serverUrl),
         reason,
       });
@@ -821,7 +822,7 @@ function showDatabricksAuthRequired(win, failedUrl, error, { returnUrl: failedRe
     status: error.status,
     requestId: error.requestId,
   });
-  console.warn("[omnigent] databricks auth: connection requires sign-in", {
+  console.warn("[triune] databricks auth: connection requires sign-in", {
     origin: originOf(failedUrl),
     phase: error.phase ?? "authentication",
     status: error.status,
@@ -921,7 +922,7 @@ function showOidcAuthRequired(win, serverUrl, error, serverName = null) {
     phase: "oidc",
     code: error?.code,
   });
-  console.warn("[omnigent] oidc auth: connection requires sign-in", {
+  console.warn("[triune] oidc auth: connection requires sign-in", {
     origin: originOf(serverUrl),
     code: error?.code,
   });
@@ -1094,7 +1095,7 @@ function updateBadge() {
   let total = 0;
   for (const count of perOrigin.values()) total += count;
   const ok = app.setBadgeCount(total);
-  console.log(`[omnigent] setBadgeCount(${total}) -> ${ok}`);
+  console.log(`[triune] setBadgeCount(${total}) -> ${ok}`);
 }
 
 /**
@@ -1214,7 +1215,7 @@ function browserServerTarget(raw) {
 /**
  * Record (or clear) the full server URL a window is connected to. The pinned
  * `origin` drops any path, but the host/server CLI commands need the exact URL
- * the user connected with (e.g. a Databricks ``…/omnigent`` mount), so the
+ * the user connected with (e.g. a Databricks ``…/triune`` mount), so the
  * window keeps both.
  *
  * @param {BrowserWindow} win
@@ -1286,7 +1287,7 @@ function broadcastHostStatus() {
   for (const [win, state] of windows) {
     if (win.isDestroyed() || !state.origin || !state.serverUrl) continue;
     try {
-      win.webContents.send("omnigent:host-status-changed");
+      win.webContents.send("triune:host-status-changed");
     } catch {
       // Window torn down between the check and the send; ignore.
     }
@@ -1312,7 +1313,7 @@ function activeWindow() {
  */
 function configureDesktopVersion() {
   const override = !app.isPackaged
-    ? process.env.OMNIGENT_DESKTOP_VERSION_OVERRIDE?.trim()
+    ? process.env.TRIUNE_DESKTOP_VERSION_OVERRIDE?.trim()
     : undefined;
   if (!override) return app.getVersion();
 
@@ -1325,7 +1326,7 @@ function configureDesktopVersion() {
     return version.version;
   } catch (err) {
     throw new Error(
-      `OMNIGENT_DESKTOP_VERSION_OVERRIDE must be a valid semantic version (received ${JSON.stringify(override)})`,
+      `TRIUNE_DESKTOP_VERSION_OVERRIDE must be a valid semantic version (received ${JSON.stringify(override)})`,
       { cause: err },
     );
   }
@@ -1375,7 +1376,7 @@ const aboutWindow = createAboutWindow({
       nativeImage,
       fallbackIconPath: ICON_PNG,
     }),
-  getCliStatus: () => omnigentCli.getCliStatus(loadSettings().omnigent_path),
+  getCliStatus: () => triuneCli.getCliStatus(loadSettings().triune_path),
   onDesktopDownloadStarted: (parent) => updateOverlay.suppress(parent),
   onClosed: (parent) => updateOverlay.unsuppress(parent),
   aboutPage: ABOUT_PAGE,
@@ -1385,7 +1386,7 @@ const aboutWindow = createAboutWindow({
 const connectionLoading = createConnectionLoading({ BrowserWindow });
 
 // Shell-owned update toast: renders the reused web UpdateBanner in a transparent
-// corner window so it shows even against servers running old omnigent web.
+// corner window so it shows even against servers running old triune web.
 const updateOverlay = createUpdateOverlay({
   BrowserWindow,
   ipcMain,
@@ -1455,8 +1456,8 @@ function saveSettings(settings) {
 }
 
 /**
- * Resolve the `omnigent` CLI binary path from the user's configured override
- * (``settings.omnigent_path``) plus the standard locations, or null when none
+ * Resolve the `triune` CLI binary path from the user's configured override
+ * (``settings.triune_path``) plus the standard locations, or null when none
  * is usable. Re-resolved on each call so a freshly-configured path takes
  * effect without a restart.
  *
@@ -1471,16 +1472,16 @@ function saveSettings(settings) {
 let cachedCli = null;
 
 function resolvedCliPath() {
-  const configured = loadSettings().omnigent_path ?? null;
+  const configured = loadSettings().triune_path ?? null;
   if (
     cachedCli &&
     cachedCli.configuredPath === configured &&
     cachedCli.path &&
-    omnigentCli.isExecutableFile(cachedCli.path)
+    triuneCli.isExecutableFile(cachedCli.path)
   ) {
     return cachedCli.path;
   }
-  const resolved = omnigentCli.resolveCliPath(configured);
+  const resolved = triuneCli.resolveCliPath(configured);
   cachedCli = { configuredPath: configured, path: resolved ? resolved.path : null };
   return cachedCli.path;
 }
@@ -1494,7 +1495,7 @@ function resolvedCliPath() {
 function missingHostCliError(serverUrl) {
   return databricksInternalFeaturesEnabled() && isDatabricksManagedServerUrl(serverUrl)
     ? "The isaac CLI was not found. Install it before connecting this machine."
-    : "The omnigent CLI was not found. Install it or set its path.";
+    : "The triune CLI was not found. Install it or set its path.";
 }
 
 /**
@@ -1513,7 +1514,7 @@ function resolveConnectTarget(url, options) {
 
 /**
  * Persist the runner connected during onboarding for `serverUrl`'s origin, for
- * the server page to take once (omnigent:take-onboarding-runner).
+ * the server page to take once (triune:take-onboarding-runner).
  *
  * @param {string} serverUrl
  * @param {"local"} runner
@@ -1531,8 +1532,8 @@ const ONBOARDING_RUNNER_TTL_MS = 10 * 60 * 1000;
 
 /**
  * CLI command for desktop host enrollment on `serverUrl`. Databricks-internal
- * windows use `isaac omni` on managed HTTPS servers with the MDM flag enabled.
- * Other windows use the configured or detected Omnigent CLI.
+ * windows use `isaac triune` on managed HTTPS servers with the MDM flag enabled.
+ * Other windows use the configured or detected Triune CLI.
  * Returns null when the selected launcher is unavailable.
  *
  * @param {string | null | undefined} serverUrl
@@ -1547,7 +1548,7 @@ function hostCliCommand(serverUrl) {
   if (!useIsaac) return resolvedCliPath();
   const isaacPath = isaac.resolveIsaacPath();
   if (!isaacPath) return null;
-  return { executable: isaacPath, prefixArgs: ["omni"], displayName: "isaac omni" };
+  return { executable: isaacPath, prefixArgs: ["triune"], displayName: "isaac triune" };
 }
 
 /**
@@ -1562,15 +1563,15 @@ function hostCliCommand(serverUrl) {
  */
 async function applyCliPath(configuredPath) {
   const trimmed = String(configuredPath ?? "").trim();
-  const status = await omnigentCli.getCliStatus(trimmed || null);
+  const status = await triuneCli.getCliStatus(trimmed || null);
   const accepted = status.installed && status.source === "configured";
   if (accepted) {
     const settings = loadSettings();
-    settings.omnigent_path = trimmed;
+    settings.triune_path = trimmed;
     saveSettings(settings);
   } else if (trimmed === "") {
     const settings = loadSettings();
-    delete settings.omnigent_path;
+    delete settings.triune_path;
     saveSettings(settings);
   }
   return { ...status, accepted };
@@ -1584,9 +1585,9 @@ async function applyCliPath(configuredPath) {
  */
 async function clearCliPath() {
   const settings = loadSettings();
-  delete settings.omnigent_path;
+  delete settings.triune_path;
   saveSettings(settings);
-  return omnigentCli.getCliStatus(null);
+  return triuneCli.getCliStatus(null);
 }
 
 /** Maximum number of entries kept in the persisted recent-servers list. */
@@ -1854,10 +1855,10 @@ function hardenOauthPopup(child) {
 
 /**
  * Join a basename-less SPA path (e.g. ``/c/conv_abc``) onto a server URL that
- * may carry a workspace mount (e.g. ``https://host/omnigent/``). The path is
+ * may carry a workspace mount (e.g. ``https://host/triune/``). The path is
  * an ABSOLUTE in-app route, but it lives UNDER the server's mount —
  * ``new URL("/c/x", serverUrl)`` would resolve against the ORIGIN and drop
- * ``/omnigent`` — so we string-concatenate: strip the server URL's trailing
+ * ``/triune`` — so we string-concatenate: strip the server URL's trailing
  * slash, append the path. The SPA's react-router basename then matches
  * ``${mount}/c/:id``. Shared by createWindow (cold open) and loadServerUrl
  * (re-pointing an existing window) so the mount-aware join is in one place.
@@ -2117,7 +2118,7 @@ function registerNavigationFallbacks(win) {
       // Workspace reconnects keep the mounted server URL.
       let url = failedOrigin ? failedOrigin + "/" : (validatedURL ?? "");
       if (reconnectable) {
-        console.warn("[omnigent] databricks auth: page load failed", {
+        console.warn("[triune] databricks auth: page load failed", {
           origin: failedOrigin,
           errorCode,
         });
@@ -2152,7 +2153,7 @@ function registerNavigationFallbacks(win) {
       httpResponseCode === 429 || (httpResponseCode >= 500 && httpResponseCode <= 599);
     if (overloaded && state.serverUrl && usesBrowserAuth(pinnedOrigin(win))) {
       // The workspace may be restarting or shedding load: retry behind the overlay.
-      console.warn("[omnigent] databricks auth: page load failed", {
+      console.warn("[triune] databricks auth: page load failed", {
         origin: failedOrigin,
         status: httpResponseCode,
       });
@@ -2239,7 +2240,7 @@ function createWindow(targetUrl, opts = {}) {
   // CLI config stores the API mount; Electron boots the browser-facing SPA.
   const saved = normalizeSavedServerUrl(loadSettings().server_url);
   // serverUrl: the window's server IDENTITY for host/server CLI commands
-  // (``omnigent host --server``, ``omnigent login``, ``serverAuthed``) — the
+  // (``triune host --server``, ``triune login``, ``serverAuthed``) — the
   // origin or origin+mount, WITHOUT the conversation path. Prefer an explicit
   // override (deep link); else the explicit target (New Window cloning a
   // sibling — preserves prior behavior); else the saved default for normal
@@ -2283,7 +2284,7 @@ function createWindow(targetUrl, opts = {}) {
     registerServerAwayWatch(win.webContents, {
       getPinnedOrigin: () => (usesBrowserAuth(pinnedOrigin(win)) ? null : pinnedOrigin(win)),
       delayMs: awayBannerDelayMs,
-      debugLog: (message) => console.warn(`[omnigent] ${message}`),
+      debugLog: (message) => console.warn(`[triune] ${message}`),
       onAway: (returnUrl) => returnBanner.show(win, returnUrl ?? windows.get(win)?.serverUrl),
       onReturn: () => returnBanner.hide(win),
     }),
@@ -2367,9 +2368,9 @@ function createWindow(targetUrl, opts = {}) {
   registerNavigationFallbacks(win);
   registerBrowserViewDetachOnNavigate(win);
 
-  // Databricks workspace-hosted Omnigent renders inside the workspace's
+  // Databricks workspace-hosted Triune renders inside the workspace's
   // top-nav chrome (the SPA is a workspace page). On a dedicated desktop
-  // window, hide it by overlaying Omnigent's own root — see
+  // window, hide it by overlaying Triune's own root — see
   // registerWorkspaceChromeHide, which wires the inject-on-did-finish-load.
   registerWorkspaceChromeHide(win.webContents);
 
@@ -2511,7 +2512,7 @@ function openFindBar(target) {
   const existing = findBars.get(target);
   if (existing && !existing.isDestroyed()) {
     existing.focus();
-    existing.webContents.send("omnigent:find-activate");
+    existing.webContents.send("triune:find-activate");
     return;
   }
   const bar = new BrowserWindow({
@@ -2537,7 +2538,7 @@ function openFindBar(target) {
   const reposition = () => positionFindBar(target, bar);
   const onFound = (_event, result) => {
     if (bar.isDestroyed()) return;
-    bar.webContents.send("omnigent:find-result", {
+    bar.webContents.send("triune:find-result", {
       active: result.activeMatchOrdinal,
       matches: result.matches,
     });
@@ -2638,7 +2639,7 @@ async function simulateSessionExpiry() {
   if (!origin) return;
   const name = usesOidcBrowserAuth(win) ? windows.get(win).oidcCookie : "DBAUTH";
   const cleared = await removeSessionCookies(origin, name);
-  console.log(`[omnigent] dev: cleared ${cleared} ${name} cookie(s) for ${origin}`);
+  console.log(`[triune] dev: cleared ${cleared} ${name} cookie(s) for ${origin}`);
 }
 
 /** Remove every `name` cookie the default session holds for `origin`. */
@@ -2735,7 +2736,7 @@ async function signOutOfDatabricks(origin) {
     forgetDatabricksToken(origin);
   } catch (error) {
     complete = false;
-    console.warn("[omnigent] databricks auth: could not forget the stored token", {
+    console.warn("[triune] databricks auth: could not forget the stored token", {
       origin,
       error,
     });
@@ -2744,7 +2745,7 @@ async function signOutOfDatabricks(origin) {
     await removeSessionCookies(origin, "DBAUTH");
   } catch (error) {
     complete = false;
-    console.warn("[omnigent] databricks auth: could not clear DBAUTH", { origin, error });
+    console.warn("[triune] databricks auth: could not clear DBAUTH", { origin, error });
   }
   // A partial sign-out still sends the next Connect through the browser, so
   // switching accounts works even if old credentials linger.
@@ -2760,7 +2761,7 @@ async function signOutOfDatabricks(origin) {
     if (ephemeral) params.set("ephemeral", "1");
     void loadSetupPage(w, params.toString());
   }
-  console.log("[omnigent] databricks auth: signed out", {
+  console.log("[triune] databricks auth: signed out", {
     origin,
     windows: affected.length,
     complete,
@@ -2779,7 +2780,7 @@ async function changeCachedOAuthToken(tokenType) {
       tokenType === "refresh" && oidcCredentials.removeStoredGrant(windows.get(win).serverUrl);
     if (removed) {
       console.log(
-        `[omnigent] dev: removed the cached refresh token for ${origin}; no refresh requested`,
+        `[triune] dev: removed the cached refresh token for ${origin}; no refresh requested`,
       );
     } else {
       await dialog.showMessageBox(win, {
@@ -2815,7 +2816,7 @@ async function changeCachedOAuthToken(tokenType) {
       tokenType === "access"
         ? "expired the cached access token"
         : "removed the cached refresh token";
-    console.log(`[omnigent] dev: ${action} for ${origin}; no refresh requested`);
+    console.log(`[triune] dev: ${action} for ${origin}; no refresh requested`);
   } catch (error) {
     if (!win.isDestroyed()) {
       await dialog.showMessageBox(win, {
@@ -2924,7 +2925,7 @@ async function confirmHostEnrollment(win) {
     // Keep the full origin string if it somehow doesn't parse.
   }
   // Brand the OS dialog as the app (title + bundled icon) so it reads as
-  // Omnigent's own prompt rather than an anonymous system alert; in a packaged
+  // Triune's own prompt rather than an anonymous system alert; in a packaged
   // build macOS already shows the app icon, but `electron .` (dev) shows the
   // generic Electron tile without this.
   const icon = nativeImage.createFromPath(ICON_PNG);
@@ -2985,7 +2986,7 @@ function signalForeground() {
       if (win && !win.isFocused()) win.flashFrame(true);
     }
   } catch (err) {
-    console.warn("[omnigent] signalForeground failed:", err);
+    console.warn("[triune] signalForeground failed:", err);
   }
 }
 
@@ -3076,11 +3077,11 @@ function playSystemSound(name) {
   try {
     // Detached + unref'd so a slow play never holds up app quit.
     const child = execFile("afplay", [file], (err) => {
-      if (err) console.warn("[omnigent] afplay failed:", err.message);
+      if (err) console.warn("[triune] afplay failed:", err.message);
     });
     child.unref();
   } catch (err) {
-    console.warn("[omnigent] failed to spawn afplay:", err);
+    console.warn("[triune] failed to spawn afplay:", err);
   }
 }
 
@@ -3175,7 +3176,7 @@ const shortcutInputOwners = new WeakSet();
 function sendShortcutCommand(win, command, input, guest = false) {
   const snapshot = win && shortcutSnapshots.get(win.webContents);
   if (!snapshot || win.isDestroyed()) return false;
-  win.webContents.send("omnigent:shortcut-command", {
+  win.webContents.send("triune:shortcut-command", {
     version: 1,
     generation: snapshot.generation,
     command,
@@ -3388,7 +3389,7 @@ function buildMenu() {
   // the opt-in Debug menu, so this menu is identical in normal releases.
   // (The server-selector-v2 toggle lives in the setup pages themselves — the
   // classic page's CLI modal and the V2 page's cog menu — via the
-  // omnigent:set-server-selector-v2 IPC, not here.)
+  // triune:set-server-selector-v2 IPC, not here.)
   template.push({
     label: "View",
     submenu: [
@@ -3484,7 +3485,7 @@ function buildMenu() {
 }
 
 // ---------------------------------------------------------------------------
-// IPC: the preload bridge (window.omnigentDesktop) forwards these from the
+// IPC: the preload bridge (window.triuneDesktop) forwards these from the
 // renderer. Kept to the two OS integrations the web app needs.
 //
 // Trust model: navigation is unrestricted (auth-fronted servers redirect
@@ -3572,9 +3573,7 @@ function isPinnedOriginSender(event) {
 // registry; child views stay sandboxed (nodeIntegration:false, contextIsolation
 // + sandbox true) and detach — not destroy — on hide.
 //
-// `omnigent:browser-execute` runs JS via executeJavaScript; exposed to preload
-// for the relay's fixed templates only, never a generic agent `evaluate`.
-// See preload.js + README.
+// The relay submits typed actions. Main validates the parameters and builds the script.
 // ---------------------------------------------------------------------------
 
 /** Deny browser permissions except user-approved local network access. */
@@ -3774,9 +3773,7 @@ function pickWorkspaceForBridge(parent, workspaces, { signal } = {}) {
     // A closed window (user hit the OS close button) resolves as cancelled.
     picker.on("closed", () => finish(null));
 
-    console.log(
-      `[omnigent] databricks workspace picker: showing ${workspaces.length} workspace(s)`,
-    );
+    console.log(`[triune] databricks workspace picker: showing ${workspaces.length} workspace(s)`);
     signal?.addEventListener("abort", onAbort, { once: true });
     if (signal?.aborted) onAbort();
     else void picker.loadFile(WORKSPACE_PICKER_PAGE).catch((error) => finish(null, error));
@@ -3784,7 +3781,7 @@ function pickWorkspaceForBridge(parent, workspaces, { signal } = {}) {
 }
 
 function registerIpc() {
-  ipcMain.on("omnigent:shortcut-bindings", (event, value) => {
+  ipcMain.on("triune:shortcut-bindings", (event, value) => {
     if (!isPinnedOriginSender(event) || event.senderFrame !== event.sender.mainFrame) return;
     const snapshot = validateShortcutSnapshot(value);
     const win = BrowserWindow.fromWebContents(event.sender);
@@ -3805,7 +3802,7 @@ function registerIpc() {
     if (BrowserWindow.getFocusedWindow() === win) buildMenu();
   });
   registerWorkspacePickerIpc();
-  ipcMain.handle("omnigent:cancel-server-connection", (event, requestId) => {
+  ipcMain.handle("triune:cancel-server-connection", (event, requestId) => {
     if (!isSetupPageSender(event))
       throw new Error("Connection cancellation is only available to the setup page");
     const win = BrowserWindow.fromWebContents(event.sender);
@@ -3821,7 +3818,7 @@ function registerIpc() {
   // Setup page → persist URL and navigate the SENDING window to it. We target
   // the window that owns the setup page (via its webContents) rather than a
   // global, so connecting from one window doesn't hijack another.
-  ipcMain.handle("omnigent:set-server-url", async (event, url, opts) => {
+  ipcMain.handle("triune:set-server-url", async (event, url, opts) => {
     if (!isSetupPageSender(event)) {
       // A server page must never be able to re-point which server is saved.
       throw new Error("set-server-url is only available to the setup page");
@@ -3888,7 +3885,7 @@ function registerIpc() {
   });
 
   // Setup page → pre-fill the input with any saved URL.
-  ipcMain.handle("omnigent:get-server-url", (event) => {
+  ipcMain.handle("triune:get-server-url", (event) => {
     if (!isSetupPageSender(event)) {
       throw new Error("get-server-url is only available to the setup page");
     }
@@ -3902,7 +3899,7 @@ function registerIpc() {
 
   // Setup page → recently-connected servers, most recent first, for the
   // quick-pick list under the URL form.
-  ipcMain.handle("omnigent:get-recent-servers", (event) => {
+  ipcMain.handle("triune:get-recent-servers", (event) => {
     if (!isSetupPageSender(event)) {
       throw new Error("get-recent-servers is only available to the setup page");
     }
@@ -3912,7 +3909,7 @@ function registerIpc() {
   // Setup page → drop one recent server from settings.json. Returns the
   // remaining recents (managed-excluded), matching get-recent-servers, so the
   // page can reconcile its list.
-  ipcMain.handle("omnigent:forget-recent-server", (event, url) => {
+  ipcMain.handle("triune:forget-recent-server", (event, url) => {
     if (!isSetupPageSender(event)) {
       throw new Error("forget-recent-server is only available to the setup page");
     }
@@ -3940,10 +3937,10 @@ function registerIpc() {
 
   // Setup page → reachability/validity probe for a server the user just added.
   // Advisory only (never gates Join): resolves one of
-  //   "ok"        — responded and looks like an Omnigent server (has the manifest)
+  //   "ok"        — responded and looks like a Triune server (has the manifest)
   //   "reachable" — responded, but the manifest is absent (old/unknown server)
   //   "unreachable" — no response (network error / timeout / bad URL)
-  ipcMain.handle("omnigent:check-server", async (event, url) => {
+  ipcMain.handle("triune:check-server", async (event, url) => {
     if (!isSetupPageSender(event)) {
       throw new Error("check-server is only available to the setup page");
     }
@@ -3953,7 +3950,7 @@ function registerIpc() {
     } catch {
       return { status: "unreachable" };
     }
-    // Manifest present → definitively an Omnigent server.
+    // Manifest present → definitively a Triune server.
     const manifest = await fetchServerManifest(origin);
     if (manifest.manifestVersion >= 1) return { status: "ok" };
     // No manifest: distinguish "host answered" from "nothing there" with a
@@ -3971,7 +3968,7 @@ function registerIpc() {
   // and reload the sending window to the chosen page. Both setup pages drive
   // this: the classic page's CLI modal switches TO the new one, the V2 page's
   // cog menu switches back. No-op when the env var forces the choice.
-  ipcMain.handle("omnigent:set-server-selector-v2", (event, enabled) => {
+  ipcMain.handle("triune:set-server-selector-v2", (event, enabled) => {
     if (!isSetupPageSender(event)) {
       throw new Error("set-server-selector-v2 is only available to the setup page");
     }
@@ -3986,7 +3983,7 @@ function registerIpc() {
   // Setup page → organization-provided server choices from macOS Managed
   // Preferences. Re-read on every request so policy removal is never copied
   // into or masked by settings.json.
-  ipcMain.handle("omnigent:get-managed-servers", (event) => {
+  ipcMain.handle("triune:get-managed-servers", (event) => {
     if (!isSetupPageSender(event)) {
       throw new Error("get-managed-servers is only available to the setup page");
     }
@@ -3994,7 +3991,7 @@ function registerIpc() {
   });
 
   // Setup page → names servers gave themselves (origin → name), display only.
-  ipcMain.handle("omnigent:get-server-names", (event) => {
+  ipcMain.handle("triune:get-server-names", (event) => {
     if (!isSetupPageSender(event)) {
       throw new Error("get-server-names is only available to the setup page");
     }
@@ -4002,7 +3999,7 @@ function registerIpc() {
   });
 
   // Setup page → display names for those servers (server URL → name).
-  ipcMain.handle("omnigent:get-managed-server-names", (event) => {
+  ipcMain.handle("triune:get-managed-server-names", (event) => {
     if (!isSetupPageSender(event)) {
       throw new Error("get-managed-server-names is only available to the setup page");
     }
@@ -4013,7 +4010,7 @@ function registerIpc() {
   // var pins the selector on, so "Switch to legacy" can't take effect and the
   // menu item is disabled. `connectedBefore` (returning user) reads the raw
   // recents, which — unlike get-recent-servers — still count MDM presets.
-  ipcMain.handle("omnigent:get-setup-capabilities", (event) => {
+  ipcMain.handle("triune:get-setup-capabilities", (event) => {
     if (!isSetupPageSender(event)) {
       throw new Error("get-setup-capabilities is only available to the setup page");
     }
@@ -4024,7 +4021,7 @@ function registerIpc() {
   });
 
   // Onboarding skips installation when the local launcher bundles the CLI.
-  ipcMain.handle("omnigent:get-runner-options", (event, url) => {
+  ipcMain.handle("triune:get-runner-options", (event, url) => {
     if (!isSetupPageSender(event)) {
       throw new Error("get-runner-options is only available to the setup page");
     }
@@ -4038,7 +4035,7 @@ function registerIpc() {
   // Setup page → connect the runner picked in onboarding to `url`, streaming
   // output, before the window opens the server. The Install click on this
   // bundled page is the user's consent, so no enrollment dialog here.
-  ipcMain.handle("omnigent:connect-runner", async (event, url, runner) => {
+  ipcMain.handle("triune:connect-runner", async (event, url, runner) => {
     if (!isSetupPageSender(event)) {
       throw new Error("connect-runner is only available to the setup page");
     }
@@ -4049,14 +4046,14 @@ function registerIpc() {
     if (event.sender.isDestroyed()) return { ok: false, canceled: true };
     const log = (line) => {
       try {
-        event.sender.send("omnigent:runner-connect-log", { line });
+        event.sender.send("triune:runner-connect-log", { line });
       } catch {
         /* window torn down mid-connect */
       }
     };
     const cliCommand = hostCliCommand(target);
     if (!cliCommand) return { ok: false, error: missingHostCliError(target) };
-    log(`$ ${omnigentCli.cliCommandParts(cliCommand).displayName} host --server ${target}`);
+    log(`$ ${triuneCli.cliCommandParts(cliCommand).displayName} host --server ${target}`);
     log("Signing in to the server if needed…");
     const auth = await serverManager.ensureServerAuth(cliCommand, target, {
       onLogin: () => log("If a browser window opens, finish signing in there."),
@@ -4073,7 +4070,7 @@ function registerIpc() {
     return { ok: result.ok, error: result.error };
   });
 
-  ipcMain.handle("omnigent:copy-setup-text", (event, text) => {
+  ipcMain.handle("triune:copy-setup-text", (event, text) => {
     if (!isSetupPageSender(event)) {
       throw new Error("copy-setup-text is only available to the setup page");
     }
@@ -4086,9 +4083,9 @@ function registerIpc() {
   // SPA server picker → the sender window's pinned origin plus the persisted
   // recent-servers list, so the picker can render "current server" and the
   // switch targets. Foreign pages get null (nothing to fingerprint).
-  ipcMain.handle("omnigent:get-server-picker", (event) => {
+  ipcMain.handle("triune:get-server-picker", (event) => {
     if (!isPinnedOriginSender(event)) {
-      console.warn("[omnigent] get-server-picker from untrusted sender dropped");
+      console.warn("[triune] get-server-picker from untrusted sender dropped");
       return null;
     }
     const win = BrowserWindow.fromWebContents(event.sender);
@@ -4125,7 +4122,7 @@ function registerIpc() {
 
   // SPA server picker → sign the SENDING window's server out. Only its own
   // pinned page may ask; the shell decides what signing out means.
-  ipcMain.handle("omnigent:sign-out-of-server", async (event) => {
+  ipcMain.handle("triune:sign-out-of-server", async (event) => {
     if (!isPinnedOriginSender(event)) {
       throw new Error("sign-out-of-server is only available to a connected server page");
     }
@@ -4136,7 +4133,7 @@ function registerIpc() {
   // server. Only URLs in the persisted recent list or the current managed list
   // are accepted: pinning is a privilege grant (notifications, badge, protocol
   // grants), so a server page must never choose an arbitrary origin.
-  ipcMain.handle("omnigent:switch-server", (event, url) => {
+  ipcMain.handle("triune:switch-server", (event, url) => {
     if (!isPinnedOriginSender(event)) {
       throw new Error("switch-server is only available to a connected server page");
     }
@@ -4171,9 +4168,9 @@ function registerIpc() {
   // SENDING window to the bundled setup page. Unlike Change Server… this
   // keeps the saved default server (connecting from setup overwrites it
   // only when the user actually submits a URL).
-  ipcMain.on("omnigent:open-server-setup", (event) => {
+  ipcMain.on("triune:open-server-setup", (event) => {
     if (!isPinnedOriginSender(event)) {
-      console.warn("[omnigent] open-server-setup from untrusted sender dropped");
+      console.warn("[triune] open-server-setup from untrusted sender dropped");
       return;
     }
     const win = BrowserWindow.fromWebContents(event.sender);
@@ -4191,9 +4188,9 @@ function registerIpc() {
   // Find bar → run/continue a search in its parent window. Empty text
   // clears the highlight and zeroes the counter (findInPage rejects empty
   // queries, so it never reaches it).
-  ipcMain.on("omnigent:find-query", (event, params) => {
+  ipcMain.on("triune:find-query", (event, params) => {
     if (!isFindBarSender(event)) {
-      console.warn("[omnigent] find-query from untrusted sender dropped");
+      console.warn("[triune] find-query from untrusted sender dropped");
       return;
     }
     const target = findBarTarget(event);
@@ -4201,7 +4198,7 @@ function registerIpc() {
     const text = String(params?.text ?? "");
     if (text === "") {
       target.webContents.stopFindInPage("clearSelection");
-      event.sender.send("omnigent:find-result", { active: 0, matches: 0 });
+      event.sender.send("triune:find-result", { active: 0, matches: 0 });
       return;
     }
     target.webContents.findInPage(text, {
@@ -4212,9 +4209,9 @@ function registerIpc() {
 
   // Find bar → dismiss itself (Esc / ✕). Cleanup (stop search, refocus the
   // parent) lives in the bar's "closed" handler in openFindBar.
-  ipcMain.on("omnigent:find-close", (event) => {
+  ipcMain.on("triune:find-close", (event) => {
     if (!isFindBarSender(event)) {
-      console.warn("[omnigent] find-close from untrusted sender dropped");
+      console.warn("[triune] find-close from untrusted sender dropped");
       return;
     }
     const bar = BrowserWindow.fromWebContents(event.sender);
@@ -4224,9 +4221,9 @@ function registerIpc() {
   // Dock/taskbar badge. Each window's SPA reports ITS unread count; the
   // app-wide badge shown is the sum across windows (see updateBadge), so two
   // windows on different servers don't clobber each other's counts.
-  ipcMain.on("omnigent:set-badge-count", (event, count) => {
+  ipcMain.on("triune:set-badge-count", (event, count) => {
     if (!isPinnedOriginSender(event)) {
-      console.warn("[omnigent] set-badge-count from untrusted sender dropped");
+      console.warn("[triune] set-badge-count from untrusted sender dropped");
       return;
     }
     // isPinnedOriginSender guarantees the sender window is tracked.
@@ -4240,12 +4237,12 @@ function registerIpc() {
       const state = powerMonitor.getSystemIdleState(1);
       return state === "active" || state === "idle";
     } catch (error) {
-      console.warn("[omnigent] desktop lock check failed", error);
+      console.warn("[triune] desktop lock check failed", error);
       return false;
     }
   };
   ipcMain.handle(
-    "omnigent:is-desktop-unlocked",
+    "triune:is-desktop-unlocked",
     (event) => isPinnedOriginSender(event) && desktopUnlocked(),
   );
 
@@ -4260,11 +4257,11 @@ function registerIpc() {
   // window is focused we add an OS-level attention cue the frontmost app CAN
   // show: bounce the macOS dock icon / flash the taskbar frame. That makes a
   // non-open session's turn-end noticeable even with the app in front.
-  ipcMain.handle("omnigent:notify", (event, params) => {
+  ipcMain.handle("triune:notify", (event, params) => {
     if (!isPinnedOriginSender(event)) {
       // The contract is "resolves false when not shown" — a foreign page
       // gets a quiet false, not an exception it could fingerprint.
-      console.warn("[omnigent] notify from untrusted sender dropped");
+      console.warn("[triune] notify from untrusted sender dropped");
       return false;
     }
     if (!Notification.isSupported() || (params?.completion === true && !desktopUnlocked())) {
@@ -4308,7 +4305,7 @@ function registerIpc() {
       // throw instead of crashing the main process from this async callback.
       if (navigatePath && !event.sender.isDestroyed()) {
         try {
-          event.sender.send("omnigent:notification-activated", navigatePath);
+          event.sender.send("triune:notification-activated", navigatePath);
         } catch {
           // Sender went away after the notification was posted; nothing to do.
         }
@@ -4337,16 +4334,16 @@ function registerIpc() {
   // caller is the server's page, not that the user asked.
   // -------------------------------------------------------------------------
 
-  // Setup page → is the `omnigent` CLI installed and runnable? Includes the
+  // Setup page → is the `triune` CLI installed and runnable? Includes the
   // resolved path, version, and the install one-liner to show when missing.
-  ipcMain.handle("omnigent:get-cli-status", async (event) => {
+  ipcMain.handle("triune:get-cli-status", async (event) => {
     if (!isSetupPageSender(event)) {
       throw new Error("get-cli-status is only available to the setup page");
     }
     // Concurrent: the setup page holds its first paint on this.
     const [status, localUrl] = await Promise.all([
-      omnigentCli.getCliStatus(loadSettings().omnigent_path),
-      omnigentCli.localServerHealthy(),
+      triuneCli.getCliStatus(loadSettings().triune_path),
+      triuneCli.localServerHealthy(),
     ]);
     return {
       ...status,
@@ -4354,22 +4351,22 @@ function registerIpc() {
       // In-app install is macOS-only; the renderer must not route connect/local
       // through an install step on platforms where it can't run.
       installSupported: process.platform === "darwin",
-      // start-local's own reuse test, so "Open" vs "Start Omnigent" matches it.
+      // start-local's own reuse test, so "Open" vs "Start Triune" matches it.
       localServerRunning: localUrl !== null,
     };
   });
 
-  // Setup page → set an explicit path to the `omnigent` binary. Persisted only
-  // when that exact path validates as a runnable omnigent (so a typo doesn't
+  // Setup page → set an explicit path to the `triune` binary. Persisted only
+  // when that exact path validates as a runnable triune (so a typo doesn't
   // silently mask a working PATH lookup). Returns the resulting CLI status plus
   // whether the configured path was accepted.
-  ipcMain.handle("omnigent:set-cli-path", async (event, configuredPath) => {
+  ipcMain.handle("triune:set-cli-path", async (event, configuredPath) => {
     if (!isSetupPageSender(event)) {
       throw new Error("set-cli-path is only available to the setup page");
     }
     if (databricksInternalFeaturesEnabled()) {
       return {
-        ...(await omnigentCli.getCliStatus(loadSettings().omnigent_path)),
+        ...(await triuneCli.getCliStatus(loadSettings().triune_path)),
         customizationDisabled: true,
         accepted: false,
       };
@@ -4377,9 +4374,9 @@ function registerIpc() {
     return applyCliPath(configuredPath);
   });
 
-  // Setup page → native file picker for the omnigent binary. Returns the chosen
+  // Setup page → native file picker for the triune binary. Returns the chosen
   // path (the renderer feeds it back through set-cli-path) or null on cancel.
-  ipcMain.handle("omnigent:browse-cli-path", async (event) => {
+  ipcMain.handle("triune:browse-cli-path", async (event) => {
     if (!isSetupPageSender(event)) {
       throw new Error("browse-cli-path is only available to the setup page");
     }
@@ -4395,18 +4392,18 @@ function registerIpc() {
 
   // Setup page → start (or reuse) the local server. Returns its URL so the
   // setup page can hand off to the normal setServerUrl navigation flow.
-  ipcMain.handle("omnigent:start-local-server", async (event) => {
+  ipcMain.handle("triune:start-local-server", async (event) => {
     if (!isSetupPageSender(event)) {
       throw new Error("start-local-server is only available to the setup page");
     }
     const cliPath = resolvedCliPath();
     if (!cliPath) {
-      return { ok: false, error: "The omnigent CLI was not found. Install it or set its path." };
+      return { ok: false, error: "The triune CLI was not found. Install it or set its path." };
     }
     // Stream the server's startup log lines to the setup page as it boots.
     const onLine = (line) => {
       try {
-        event.sender.send("omnigent:local-server-setup-log", { line });
+        event.sender.send("triune:local-server-setup-log", { line });
       } catch {
         /* window torn down mid-start */
       }
@@ -4414,27 +4411,27 @@ function registerIpc() {
     return serverManager.startLocalServer(cliPath, onLine);
   });
 
-  // Setup page → install the omnigent CLI (macOS). Runs the bundled
+  // Setup page → install the triune CLI (macOS). Runs the bundled
   // install_oss.sh (ensuring uv first) and streams its output to the page, then
   // re-probes status so the caller learns whether the binary is now resolvable.
   // Single-flight guard: a duplicate cli-install (e.g. a renderer effect that
   // re-fired) joins the in-flight install instead of spawning a second one.
   let cliInstallInFlight = null;
-  ipcMain.handle("omnigent:cli-install", async (event) => {
+  ipcMain.handle("triune:cli-install", async (event) => {
     if (!isSetupPageSender(event)) {
       throw new Error("cli-install is only available to the setup page");
     }
     if (cliInstallInFlight) return cliInstallInFlight;
     const onOutput = (text) => {
       try {
-        event.sender.send("omnigent:cli-install-log", { line: text });
+        event.sender.send("triune:cli-install-log", { line: text });
       } catch {
         /* window torn down mid-install */
       }
     };
     cliInstallInFlight = (async () => {
       const result = await cliInstall.installCli({ onOutput });
-      const status = await omnigentCli.getCliStatus(loadSettings().omnigent_path);
+      const status = await triuneCli.getCliStatus(loadSettings().triune_path);
       return { ...result, installed: status.installed === true };
     })().finally(() => {
       cliInstallInFlight = null;
@@ -4446,27 +4443,27 @@ function registerIpc() {
     ipcMain,
     shell,
     isPinnedOriginSender,
-    localHostId: () => omnigentCli.localHostId(),
+    localHostId: () => triuneCli.localHostId(),
   });
 
   // SPA → this machine's identity: is the CLI installed, and its host id. Both
-  // come from local config (no `omnigent host status` subprocess), so this is
+  // come from local config (no `triune host status` subprocess), so this is
   // instant — it lets the new-session picker tag/connect "this machine" without
   // waiting on the slow runner-status check.
-  ipcMain.handle("omnigent:host-get-identity", (event) => {
+  ipcMain.handle("triune:host-get-identity", (event) => {
     if (!isPinnedOriginSender(event)) {
-      console.warn("[omnigent] host-get-identity from untrusted sender dropped");
+      console.warn("[triune] host-get-identity from untrusted sender dropped");
       return null;
     }
     return {
       cliInstalled: Boolean(hostCliCommand(senderServerUrl(event))),
-      hostId: omnigentCli.localHostId(),
+      hostId: triuneCli.localHostId(),
     };
   });
 
   // SPA → the runner picked during onboarding for this window's server, handed
   // over once so the new-session picker can preselect it.
-  ipcMain.handle("omnigent:take-onboarding-runner", (event) => {
+  ipcMain.handle("triune:take-onboarding-runner", (event) => {
     if (!isPinnedOriginSender(event)) return null;
     const settings = loadSettings();
     const pending = settings.onboarding_runner;
@@ -4482,13 +4479,13 @@ function registerIpc() {
 
   // SPA (in-app Settings → Local CLI) → is the CLI installed and runnable,
   // plus the resolved path / version / source. Read-only; pinned-origin gated.
-  ipcMain.handle("omnigent:cli-get-status", async (event) => {
+  ipcMain.handle("triune:cli-get-status", async (event) => {
     if (!isPinnedOriginSender(event)) {
-      console.warn("[omnigent] cli-get-status from untrusted sender dropped");
+      console.warn("[triune] cli-get-status from untrusted sender dropped");
       return null;
     }
     return {
-      ...(await omnigentCli.getCliStatus(loadSettings().omnigent_path)),
+      ...(await triuneCli.getCliStatus(loadSettings().triune_path)),
       customizationDisabled: databricksInternalFeaturesEnabled(),
     };
   });
@@ -4499,13 +4496,13 @@ function registerIpc() {
   // point the CLI at an arbitrary binary that host-control would later spawn
   // (and validation runs `<path> --version`). Choosing a path stays on the
   // bundled file:// setup page.
-  ipcMain.handle("omnigent:cli-reset-path", async (event) => {
+  ipcMain.handle("triune:cli-reset-path", async (event) => {
     if (!isPinnedOriginSender(event)) {
       throw new Error("cli-reset-path is only available to a connected server page");
     }
     if (databricksInternalFeaturesEnabled()) {
       return {
-        ...(await omnigentCli.getCliStatus(loadSettings().omnigent_path)),
+        ...(await triuneCli.getCliStatus(loadSettings().triune_path)),
         customizationDisabled: true,
       };
     }
@@ -4526,7 +4523,7 @@ function registerIpc() {
   // OS). Value-validated; the worst a page can do is toggle appearance. Still
   // gated to a pinned server page like every other privileged channel, so a
   // foreign page can't drive the shell's native appearance.
-  ipcMain.on("omnigent:set-color-scheme", (event, scheme) => {
+  ipcMain.on("triune:set-color-scheme", (event, scheme) => {
     if (!isPinnedOriginSender(event)) return;
     if (scheme === "light" || scheme === "dark" || scheme === "system") {
       nativeTheme.themeSource = scheme;
@@ -4542,7 +4539,7 @@ function registerIpc() {
   // Read the current source + effective appearance so the wizard can seed its
   // radio and `.dark` class on mount (the wizard's dark styles key off the
   // class, not the OS media query). Mirrors update_overlay's initial send.
-  ipcMain.handle("omnigent:setup-get-color-scheme", (event) => {
+  ipcMain.handle("triune:setup-get-color-scheme", (event) => {
     if (!isSetupPageSender(event)) return null;
     return {
       source: nativeTheme.themeSource,
@@ -4550,11 +4547,11 @@ function registerIpc() {
     };
   });
 
-  ipcMain.on("omnigent:setup-set-color-scheme", (event, scheme) => {
+  ipcMain.on("triune:setup-set-color-scheme", (event, scheme) => {
     if (!isSetupPageSender(event)) return;
     if (scheme !== "light" && scheme !== "dark" && scheme !== "system") return;
     nativeTheme.themeSource = scheme;
-    event.sender.send("omnigent:setup-theme", nativeTheme.shouldUseDarkColors ? "dark" : "light");
+    event.sender.send("triune:setup-theme", nativeTheme.shouldUseDarkColors ? "dark" : "light");
   });
 
   // Track OS appearance changes once, and push to every WebContents CURRENTLY
@@ -4566,14 +4563,14 @@ function registerIpc() {
     for (const win of BrowserWindow.getAllWindows()) {
       const wc = win.webContents;
       if (wc && !wc.isDestroyed() && isSetupPageUrl(wc.getURL())) {
-        wc.send("omnigent:setup-theme", theme);
+        wc.send("triune:setup-theme", theme);
       }
     }
   });
 
   // SPA → start / stop / restart this machine's host daemon for the window's
   // own server (the host selection menu's "connect this machine" action).
-  ipcMain.handle("omnigent:host-control", async (event, action) => {
+  ipcMain.handle("triune:host-control", async (event, action) => {
     if (!isPinnedOriginSender(event)) {
       throw new Error("host-control is only available to a connected server page");
     }
@@ -4611,9 +4608,9 @@ function registerIpc() {
   });
 
   // Recheck the managed preference and the sender’s server on every request.
-  ipcMain.handle("omnigent:get-desktop-features", (event) => {
+  ipcMain.handle("triune:get-desktop-features", (event) => {
     if (!isPinnedOriginSender(event)) {
-      console.warn("[omnigent] get-desktop-features from untrusted sender dropped");
+      console.warn("[triune] get-desktop-features from untrusted sender dropped");
       return null;
     }
     const enabled =
@@ -4631,7 +4628,7 @@ function registerIpc() {
   // lifecycle changes here.
   serverManager.onChange(broadcastHostStatus);
 
-  // Embedded browser pane — the `omnigent:browser-*` surface lives in
+  // Embedded browser pane — the `triune:browser-*` surface lives in
   // browserIpc.js; the trust gate + per-window registry lookup are injected.
   registerBrowserIpc({
     ipcMain,
@@ -4642,9 +4639,9 @@ function registerIpc() {
 }
 
 // ---------------------------------------------------------------------------
-// Deep links (`omnigent://<hostname>/c/<session_id>`)
+// Deep links (`triune://<hostname>/c/<session_id>`)
 //
-// An OS-clicked `omnigent://` URL opens the named session on the named server.
+// An OS-clicked `triune://` URL opens the named session on the named server.
 // The decision logic (parse + window selection) is PURE in src/deepLink.js and
 // unit-tested there; this section owns ingestion, the queue, and the
 // orchestrator. See README "Deep links".
@@ -4742,9 +4739,9 @@ function focusAndRestore(win) {
  */
 function sendOpenPath(win, routePath) {
   if (!win || win.isDestroyed()) return;
-  console.log(`[omnigent] send open-path ${routePath}`);
+  console.log(`[triune] send open-path ${routePath}`);
   try {
-    win.webContents.send("omnigent:open-path", routePath);
+    win.webContents.send("triune:open-path", routePath);
   } catch {
     // Window torn down between the check and the send; ignore.
   }
@@ -4795,7 +4792,7 @@ const pendingDeepLinks = [];
 let deepLinkInFlight = false;
 
 /**
- * Queue a deep link for handling. Unrecognized links (parseOmnigentDeepLink
+ * Queue a deep link for handling. Unrecognized links (parseTriuneDeepLink
  * null) are dropped here so they never reach the queue. Draining is a no-op
  * before app.whenReady (see drainPendingDeepLinks) — `open-url` can fire
  * pre-ready on macOS, and the cold-start argv scan runs at lock time.
@@ -4803,11 +4800,11 @@ let deepLinkInFlight = false;
  * @param {string} raw
  */
 function enqueueDeepLink(raw) {
-  if (!parseOmnigentDeepLink(raw)) {
-    console.log("[omnigent] deep-link: ignored unrecognized URL");
+  if (!parseTriuneDeepLink(raw)) {
+    console.log("[triune] deep-link: ignored unrecognized URL");
     return;
   }
-  console.log(`[omnigent] deep-link: queued (ready=${app.isReady()})`);
+  console.log(`[triune] deep-link: queued (ready=${app.isReady()})`);
   pendingDeepLinks.push(raw);
   drainPendingDeepLinks();
 }
@@ -4825,7 +4822,7 @@ function drainPendingDeepLinks() {
   if (next === undefined) return;
   deepLinkInFlight = true;
   void handleDeepLink(next)
-    .catch((err) => console.warn("[omnigent] deep-link handling failed:", err))
+    .catch((err) => console.warn("[triune] deep-link handling failed:", err))
     .finally(() => {
       deepLinkInFlight = false;
       if (pendingDeepLinks.length > 0) {
@@ -4838,7 +4835,7 @@ function drainPendingDeepLinks() {
 }
 
 /**
- * Open an `omnigent://` deep link on the right window. The window-selection
+ * Open an `triune://` deep link on the right window. The window-selection
  * decision (reuse an existing window on that server in-place vs. reload it vs.
  * open a new one vs. ask consent for an unknown server) is made by the PURE
  * chooseDeepLinkStrategy(); this orchestrator snapshots the live windows and
@@ -4850,14 +4847,14 @@ function drainPendingDeepLinks() {
  * (expandDatabricksWorkspaceUrl) runs ONLY after the user consents to an
  * UNKNOWN server — so clicking (or the OS dispatching) a link to an
  * attacker-chosen host makes no HTTP request until the user has agreed. The
- * probe is safe post-consent because it can only append a path (`/omnigent`)
+ * probe is safe post-consent because it can only append a path (`/triune`)
  * under the SAME origin — it never changes the origin the user approved.
  *
- * @param {string} raw The raw `omnigent://...` URL.
+ * @param {string} raw The raw `triune://...` URL.
  * @returns {Promise<void>}
  */
 async function handleDeepLink(raw) {
-  const parsed = parseOmnigentDeepLink(raw);
+  const parsed = parseTriuneDeepLink(raw);
   if (!parsed) return;
 
   // The origin is fixed by the link itself — no network request needed for the
@@ -4865,7 +4862,7 @@ async function handleDeepLink(raw) {
   // same origin, so approving the origin is approving the server.
   const targetOrigin = parsed.origin;
   // A KNOWN server: reuse its recorded URL (already mount-bearing, e.g.
-  // `https://host/omnigent`) so we SKIP the probe entirely. null for an
+  // `https://host/triune`) so we SKIP the probe entirely. null for an
   // unknown server — the mount is discovered AFTER consent (see consent-unknown).
   const known = findKnownServerUrl(targetOrigin);
 
@@ -4883,7 +4880,7 @@ async function handleDeepLink(raw) {
     focusedIndex: focusedIndex < 0 ? null : focusedIndex,
   });
   console.log(
-    `[omnigent] deep-link: strategy=${decision.strategy} ` +
+    `[triune] deep-link: strategy=${decision.strategy} ` +
       `target=${targetOrigin} known=${known ? "yes" : "no"} ` +
       `windows=${winList.length}`,
   );
@@ -4944,11 +4941,11 @@ async function handleDeepLink(raw) {
 // ---------------------------------------------------------------------------
 
 // Name drives the macOS app menu title and the notification source name.
-app.setName(isDevBuild ? "Triune Dev" : "Triune");
-// Keep existing profiles and server connections across the product rename.
-const legacyData = path.join(app.getPath("appData"), isDevBuild ? "Omnigent Dev" : "Omnigent");
-fs.mkdirSync(legacyData, { recursive: true });
-app.setPath("userData", legacyData);
+const appName = isDevBuild ? "Triune Dev" : "Triune";
+app.setName(appName);
+const profileDir = path.join(app.getPath("appData"), appName);
+fs.mkdirSync(profileDir, { recursive: true });
+app.setPath("userData", profileDir);
 
 // Single-instance: focus the existing window instead of opening a second.
 const gotLock = app.requestSingleInstanceLock();
@@ -4956,18 +4953,18 @@ if (!gotLock) {
   app.quit();
 } else {
   // Cold-start argv scan. Windows/Linux: the OS launches the app with the
-  // omnigent:// URL as a command-line arg. macOS packaged builds get URLs via
+  // triune:// URL as a command-line arg. macOS packaged builds get URLs via
   // `open-url` (Apple Events), never argv — but in DEV the generic Electron.app
   // bundle that `setAsDefaultProtocolClient` registers can't be reliably
   // targeted by `open` (it launches a fresh Electron window instead of the
   // running `electron .` instance), so we scan argv on ALL platforms to let
-  // `npm start -- 'omnigent://...'` exercise the real code path on macOS too.
-  // Safe: a packaged macOS launch has no omnigent:// in argv, so no double-handling.
+  // `npm start -- 'triune://...'` exercise the real code path on macOS too.
+  // Safe: a packaged macOS launch has no triune:// in argv, so no double-handling.
   for (const arg of process.argv) {
-    if (typeof arg === "string" && arg.startsWith("omnigent://")) enqueueDeepLink(arg);
+    if (typeof arg === "string" && arg.startsWith("triune://")) enqueueDeepLink(arg);
   }
 
-  // macOS: `open-url` fires for omnigent:// links, including BEFORE
+  // macOS: `open-url` fires for triune:// links, including BEFORE
   // app.whenReady (cold start). preventDefault stops the OS from also handing
   // the URL to the default browser; enqueueDeepLink queues it and
   // drainPendingDeepLinks no-ops until ready, so the pre-ready race can't
@@ -4979,14 +4976,14 @@ if (!gotLock) {
 
   app.on("second-instance", (_event, argv) => {
     // Deep-link warm start: the OS launched a second instance with the
-    // omnigent:// URL on its command line; the single-instance lock funnels
+    // triune:// URL on its command line; the single-instance lock funnels
     // it here. On Windows/Linux that's the OS dispatch; on macOS it's how a
-    // second `npm start -- 'omnigent://...'` reaches the running DEV instance
+    // second `npm start -- 'triune://...'` reaches the running DEV instance
     // (since `open` can't target the dev binary — see the cold-start argv
     // scan above). A plain second launch (no URL) just focuses an existing window.
     let handledUrl = false;
     for (const arg of argv) {
-      if (typeof arg === "string" && arg.startsWith("omnigent://")) {
+      if (typeof arg === "string" && arg.startsWith("triune://")) {
         enqueueDeepLink(arg);
         handledUrl = true;
       }
@@ -5004,7 +5001,7 @@ if (!gotLock) {
     diagnostics.initialize(app);
     // App User Model ID so Windows attributes notifications/taskbar correctly.
     if (process.platform === "win32")
-      app.setAppUserModelId(isDevBuild ? DEV_DOMAIN : "ai.omnigent.desktop");
+      app.setAppUserModelId(isDevBuild ? DEV_DOMAIN : "io.github.mrstrenggeheim.triune.desktop");
     applyDockIcon();
     registerPermissions();
     registerLocalhostAccess();
@@ -5027,12 +5024,12 @@ if (!gotLock) {
     // instant (primes the in-memory cache in resolvedCliPath); also lets the
     // setup page / Local CLI settings pre-fill the resolved path immediately.
     resolvedCliPath();
-    // Register the omnigent:// scheme so OS clicks route to this app. The
+    // Register the triune:// scheme so OS clicks route to this app. The
     // build manifest (package.json `build.protocols`) is the reliable
     // per-install registration that survives reinstalls; this lets dev
     // (`electron .`) clicks route to the running dev instance too. No-op
     // (returns false) when another app is already the default handler.
-    app.setAsDefaultProtocolClient("omnigent");
+    app.setAsDefaultProtocolClient("triune");
     // If a deep link arrived before ready (macOS open-url, or Windows/Linux
     // argv), open it instead of the default launch window; the drain's
     // fallback opens a default window if a consent is cancelled. Otherwise
@@ -5071,15 +5068,15 @@ if (!gotLock) {
   // re-issued app.quit() in .finally — and re-issuing app.quit() after
   // before-quit's preventDefault() is a known intermittently-unreliable
   // Electron behavior (electron/electron#4994, #33643, #39094). If that re-issue
-  // is a no-op, or shutdown hangs (a stuck `omnigent server stop`), the app
+  // is a no-op, or shutdown hangs (a stuck `triune server stop`), the app
   // would otherwise stay up with its window still open — looking exactly like
   // "refuses to quit". So if graceful cleanup + the re-issued quit haven't
   // terminated the process within quitCleanupTimeoutMs, force-exit. Host
-  // children are SIGKILL'd at 4s and a normal `omnigent server stop` is sub-
+  // children are SIGKILL'd at 4s and a normal `triune server stop` is sub-
   // second, so a normal quit completes well under the cap; the cap only trips
   // when something is genuinely stuck, and force-exiting then is strictly
   // better than a hung app. A cut-off server stop only leaves a daemon with a
-  // pidfile that the next launch reuses or `omnigent server stop` reclaims.
+  // pidfile that the next launch reuses or `triune server stop` reclaims.
   let quitCleanupDone = false;
   let quitCleanupStarted = false;
   let quitForceExitTimer = null;
@@ -5111,7 +5108,7 @@ if (!gotLock) {
     // resolvedCliPath() is evaluated inside the async IIFE so a throw (a future
     // change to settings/CLI resolution) becomes a rejection caught below,
     // never stranding the quit. shutdown() always settles: host children are
-    // SIGKILL'd within 4s and `omnigent server stop` has its own exec timeout.
+    // SIGKILL'd within 4s and `triune server stop` has its own exec timeout.
     (async () => {
       const cliPath = resolvedCliPath();
       await serverManager.shutdown(cliPath);

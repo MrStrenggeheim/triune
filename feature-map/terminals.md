@@ -1,4 +1,5 @@
 # Terminals
+<!-- Modified for Triune. -->
 
 The agent terminal belongs to its chat, while user shells in an independent workspace belong to that workspace and remain on its execution target when the selected chat changes.
 Both reuse the terminal viewer; [Activity](chat-activity.md) exposes recorded chat usage and ended output, and [independent workspaces](workbench-workspaces.md) defines manual-shell ownership.

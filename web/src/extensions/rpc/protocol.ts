@@ -1,4 +1,5 @@
-export const EXTENSION_RPC_SOURCE = "omnigent-extension";
+// Modified for Triune.
+export const EXTENSION_RPC_SOURCE = "triune-extension";
 export const EXTENSION_RPC_VERSION = 1;
 export const MAX_EXTENSION_MESSAGE_BYTES = 64 * 1024;
 

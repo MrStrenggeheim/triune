@@ -22,8 +22,8 @@ def test_pending_group_receipts_and_permission_copy(
     chat.harness = "codex-native"
     chat.update_session(
         labels={
-            "omnigent.wrapper": "codex-native-ui",
-            "omnigent.codex_native.next_turn_permissions_v1": "full-access",
+            "triune.wrapper": "codex-native-ui",
+            "triune.codex_native.next_turn_permissions_v1": "full-access",
         }
     )
     chat.contract.json(
@@ -40,7 +40,7 @@ def test_pending_group_receipts_and_permission_copy(
     )
     page.set_viewport_size({"width": width, "height": 1000})
     page.emulate_media(reduced_motion="reduce", color_scheme="dark" if width < 500 else "light")
-    page.add_init_script("localStorage.setItem('omnigent:always-steer', 'true')")
+    page.add_init_script("localStorage.setItem('triune:always-steer', 'true')")
     text = "Repeated follow-up"
     original = message_item("original", "user", text, response_id="original-turn")
     chat.set_items([original])

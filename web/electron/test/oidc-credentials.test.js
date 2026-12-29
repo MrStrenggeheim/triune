@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Unit tests for OIDC sign-in credentials (src/oidc-credentials.js), run with
 // `node --test`. The loopback listener is real; the system browser is a
 // callback that follows the server's redirect to it, and the server's token
@@ -27,10 +28,10 @@ Module["_load"] = function (request, ...rest) {
 
 const oidc = require("../src/oidc-credentials");
 
-const SERVER = "https://omni.example";
+const SERVER = "https://triune.example";
 let tmpHome;
 beforeEach(() => {
-  tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "omni-oidc-"));
+  tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "triune-oidc-"));
   mock.method(os, "homedir", () => tmpHome);
   mock.method(console, "log", () => {});
   mock.method(console, "warn", () => {});
@@ -40,7 +41,7 @@ afterEach(() => {
   fs.rmSync(tmpHome, { recursive: true, force: true });
 });
 
-const storeFile = () => path.join(tmpHome, ".omnigent", "oidc_tokens.json");
+const storeFile = () => path.join(tmpHome, ".triune", "oidc_tokens.json");
 const readStore = () => JSON.parse(fs.readFileSync(storeFile(), "utf8"));
 const writeStore = (value) => {
   fs.mkdirSync(path.dirname(storeFile()), { recursive: true });
@@ -93,8 +94,8 @@ describe("serverEndpoint", () => {
       "https://h.test/auth/login",
     );
     assert.equal(
-      oidc.serverEndpoint("https://h.test/omnigent/?x=1#y", "/v1/me"),
-      "https://h.test/omnigent/v1/me",
+      oidc.serverEndpoint("https://h.test/triune/?x=1#y", "/v1/me"),
+      "https://h.test/triune/v1/me",
     );
   });
 });

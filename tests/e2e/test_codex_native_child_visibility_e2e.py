@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Manual regression through Chrome, the real host/runner, and native Codex.
 
 Requires the checked-out UI's locked dependencies, Chrome, agent-browser, tmux,
@@ -25,8 +26,8 @@ import httpx
 import pytest
 import tomlkit
 
-from omnigent.testing.process_reaper import reap_leaked_omnigent_processes
 from tests._helpers.live_server import find_free_port, isolated_local_server
+from triune.testing.process_reaper import reap_leaked_triune_processes
 
 pytestmark = pytest.mark.posix_only
 
@@ -72,19 +73,17 @@ def wait_for(predicate, description, timeout=90):
 
 class CodexNativeChildVisibilityE2ETest(unittest.TestCase):
     def setUp(self):
-        source_home_value = os.environ.get("OMNIGENT_NATIVE_E2E_CODEX_HOME")
+        source_home_value = os.environ.get("TRIUNE_NATIVE_E2E_CODEX_HOME")
         if not source_home_value:
-            self.skipTest("Set OMNIGENT_NATIVE_E2E_CODEX_HOME to opt into real Codex inference")
+            self.skipTest("Set TRIUNE_NATIVE_E2E_CODEX_HOME to opt into real Codex inference")
         self.repository = Path(__file__).resolve().parents[2]
         source_home = Path(source_home_value)
         for executable in ("codex", "tmux", "agent-browser", "node", "google-chrome"):
             self.assertIsNotNone(
                 shutil.which(executable), f"Missing E2E prerequisite: {executable}"
             )
-        self.root = Path(tempfile.mkdtemp(prefix="omnigent-native-child-e2e-"))
-        self.output = Path(
-            os.environ.get("OMNIGENT_NATIVE_E2E_OUTPUT_DIR", self.root / "evidence")
-        )
+        self.root = Path(tempfile.mkdtemp(prefix="triune-native-child-e2e-"))
+        self.output = Path(os.environ.get("TRIUNE_NATIVE_E2E_OUTPUT_DIR", self.root / "evidence"))
         self.output.mkdir(parents=True, exist_ok=True)
         self.workspace = self.root / "workspace"
         self.workspace.mkdir()
@@ -125,19 +124,19 @@ class CodexNativeChildVisibilityE2ETest(unittest.TestCase):
         self.env = {
             key: value
             for key, value in os.environ.items()
-            if not key.startswith(("OMNIGENT", "CODEX", "PYTEST", "TEST_"))
+            if not key.startswith(("TRIUNE", "CODEX", "PYTEST", "TEST_"))
         }
         self.env.update(
             PYTHONPATH=os.pathsep.join(path for path in sys.path if path),
             CODEX_HOME=str(native_home),
-            OMNIGENT_DATA_DIR=str(self.data),
-            OMNIGENT_CONFIG_HOME=str(self.data),
-            OMNIGENT_AUTH_ENABLED="0",
-            OMNIGENT_LOCAL_SINGLE_USER="1",
-            OMNIGENT_RUNNER_ZYGOTE="0",
-            OMNIGENT_WRAPPER_BYPASS="1",
-            OMNIGENT_NO_UPDATE_CHECK="1",
-            OMNIGENT_CODEX_NATIVE_STATE_DIR=str(self.root / "codex-state"),
+            TRIUNE_DATA_DIR=str(self.data),
+            TRIUNE_CONFIG_HOME=str(self.data),
+            TRIUNE_AUTH_ENABLED="0",
+            TRIUNE_LOCAL_SINGLE_USER="1",
+            TRIUNE_RUNNER_ZYGOTE="0",
+            TRIUNE_WRAPPER_BYPASS="1",
+            TRIUNE_NO_UPDATE_CHECK="1",
+            TRIUNE_CODEX_NATIVE_STATE_DIR=str(self.root / "codex-state"),
             NO_PROMPT="1",
             TERM="xterm-256color",
         )
@@ -145,7 +144,7 @@ class CodexNativeChildVisibilityE2ETest(unittest.TestCase):
             isolated_local_server(
                 self.root / "server",
                 base_env=self.env,
-                env={"OMNIGENT_AUTH_ENABLED": "0", "OMNIGENT_WRAPPER_BYPASS": "1"},
+                env={"TRIUNE_AUTH_ENABLED": "0", "TRIUNE_WRAPPER_BYPASS": "1"},
                 cwd=self.workspace,
             )
         )
@@ -162,7 +161,7 @@ class CodexNativeChildVisibilityE2ETest(unittest.TestCase):
                 str(ui_port),
                 "--strictPort",
             ],
-            env={**self.env, "OMNIGENT_URL": self.server_url},
+            env={**self.env, "TRIUNE_URL": self.server_url},
             cwd=self.repository / "web",
         )
         wait_for(lambda: httpx.get(self.ui_url, timeout=2).is_success, "Vite readiness")
@@ -284,8 +283,8 @@ class CodexNativeChildVisibilityE2ETest(unittest.TestCase):
                 except subprocess.TimeoutExpired:
                     os.killpg(process.pid, signal.SIGKILL)
                     process.wait(timeout=5)
-        _, survivors = reap_leaked_omnigent_processes(self.data)
-        self.assertFalse(survivors, "Test-owned Omnigent processes survived cleanup")
+        _, survivors = reap_leaked_triune_processes(self.data)
+        self.assertFalse(survivors, "Test-owned Triune processes survived cleanup")
         for log in self.logs:
             log.close()
         # Raw native logs and credentials remain private; only deliberate test
@@ -308,7 +307,7 @@ class CodexNativeChildVisibilityE2ETest(unittest.TestCase):
             [
                 sys.executable,
                 "-m",
-                "omnigent",
+                "triune",
                 "codex",
                 "--server",
                 self.server_url,
@@ -364,7 +363,7 @@ class CodexNativeChildVisibilityE2ETest(unittest.TestCase):
         (self.output / "child-running.json").write_text(json.dumps(snapshot, indent=2))
 
         with self.subTest("mirror does not claim to own a terminal"):
-            self.assertNotEqual(snapshot.get("labels", {}).get("omnigent.ui"), "terminal")
+            self.assertNotEqual(snapshot.get("labels", {}).get("triune.ui"), "terminal")
         page = self._page()
         with self.subTest("browser does not offer a nonexistent child terminal"):
             self.assertFalse(page["terminal"], "Native mirror incorrectly offers Terminal view")

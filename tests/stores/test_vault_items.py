@@ -11,15 +11,15 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 from sqlalchemy import select
 
-from omnigent.db.db_models import SqlConnection, workspace_scope
-from omnigent.db.utils import get_or_create_engine
-from omnigent.errors import ErrorCode, OmnigentError
-from omnigent.server.routes.vault import create_vault_router
-from omnigent.server.vault_items import get_item, list_items
-from omnigent.stores.credential_store.local_cipher import LocalSecretCipher
-from omnigent.stores.credential_store.sqlalchemy_store import CredentialStore
-from omnigent.stores.preference_store.sqlalchemy_store import SqlAlchemyPreferenceStore
-from omnigent.vault import VAULT_PROVIDER, VaultCopy, VaultEnvelope, VaultSync, VaultWrite
+from triune.db.db_models import SqlConnection, workspace_scope
+from triune.db.utils import get_or_create_engine
+from triune.errors import ErrorCode, TriuneError
+from triune.server.routes.vault import create_vault_router
+from triune.server.vault_items import get_item, list_items
+from triune.stores.credential_store.local_cipher import LocalSecretCipher
+from triune.stores.credential_store.sqlalchemy_store import CredentialStore
+from triune.stores.preference_store.sqlalchemy_store import SqlAlchemyPreferenceStore
+from triune.vault import VAULT_PROVIDER, VaultCopy, VaultEnvelope, VaultSync, VaultWrite
 
 
 @pytest.fixture
@@ -99,7 +99,7 @@ def test_save_preserve_replace_and_revoke(stores, db_uri, monkeypatch):
     )
     assert save(item | {"secret": "replacement"}) == 3
     assert get_item(vault, credentials, "alice", binding, 3, item["id"])["secret"] == "replacement"
-    with pytest.raises(OmnigentError):
+    with pytest.raises(TriuneError):
         save(item, {"id": str(uuid4()), "preserve": True})
     assert get_item(vault, credentials, "alice", binding, 3, item["id"])["secret"] == "replacement"
     restored = _item()
@@ -107,7 +107,7 @@ def test_save_preserve_replace_and_revoke(stores, db_uri, monkeypatch):
     assert not credentials.get("alice", VAULT_PROVIDER, account_id=item["id"])
     assert save() == 5
     assert not credentials.list_for_user("alice")
-    with pytest.raises(OmnigentError) as stale:
+    with pytest.raises(TriuneError) as stale:
         save(keep)
     assert stale.value.code == ErrorCode.CONFLICT
     assert vault.read_vault(user_id="alice").revision == 5
@@ -125,7 +125,7 @@ def test_migration_proof_idempotence_and_rollback(stores, tmp_path, monkeypatch,
     proof = tmp_path / "owner.key"
     proof.write_text("ae" * 32 + "\n")
     monkeypatch.setenv("PREVIEW_ORIGIN", origin)
-    monkeypatch.setenv("OMNIGENT_WS_ALLOWED_ORIGINS", origin)
+    monkeypatch.setenv("TRIUNE_WS_ALLOWED_ORIGINS", origin)
     monkeypatch.delenv("TRIUNE_VAULT_OWNER_FILE", raising=False)
     app = FastAPI()
     app.include_router(create_vault_router(vault, None, credentials))
@@ -168,7 +168,7 @@ def test_migration_proof_idempotence_and_rollback(stores, tmp_path, monkeypatch,
         assert client.put("/vault", json=_update(vault, None) | {"copies": []}).json() == {
             "revision": 2
         }
-        with pytest.raises(OmnigentError):
+        with pytest.raises(TriuneError):
             vault.write_vault(VaultSync(**body), user_id=None, credentials=credentials)
         assert not list_items(vault, credentials, None)[2]
 

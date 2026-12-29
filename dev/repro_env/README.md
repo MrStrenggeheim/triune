@@ -1,4 +1,5 @@
 # Prepared reproduction environment
+<!-- Modified for Triune. -->
 
 ## Execution evidence (opt-in)
 
@@ -89,8 +90,8 @@ If the test process is killed, recover that backup before retrying; subsequent
 runs refuse to overwrite it.
 
 Arbitrary Python/Playwright commands also work with the wrapper. They receive
-`OMNIGENT_REPRO_SERVER_URL`, `OMNIGENT_REPRO_MODEL_URL`, and
-`OMNIGENT_REPRO_RUNNER_ID`. These URLs are valid only inside that invocation;
+`TRIUNE_REPRO_SERVER_URL`, `TRIUNE_REPRO_MODEL_URL`, and
+`TRIUNE_REPRO_RUNNER_ID`. These URLs are valid only inside that invocation;
 reuse session IDs across invocations, not the temporary URLs. HTTP, SSE and
 terminal WebSockets all use the same product endpoints. Put shared files in the
 worktree, since `/tmp` is private to each sandbox.
@@ -109,7 +110,7 @@ connectivity check; the authored test decides whether the reported bug occurred.
 These mocks validate native integration, not live-provider/model behavior.
 
 `python -m dev.repro_env status` prints startup status. Inspect
-`.omnigent/repro-env/` for process logs, product logs under `data/`, provider
+`.triune/repro-env/` for process logs, product logs under `data/`, provider
 configuration, database and model request statistics. Connection failures must
 be reported with their actual diagnostics; do not substitute callbacks or fake
 terminal output and claim a real native turn.

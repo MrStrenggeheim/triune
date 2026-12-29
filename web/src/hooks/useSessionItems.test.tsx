@@ -1,3 +1,4 @@
+// Modified for Triune.
 // The execution-logs pager's stale-cursor recovery: an item deleted between
 // two scroll pages must reload the panel from the top, not replace it with
 // the server's raw 400.

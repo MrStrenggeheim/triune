@@ -37,7 +37,7 @@ def test_search_visible_final_with_folded_narration(
             message_item("request", "user", "Find the answer.", response_id="fold-response"),
         ]
     )
-    page.add_init_script("localStorage.setItem('omnigent:fold-assistant-narration', 'true')")
+    page.add_init_script("localStorage.setItem('triune:fold-assistant-narration', 'true')")
     payload = {
         "data": [
             {
@@ -134,7 +134,7 @@ def test_search_virtual_reveal_original_source_and_cancel(
                 )
             )
     chat.set_items(list(reversed(rows)))
-    page.add_init_script("localStorage.setItem('omnigent:fold-assistant-narration', 'true')")
+    page.add_init_script("localStorage.setItem('triune:fold-assistant-narration', 'true')")
     hits = []
     for item_id, source, starts in [
         ("answer", text, [6, 18]),

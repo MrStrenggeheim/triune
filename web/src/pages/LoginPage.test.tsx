@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LoginPage } from "./LoginPage";
+import logoAsset from "@/assets/triune-logo.svg";
 import * as accountsApi from "@/lib/accountsApi";
 
 // The authenticated auto-bounce path is the simplest way to observe the
@@ -118,10 +119,10 @@ describe("LoginPage sanitizeReturnTo open-redirect defense", () => {
 
 describe("LoginPage return_to under a base path", () => {
   beforeEach(() => {
-    window.__OMNIGENT_BASE_PATH__ = "/proxy/6767";
+    window.__TRIUNE_BASE_PATH__ = "/proxy/6767";
   });
   afterEach(() => {
-    delete window.__OMNIGENT_BASE_PATH__;
+    delete window.__TRIUNE_BASE_PATH__;
   });
 
   it("defaults to the base root (not origin root) when no return_to is given", async () => {
@@ -163,6 +164,20 @@ describe("LoginPage v2 (?login-v2=1) flow", () => {
       </MemoryRouter>,
     );
   }
+
+  it.each(["desktop", "mobile"])("shows the approved mark on %s", (viewport) => {
+    const mobile = viewport === "mobile";
+    const matchMedia = window.matchMedia;
+    vi.stubGlobal("matchMedia", (query: string) => ({ ...matchMedia(query), matches: mobile }));
+    try {
+      renderLoginV2("&reauth=1");
+      const logo = screen.getByAltText("Triune");
+      expect(logo).toHaveAttribute("src", logoAsset);
+      expect(screen.queryByRole("img", { name: "Triune" })).toBe(mobile ? null : logo);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 
   // TRIUNE-FULL-AUDIT-53b3421be392fd
   it.skip("renders the sign-in form inside the v2 card", async () => {
@@ -259,5 +274,5 @@ it.skip("keeps regular sign-in focused on credentials without first-install inst
   renderLoginAt("/");
   expect(await screen.findByRole("button", { name: "Sign in" })).toBeInTheDocument();
   expect(screen.queryByText(/On a fresh install/)).toBeNull();
-  expect(screen.queryByText(/OMNIGENT_ACCOUNTS_INIT_ADMIN_PASSWORD/)).toBeNull();
+  expect(screen.queryByText(/TRIUNE_ACCOUNTS_INIT_ADMIN_PASSWORD/)).toBeNull();
 });

@@ -2,6 +2,7 @@
 name: feature-publish
 description: Commit the feature, write the PR body, publish in the selected mode, and drive the PR.
 ---
+<!-- Modified for Triune. -->
 
 # Publish and drive the PR
 
@@ -10,7 +11,7 @@ description: Commit the feature, write the PR body, publish in the selected mode
 Commit the implementation and its tests on the working branch with the
 repository's conventions, signed off (`git commit -s`). Stage paths explicitly
 and check `git diff --cached --stat`: **never** commit `recordings/` or
-`.omnigent/` files. Read the staged diff for redundant comments. If a commit
+`.triune/` files. Read the staged diff for redundant comments. If a commit
 hook changed tested files, rerun their checks. If the checkout has
 `.github/scripts/pr-template/hygiene.py`, run it with `--base origin/main`.
 
@@ -22,7 +23,7 @@ hook changed tested files, rerun their checks. If the checkout has
   `remaining_work`.
 - **Workflow-owned (CI says the workflow publishes after your handoff):**
   do not push or make any PR write, including through `pr.py`.
-  Write and validate `.omnigent/pr-body.md`
+  Write and validate `.triune/pr-body.md`
   (below), write the final handoff, and stop. The workflow publishes the PR and
   runs the PR loop.
 - **Agent-owned (CI explicitly says this session owns publication):** follow
@@ -35,7 +36,7 @@ If a publisher contract is present but does not explicitly authorize this
 session to publish, use workflow-owned mode.
 
 The gate file selects the transport; it does not grant publication authority.
-When PR writes are authorized and `.omnigent/pr-gate.json` exists, make every
+When PR writes are authorized and `.triune/pr-gate.json` exists, make every
 PR write (create, edit, comment, review, ready) with the `pr.py` helper CI supplies,
 at the path given in the publisher contract. Keep Git pushes on the supplied credential. Never decode,
 search for, or export another token, and never change credential configuration.
@@ -45,10 +46,10 @@ recording is blocked.
 
 ## PR body
 
-Copy `.github/pull_request_template.md` to `.omnigent/pr-body.md` and fill it
+Copy `.github/pull_request_template.md` to `.triune/pr-body.md` and fill it
 in, keeping every heading and checkbox row:
 
-- First lines: `Implements <feature_url>` and `<!-- omnigent-feature-managed -->`.
+- First lines: `Implements <feature_url>` and `<!-- triune-feature-managed -->`.
   Do not use a closing keyword against a Linear URL.
 - **Summary:** a 1–2 sentence plain-language description of what users can now
   do, then subsections *Design*, *Alternatives considered*, *CUJs covered*, and
@@ -64,9 +65,9 @@ in, keeping every heading and checkbox row:
 
 Aim for fewer than 800 visible words. If the checkout has
 `.github/scripts/pr-template/validate.py`, run it with
-`PR_BODY="$(cat .omnigent/pr-body.md)"` and fix every error. In workflow-owned
+`PR_BODY="$(cat .triune/pr-body.md)"` and fix every error. In workflow-owned
 mode, hand off and stop here. Otherwise publish with
-`gh pr create --body-file .omnigent/pr-body.md`, or the helper in checked mode.
+`gh pr create --body-file .triune/pr-body.md`, or the helper in checked mode.
 
 ## Upload the demo
 
@@ -81,7 +82,7 @@ in a PR comment, then copy their returned URLs into the description:
    followed by `![CUJ-n](<path to the rendered clip>)` on its own unindented
    line outside code blocks, inline code, and HTML comments. Cite each path
    exactly as passed to `--attach`, without `..` components.
-2. **Checked mode (`.omnigent/pr-gate.json` exists):** use the supplied helper:
+2. **Checked mode (`.triune/pr-gate.json` exists):** use the supplied helper:
    `python <helper-dir>/pr.py comment --number <pr> --body-file <file> --attach <clip>`.
    Repeat `--attach` for additional clips. The host uploads with its dedicated
    media credential and posts as the bot. Use the returned `assets` mapping
@@ -100,19 +101,13 @@ Only these uploaded URLs count as recordings: they must be
 `https://github.com/user-attachments/assets/…` URLs. Local `recordings/` paths
 and CI artifact links do not.
 
-For maintainers, the checked helper's CLI and upload contract live in the private
-`omnigent-internal` repository:
-`.github/scripts/resolve_pr_client.py` and `.github/scripts/resolve_pr_gate.py`;
-regressions are covered by `agents/repro-agent/tests/unit/test_pr_attachments.py`.
-
 ## Drive the PR (agent-owned or direct publication)
 
 Stay on the PR until CI is green and both reviews are settled:
 
 1. Load the shared `otto-drive-pr` skill. Follow `ci.md` to keep the branch
-   mergeable and CI green, and `preview.md` to label `ui-preview`. Skip its
-   live-validation prompt and `validation_surface` steps; the Demo section and
-   the CUJ steps serve that purpose.
+   mergeable and CI green. Use the Demo section and CUJ steps as the
+   validation evidence.
 2. Load the shared `otto-pr-review-loop` skill and run Polly and OCR until every
    finding is addressed or answered with a reason. Request both again after
    every push. Run its live gate before claiming `implemented`.

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Native byte-cap failures render the context-overflow headline, not a generic error.
 
 Journey: a turn, and its fork, fail with the Databricks front-door "exceeds
@@ -38,7 +39,7 @@ _LIMIT_BYTES = 33_554_432
 
 def _seed_oversized_transcript(session_id: str) -> None:
     """Seed a committed transcript larger than the reported 33554432-byte cap."""
-    from omnigent.entities import MessageData, NewConversationItem
+    from triune.entities import MessageData, NewConversationItem
 
     items = []
     for i in range(_N_ITEMS):

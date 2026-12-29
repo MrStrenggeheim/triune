@@ -3,11 +3,11 @@ import { useEffect, useSyncExternalStore } from "react";
 import { getThemeRoots } from "./host";
 import "../listDensity.css";
 
-export const LIST_DENSITY_STORAGE_KEY = "omnigent:list-density";
+export const LIST_DENSITY_STORAGE_KEY = "triune:list-density";
 export const DEFAULT_LIST_DENSITY = "compact";
 export const listDensities = ["compact", "comfortable"] as const;
 export type ListDensity = (typeof listDensities)[number];
-const CHANGE_EVENT = "omnigent:list-density-change";
+const CHANGE_EVENT = "triune:list-density-change";
 
 export function isListDensity(value: unknown): value is ListDensity {
   return value === "compact" || value === "comfortable";

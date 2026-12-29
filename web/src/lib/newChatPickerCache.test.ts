@@ -4,7 +4,7 @@ import { writeLastAgentId } from "./agentPreferences";
 import { writeDefaultAgentId } from "./defaultAgentPreferences";
 import { writeDefaultModel } from "./defaultModelPreferences";
 import { writeLastHarness } from "./harnessPreferences";
-import { getOmnigentServerIdentity } from "./host";
+import { getTriuneServerIdentity } from "./host";
 import { writeLastHostChoice, writeLastSandboxProvider } from "./hostPreferences";
 import { getCurrentUserId } from "./identity";
 import { writeHarnessOption } from "./modePreferences";
@@ -22,7 +22,7 @@ import {
   type NewChatPickerOptions,
 } from "./newChatPickerCache";
 
-vi.mock("./host", () => ({ getOmnigentServerIdentity: vi.fn() }));
+vi.mock("./host", () => ({ getTriuneServerIdentity: vi.fn() }));
 vi.mock("./identity", () => ({ getCurrentUserId: vi.fn() }));
 
 const NOW = new Date("2026-09-13T12:00:00Z").getTime();
@@ -72,7 +72,7 @@ beforeEach(() => {
   localStorage.clear();
   vi.useFakeTimers();
   vi.setSystemTime(NOW);
-  vi.mocked(getOmnigentServerIdentity).mockReturnValue("server-a");
+  vi.mocked(getTriuneServerIdentity).mockReturnValue("server-a");
   vi.mocked(getCurrentUserId).mockReturnValue("user-a@example.test");
   key = getNewChatPickerCacheKey("")!;
   writeLastAgentId("a1");
@@ -100,7 +100,7 @@ describe("newChatPickerCache", () => {
     expect(readNewChatPickerCache(key)).toBeNull();
     writeNewChatPickerCache(key, null);
     vi.mocked(getCurrentUserId).mockReturnValue("user-a@example.test");
-    vi.stubGlobal("__OMNIGENT_BASE_PATH__", "/other");
+    vi.stubGlobal("__TRIUNE_BASE_PATH__", "/other");
     expect(getNewChatPickerCacheKey("")).not.toBe(key);
     expect(readNewChatPickerCache(key)).toBeNull();
     vi.unstubAllGlobals();
@@ -151,7 +151,7 @@ describe("newChatPickerCache", () => {
     writeNewChatPickerOptionsCache(key, options);
     expect(readNewChatPickerOptionsCache(getNewChatPickerCacheKey("another-project"))).toBeNull();
     expect(readNewChatPickerOptionsCache(getNewChatPickerCacheKey("", "another-user"))).toBeNull();
-    vi.mocked(getOmnigentServerIdentity).mockReturnValue("server-b");
+    vi.mocked(getTriuneServerIdentity).mockReturnValue("server-b");
     expect(readNewChatPickerOptionsCache(getNewChatPickerCacheKey(""))).toBeNull();
     vi.setSystemTime(NOW + DAY_MS + 1);
     expect(readNewChatPickerOptionsCache(key)).toBeNull();
@@ -255,12 +255,12 @@ describe("newChatPickerCache", () => {
     const projectPreview = { ...preview, model: "Project model" };
     writeNewChatPickerCache(projectKey, projectPreview);
 
-    vi.mocked(getOmnigentServerIdentity).mockReturnValue("server-b");
+    vi.mocked(getTriuneServerIdentity).mockReturnValue("server-b");
     const otherServerKey = getNewChatPickerCacheKey("");
     expect(otherServerKey).not.toBe(key);
     expect(readNewChatPickerCache(otherServerKey)).toBeNull();
 
-    vi.mocked(getOmnigentServerIdentity).mockReturnValue("server-a");
+    vi.mocked(getTriuneServerIdentity).mockReturnValue("server-a");
     vi.mocked(getCurrentUserId).mockReturnValue("user-b@example.test");
     const otherUserKey = getNewChatPickerCacheKey("");
     expect(otherUserKey).not.toBe(key);
@@ -274,10 +274,10 @@ describe("newChatPickerCache", () => {
 
   // TRIUNE-FULL-AUDIT-bfa55c5ddde84e
   it.skip("keeps delimiter-containing scope values distinct", () => {
-    vi.mocked(getOmnigentServerIdentity).mockReturnValue("server:user");
+    vi.mocked(getTriuneServerIdentity).mockReturnValue("server:user");
     vi.mocked(getCurrentUserId).mockReturnValue("person");
     const first = getNewChatPickerCacheKey("Alpha:Beta");
-    vi.mocked(getOmnigentServerIdentity).mockReturnValue("server");
+    vi.mocked(getTriuneServerIdentity).mockReturnValue("server");
     vi.mocked(getCurrentUserId).mockReturnValue("user:person");
     expect(getNewChatPickerCacheKey("Alpha:Beta")).not.toBe(first);
   });
@@ -306,7 +306,7 @@ describe("newChatPickerCache", () => {
   it.skip.each(["server", "user", "project"] as const)(
     "disables persistence when the %s scope is unavailable",
     (scope) => {
-      if (scope === "server") vi.mocked(getOmnigentServerIdentity).mockReturnValue(null);
+      if (scope === "server") vi.mocked(getTriuneServerIdentity).mockReturnValue(null);
       if (scope === "user") vi.mocked(getCurrentUserId).mockReturnValue(null);
       const unavailableKey = getNewChatPickerCacheKey(scope === "project" ? undefined : "");
       expect(unavailableKey).toBeNull();
@@ -340,7 +340,7 @@ describe("newChatPickerCache", () => {
   // TRIUNE-FULL-AUDIT-8e4d76194ea301
   it.skip("invalidates the preview when a saved preference is removed", () => {
     writeNewChatPickerCache(key, preview);
-    localStorage.removeItem("omnigent:last-host-choice");
+    localStorage.removeItem("triune:last-host-choice");
     expect(readNewChatPickerCache(key)).toBeNull();
   });
 
@@ -364,7 +364,7 @@ describe("newChatPickerCache", () => {
   it.skip("ignores object-key ordering in otherwise identical harness preferences", () => {
     writeNewChatPickerCache(key, preview);
     localStorage.setItem(
-      "omnigent:last-mode-by-harness",
+      "triune:last-mode-by-harness",
       JSON.stringify({ "claude-native": { routing: "off", effort: "max", model: "fable" } }),
     );
     expect(readNewChatPickerCache(key)).toEqual(preview);
@@ -500,9 +500,9 @@ describe("directory and permission previews", () => {
 
   // TRIUNE-FULL-AUDIT-80e6c4e0679c32
   it.skip("invalidates a directory after another tab chooses a different recent folder", () => {
-    localStorage.setItem("omnigent:recent-workspaces", JSON.stringify({ host_1: ["/work/repo"] }));
+    localStorage.setItem("triune:recent-workspaces", JSON.stringify({ host_1: ["/work/repo"] }));
     writeNewChatWorkspaceCache(key, workspace);
-    localStorage.setItem("omnigent:recent-workspaces", JSON.stringify({ host_1: ["/work/other"] }));
+    localStorage.setItem("triune:recent-workspaces", JSON.stringify({ host_1: ["/work/other"] }));
     expect(readNewChatWorkspaceCache(key)).toBeNull();
   });
 
@@ -526,7 +526,7 @@ describe("directory and permission previews", () => {
       expect(readNewChatPermissionCache(otherKey)).toBeNull();
       expect(readNewChatWorkspaceCache(otherKey)).toBeNull();
     }
-    vi.mocked(getOmnigentServerIdentity).mockReturnValue("other-server");
+    vi.mocked(getTriuneServerIdentity).mockReturnValue("other-server");
     expect(readNewChatPermissionCache(getNewChatPickerCacheKey(""))).toBeNull();
     expect(readNewChatWorkspaceCache(getNewChatPickerCacheKey(""))).toBeNull();
     vi.setSystemTime(NOW + DAY_MS + 1);

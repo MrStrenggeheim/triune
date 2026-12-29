@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Evidence must survive failures, reset, and teardown without changing outcomes."""
 
 import json
@@ -127,7 +128,7 @@ def test_inventory_ignores_links_and_journal_marks_truncation(tmp_path):
 def test_mock_reset_cannot_erase_provider_evidence(tmp_path, monkeypatch):
     from tests.server.integration import mock_llm_server as mock
 
-    monkeypatch.setenv("OMNIGENT_REPRO_ATTEMPT_DIR", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_REPRO_ATTEMPT_DIR", str(tmp_path))
     mock._record_evidence("request", {"model": "fixture-model", "input": "hello"})
     mock.MockState().reset()
     assert any(e.get("action") == "request" for e in events(tmp_path))
@@ -556,7 +557,7 @@ def test_mock_response_survives_failed_journal(tmp_path, monkeypatch, capsys, en
 
     from tests.server.integration import mock_llm_server as mock
 
-    monkeypatch.setenv("OMNIGENT_REPRO_ATTEMPT_DIR", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_REPRO_ATTEMPT_DIR", str(tmp_path))
     original = Path.open
 
     def unwritable(path, *args, **kwargs):
@@ -579,7 +580,7 @@ def test_mock_recording_runs_off_event_loop_and_outside_state_lock(tmp_path, mon
 
     from tests.server.integration import mock_llm_server as mock
 
-    monkeypatch.setenv("OMNIGENT_REPRO_ATTEMPT_DIR", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_REPRO_ATTEMPT_DIR", str(tmp_path))
     observed = []
 
     async def check():
@@ -763,7 +764,7 @@ def test_concurrent_mock_requests_share_one_journal(tmp_path, monkeypatch):
     from dev.repro_env import execution
     from tests.server.integration import mock_llm_server as mock
 
-    monkeypatch.setenv("OMNIGENT_REPRO_ATTEMPT_DIR", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_REPRO_ATTEMPT_DIR", str(tmp_path))
     barrier = threading.Barrier(8)
     journals = []
 
@@ -858,7 +859,7 @@ def test_mock_acceptance_order_survives_reordered_writes(tmp_path, monkeypatch):
 
     from tests.server.integration import mock_llm_server as mock
 
-    monkeypatch.setenv("OMNIGENT_REPRO_ATTEMPT_DIR", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_REPRO_ATTEMPT_DIR", str(tmp_path))
     request_waiting = threading.Event()
     reset_written = threading.Event()
     record = mock._record_evidence
@@ -902,8 +903,8 @@ def test_runtime_mock_module_records_without_pythonpath(tmp_path):
 
     root = Path(__file__).resolve().parents[1]
     (tmp_path / "execution-context.json").write_text("{}")
-    env = {**os.environ, "OMNIGENT_REPRO_EVIDENCE_ROOT": str(tmp_path)}
-    for key in ("PYTHONPATH", "OMNIGENT_REPRO_ATTEMPT_DIR"):
+    env = {**os.environ, "TRIUNE_REPRO_EVIDENCE_ROOT": str(tmp_path)}
+    for key in ("PYTHONPATH", "TRIUNE_REPRO_ATTEMPT_DIR"):
         env.pop(key, None)
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -1146,8 +1147,8 @@ def test_disabled_mock_evidence_does_not_schedule_worker(tmp_path, monkeypatch):
 
     from tests.server.integration import mock_llm_server as mock
 
-    monkeypatch.delenv("OMNIGENT_REPRO_ATTEMPT_DIR", raising=False)
-    monkeypatch.setenv("OMNIGENT_REPRO_EVIDENCE_ROOT", str(tmp_path))
+    monkeypatch.delenv("TRIUNE_REPRO_ATTEMPT_DIR", raising=False)
+    monkeypatch.setenv("TRIUNE_REPRO_EVIDENCE_ROOT", str(tmp_path))
     monkeypatch.setattr(
         mock.asyncio, "to_thread", lambda *args: pytest.fail("disabled evidence scheduled work")
     )
@@ -1534,7 +1535,7 @@ def test_subprocess_capture_completeness_is_separate_from_inventory(tmp_path, mo
 import os, sys
 from pathlib import Path
 from dev.repro_env.execution import Journal
-path = Path(os.environ["OMNIGENT_REPRO_ATTEMPT_DIR"])
+path = Path(os.environ["TRIUNE_REPRO_ATTEMPT_DIR"])
 journal = Journal(path)
 kind = sys.argv[1]
 if kind == 'malformed':

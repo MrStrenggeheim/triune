@@ -1,3 +1,4 @@
+# Modified for Triune.
 """S6: the user's browser loses the network while the host keeps working.
 
 Only the client link breaks. ``blackhole`` leaves the page's connections
@@ -25,7 +26,7 @@ from tests.e2e.resilience.scenarios import _contract as contract
 
 sync_api = pytest.importorskip("playwright.sync_api")
 
-_WEB_UI = Path(__file__).resolve().parents[4] / "omnigent" / "server" / "static" / "web-ui"
+_WEB_UI = Path(__file__).resolve().parents[4] / "triune" / "server" / "static" / "web-ui"
 _COMPOSER = "Send a message…"
 _UI_TIMEOUT_MS = 30_000
 _CONNECTION_HINT = re.compile(r"reconnect|offline|connection|disconnected", re.IGNORECASE)

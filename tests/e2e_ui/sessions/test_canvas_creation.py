@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Canvas uses the shared sidebar while browsing and creating sessions."""
 
 from __future__ import annotations
@@ -165,7 +166,7 @@ def test_canvas_plus_creates_session_on_the_selected_board(
         lambda route: route.fulfill(json={"models": []}),
     )
     page.add_init_script(
-        'localStorage.setItem("omnigent:recent-workspaces", '
+        'localStorage.setItem("triune:recent-workspaces", '
         'JSON.stringify({"canvas-create-host": ["/tmp"]}));'
     )
     created_ids: list[str] = []
@@ -188,7 +189,7 @@ def test_canvas_plus_creates_session_on_the_selected_board(
             body["labels"] = {
                 key: value
                 for key, value in payload.get("labels", {}).items()
-                if key != "omnigent.client_create_token"
+                if key != "triune.client_create_token"
             }
             assert payload.get("agent_id") == agent_id, (
                 "Canvas creation must use the fixture agent"

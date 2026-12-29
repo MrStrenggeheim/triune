@@ -1,19 +1,20 @@
+# Modified for Triune.
 """Kimi Code onboarding regressions: version floor and config-path guidance.
 
 Three user-observable failure modes are guarded here:
 
-1. ``omni setup`` reported ``Kimi Code ✗ Needs upgrade`` for every shipping
+1. ``triune setup`` reported ``Kimi Code ✗ Needs upgrade`` for every shipping
    Kimi Code CLI because ``_KIMI_MIN_VERSION`` was derived from the separate
    ``kimi-cli`` project's 1.x changelog while Kimi Code ships a 0.x series
    (0.32.0 at report time). No release could satisfy ``>=1.47.0``.
 2. The same predicate (``harness_cli_installed`` → ``harness_is_configured``)
    made the host refuse every kimi launch, so the harness was unusable.
-3. The Kimi auth guidance Omnigent prints names the wrong config path:
+3. The Kimi auth guidance Triune prints names the wrong config path:
    ``~/.kimi/config.toml`` is the legacy ``kimi-cli`` location; Kimi Code
    keeps its config in ``$KIMI_CODE_HOME/config.toml`` (default
    ``~/.kimi-code/config.toml`` — ``kimi doctor`` is authoritative). The
    user-visible ``executor.auth`` rejection in
-   ``omnigent/runtime/workflow.py`` still points users at ``~/.kimi/``.
+   ``triune/runtime/workflow.py`` still points users at ``~/.kimi/``.
 
 Failure modes 1–2 were fixed by "fix(onboarding): correct the kimi and hermes
 CLI version floors" (the floor is now 0.7.0); the tests here guard that fix so
@@ -21,8 +22,8 @@ a future edit can't silently re-import kimi-cli's 1.x series. Failure mode 3 is
 guarded by ``test_kimi_auth_rejection_names_the_real_kimi_code_config_path``,
 which fails while any user-visible guidance names the legacy path.
 
-All three tests drive real user surfaces: the ``omni setup`` TUI under a
-pseudo-TTY and the ``omnigent run`` launcher as a subprocess, with a stub
+All three tests drive real user surfaces: the ``triune setup`` TUI under a
+pseudo-TTY and the ``triune run`` launcher as a subprocess, with a stub
 ``kimi`` binary reporting the exact version from the report (0.32.0) placed
 first on ``PATH``.
 
@@ -94,17 +95,17 @@ def _base_env(home: Path, bin_dir: Path) -> dict[str, str]:
     env["TERM"] = "xterm"
     # Isolate every ambient override that could redirect the journey away
     # from this test's fixture: KIMI_CODE_HOME moves kimi-auth detection off
-    # the seeded $HOME/.kimi-code; OMNIGENT_CONFIG_HOME / OMNIGENT_DATA_DIR
+    # the seeded $HOME/.kimi-code; TRIUNE_CONFIG_HOME / TRIUNE_DATA_DIR
     # bypass the isolated $HOME's config; the kimi binary-path overrides
     # would shadow the stub placed first on PATH.
     for var in (
         "KIMI_CODE_HOME",
-        "OMNIGENT_DATA_DIR",
-        "OMNIGENT_KIMI_PATH",
+        "TRIUNE_DATA_DIR",
+        "TRIUNE_KIMI_PATH",
         "HARNESS_KIMI_PATH",
     ):
         env.pop(var, None)
-    env["OMNIGENT_CONFIG_HOME"] = str(home / ".omnigent")
+    env["TRIUNE_CONFIG_HOME"] = str(home / ".triune")
     pythonpath = [
         str(_REPO_ROOT),
         str(_REPO_ROOT / "sdks" / "python-client"),
@@ -125,7 +126,7 @@ def test_kimi_version_floor_targets_kimi_code_0x_series() -> None:
     itself installs. Also asserts the report's shipping build (0.32.0)
     satisfies the declared floor.
     """
-    from omnigent.onboarding import harness_install as hi
+    from triune.onboarding import harness_install as hi
 
     spec = hi.harness_install_spec(hi.KIMI_KEY)
     assert spec is not None, "kimi install spec missing"
@@ -142,10 +143,10 @@ def test_kimi_version_floor_targets_kimi_code_0x_series() -> None:
 
 
 def test_setup_kimi_row_does_not_read_needs_upgrade(tmp_path: Path) -> None:
-    """``omni setup`` with a current Kimi Code CLI never shows "Needs upgrade".
+    """``triune setup`` with a current Kimi Code CLI never shows "Needs upgrade".
 
     Reconstructs the reported journey: a fully up-to-date Kimi Code CLI
-    (0.32.0) on PATH, fresh config, run ``omni setup``. On the buggy build the
+    (0.32.0) on PATH, fresh config, run ``triune setup``. On the buggy build the
     Kimi Code row read ``✗ Needs upgrade``; on a fixed build it reads
     ``Not configured`` (installed, no credential yet) or ``Signed in``.
     """
@@ -158,7 +159,7 @@ def test_setup_kimi_row_does_not_read_needs_upgrade(tmp_path: Path) -> None:
 
     child = pexpect.spawn(
         sys.executable,
-        ["-m", "omnigent", "setup"],
+        ["-m", "triune", "setup"],
         env=env,
         encoding=None,
         dimensions=(50, 120),
@@ -189,7 +190,7 @@ def test_setup_kimi_row_does_not_read_needs_upgrade(tmp_path: Path) -> None:
                 for marker in ("Needs upgrade", "Not configured", "Not installed", "Signed in")
             ):
                 break
-        assert kimi_lines, "omni setup never rendered a Kimi Code row"
+        assert kimi_lines, "triune setup never rendered a Kimi Code row"
         joined = "\n".join(kimi_lines)
         assert "Needs upgrade" not in joined, (
             "a current Kimi Code CLI "
@@ -271,7 +272,7 @@ def test_kimi_auth_rejection_names_the_real_kimi_code_config_path(tmp_path: Path
     )
 
     proc = subprocess.run(
-        [sys.executable, "-m", "omnigent", "run", str(agent_yaml), "-p", "hi"],
+        [sys.executable, "-m", "triune", "run", str(agent_yaml), "-p", "hi"],
         env=env,
         cwd=str(_REPO_ROOT),
         capture_output=True,

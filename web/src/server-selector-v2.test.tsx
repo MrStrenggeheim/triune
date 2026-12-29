@@ -6,12 +6,12 @@ import { BridgeSetupApp } from "./server-selector-v2";
 
 afterEach(() => {
   cleanup();
-  delete (window as { omnigentSetup?: unknown }).omnigentSetup;
+  delete (window as { triuneSetup?: unknown }).triuneSetup;
 });
 
-/** Install a minimal `omnigentSetup` bridge; `over` replaces its defaults. */
+/** Install a minimal `triuneSetup` bridge; `over` replaces its defaults. */
 function stubBridge(over: Record<string, unknown>) {
-  (window as { omnigentSetup?: unknown }).omnigentSetup = {
+  (window as { triuneSetup?: unknown }).triuneSetup = {
     getServerUrl: async () => null,
     getRecentServers: async () => ["https://team.example.com/"],
     getManagedServers: async () => [],

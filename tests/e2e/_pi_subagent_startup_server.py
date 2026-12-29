@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Run the real server with an observable delay in Pi's startup HTTP response.
 
 Usage::
@@ -7,7 +8,7 @@ Usage::
       --port 18767 --database-uri sqlite:////tmp/pi.db \
       --artifact-location /tmp/pi-artifacts
 
-All arguments go to the normal ``omnigent server`` CLI. The app factory is
+All arguments go to the normal ``triune server`` CLI. The app factory is
 wrapped only to install HTTP timing/observation middleware; the real stores,
 routes, tunnel handling, and lifecycle logic remain intact. After the first
 child's external-session-id PATCH succeeds, its response headers are withheld
@@ -33,7 +34,7 @@ from unittest.mock import patch
 from fastapi import FastAPI
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from omnigent.stores import ConversationStore
+from triune.stores import ConversationStore
 
 _SESSION_PATH = re.compile(r"^/v1/sessions/([^/]+)(/events)?$")
 _OBSERVED_EVENTS = frozenset(
@@ -146,8 +147,8 @@ class PiStartupObservationMiddleware:
 
 def main() -> None:
     """Add observation middleware, then delegate startup to the real server CLI."""
-    import omnigent.server.app as server_app
-    from omnigent.cli import cli
+    import triune.server.app as server_app
+    from triune.cli import cli
 
     evidence_dir = Path(os.environ["PI_STARTUP_TEST_EVIDENCE_DIR"])
     real_create_app = server_app.create_app

@@ -1,4 +1,5 @@
 # Unified workspace
+<!-- Modified for Triune. -->
 
 Conversation and tool views share resizable, dockable panes while keeping their own resources, drafts and process lifecycles.
 
@@ -88,7 +89,7 @@ Conversation and tool views share resizable, dockable panes while keeping their 
 
 ## Driving it with the repro environment
 
-Preconditions: follow the [verification skill](skills/verify-omnigent/SKILL.md), build the checkout and use an isolated environment or the sealed browser-contract lane.
+Preconditions: follow the [verification skill](skills/verify-triune/SKILL.md), build the checkout and use an isolated environment or the sealed browser-contract lane.
 
 The [fork guide](../docs/custom-fork.md#iteration6-source-status) records verified iteration6 activation and retained browser evidence.
 Integration7 checks below describe a source candidate awaiting combined release verification and activation.

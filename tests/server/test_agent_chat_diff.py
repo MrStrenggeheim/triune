@@ -2,7 +2,7 @@
 
 import pytest
 
-from omnigent.server.agent_chat_diff import RecordedChatFile
+from triune.server.agent_chat_diff import RecordedChatFile
 
 
 def _patch(old: str, new: str, hunk: str, *, before="a/file", after="b/file"):

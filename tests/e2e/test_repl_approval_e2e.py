@@ -1,7 +1,8 @@
+# Modified for Triune.
 """
 REPL approval-flow e2e test.
 
-Spawns ``omnigent chat examples/agents/ask-demo/`` as a subprocess
+Spawns ``triune chat examples/agents/ask-demo/`` as a subprocess
 under a pseudo-TTY (pexpect), feeds real input, and asserts
 the agent responds after the user approves a policy ASK.
 This exercises the full Phase 10 path — prompt_toolkit's
@@ -47,13 +48,13 @@ from typing import Any, TextIO
 import httpx
 import pytest
 
-from omnigent.testing.process_reaper import reap_leaked_omnigent_processes
 from tests.e2e._native_resume_helpers import poll_for_pending_elicitation
 from tests.e2e.conftest import (
     configure_mock_llm,
     get_mock_requests,
     reset_mock_llm,
 )
+from triune.testing.process_reaper import reap_leaked_triune_processes
 
 pexpect = pytest.importorskip("pexpect")
 
@@ -66,13 +67,13 @@ _OUTPUT_GATE_DIR = _FIXTURES_DIR / "e2e-output-gate"
 _TOOL_RESULT_GATE_DIR = _FIXTURES_DIR / "e2e-tool-result-gate"
 _SUBAGENT_TOOL_GATE_DIR = _FIXTURES_DIR / "e2e-subagent-tool-gate"
 
-# Seconds to wait for ``omnigent run`` to reach an input-ready REPL —
+# Seconds to wait for ``triune run`` to reach an input-ready REPL —
 # the LAUNCH phase only (daemon spawn, local-server boot, agent upload,
 # runner bring-up, session attach, wrapper-redirect probe).
 #
 # This MUST exceed the CLI's own internal cold-start budget, which is
 # sequential on the critical path of every launch
-# (``_prepare_chat_session_via_daemon`` in omnigent/chat.py):
+# (``_prepare_chat_session_via_daemon`` in triune/chat.py):
 #
 #   wait_for_host_online           up to 30s  (_DAEMON_CHAT_HOST_ONLINE_TIMEOUT_S)
 #   launch_or_reuse_daemon_runner  ~16.5s     (transient-409 host-reconnect retry)
@@ -156,30 +157,30 @@ def repl_env(
     tmp_path_factory: pytest.TempPathFactory,
 ) -> Iterator[dict[str, str]]:
     """
-    Build the env dict for ``omnigent chat`` — OPENAI_API_KEY plus
+    Build the env dict for ``triune chat`` — OPENAI_API_KEY plus
     whatever PYTHONPATH the outer shell already provides (so
-    ``omnigent`` + ``omnigent_client`` resolve to this
+    ``triune`` + ``triune_client`` resolve to this
     worktree, not the sibling editable install).
 
     Redirects ``HOME`` to a temp dir seeded with
-    ``.omnigent/config.yaml`` so the spawned interactive REPL starts
+    ``.triune/config.yaml`` so the spawned interactive REPL starts
     cleanly under pexpect:
 
     - ``tui.theme`` is persisted, so the REPL's first-launch theme
       picker (``_repl._load_startup_theme`` → ``startup_theme_picker``,
-      which reads ``$HOME/.omnigent/config.yaml`` — NOT
-      ``OMNIGENT_CONFIG_HOME``) is skipped. Under pexpect's pty stdin
+      which reads ``$HOME/.triune/config.yaml`` — NOT
+      ``TRIUNE_CONFIG_HOME``) is skipped. Under pexpect's pty stdin
       is a tty, so without a persisted theme the arrow-key picker blocks
       and the welcome banner never appears (the CI failure, where
       ``$HOME`` is fresh).
     - ``auto_open_conversation: false`` stops the interactive REPL from
       opening a browser tab per run (``--no-open`` is not a valid
-      ``run`` flag; config is the supported path). ``OMNIGENT_CONFIG_HOME``
+      ``run`` flag; config is the supported path). ``TRIUNE_CONFIG_HOME``
       points at the same dir so the CLI reads it too.
 
     Because ``HOME`` is redirected, ``DATABRICKS_CONFIG_FILE`` is pinned
     to the real ``~/.databrickscfg`` so ``--profile`` lookups still
-    resolve, and ``OMNIGENT_SKIP_ONBOARD`` guards against any other
+    resolve, and ``TRIUNE_SKIP_ONBOARD`` guards against any other
     first-run prompt (these tests exercise REPL approval, not onboarding).
 
     ``OPENAI_BASE_URL`` is pointed at the session-scoped mock LLM
@@ -195,7 +196,7 @@ def repl_env(
     """
     real_databrickscfg = Path.home() / ".databrickscfg"
     fake_home = tmp_path_factory.mktemp("repl_home")
-    config_home = fake_home / ".omnigent"
+    config_home = fake_home / ".triune"
     config_home.mkdir(parents=True, exist_ok=True)
     (config_home / "config.yaml").write_text(
         "auto_open_conversation: false\ntui:\n  theme: dark\n"
@@ -207,10 +208,10 @@ def repl_env(
         # The SDK appends /responses to the base URL, so include /v1.
         "OPENAI_BASE_URL": f"{mock_llm_server_url}/v1",
         "HOME": str(fake_home),
-        "OMNIGENT_CONFIG_HOME": str(config_home),
-        "OMNIGENT_DATA_DIR": str(config_home),
+        "TRIUNE_CONFIG_HOME": str(config_home),
+        "TRIUNE_DATA_DIR": str(config_home),
         "DATABRICKS_CONFIG_FILE": str(real_databrickscfg),
-        "OMNIGENT_SKIP_ONBOARD": "1",
+        "TRIUNE_SKIP_ONBOARD": "1",
         # Test tool callables live in this repo's ``tests`` package.
         "PYTHONPATH": os.pathsep.join(
             filter(None, (str(Path(__file__).resolve().parents[2]), os.environ.get("PYTHONPATH")))
@@ -223,18 +224,18 @@ def repl_env(
         # sequences that throw off expect matches.
         "PROMPT_TOOLKIT_NO_CPR": "1",
     }
-    env.pop("OMNIGENT_DATABASE_URI", None)
+    env.pop("TRIUNE_DATABASE_URI", None)
     try:
         yield env
     finally:
-        _, survivors = reap_leaked_omnigent_processes(config_home)
+        _, survivors = reap_leaked_triune_processes(config_home)
         assert not survivors, f"REPL test processes survived cleanup: {survivors}"
 
 
 @pytest.fixture
 def repl_transcript(repl_env: dict[str, str], request: pytest.FixtureRequest) -> Iterator[TextIO]:
     """Retain the raw terminal stream alongside this module's runtime logs."""
-    log_dir = Path(repl_env["OMNIGENT_DATA_DIR"]) / "logs" / "cli"
+    log_dir = Path(repl_env["TRIUNE_DATA_DIR"]) / "logs" / "cli"
     log_dir.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(
         mode="w",
@@ -310,29 +311,29 @@ def _configure_mock_tool_then_text(
     )
 
 
-def _require_omnigent_cli() -> str:
+def _require_triune_cli() -> str:
     """
     Resolve the CLI path. Prefers the framework's own
-    ``omnigent`` binary (via the running pytest interpreter's
+    ``triune`` binary (via the running pytest interpreter's
     venv) over a sibling ``ap`` binary on PATH — the legacy
-    ``omnigent`` ``ap`` CLI doesn't understand
-    Omnigent-format fixtures.
+    ``triune`` ``ap`` CLI doesn't understand
+    Triune-format fixtures.
 
     :returns: Absolute path to an executable.
     """
-    venv_omnigent = Path(sys.executable).parent / "omnigent"
-    if venv_omnigent.exists():
-        return str(venv_omnigent)
-    path = shutil.which("omnigent") or shutil.which("ap")
+    venv_triune = Path(sys.executable).parent / "triune"
+    if venv_triune.exists():
+        return str(venv_triune)
+    path = shutil.which("triune") or shutil.which("ap")
     if path is None:
-        pytest.skip("Neither omnigent nor omnigent CLI on PATH")
+        pytest.skip("Neither triune nor triune CLI on PATH")
     return path
 
 
 @pytest.fixture(scope="module")
 def ap_cli() -> str:
     """Session-scoped resolved ``ap`` binary."""
-    return _require_omnigent_cli()
+    return _require_triune_cli()
 
 
 def _wait_for_prompt_ready(
@@ -343,7 +344,7 @@ def _wait_for_prompt_ready(
     """
     Wait until the REPL is ready for input and return its local server URL.
 
-    ``omnigent chat <path>`` starts a local server, waits for
+    ``triune chat <path>`` starts a local server, waits for
     health, then launches the REPL. The welcome block
     (TimedFormatter renders the agent name with dashes →
     spaces) renders BEFORE prompt_toolkit's input loop is

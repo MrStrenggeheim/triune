@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for server-owned runner session initialization coordination."""
 
 from __future__ import annotations
@@ -12,15 +13,16 @@ from unittest.mock import AsyncMock, Mock
 import httpx
 import pytest
 
-from omnigent.db.utils import generate_agent_id
-from omnigent.entities import Conversation, MessageData, NewConversationItem
-from omnigent.errors import ErrorCode, OmnigentError
-from omnigent.inner.native_attachments import CAP_FILESYSTEM_ATTACHMENTS
-from omnigent.runner.session_init_protocol import (
+from tests.budgets import budget
+from triune.db.utils import generate_agent_id
+from triune.entities import Conversation, MessageData, NewConversationItem
+from triune.errors import ErrorCode, TriuneError
+from triune.inner.native_attachments import CAP_FILESYSTEM_ATTACHMENTS
+from triune.runner.session_init_protocol import (
     build_runner_session_init_payload,
     parse_runner_session_init_envelope,
 )
-from omnigent.runner.transports.ws_tunnel.frames import (
+from triune.runner.transports.ws_tunnel.frames import (
     HelloFrame,
     RequestFrame,
     ResponseBodyFrame,
@@ -28,19 +30,18 @@ from omnigent.runner.transports.ws_tunnel.frames import (
     ResponseHeadFrame,
     decode_frame,
 )
-from omnigent.runner.transports.ws_tunnel.registry import TunnelRegistry
-from omnigent.runner.transports.ws_tunnel.transport import WSTunnelTransport
-from omnigent.server import message_delivery
-from omnigent.server.runner_session_init import RunnerSessionInitializer
-from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
-from omnigent.stores.conversation_store import (
+from triune.runner.transports.ws_tunnel.registry import TunnelRegistry
+from triune.runner.transports.ws_tunnel.transport import WSTunnelTransport
+from triune.server import message_delivery
+from triune.server.runner_session_init import RunnerSessionInitializer
+from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
+from triune.stores.conversation_store import (
     FORK_CARRY_HISTORY_LABEL_KEY,
     FORK_SOURCE_EXTERNAL_SESSION_LABEL_KEY,
     FORK_SOURCE_LABEL_KEY,
 )
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
-from omnigent.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
-from tests.budgets import budget
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
 
 
 class _Registry:
@@ -84,9 +85,9 @@ async def test_initializer_shares_result_for_one_tunnel_generation(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     monkeypatch.setattr(
-        "omnigent.server.runner_session_init._read_build_info", lambda: (123.0, "a" * 40)
+        "triune.server.runner_session_init._read_build_info", lambda: (123.0, "a" * 40)
     )
-    caplog.set_level(logging.INFO, logger="omnigent.server.runner_session_init")
+    caplog.set_level(logging.INFO, logger="triune.server.runner_session_init")
     registry = _Registry()
     client = _Client()
     initializer = RunnerSessionInitializer(  # type: ignore[arg-type]
@@ -168,7 +169,7 @@ async def test_initializer_shares_result_for_one_tunnel_generation(
 async def test_initializer_evicts_rejected_result_for_retry(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    caplog.set_level(logging.INFO, logger="omnigent.server.runner_session_init")
+    caplog.set_level(logging.INFO, logger="triune.server.runner_session_init")
     registry = _Registry()
     client = _Client()
     client.release.set()
@@ -210,7 +211,7 @@ async def test_session_init_readiness_is_explicit_and_backward_compatible(
     expected_ready: bool,
 ) -> None:
     """Only a current runner response suppresses the terminal ensure."""
-    from omnigent.server.routes import sessions as sessions_routes
+    from triune.server.routes import sessions as sessions_routes
 
     async def _noop_recovered(*_args: Any, **_kwargs: Any) -> None:
         return None
@@ -218,7 +219,7 @@ async def test_session_init_readiness_is_explicit_and_backward_compatible(
     monkeypatch.setattr(sessions_routes, "_publish_runner_recovered_status", _noop_recovered)
     monkeypatch.setattr(sessions_routes, "_ensure_runner_relay_ready", _noop_recovered)
     monkeypatch.setattr(
-        "omnigent.server.child_session_recovery.restore_active_children", _noop_recovered
+        "triune.server.child_session_recovery.restore_active_children", _noop_recovered
     )
 
     class _Initializer:
@@ -250,7 +251,7 @@ def test_reconnect_init_envelope_carries_fork_history_directives(db_uri: str) ->
     ``build_runner_session_init_payload``, which projects
     ``conversation.labels`` into the init envelope the runner reads to decide
     whether to clone/rebuild the vendor transcript. When that store lookup
-    returned label-less conversations, the envelope shipped no ``omnigent.fork.*``
+    returned label-less conversations, the envelope shipped no ``triune.fork.*``
     directives, so the runner skipped its clone/rebuild branch and launched the
     TUI fresh -- history lost -- even though the fork copied the history into the
     store.
@@ -297,7 +298,7 @@ def test_reconnect_init_envelope_carries_fork_history_directives(db_uri: str) ->
 
     # And the runner's own projection reads them as launch directives -- the
     # boolean the clone/rebuild branch gates on.
-    from omnigent.runner.app import _claude_launch_metadata_from_envelope
+    from triune.runner.app import _claude_launch_metadata_from_envelope
 
     metadata = _claude_launch_metadata_from_envelope(envelope)
     assert metadata.fork_carry_history is True
@@ -473,7 +474,7 @@ async def test_restart_followup_requires_matching_reply_across_pages(db_uri: str
 
 @pytest.mark.asyncio
 async def test_scheduled_recovery_reconciles_without_resubmitting(db_uri: str) -> None:
-    from omnigent.server.runner_session_init import retry_checkpoint
+    from triune.server.runner_session_init import retry_checkpoint
 
     init, conv, _, client = _attachment_initializer(db_uri, "sample.txt", [])
     store = SqlAlchemyConversationStore(db_uri)
@@ -589,7 +590,7 @@ async def test_initializer_checks_retained_files_before_posting_to_runner(
         assert response.status_code == 201
         assert len(client.calls) == 1
     else:
-        with pytest.raises(OmnigentError, match="Update Triune") as error:
+        with pytest.raises(TriuneError, match="Update Triune") as error:
             await initializer.initialize(conversation, client, timeout=10)  # type: ignore[arg-type]
         assert error.value.code == ErrorCode.CONFLICT
         assert not client.calls
@@ -601,11 +602,11 @@ async def test_attachment_init_error_propagates_and_can_retry_after_upgrade(
     db_uri: str, require_success: bool
 ) -> None:
     """Message/retry helpers retain the actionable error and rejected inits are evicted."""
-    from omnigent.server.routes import sessions as sessions_routes
+    from triune.server.routes import sessions as sessions_routes
 
     initializer, conversation, registry, client = _attachment_initializer(db_uri, "sample.zip", [])
     client.release.set()
-    with pytest.raises(OmnigentError, match="Update Triune") as error:
+    with pytest.raises(TriuneError, match="Update Triune") as error:
         await sessions_routes._ensure_runner_session_initialized(
             conversation.id,
             conversation,
@@ -795,7 +796,7 @@ async def test_initializer_skips_a_session_whose_agent_was_removed(
 ) -> None:
     """The runner could only reject it: no POST, one info line, and a response
     callers recognize. An agent that still exists initializes as before."""
-    from omnigent.server.runner_session_init import is_session_agent_removed
+    from triune.server.runner_session_init import is_session_agent_removed
 
     client = _Client()
     client.release.set()
@@ -803,12 +804,12 @@ async def test_initializer_skips_a_session_whose_agent_was_removed(
     removed = RunnerSessionInitializer(  # type: ignore[arg-type]
         _Registry(), server_version="test", agent_store=_Agents()
     )
-    with caplog.at_level(logging.INFO, logger="omnigent.server.runner_session_init"):
+    with caplog.at_level(logging.INFO, logger="triune.server.runner_session_init"):
         response = await removed.initialize(conversation, client, timeout=1)  # type: ignore[arg-type]
 
     assert is_session_agent_removed(response)
     assert client.calls == []
-    records = [r for r in caplog.records if r.name == "omnigent.server.runner_session_init"]
+    records = [r for r in caplog.records if r.name == "triune.server.runner_session_init"]
     assert [(r.levelname, r.exc_info) for r in records] == [("INFO", None)]
     assert records[0].event_name == "runner_session_init_decision"
     assert records[0].attributes["reason"] == "agent_removed"
@@ -911,7 +912,7 @@ async def test_replaced_connection_cannot_post_after_attachment_lookup(
 ) -> None:
     import threading
 
-    from omnigent.server.routes._sessions import helpers
+    from triune.server.routes._sessions import helpers
 
     initializer, conv, registry, client = _attachment_initializer(db_uri, None, [])
     entered, release = threading.Event(), threading.Event()
@@ -1132,7 +1133,7 @@ async def test_delayed_initialization_cannot_follow_a_replacement_tunnel() -> No
 async def test_handshake_for_a_removed_agent_forwards_or_says_so() -> None:
     """A message forward goes ahead (the runner answers it); a caller that needs
     the runner ready gets the removed-agent error, not "runner unavailable"."""
-    from omnigent.server.routes._sessions.orchestration import (
+    from triune.server.routes._sessions.orchestration import (
         _ensure_runner_session_initialized,
     )
 
@@ -1151,7 +1152,7 @@ async def test_handshake_for_a_removed_agent_forwards_or_says_so() -> None:
         initializer,  # type: ignore[arg-type]
     )
     assert forwarded is False
-    with pytest.raises(OmnigentError) as raised:
+    with pytest.raises(TriuneError) as raised:
         await _ensure_runner_session_initialized(
             conversation.id,
             conversation,

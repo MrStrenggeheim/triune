@@ -1,7 +1,8 @@
+# Modified for Triune.
 """Guard: server-directed HTTP clients must opt out of environment proxies.
 
 An HTTP proxy resolves ``127.0.0.1`` against itself, so it can never reach
-this machine's local Omnigent server. httpx trusts the environment by
+this machine's local Triune server. httpx trusts the environment by
 default — and on Windows ``getproxies()`` also reads the system registry —
 so any client built without ``trust_env`` fails against a perfectly healthy
 local server with ``ConnectError: All connection attempts failed``.
@@ -20,15 +21,15 @@ import pytest
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 
-# Modules whose httpx clients are bound to the Omnigent server's base URL.
+# Modules whose httpx clients are bound to the Triune server's base URL.
 # Deliberately not repo-wide: runner tool/transport clients talk to harnesses
 # and MCP endpoints, where the environment's proxy is the right thing to use.
 _SERVER_CLIENT_MODULES: list[Path] = [
-    *sorted((_REPO_ROOT / "omnigent").glob("*_native.py")),
-    _REPO_ROOT / "omnigent" / "chat.py",
-    _REPO_ROOT / "omnigent" / "cli.py",
-    _REPO_ROOT / "omnigent" / "runner" / "_entry.py",
-    _REPO_ROOT / "omnigent" / "runner" / "app.py",
+    *sorted((_REPO_ROOT / "triune").glob("*_native.py")),
+    _REPO_ROOT / "triune" / "chat.py",
+    _REPO_ROOT / "triune" / "cli.py",
+    _REPO_ROOT / "triune" / "runner" / "_entry.py",
+    _REPO_ROOT / "triune" / "runner" / "app.py",
 ]
 
 
@@ -37,10 +38,10 @@ def _clients_missing_trust_env(path: Path) -> list[int]:
     Return the line numbers of server-bound httpx clients lacking ``trust_env``.
 
     Only calls that pass ``base_url`` are considered: a client with no base
-    URL is not pinned to the Omnigent server, so the proxy question is the
+    URL is not pinned to the Triune server, so the proxy question is the
     caller's to answer at the request site.
 
-    :param path: Module to scan, e.g. ``omnigent/claude_native.py``.
+    :param path: Module to scan, e.g. ``triune/claude_native.py``.
     :returns: Line numbers of offending ``httpx.Client``/``AsyncClient`` calls.
     """
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))

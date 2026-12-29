@@ -11,8 +11,6 @@ from typing import Any
 
 import httpx
 
-from omnigent.harnesses.codex_native import forwarder as codex_native_forwarder
-from omnigent.harnesses.codex_native.elicitation import codex_elicitation_id
 from tests.harnesses.codex_native.session._support import (
     _agent_message_event,
     _elicitation_tracker,
@@ -23,13 +21,15 @@ from tests.harnesses.codex_native.session._support import (
     _write_forwarder_bridge,
     assert_rpc_hook,
 )
+from triune.harnesses.codex_native import forwarder as codex_native_forwarder
+from triune.harnesses.codex_native.elicitation import codex_elicitation_id
 
 
 def test_forwarder_sends_codex_mcp_elicitation_response_to_app_server(
     tmp_path: Path,
 ) -> None:
     """
-    Codex MCP elicitation requests are forwarded to Omnigent and the Omnigent hook
+    Codex MCP elicitation requests are forwarded to Triune and the Triune hook
     result is sent back to the app-server with the original JSON-RPC id.
     """
     fake_client = _FakeCodexAppServerClient()
@@ -49,10 +49,10 @@ def test_forwarder_sends_codex_mcp_elicitation_response_to_app_server(
 
     def handler(request: httpx.Request) -> httpx.Response:
         """
-        Capture the Omnigent hook request and return an accepted MCP result.
+        Capture the Triune hook request and return an accepted MCP result.
 
         :param request: HTTP request sent by the forwarder.
-        :returns: Omnigent hook response.
+        :returns: Triune hook response.
         """
         requests.append(request)
         return httpx.Response(
@@ -108,12 +108,12 @@ def test_forwarder_keeps_streaming_when_native_tui_answers_codex_elicitation(
     tmp_path: Path,
 ) -> None:
     """
-    Native TUI approval must not park the Omnigent web mirror.
+    Native TUI approval must not park the Triune web mirror.
 
-    The Omnigent hook remains pending when a separate native Codex client
+    The Triune hook remains pending when a separate native Codex client
     answers the prompt first. Codex app-server emits
     ``serverRequest/resolved`` with the original request id; the
-    forwarder must mirror that exact resolution to Omnigent and still mirror
+    forwarder must mirror that exact resolution to Triune and still mirror
     later transcript events.
     """
     fake_client = _FakeCodexAppServerClient()
@@ -136,10 +136,10 @@ def test_forwarder_keeps_streaming_when_native_tui_answers_codex_elicitation(
 
     async def handler(request: httpx.Request) -> httpx.Response:
         """
-        Hold the hook open and capture subsequent Omnigent event posts.
+        Hold the hook open and capture subsequent Triune event posts.
 
         :param request: HTTP request sent by the forwarder.
-        :returns: Omnigent event response for non-hook posts.
+        :returns: Triune event response for non-hook posts.
         """
         if request.url.path.endswith("/hooks/codex-elicitation-request"):
             hook_ids.append(assert_rpc_hook(json.loads(request.content), codex_event))
@@ -264,10 +264,10 @@ def test_forwarder_ignores_resolution_for_different_codex_request_id(
 
     async def handler(request: httpx.Request) -> httpx.Response:
         """
-        Hold the hook open and capture subsequent Omnigent event posts.
+        Hold the hook open and capture subsequent Triune event posts.
 
         :param request: HTTP request sent by the forwarder.
-        :returns: Omnigent event response for non-hook posts.
+        :returns: Triune event response for non-hook posts.
         """
         if request.url.path.endswith("/hooks/codex-elicitation-request"):
             hook_started.set()
@@ -362,10 +362,10 @@ def test_forwarder_falls_back_to_terminal_turn_for_missed_resolution(
 
     async def handler(request: httpx.Request) -> httpx.Response:
         """
-        Hold the hook open and capture subsequent Omnigent event posts.
+        Hold the hook open and capture subsequent Triune event posts.
 
         :param request: HTTP request sent by the forwarder.
-        :returns: Omnigent event response for non-hook posts.
+        :returns: Triune event response for non-hook posts.
         """
         if request.url.path.endswith("/hooks/codex-elicitation-request"):
             hook_ids.append(assert_rpc_hook(json.loads(request.content), codex_event))
@@ -466,10 +466,10 @@ def test_forwarder_does_not_clear_pending_elicitation_for_stale_terminal_turn(
 
     async def handler(request: httpx.Request) -> httpx.Response:
         """
-        Hold the hook open and capture subsequent Omnigent event posts.
+        Hold the hook open and capture subsequent Triune event posts.
 
         :param request: HTTP request sent by the forwarder.
-        :returns: Omnigent event response for non-hook posts.
+        :returns: Triune event response for non-hook posts.
         """
         if request.url.path.endswith("/hooks/codex-elicitation-request"):
             hook_started.set()
@@ -530,7 +530,7 @@ def test_forwarder_sends_codex_request_user_input_response_to_app_server(
     tmp_path: Path,
 ) -> None:
     """
-    Codex requestUserInput frames use the same Omnigent hook path and relay
+    Codex requestUserInput frames use the same Triune hook path and relay
     its ``answers`` result back to app-server.
     """
     fake_client = _FakeCodexAppServerClient()
@@ -547,10 +547,10 @@ def test_forwarder_sends_codex_request_user_input_response_to_app_server(
 
     def handler(request: httpx.Request) -> httpx.Response:
         """
-        Return a requestUserInput result from the Omnigent hook.
+        Return a requestUserInput result from the Triune hook.
 
         :param request: HTTP request sent by the forwarder.
-        :returns: Omnigent hook response.
+        :returns: Triune hook response.
         """
         assert request.url.path == "/v1/sessions/conv_123/hooks/codex-elicitation-request"
         assert_rpc_hook(json.loads(request.content), codex_event)
@@ -590,7 +590,7 @@ def test_forwarder_flushes_plan_text_before_codex_request_user_input(
     tmp_path: Path,
 ) -> None:
     """
-    Buffered plan deltas reach Omnigent before the final plan prompt.
+    Buffered plan deltas reach Triune before the final plan prompt.
 
     Codex can emit ``item/plan/delta`` and immediately send
     ``item/tool/requestUserInput`` for "Implement this plan?". The
@@ -625,10 +625,10 @@ def test_forwarder_flushes_plan_text_before_codex_request_user_input(
 
     def handler(request: httpx.Request) -> httpx.Response:
         """
-        Capture Omnigent posts in arrival order.
+        Capture Triune posts in arrival order.
 
         :param request: HTTP request sent by the forwarder.
-        :returns: Omnigent response appropriate to the endpoint.
+        :returns: Triune response appropriate to the endpoint.
         """
         request_paths.append(request.url.path)
         request_bodies.append(json.loads(request.content))
@@ -707,7 +707,7 @@ def test_forwarder_leaves_codex_elicitation_pending_on_empty_hook_body(
     tmp_path: Path,
 ) -> None:
     """
-    Empty Omnigent hook responses represent timeout/disconnect fallback, not
+    Empty Triune hook responses represent timeout/disconnect fallback, not
     an approval. The forwarder must not synthesize an accept/decline
     result back to Codex.
     """
@@ -715,7 +715,7 @@ def test_forwarder_leaves_codex_elicitation_pending_on_empty_hook_body(
 
     def handler(_request: httpx.Request) -> httpx.Response:
         """
-        Return the Omnigent hook's fail-ask shape.
+        Return the Triune hook's fail-ask shape.
 
         :param _request: HTTP request sent by the forwarder.
         :returns: Empty successful response.

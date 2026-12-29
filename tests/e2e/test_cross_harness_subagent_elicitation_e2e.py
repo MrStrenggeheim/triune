@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Real native sessions forward a cross-harness elicitation with mock models.
 
 Codex creates a Claude child through MCP. Claude calls AskUserQuestion via
@@ -31,7 +32,6 @@ import httpx
 import pytest
 import yaml
 
-from omnigent.onboarding.ambient import CLAUDE_CODE_MANAGED_SETTINGS_PATHS
 from tests.e2e.conftest import (
     configure_mock_llm,
     create_runner_bound_session,
@@ -39,6 +39,7 @@ from tests.e2e.conftest import (
     get_mock_requests,
     upload_agent,
 )
+from triune.onboarding.ambient import CLAUDE_CODE_MANAGED_SETTINGS_PATHS
 
 pytestmark = pytest.mark.timeout(360, method="signal")
 _REPO = Path(__file__).resolve().parents[2]
@@ -64,7 +65,7 @@ def test_interrupt_clears_managed_claude_question_before_follow_up(
                 "spec_version": 1,
                 "name": name,
                 "executor": {
-                    "type": "omnigent",
+                    "type": "triune",
                     "auth": {"type": "provider", "name": "test-models"},
                     "config": {"harness": "claude-native", "permission_mode": "default"},
                 },
@@ -217,7 +218,7 @@ def cross_harness_rig(
     tmp_path: Path,
 ) -> Iterator[tuple[httpx.Client, Path, str, str]]:
     """Run an isolated server/runner with both native CLIs using the mock API."""
-    from omnigent.runner.identity import token_bound_runner_id
+    from triune.runner.identity import token_bound_runner_id
 
     for binary in ("codex", "claude", "tmux"):
         if shutil.which(binary) is None:
@@ -294,14 +295,14 @@ def cross_harness_rig(
         },
         "HOME": str(native_home),
         "CODEX_HOME": str(codex_home),
-        "OMNIGENT_CONFIG_HOME": str(config_dir),
-        "OMNIGENT_DATA_DIR": str(tmp_path / "data"),
-        "OMNIGENT_RUNNER_WORKSPACE": str(workspace),
-        "OMNIGENT_SKIP_ONBOARD": "1",
-        "OMNIGENT_NO_UPDATE_CHECK": "1",
-        "OMNIGENT_SKIP_WEB_UI": "true",
-        "OMNIGENT_CODEX_PATH": str(shutil.which("codex")),
-        "OMNIGENT_CLAUDE_PATH": str(shutil.which("claude")),
+        "TRIUNE_CONFIG_HOME": str(config_dir),
+        "TRIUNE_DATA_DIR": str(tmp_path / "data"),
+        "TRIUNE_RUNNER_WORKSPACE": str(workspace),
+        "TRIUNE_SKIP_ONBOARD": "1",
+        "TRIUNE_NO_UPDATE_CHECK": "1",
+        "TRIUNE_SKIP_WEB_UI": "true",
+        "TRIUNE_CODEX_PATH": str(shutil.which("codex")),
+        "TRIUNE_CLAUDE_PATH": str(shutil.which("claude")),
         "PYTHONPATH": str(_REPO),
     }
     for key in ("NO_PROXY", "no_proxy"):
@@ -314,7 +315,7 @@ def cross_harness_rig(
             base_url=base_url,
             timeout=30,
             trust_env=False,
-            headers={"x-omnigent-background-session-titles": "off"},
+            headers={"x-triune-background-session-titles": "off"},
         ) as client,
     ):
         try:
@@ -323,7 +324,7 @@ def cross_harness_rig(
                     [
                         sys.executable,
                         "-m",
-                        "omnigent.cli",
+                        "triune.cli",
                         "server",
                         "--host",
                         "127.0.0.1",
@@ -335,20 +336,20 @@ def cross_harness_rig(
                         str(tmp_path / "artifacts"),
                     ],
                     cwd=_REPO,
-                    env={**env, "OMNIGENT_RUNNER_TUNNEL_TOKEN": token},
+                    env={**env, "TRIUNE_RUNNER_TUNNEL_TOKEN": token},
                     stdout=server_log,
                     stderr=subprocess.STDOUT,
                 )
             )
             processes.append(
                 subprocess.Popen(
-                    [sys.executable, "-m", "omnigent.runner._entry"],
+                    [sys.executable, "-m", "triune.runner._entry"],
                     cwd=_REPO,
                     env={
                         **env,
-                        "OMNIGENT_RUNNER_ID": runner_id,
-                        "OMNIGENT_RUNNER_TUNNEL_BINDING_TOKEN": token,
-                        "OMNIGENT_RUNNER_PARENT_PID": str(os.getpid()),
+                        "TRIUNE_RUNNER_ID": runner_id,
+                        "TRIUNE_RUNNER_TUNNEL_BINDING_TOKEN": token,
+                        "TRIUNE_RUNNER_PARENT_PID": str(os.getpid()),
                         "RUNNER_SERVER_URL": base_url,
                     },
                     stdout=runner_log,
@@ -486,7 +487,7 @@ def test_codex_parent_answers_real_claude_child_elicitation(
         "spec_version": 1,
         "name": name,
         "executor": {
-            "type": "omnigent",
+            "type": "triune",
             "auth": {"type": "provider", "name": "test-models"},
             "config": {"harness": "codex-native", "yolo": True},
         },
@@ -504,7 +505,7 @@ def test_codex_parent_answers_real_claude_child_elicitation(
         "spec_version": 1,
         "name": "claude_code",
         "executor": {
-            "type": "omnigent",
+            "type": "triune",
             "auth": {"type": "provider", "name": "test-models"},
             "config": {"harness": "claude-native", "permission_mode": "default"},
         },
@@ -530,7 +531,7 @@ def test_codex_parent_answers_real_claude_child_elicitation(
                         "type": "function_call",
                         "id": "fc-dispatch-claude",
                         "call_id": "dispatch-claude",
-                        "namespace": "mcp__omnigent",
+                        "namespace": "mcp__triune",
                         "name": "sys_session_send",
                         "arguments": json.dumps(
                             {

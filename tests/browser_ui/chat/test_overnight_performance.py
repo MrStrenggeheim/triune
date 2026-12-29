@@ -372,7 +372,7 @@ def test_phone_child_updates_stay_scoped_and_structural_changes_converge(
             "title": title,
             "updated_at": 1_704_067_190,
             "project_id": project,
-            "labels": {"omni_project": project} if project else {},
+            "labels": {"triune_project": project} if project else {},
         }
         browser_contract.json(f"/v1/sessions/{sid}/items", list_payload([]))
     rows["overnight-anchor"]["updated_at"] = 1_704_067_195
@@ -508,7 +508,7 @@ def test_phone_child_updates_stay_scoped_and_structural_changes_converge(
         },
     )
     rows["overnight-project"].update(
-        project_id="Moved project", labels={"omni_project": "Moved project"}
+        project_id="Moved project", labels={"triune_project": "Moved project"}
     )
     transport.changed("overnight-project")
     expect(folders[0].get_by_text("Project peer", exact=True)).to_have_count(0)
@@ -526,12 +526,12 @@ def test_phone_child_updates_stay_scoped_and_structural_changes_converge(
 
 
 _READ_DURABLE_DRAFTS = """async () => {
-      const scope = sessionStorage.getItem('omnigent.sessionDrafts.scope');
+      const scope = sessionStorage.getItem('triune.sessionDrafts.scope');
       const databases = await indexedDB.databases();
-      if (!scope || !databases.some(db => db.name === 'omnigent-message-queues'))
+      if (!scope || !databases.some(db => db.name === 'triune-message-queues'))
         return null;
       const saved = await new Promise((resolve, reject) => {
-        const open = indexedDB.open('omnigent-message-queues', 1);
+        const open = indexedDB.open('triune-message-queues', 1);
         open.onerror = () => reject(open.error);
         open.onsuccess = () => {
           const db = open.result;
@@ -564,7 +564,7 @@ def _wait_durable_drafts(page: Page, expected: dict[str, Any]) -> None:
 
 def _wait_draft_hydration(page: Page) -> None:
     page.wait_for_function("""() => {
-      const scope = sessionStorage.getItem('omnigent.sessionDrafts.scope');
+      const scope = sessionStorage.getItem('triune.sessionDrafts.scope');
       return scope && window.__overnightDraftReads?.[`composer:${scope}`] > 0;
     }""")
 
@@ -617,8 +617,8 @@ def test_two_pages_preserve_independent_draft_files_and_remote_deletion(
             _wait_durable_drafts(target, {})
         assert page.evaluate("location.origin") == other.evaluate("location.origin")
         assert page.evaluate(
-            "sessionStorage.getItem('omnigent.sessionDrafts.scope')"
-        ) == other.evaluate("sessionStorage.getItem('omnigent.sessionDrafts.scope')")
+            "sessionStorage.getItem('triune.sessionDrafts.scope')"
+        ) == other.evaluate("sessionStorage.getItem('triune.sessionDrafts.scope')")
         for target, chat, (name, mime, data) in zip(
             (page, other), workspace_journey.chats, files, strict=True
         ):

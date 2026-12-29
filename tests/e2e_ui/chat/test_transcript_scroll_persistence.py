@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: virtualized transcripts preserve their view across SPA session switches."""
 
 from __future__ import annotations
@@ -12,8 +13,8 @@ _TARGET_PROMPT = "alpha prompt 60"
 
 
 def _seed_turns(session_id: str, prefix: str) -> None:
-    from omnigent.entities import MessageData, NewConversationItem
-    from omnigent.stores.conversation_store.sqlalchemy_store import (
+    from triune.entities import MessageData, NewConversationItem
+    from triune.stores.conversation_store.sqlalchemy_store import (
         SqlAlchemyConversationStore,
     )
 

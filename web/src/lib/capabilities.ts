@@ -73,13 +73,106 @@ export type FeatureKey =
 /** Deployment-wide release-feature values advertised by the server. */
 export type FeatureValues = Record<string, boolean>;
 
+export interface MobileCompanionProfile {
+  version: 1;
+  demo?: boolean;
+  revision?: string;
+  operator: string;
+  recipients: string[];
+  privacy_url: string;
+}
+
+function disclosureName(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    !!value.trim() &&
+    Array.from(value).length <= 100 &&
+    !/[\p{C}\p{Zl}\p{Zp}]/u.test(value)
+  );
+}
+
+// The store shell requires a complete disclosure. Never drop an individual recipient.
+function parseCompanion(raw: unknown): ServerInfo["mobile_companion"] {
+  if (raw === null || typeof raw !== "object") return undefined;
+  const { version, operator, recipients, privacy_url, demo, revision } =
+    raw as Partial<MobileCompanionProfile>;
+  if (
+    version !== 1 ||
+    (demo !== undefined && typeof demo !== "boolean") ||
+    (demo
+      ? revision !== undefined
+      : typeof revision !== "string" || !/^[a-f0-9]{64}$/.test(revision)) ||
+    !disclosureName(operator) ||
+    !Array.isArray(recipients) ||
+    recipients.length < 1 ||
+    recipients.length > 24 ||
+    !recipients.every(disclosureName) ||
+    typeof privacy_url !== "string"
+  )
+    return undefined;
+  if (demo === true) {
+    if (privacy_url !== "/privacy/") return undefined;
+    return { version, operator, recipients, privacy_url, demo, revision };
+  }
+  try {
+    const url = new URL(privacy_url);
+    // Require a public DNS name, without credentials, private suffixes or query data.
+    const host = url.hostname.replace(/\.$/, "");
+    if (
+      url.protocol !== "https:" ||
+      url.username ||
+      url.password ||
+      /[?#]/.test(privacy_url) ||
+      !host.includes(".") ||
+      /\.(?:\d+|local|localhost|internal|lan|home|invalid|test|arpa)$/i.test(host)
+    )
+      return undefined;
+    return { version, operator, recipients, privacy_url: url.href, demo, revision };
+  } catch {
+    return undefined;
+  }
+}
+
+/** The companion requires explicit private settings, including on raw refresh responses. */
+export function privateProfile(info: Partial<ServerInfo>): MobileCompanionProfile | undefined {
+  const profile = parseCompanion(info.mobile_companion);
+  if (
+    !profile ||
+    info.sharing_mode !== "off" ||
+    info.public_sharing_enabled !== false ||
+    info.needs_setup !== false ||
+    info.single_user !== false ||
+    typeof info.accounts_enabled !== "boolean" ||
+    (profile.demo && (info.accounts_enabled || info.login_url))
+  )
+    return undefined;
+  return profile;
+}
+
+/** Recheck the cookie or proxy identity without echoing a cached user or updating boot caches. */
+export async function probeMobileCompanion(signal: AbortSignal) {
+  async function read(path: string) {
+    const response = await hostFetch(path, {
+      cache: "no-store",
+      mode: "same-origin",
+      redirect: "error",
+      signal,
+    });
+    if (!response.ok) throw new Error("Could not verify the mobile account and server.");
+    return response.json();
+  }
+  const [me, info] = await Promise.all([read("/v1/me"), read("/v1/info")]);
+  return { viewer: me?.user_id as unknown, info: info as Partial<ServerInfo> };
+}
+
 /** Shape of the response from ``GET /v1/info``. */
 export interface ServerInfo {
+  mobile_companion?: MobileCompanionProfile;
   capabilities?: { server_update?: boolean; release_notice?: boolean };
   accounts_enabled: boolean;
   /**
    * True only on an explicit single-user local runtime
-   * (``OMNIGENT_LOCAL_SINGLE_USER=1``). This is the sole signal that
+   * (``TRIUNE_LOCAL_SINGLE_USER=1``). This is the sole signal that
    * separates a genuine one-user server from a multi-user header-auth
    * deploy (e.g. an SSO proxy injecting ``X-Forwarded-Email``) — both
    * report ``accounts_enabled: false`` / ``login_url: null``. Gates
@@ -157,7 +250,7 @@ export interface ServerInfo {
   /** Public permission ceiling; older servers support Read only. */
   public_sharing_max_level?: "read" | "edit";
   /**
-   * Installed omnigent server version (same value as ``/api/version``),
+   * Installed triune server version (same value as ``/api/version``),
    * e.g. ``"0.3.0.dev0"``. Shown in the session info popover's version
    * footer. ``null`` only when the probe failed (the OFF sentinel) — a
    * live server always reports it.
@@ -187,7 +280,7 @@ export interface ServerInfo {
    * New consumers should use :func:`isFeatureEnabled`.
    *
    * True when the server accepts UI-driven harness installs
-   * (``harness_install`` in ``OMNIGENT_FEATURES``). Gates the New Chat dialog's
+   * (``harness_install`` in ``TRIUNE_FEATURES``). Gates the New Chat dialog's
    * one-click "Install" action for a missing harness. Fails to ``false`` so a
    * failed probe never offers an install the server would reject.
    */
@@ -227,7 +320,7 @@ export interface ServerInfo {
    */
   request_managed_sandbox_host_id?: boolean;
   /**
-   * True when the server stores user agents (``omnigent agent add``,
+   * True when the server stores user agents (``triune agent add``,
    * ``GET /v1/agents?scope=user``). Gates the picker's "my agents" source
    * and the Import bundle button. Absent on older servers (off).
    */
@@ -382,7 +475,7 @@ export async function resolveServerInfo(): Promise<ServerInfo> {
   pendingServerInfo = (async () => {
     try {
       // Route through the host transport (`hostFetch`) so the embed hits the
-      // proxied omnigent API; standalone `hostFetch` falls back to plain
+      // proxied triune API; standalone `hostFetch` falls back to plain
       // `fetch("/v1/info")`, preserving the original behavior.
       const res = await hostFetch("/v1/info");
       if (res.ok) {
@@ -390,6 +483,7 @@ export async function resolveServerInfo(): Promise<ServerInfo> {
         const smartRoutingEnabled = data.smart_routing_enabled === true;
         const harnessInstallEnabled = data.harness_install_enabled === true;
         cachedServerInfo = {
+          mobile_companion: parseCompanion(data.mobile_companion),
           capabilities: {
             server_update: data.capabilities?.server_update === true,
             release_notice: data.capabilities?.release_notice === true,
@@ -476,7 +570,7 @@ export function pendingServerInfoProbe(): Promise<ServerInfo> | null {
 
 /**
  * Whether the server is an explicit single-user local runtime, per the
- * server's ``single_user`` signal (``OMNIGENT_LOCAL_SINGLE_USER=1``). This
+ * server's ``single_user`` signal (``TRIUNE_LOCAL_SINGLE_USER=1``). This
  * is NOT the same as "no accounts / no login" — a multi-user header-auth
  * deploy (SSO proxy injecting ``X-Forwarded-Email``) also reports
  * ``accounts_enabled: false`` / ``login_url: null`` but is genuinely

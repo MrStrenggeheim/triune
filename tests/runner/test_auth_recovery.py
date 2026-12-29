@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Credential recovery must survive asynchronous calls and delayed re-login."""
 
 from __future__ import annotations
@@ -9,7 +10,7 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from omnigent.runner import _entry
+from triune.runner import _entry
 
 
 @pytest.mark.parametrize("status", [401, 403, 302])
@@ -17,7 +18,7 @@ async def test_async_runner_auth_refreshes_outside_event_loop(
     monkeypatch: pytest.MonkeyPatch, status: int
 ) -> None:
     """HTTP callbacks and the native policy relay can use synchronous providers."""
-    monkeypatch.setattr("omnigent.cli_auth.databricks_request_headers", lambda *a, **k: {})
+    monkeypatch.setattr("triune.cli_auth.databricks_request_headers", lambda *a, **k: {})
     tokens = iter(["expired", "renewed"])
     sent: list[str] = []
 

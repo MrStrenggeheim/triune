@@ -1,3 +1,4 @@
+# Modified for Triune.
 """A real Claude hook refusal stops Enter retries without claiming web delivery."""
 
 from __future__ import annotations
@@ -11,8 +12,8 @@ from typing import Any
 import httpx
 import pytest
 
-from omnigent.harnesses.claude_native import bridge
 from tests.e2e_ui import conftest as ui_fixtures
+from triune.harnesses.claude_native import bridge
 
 from .test_native_claude_shell_input import (  # noqa: F401 — autouse CLI availability guard
     _requires_mockable_claude,
@@ -29,7 +30,7 @@ def test_hook_refusal_sends_one_enter_and_keeps_delivery_unconfirmed(
     monkeypatch: pytest.MonkeyPatch,
     claude_managed_settings: None,
 ) -> None:
-    workspaces = ui_fixtures._REPO_ROOT / ".omnigent" / "e2e-hook-workspaces"
+    workspaces = ui_fixtures._REPO_ROOT / ".triune" / "e2e-hook-workspaces"
     workspaces.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="retry-stop-", dir=workspaces) as directory:
         workspace = Path(directory)

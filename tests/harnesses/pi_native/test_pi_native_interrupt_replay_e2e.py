@@ -1,3 +1,4 @@
+# Modified for Triune.
 """End-to-end tests for pi-native bridge interrupt replay semantics."""
 
 from __future__ import annotations
@@ -10,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.harnesses.pi_native import bridge as pi_native_bridge
+from triune.harnesses.pi_native import bridge as pi_native_bridge
 
 pytestmark = pytest.mark.skipif(
     shutil.which("node") is None,
@@ -60,7 +61,7 @@ def _run_extension_scenario(
 
             const require = createRequire(import.meta.url);
             const extensionPath = process.env.PI_NATIVE_EXTENSION_PATH;
-            const configPath = process.env.OMNIGENT_PI_NATIVE_CONFIG;
+            const configPath = process.env.TRIUNE_PI_NATIVE_CONFIG;
             const scenario = process.env.PI_NATIVE_INTERRUPT_SCENARIO;
             const config = JSON.parse(fs.readFileSync(configPath, "utf8"));
 
@@ -175,7 +176,7 @@ def _run_extension_scenario(
                 throw new Error(`unknown scenario: ${scenario}`);
               }
             } finally {
-              if (pi.__omnigentInboxPoller) clearInterval(pi.__omnigentInboxPoller);
+              if (pi.__triuneInboxPoller) clearInterval(pi.__triuneInboxPoller);
             }
             """
         ),
@@ -184,7 +185,7 @@ def _run_extension_scenario(
 
     env = {
         **os.environ,
-        "OMNIGENT_PI_NATIVE_CONFIG": str(config_path),
+        "TRIUNE_PI_NATIVE_CONFIG": str(config_path),
         "PI_NATIVE_EXTENSION_PATH": str(extension_path),
         "PI_NATIVE_INTERRUPT_SCENARIO": scenario,
     }

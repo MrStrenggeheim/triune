@@ -1,3 +1,4 @@
+// Modified for Triune.
 import * as React from "react";
 import * as AccordionPrimitive from "radix-ui/accordion";
 

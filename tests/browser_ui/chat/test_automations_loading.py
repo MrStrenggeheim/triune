@@ -286,7 +286,7 @@ def test_failed_docked_automations_import_retains_dirty_editor_and_composer(
     expect(failed.get_by_role("alert")).to_contain_text("Unable to load this page")
     expect(failed.get_by_role("button", name="Refresh page", exact=True)).to_be_visible()
     assert documents == []
-    assert page.evaluate("sessionStorage.getItem('omnigent:chunk-reload-at')") is None
+    assert page.evaluate("sessionStorage.getItem('triune:chunk-reload-at')") is None
     assert composer_node.evaluate("node => node.isConnected")
     assert editor_node.evaluate("node => node.isConnected")
     assert composer_node.evaluate("node => node.value") == "Draft stays mounted on failed import"

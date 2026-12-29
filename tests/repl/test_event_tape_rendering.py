@@ -1,4 +1,5 @@
-"""Unit tests for the rendering and snapshot branches of ``omnigent.repl._event_tape``.
+# Modified for Triune.
+"""Unit tests for the rendering and snapshot branches of ``triune.repl._event_tape``.
 
 Complements ``test_event_tape.py`` with the sidebar labels, the detail panel's
 less-travelled states (gaps, dropped/undelivered events, missing payloads), the
@@ -16,7 +17,7 @@ import pytest
 from rich.console import Console, RenderableType
 from rich.text import Text
 
-from omnigent.repl._event_tape import (
+from triune.repl._event_tape import (
     _DETAIL_PAYLOAD_MAX_LINES,
     _PAYLOAD_MAX_LINES,
     EventTape,

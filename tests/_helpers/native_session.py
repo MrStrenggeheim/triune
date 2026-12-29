@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Upload production native-wrapper specs to a real test server."""
 
 from __future__ import annotations
@@ -10,7 +11,8 @@ from typing import Any, Literal
 
 import httpx
 
-from omnigent._wrapper_labels import (
+from tests._helpers.session import bundle_files, post_session_bundle
+from triune._wrapper_labels import (
     ANTIGRAVITY_NATIVE_WRAPPER_VALUE,
     CLAUDE_NATIVE_WRAPPER_VALUE,
     CODEX_NATIVE_WRAPPER_VALUE,
@@ -22,7 +24,6 @@ from omnigent._wrapper_labels import (
     UI_MODE_TERMINAL_VALUE,
     WRAPPER_LABEL_KEY,
 )
-from tests._helpers.session import bundle_files, post_session_bundle
 
 NativeHarness = Literal["antigravity", "claude", "codex", "cursor", "goose", "kiro", "hermes"]
 
@@ -45,39 +46,39 @@ def create_native_session(
         raise ValueError(f"The {harness} wrapper materializer does not accept a model")
     with tempfile.TemporaryDirectory() as tmp:
         if harness == "antigravity":
-            from omnigent.harnesses.antigravity_native.main import (
+            from triune.harnesses.antigravity_native.main import (
                 _materialize_antigravity_agent_spec,
             )
 
             spec = _materialize_antigravity_agent_spec(Path(tmp))
             wrapper = ANTIGRAVITY_NATIVE_WRAPPER_VALUE
         elif harness == "claude":
-            from omnigent.harnesses.claude_native.main import _materialize_claude_agent_spec
+            from triune.harnesses.claude_native.main import _materialize_claude_agent_spec
 
             spec = _materialize_claude_agent_spec(Path(tmp))
             wrapper = CLAUDE_NATIVE_WRAPPER_VALUE
         elif harness == "codex":
-            from omnigent.harnesses.codex_native.main import _materialize_codex_agent_spec
+            from triune.harnesses.codex_native.main import _materialize_codex_agent_spec
 
             spec = _materialize_codex_agent_spec(Path(tmp), model=model)
             wrapper = CODEX_NATIVE_WRAPPER_VALUE
         elif harness == "cursor":
-            from omnigent.harnesses.cursor_native.main import _materialize_cursor_agent_spec
+            from triune.harnesses.cursor_native.main import _materialize_cursor_agent_spec
 
             spec = _materialize_cursor_agent_spec(Path(tmp))
             wrapper = CURSOR_NATIVE_WRAPPER_VALUE
         elif harness == "goose":
-            from omnigent.harnesses.goose_native.main import _materialize_goose_agent_spec
+            from triune.harnesses.goose_native.main import _materialize_goose_agent_spec
 
             spec = _materialize_goose_agent_spec(Path(tmp))
             wrapper = GOOSE_NATIVE_WRAPPER_VALUE
         elif harness == "kiro":
-            from omnigent.harnesses.kiro_native.main import _materialize_kiro_agent_spec
+            from triune.harnesses.kiro_native.main import _materialize_kiro_agent_spec
 
             spec = _materialize_kiro_agent_spec(Path(tmp), model=model)
             wrapper = KIRO_NATIVE_WRAPPER_VALUE
         elif harness == "hermes":
-            from omnigent.harnesses.hermes_native.main import _materialize_hermes_agent_spec
+            from triune.harnesses.hermes_native.main import _materialize_hermes_agent_spec
 
             spec = _materialize_hermes_agent_spec(Path(tmp))
             wrapper = HERMES_NATIVE_WRAPPER_VALUE

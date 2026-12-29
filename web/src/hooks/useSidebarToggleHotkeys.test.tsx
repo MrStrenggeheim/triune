@@ -1,3 +1,4 @@
+// Modified for Triune.
 // ⌘⌥[ toggles the left sidebar, ⌘⌥] the right (Ctrl+Alt on Win/Linux); matches
 // the physical bracket keys (not the glyph ⌥ produces), is platform-aware (only
 // ⌘ fires on macOS, only Ctrl on Win/Linux), ignores the bare keys / missing-Alt

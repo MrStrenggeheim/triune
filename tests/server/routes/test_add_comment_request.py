@@ -1,4 +1,5 @@
-"""Tests for :class:`omnigent.server.routes.comments.AddCommentRequest` validation.
+# Modified for Triune.
+"""Tests for :class:`triune.server.routes.comments.AddCommentRequest` validation.
 
 ``AddCommentRequest`` has a ``model_validator`` that rejects semantically
 invalid range field combinations at the HTTP boundary before they reach the
@@ -13,7 +14,7 @@ import os
 import pytest
 from pydantic import ValidationError
 
-from omnigent.server.routes.comments import AddCommentRequest
+from triune.server.routes.comments import AddCommentRequest
 
 
 def _valid_kwargs(**overrides: object) -> dict:

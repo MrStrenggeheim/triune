@@ -1,4 +1,5 @@
-"""Unit tests for :mod:`omnigent.tools.base`.
+# Modified for Triune.
+"""Unit tests for :mod:`triune.tools.base`.
 
 Covers ``ToolContext`` construction, ``Tool`` ABC contract, and the
 ``is_valid_tool_name`` validator.
@@ -11,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from omnigent.tools.base import Tool, ToolContext, is_valid_tool_name
+from triune.tools.base import Tool, ToolContext, is_valid_tool_name
 
 # ── is_valid_tool_name ───────────────────────────────────
 

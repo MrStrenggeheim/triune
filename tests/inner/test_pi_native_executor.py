@@ -1,8 +1,9 @@
+# Modified for Triune.
 """Unit tests for PiNativeExecutor — the harness-side Pi inbox enqueuer.
 
 These cover the pi-native happy path WITHOUT a real LLM or a live Pi TUI.
 The pi-native executor never drives a model: a native Pi process is already
-running in the session terminal with the Omnigent extension loaded, and each
+running in the session terminal with the Triune extension loaded, and each
 turn merely queues the latest user message into the bridge inbox for that
 extension to consume. The "LLM" is the out-of-process Pi TUI, so the happy
 path is verified by mocking the bridge sink (``enqueue_user_message``) and
@@ -19,8 +20,8 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.inner import pi_native_executor as pne
-from omnigent.inner.executor import ExecutorError, TurnComplete
+from triune.inner import pi_native_executor as pne
+from triune.inner.executor import ExecutorError, TurnComplete
 
 
 @pytest.mark.skipif(
@@ -127,7 +128,7 @@ async def test_turn_refreshes_baked_bearer(tmp_path: Path, monkeypatch) -> None:
     Both turn paths (``run_turn`` and live steering) must refresh, and both
     must mint off the event loop: minting is synchronous and can run CLI auth.
     """
-    import omnigent.runner._entry as entry
+    import triune.runner._entry as entry
 
     mint_threads: list[int] = []
 
@@ -156,7 +157,7 @@ async def test_slow_mint_keeps_overlapping_messages_in_arrival_order(
     tmp_path: Path, monkeypatch
 ) -> None:
     """A steering message sent during a turn's slow mint must queue after that turn."""
-    import omnigent.runner._entry as entry
+    import triune.runner._entry as entry
 
     first_mint_started = threading.Event()
     release_first_mint = threading.Event()
@@ -191,7 +192,7 @@ async def test_slow_mint_keeps_overlapping_messages_in_arrival_order(
 
 async def test_turn_refresh_is_best_effort(tmp_path: Path, monkeypatch) -> None:
     """A mint failure never blocks the turn (best-effort refresh)."""
-    import omnigent.runner._entry as entry
+    import triune.runner._entry as entry
 
     def _boom(*_a, **_k):
         raise RuntimeError("sdk down")
@@ -218,15 +219,15 @@ async def test_run_turn_queues_routed_model_before_message(tmp_path: Path) -> No
     """
     import json
 
-    from omnigent.inner.executor import ExecutorConfig
+    from triune.inner.executor import ExecutorConfig
 
     ex = pne.PiNativeExecutor(bridge_dir=tmp_path)
-    config = ExecutorConfig(model="omnigent/databricks-claude-haiku-4-5")
+    config = ExecutorConfig(model="triune/databricks-claude-haiku-4-5")
     [_ async for _ in ex.run_turn([{"role": "user", "content": "hi"}], [], "", config=config)]
 
     queued = [json.loads(p.read_text()) for p in sorted((tmp_path / "inbox").glob("*.json"))]
     assert [(q["type"], q.get("model") or q.get("content")) for q in queued] == [
-        ("model_change", "omnigent/databricks-claude-haiku-4-5"),
+        ("model_change", "triune/databricks-claude-haiku-4-5"),
         ("user_message", "hi"),
     ]
 
@@ -237,7 +238,7 @@ async def test_run_turn_queues_routed_model_before_message(tmp_path: Path) -> No
 async def test_run_turn_without_model_queues_only_message(tmp_path: Path) -> None:
     import json
 
-    from omnigent.inner.executor import ExecutorConfig
+    from triune.inner.executor import ExecutorConfig
 
     ex = pne.PiNativeExecutor(bridge_dir=tmp_path)
     [_ async for _ in ex.run_turn([{"role": "user", "content": "hi"}], [], "", ExecutorConfig())]

@@ -14,14 +14,14 @@ from typing import Any
 import httpx
 import pytest
 
-import omnigent.harnesses.claude_native.forwarder as forwarder
-from omnigent.harnesses.claude_native.bridge import (
-    ClaudeHookRecord,
-    record_hook_event,
-)
+import triune.harnesses.claude_native.forwarder as forwarder
 from tests.harnesses.claude_native.forwarder._support import (
     _get_recorded_request,
     _start_recording_server,
+)
+from triune.harnesses.claude_native.bridge import (
+    ClaudeHookRecord,
+    record_hook_event,
 )
 
 
@@ -146,8 +146,8 @@ async def test_forwarder_posts_idle_on_stop_and_ignores_user_prompt_submit(
     only) ``external_session_status`` POST must be the ``idle`` from ``Stop``.
     A ``running`` arriving first would mean ``UserPromptSubmit`` still maps.
     """
-    caplog.set_level("INFO", logger="omnigent.harnesses.claude_native.forwarder")
-    from omnigent.harnesses.claude_native import forwarder
+    caplog.set_level("INFO", logger="triune.harnesses.claude_native.forwarder")
+    from triune.harnesses.claude_native import forwarder
 
     original_info = forwarder._logger.info
     submit_log_attempts = 0
@@ -781,7 +781,7 @@ async def test_short_turn_poll_posts_items_without_a_status_edge(tmp_path: Path)
         Record every forwarder POST body.
 
         :param request: Outbound HTTP request from the forwarder.
-        :returns: HTTP 202 for the mock Omnigent endpoint.
+        :returns: HTTP 202 for the mock Triune endpoint.
         """
         posted.append(json.loads(request.content.decode("utf-8")))
         return httpx.Response(202, json={})

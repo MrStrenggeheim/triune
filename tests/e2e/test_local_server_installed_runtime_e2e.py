@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Background servers use the selected runtime, even inside another checkout.
 
 Use an importable workspace package to detect silent runtime substitution.
@@ -33,13 +34,13 @@ _ENV_TO_CLEAR = (
     "OPENAI_API_KEY",
     "CLAUDE_CODE",
     "CODEX",
-    "OMNIGENT_DATA_DIR",
-    "OMNIGENT_CONFIG_HOME",
-    "OMNIGENT_AUTH_ENABLED",
-    "OMNIGENT_OIDC_ISSUER",
-    "OMNIGENT_AUTH_PROVIDER",
-    "OMNIGENT_DATABASE_URI",
-    "OMNIGENT_RUNNER_TUNNEL_TOKEN",
+    "TRIUNE_DATA_DIR",
+    "TRIUNE_CONFIG_HOME",
+    "TRIUNE_AUTH_ENABLED",
+    "TRIUNE_OIDC_ISSUER",
+    "TRIUNE_AUTH_PROVIDER",
+    "TRIUNE_DATABASE_URI",
+    "TRIUNE_RUNNER_TUNNEL_TOKEN",
 )
 
 # Record workspace imports, then delegate to the real package so startup
@@ -72,7 +73,7 @@ def _isolated_env(home: Path) -> dict[str, str]:
 
 def _write_conflicting_checkout(workspace: Path, init_body: str) -> None:
     """Create a workspace package that competes with the selected runtime."""
-    pkg = workspace / "omnigent"
+    pkg = workspace / "triune"
     pkg.mkdir(parents=True)
     (pkg / "__init__.py").write_text(init_body)
 
@@ -82,7 +83,7 @@ def _run_background_server(
 ) -> subprocess.CompletedProcess[str]:
     """Start a background server from the workspace and capture CLI output."""
     return subprocess.run(
-        [sys.executable, "-P", "-m", "omnigent.cli", "server", "--background"],
+        [sys.executable, "-P", "-m", "triune.cli", "server", "--background"],
         cwd=str(workspace),
         env=env,
         capture_output=True,
@@ -93,7 +94,7 @@ def _run_background_server(
 
 def _pidfile_path(home: Path) -> Path:
     """Return the server pidfile path under the isolated home."""
-    return home / ".omnigent" / "local_server.pid"
+    return home / ".triune" / "local_server.pid"
 
 
 def _read_pidfile(path: Path) -> tuple[int, int] | None:
@@ -164,7 +165,7 @@ def test_local_server_child_ignores_conflicting_workspace_checkout(tmp_path: Pat
     marker = tmp_path / "workspace-imports.jsonl"
     _write_conflicting_checkout(
         workspace,
-        _DELEGATING_CHECKOUT.format(marker=str(marker), real_pkg=str(_REPO_ROOT / "omnigent")),
+        _DELEGATING_CHECKOUT.format(marker=str(marker), real_pkg=str(_REPO_ROOT / "triune")),
     )
 
     try:
@@ -180,7 +181,7 @@ def test_local_server_child_ignores_conflicting_workspace_checkout(tmp_path: Pat
 
         workspace_imports = _read_marker(marker)
         assert not workspace_imports, (
-            "the local-server child resolved `omnigent` from the workspace "
+            "the local-server child resolved `triune` from the workspace "
             f"checkout instead of the installed runtime:\n{workspace_imports}"
         )
         child_cwd = Path(psutil.Process(entry[0]).cwd()).resolve()

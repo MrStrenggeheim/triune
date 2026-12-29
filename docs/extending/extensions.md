@@ -1,4 +1,5 @@
 # Extensions
+<!-- Modified for Triune. -->
 
 Triune extensions are operator-installed Python distributions that contribute
 validated application metadata. V1 supports namespaced browser pages and links
@@ -36,7 +37,7 @@ packages are not supported.
 
 ## Installation and diagnostics
 
-Declare an `omnigent.extensions` entry point, install the wheel in the server's
+Declare a `triune.extensions` entry point, install the wheel in the server's
 Python environment, and restart the server. Installation implies enablement for
 V1; there is no separate enable switch.
 
@@ -49,8 +50,8 @@ A broken extension does not stop healthy extensions or the server. Public
 catalog entries omit rejected extensions. Administrators can inspect concise
 load and asset errors through `doctor` or `/v1/extensions/diagnostics`.
 
-![Hello Page reference extension](../demo/extensions-hello-page.png)
+To check the [Hello Page example](../../examples/extensions/hello-page/README.md), install it, restart the server and select **Hello Extension** in the sidebar.
+The page shows **Hello from an isolated page** and a visit count.
+Reload it in the same browser and check that the count increases.
 
-See [Extension manifest](extension_manifest.md),
-[Browser extensions](browser_extensions.md), and the
-[Hello Page example](../../examples/extensions/hello-page/README.md).
+See [Extension manifest](extension_manifest.md) and [Browser extensions](browser_extensions.md).

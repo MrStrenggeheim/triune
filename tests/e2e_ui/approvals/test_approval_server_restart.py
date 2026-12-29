@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E coverage for approving a policy-gated turn after a server restart."""
 
 from __future__ import annotations
@@ -57,7 +58,7 @@ guardrails:
   policies:
     require_os_approval:
       type: function
-      function: omnigent.policies.builtins.safety.ask_on_os_tools
+      function: triune.policies.builtins.safety.ask_on_os_tools
 """
 
 _EXTERNAL_MCP_AGENT_YAML = """\

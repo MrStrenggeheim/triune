@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Unit tests for the goose-native approval mirror's pane parser."""
 
 from __future__ import annotations
@@ -6,8 +7,8 @@ import asyncio
 
 import pytest
 
-import omnigent.harnesses.goose_native.permissions as gp
-from omnigent.harnesses.goose_native.permissions import (
+import triune.harnesses.goose_native.permissions as gp
+from triune.harnesses.goose_native.permissions import (
     goose_permission_elicitation_id,
     parse_goose_approval_prompt,
 )

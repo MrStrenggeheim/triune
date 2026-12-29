@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the fast ``MessageDisplay`` deltas-appender hook."""
 
 from __future__ import annotations
@@ -11,8 +12,8 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.harnesses.claude_native import message_display_hook as hook
-from omnigent.harnesses.claude_native.bridge import read_message_deltas_from_offset
+from triune.harnesses.claude_native import message_display_hook as hook
+from triune.harnesses.claude_native.bridge import read_message_deltas_from_offset
 
 
 def _run_hook(
@@ -212,7 +213,7 @@ def test_message_display_hook_many_appends_stay_line_clean(
 #
 # Claude Code blocks its TUI on command hooks, so every module on a hook's
 # import path is paid per streamed chunk / statusline tick / tool call.
-# ``omnigent/__init__`` re-exports lazily (PEP 562) precisely to keep these
+# ``triune/__init__`` re-exports lazily (PEP 562) precisely to keep these
 # subprocesses cheap. The guards below pin the import graph in a fresh
 # interpreter — the deterministic form of the latency claim; the wall-clock
 # form is the ``native_hook_spawn`` benchmark journey (dev/benchmarks).
@@ -220,10 +221,10 @@ def test_message_display_hook_many_appends_stay_line_clean(
 _HEAVY_IMPORTS = (
     "fastapi",
     "httpx",
-    "omnigent.inner.databricks_executor",
-    "omnigent.inner.datamodel",
-    "omnigent.models.model_catalog",
-    "omnigent.spec.parser",
+    "triune.inner.databricks_executor",
+    "triune.inner.datamodel",
+    "triune.models.model_catalog",
+    "triune.spec.parser",
     "pydantic",
 )
 
@@ -233,7 +234,7 @@ def _heavy_imports_after(statements: str) -> list[str]:
     Run *statements* in a fresh interpreter and report loaded heavy modules.
 
     :param statements: Newline-joined Python statements to execute, e.g.
-        ``"import omnigent"``.
+        ``"import triune"``.
     :returns: The subset of :data:`_HEAVY_IMPORTS` present in the child's
         ``sys.modules`` after *statements* ran.
     """
@@ -263,7 +264,7 @@ def _heavy_imports_after(statements: str) -> list[str]:
 )
 def test_package_init_defers_the_heavy_import_graph() -> None:
     """
-    ``import omnigent`` alone loads none of the heavy graph.
+    ``import triune`` alone loads none of the heavy graph.
 
     The package init used to eagerly import the datamodel/executor graph,
     taxing every hook subprocess ~250 ms before its first line ran. The
@@ -272,7 +273,7 @@ def test_package_init_defers_the_heavy_import_graph() -> None:
     """
     statements = "\n".join(
         (
-            "import omnigent",
+            "import triune",
             "import hashlib",
             "assert hashlib.md5.__name__ == '_fips_safe_md5', hashlib.md5.__name__",
         )
@@ -287,19 +288,19 @@ def test_package_lazy_exports_resolve_on_access() -> None:
     """
     The lazy re-exports keep the package's public import contract.
 
-    Plain and optional exports, ``from omnigent import`` forms, bare
+    Plain and optional exports, ``from triune import`` forms, bare
     submodule attribute access, and ``dir()`` all resolve exactly as the
     eager init did — laziness must never be observable beyond timing.
     """
     statements = "\n".join(
         (
-            "import omnigent",
-            "from omnigent import AgentDef, Executor, load_agent_def",
-            "assert omnigent.TurnComplete is not None",
-            "assert 'omnigent.inner.executor' in sys.modules",
-            "_ = omnigent.DatabricksExecutor  # optional: a class or None, never a raise",
-            "assert omnigent.inner is not None",
-            "assert 'TurnComplete' in dir(omnigent)",
+            "import triune",
+            "from triune import AgentDef, Executor, load_agent_def",
+            "assert triune.TurnComplete is not None",
+            "assert 'triune.inner.executor' in sys.modules",
+            "_ = triune.DatabricksExecutor  # optional: a class or None, never a raise",
+            "assert triune.inner is not None",
+            "assert 'TurnComplete' in dir(triune)",
         )
     )
     _heavy_imports_after(statements)  # the child's asserts are the test
@@ -308,10 +309,10 @@ def test_package_lazy_exports_resolve_on_access() -> None:
 @pytest.mark.parametrize(
     ("module", "allowed"),
     [
-        ("omnigent.harnesses.claude_native.message_display_hook", frozenset()),
-        ("omnigent.harnesses.claude_native.status", frozenset()),
+        ("triune.harnesses.claude_native.message_display_hook", frozenset()),
+        ("triune.harnesses.claude_native.status", frozenset()),
         (
-            "omnigent.harnesses.claude_native.hook",
+            "triune.harnesses.claude_native.hook",
             # The observer path (the most frequent invocation) is pure
             # stdlib + light bridge state: httpx and the policy machinery
             # are imported inside the subcommands that speak HTTP, and the
@@ -350,7 +351,7 @@ def test_policy_hook_skips_the_httpx_command_line_client() -> None:
     statements = "\n".join(
         (
             "import io",
-            "from omnigent.harnesses.claude_native import hook",
+            "from triune.harnesses.claude_native import hook",
             "sys.stdin = io.StringIO('{}')",
             "assert hook.main(['evaluate-policy', '--bridge-dir', '/nonexistent/bridge']) == 0",
             "assert 'httpx' in sys.modules",

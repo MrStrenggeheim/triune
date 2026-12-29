@@ -1,9 +1,10 @@
+# Modified for Triune.
 """Regression e2e: codex-native abnormal-exit interrupt with a stale turn id.
 
 Journey (all through real product code): a web user message starts native
 Codex turn 1 (``turn/start``; the bridge records it as active). Codex then
 moves on to its own next turn - the user drives the embedded Codex TUI pane
-directly, or Codex starts an internal follow-on turn - while Omnigent's
+directly, or Codex starts an internal follow-on turn - while Triune's
 bridge state still records turn 1. The next web message dies abnormally on an
 unrelated app-server rejection, which leaves the stale turn id recorded, so
 the adapter's abnormal-exit cleanup interrupts the abandoned inner session
@@ -44,18 +45,18 @@ import pytest
 import websockets
 from websockets.asyncio.server import Server, ServerConnection
 
-from omnigent.harnesses.codex_native.bridge import (
+from triune.harnesses.codex_native.bridge import (
     CODEX_NATIVE_REQUEST_SESSION_ID_ENV_VAR,
     CodexNativeBridgeState,
     read_bridge_state,
     write_bridge_state,
 )
-from omnigent.inner.codex_native_executor import CodexNativeExecutor
-from omnigent.runtime.harnesses._executor_adapter import ExecutorAdapter
-from omnigent.runtime.harnesses._scaffold import TurnContext
-from omnigent.server.schemas import CreateResponseRequest
+from triune.inner.codex_native_executor import CodexNativeExecutor
+from triune.runtime.harnesses._executor_adapter import ExecutorAdapter
+from triune.runtime.harnesses._scaffold import TurnContext
+from triune.server.schemas import CreateResponseRequest
 
-_ADAPTER_LOGGER = "omnigent.runtime.harnesses._executor_adapter"
+_ADAPTER_LOGGER = "triune.runtime.harnesses._executor_adapter"
 
 #: Stable prefix of the abnormal-exit cleanup failure log (the KPI signature).
 _FAILURE_LOG_PREFIX = "abnormal-exit interrupt of inner session"
@@ -97,7 +98,7 @@ class _FakeCodexAppServer:
         """Model Codex moving on to its own next turn (e.g. a TUI-driven turn).
 
         The bridge state is deliberately NOT updated: this models the window
-        where Codex's active turn has changed but Omnigent's recorded turn id
+        where Codex's active turn has changed but Triune's recorded turn id
         has not caught up (the forwarder lags or the update raced).
 
         :returns: The new active turn id.

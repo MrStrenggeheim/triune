@@ -1,10 +1,11 @@
+<!-- Modified for Triune. -->
 ## Step 1 — Look for an existing fix PR (this decides your path)
 
 Before writing any code, find out whether someone is **already fixing this bug**.
 For GitHub issues and Linear tickets (with or without a GitHub mirror), search
 linked PRs and use `gh pr list --repo <repo> --state open --search "<query>"`
 with the issue/ticket identifier, symptom keywords, and affected component.
-Use `target_repo` when supplied; otherwise use `omnigent-ai/omnigent`.
+Use `target_repo` when supplied; otherwise use `MrStrenggeheim/triune`.
 
 - Before dismissing a plausible match, read its **full description and relevant
   diff**, not just its title or a truncated summary. Broader fixes may cover the
@@ -40,7 +41,7 @@ Determine the number now so Step 3 and the maintainer handoff can use it:
 
   ```
   # GraphQL: the synced GitHub issue is an attachment whose url is the GH link
-  query { issue(id:"OMNI-1519") { attachments { nodes { url sourceType } } } }
+  query { issue(id:"ENG-1519") { attachments { nodes { url sourceType } } } }
   ```
 
   **Discriminate by the URL path, not `sourceType`.** Every GitHub attachment —
@@ -51,8 +52,8 @@ Determine the number now so Step 3 and the maintainer handoff can use it:
   Take `<n>` from the `/issues/<n>` node as `closing_issue_number`. This is
   authoritative — prefer it over any search.
 - **Only if the API shows no synced attachment**, fall back to a title search —
-  **not** the OMNI key. The mirror almost never contains the `OMNI-####` string
-  (it's the *same bug reworded*), so an OMNI-key search returns nothing and is not
+  **not** the TRIUNE key. The mirror almost never contains the `TRIUNE-####` string
+  (it's the *same bug reworded*), so a TRIUNE-key search returns nothing and is not
   evidence the mirror is absent. Search the ticket's distinctive phrase across
   **all** states, trying more than one phrasing:
   `gh issue list --repo <repo> --state all --search "<distinctive words from the title>"`.
@@ -60,8 +61,8 @@ Determine the number now so Step 3 and the maintainer handoff can use it:
 - Only after **both** the attachment query and the title search come up empty is
   there **no** `closing_issue_number`. Then the PR body must **not** use a closing
   keyword against the Linear URL — reference the ticket in prose instead
-  (e.g. "Resolves OMNI-1234 (Linear)"). Do not claim "no mirror exists" off a
-  single OMNI-key search that found nothing.
+  (e.g. "Resolves ENG-1234 (Linear)"). Do not claim "no mirror exists" off a
+  single TRIUNE-key search that found nothing.
 
 Record the chosen `closing_issue_number` (or its absence) — you reuse it in the
 PR body (Step 3.4) and the maintainer handoff (Step 4.5).

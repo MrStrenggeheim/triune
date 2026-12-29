@@ -3,11 +3,11 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./tabs";
-import { setOmnigentHostConfig } from "@/lib/host";
+import { setTriuneHostConfig } from "@/lib/host";
 
 afterEach(() => {
   cleanup();
-  setOmnigentHostConfig({});
+  setTriuneHostConfig({});
 });
 
 function renderTabs(props: { componentId?: string; onValueChange?: (v: string) => void }) {
@@ -27,7 +27,7 @@ describe("Tabs analytics (componentId)", () => {
   // TRIUNE-FULL-AUDIT-5a498d48a494a8
   it.skip("reports the selected tab value and still calls the caller's onValueChange", () => {
     const analytics = vi.fn();
-    setOmnigentHostConfig({ analytics });
+    setTriuneHostConfig({ analytics });
     const onValueChange = vi.fn();
     renderTabs({ componentId: "test.tabs", onValueChange });
     // Radix Tabs (automatic activation) selects on focus; jsdom's synthetic
@@ -48,7 +48,7 @@ describe("Tabs analytics (componentId)", () => {
   // TRIUNE-FULL-AUDIT-e2bcb53976943f
   it.skip("emits nothing when componentId is absent", () => {
     const analytics = vi.fn();
-    setOmnigentHostConfig({ analytics });
+    setTriuneHostConfig({ analytics });
     renderTabs({});
     const tab = screen.getByRole("tab", { name: "Modal" });
     fireEvent.focus(tab);

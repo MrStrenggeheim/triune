@@ -16,17 +16,17 @@ from unittest.mock import Mock
 import pytest
 from sqlalchemy.exc import StatementError
 
-from omnigent.entities import Conversation, ConversationItem, MessageData, PagedList
-from omnigent.host.frames import RUNNER_LOG_TAIL_HEADING
-from omnigent.native.native_coding_agents import (
+from triune.entities import Conversation, ConversationItem, MessageData, PagedList
+from triune.host.frames import RUNNER_LOG_TAIL_HEADING
+from triune.native.native_coding_agents import (
     CLAUDE_NATIVE_CODING_AGENT,
     CODEX_NATIVE_CODING_AGENT,
 )
-from omnigent.server.approval_delivery_store import ApprovalDeliveryStore
-from omnigent.server.routes import sessions as _sessions_mod
-from omnigent.server.routes._sessions.helpers import _truncate_error_message_label
-from omnigent.server.routes._sessions.orchestration import _build_session_response
-from omnigent.server.routes.sessions import (
+from triune.server.approval_delivery_store import ApprovalDeliveryStore
+from triune.server.routes import sessions as _sessions_mod
+from triune.server.routes._sessions.helpers import _truncate_error_message_label
+from triune.server.routes._sessions.orchestration import _build_session_response
+from triune.server.routes.sessions import (
     _LABEL_VALUE_MAX_LEN,
     SessionLiveness,
     _get_session_snapshot,
@@ -34,21 +34,21 @@ from omnigent.server.routes.sessions import (
     _publish_subtree_cost_to_ancestors,
     _truncate_label,
 )
-from omnigent.server.schemas import SessionResponse
-from omnigent.spec.types import AgentSpec, ExecutorSpec
+from triune.server.schemas import SessionResponse
+from triune.spec.types import AgentSpec, ExecutorSpec
 
 
 @pytest.fixture(autouse=True)
 def _empty_approval_journal(monkeypatch: pytest.MonkeyPatch) -> None:
     """Snapshot-store doubles have no durable approval or question tables."""
     monkeypatch.setattr(
-        "omnigent.server.claude_questions.pending_claude_questions", lambda store, session_id: []
+        "triune.server.claude_questions.pending_claude_questions", lambda store, session_id: []
     )
     journal = Mock(spec=ApprovalDeliveryStore)
     journal.held.return_value = []
     journal.read.return_value = None
     monkeypatch.setattr(
-        "omnigent.server.approval_delivery_store.ApprovalDeliveryStore",
+        "triune.server.approval_delivery_store.ApprovalDeliveryStore",
         lambda storage_location: journal,
     )
 
@@ -363,8 +363,8 @@ async def test_session_snapshot_uses_child_spec_metadata(
             cache_loads.append(expand_env)
             return type("LoadedAgent", (), {"spec": parent_spec})()
 
-    monkeypatch.setattr("omnigent.runtime.get_runner_client", lambda: None)
-    monkeypatch.setattr("omnigent.runtime.get_runner_router", lambda: None)
+    monkeypatch.setattr("triune.runtime.get_runner_client", lambda: None)
+    monkeypatch.setattr("triune.runtime.get_runner_router", lambda: None)
 
     parent = await _get_session_snapshot(
         conv_store,  # type: ignore[arg-type]
@@ -492,10 +492,10 @@ async def test_session_snapshot_unresolvable_sub_agent_warns_and_reports_parent(
             assert (agent_id, bundle_location) == ("ag_advisor", "bundle")
             return type("LoadedAgent", (), {"spec": parent_spec})()
 
-    monkeypatch.setattr("omnigent.runtime.get_runner_client", lambda: None)
-    monkeypatch.setattr("omnigent.runtime.get_runner_router", lambda: None)
+    monkeypatch.setattr("triune.runtime.get_runner_client", lambda: None)
+    monkeypatch.setattr("triune.runtime.get_runner_router", lambda: None)
 
-    with caplog.at_level(logging.WARNING, logger="omnigent.server.routes._sessions.orchestration"):
+    with caplog.at_level(logging.WARNING, logger="triune.server.routes._sessions.orchestration"):
         child = await _get_session_snapshot(
             conv_store,  # type: ignore[arg-type]
             "conv_child",
@@ -551,7 +551,7 @@ async def test_session_snapshot_native_sub_agent_reports_parent_without_warning(
             agent_id="ag_claude",
             kind="sub_agent",
             sub_agent_name="general-purpose",
-            labels={"omnigent.wrapper": "claude-code-native-ui-subagent"},
+            labels={"triune.wrapper": "claude-code-native-ui-subagent"},
         ),
     }
     conv_store = _ConversationStore([], conversations=conversations)
@@ -576,10 +576,10 @@ async def test_session_snapshot_native_sub_agent_reports_parent_without_warning(
         def load(agent_id: str, bundle_location: str, *, expand_env: bool = True) -> Any:
             return type("LoadedAgent", (), {"spec": parent_spec})()
 
-    monkeypatch.setattr("omnigent.runtime.get_runner_client", lambda: None)
-    monkeypatch.setattr("omnigent.runtime.get_runner_router", lambda: None)
+    monkeypatch.setattr("triune.runtime.get_runner_client", lambda: None)
+    monkeypatch.setattr("triune.runtime.get_runner_router", lambda: None)
 
-    with caplog.at_level(logging.WARNING, logger="omnigent.server.routes._sessions.orchestration"):
+    with caplog.at_level(logging.WARNING, logger="triune.server.routes._sessions.orchestration"):
         child = await _get_session_snapshot(
             conv_store,  # type: ignore[arg-type]
             "conv_child",
@@ -589,7 +589,7 @@ async def test_session_snapshot_native_sub_agent_reports_parent_without_warning(
 
     assert "did not resolve" not in caplog.text
     assert child.agent_name == "claude-native-ui"
-    assert child.labels.get("omnigent.ui") is None
+    assert child.labels.get("triune.ui") is None
     assert child.llm_model == "claude-sonnet"
 
 
@@ -636,7 +636,7 @@ async def test_session_snapshot_surfaces_runner_exit_report_as_failed() -> None:
     the web's synthetic-error path renders. Without this, a reload after a
     runner crash shows no error.
     """
-    from omnigent.server.host_registry import RunnerExitReports
+    from triune.server.host_registry import RunnerExitReports
 
     conv = Conversation(
         id="87876a3cec563d43c2430b633747c7b7",
@@ -676,8 +676,8 @@ async def test_session_snapshot_existing_failure_survives_runner_exit(
     monkeypatch: pytest.MonkeyPatch, cached: bool, live_status: str
 ) -> None:
     """A saved failure cause outlives the exit report; an interrupted turn still takes it."""
-    from omnigent.server.host_registry import RunnerExitReports
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.server.host_registry import RunnerExitReports
+    from triune.server.routes import sessions as sessions_module
 
     session_id = "30cc5cfcaab3427698d56838f8b636cd"
     original = {"code": "native_turn_error", "message": "Synthetic provider rejection"}
@@ -690,8 +690,8 @@ async def test_session_snapshot_existing_failure_survives_runner_exit(
         agent_id="synthetic-agent",
         live_status=None if cached else live_status,
         labels={
-            "omnigent.last_task_error_code": original["code"],
-            "omnigent.last_task_error_message": original["message"],
+            "triune.last_task_error_code": original["code"],
+            "triune.last_task_error_message": original["message"],
         },
     )
     store = _ConversationStore([], conversations={session_id: conv})
@@ -728,8 +728,8 @@ async def test_session_snapshot_scopes_existing_failure_to_owning_runner(
     the snapshot surfaces that runner's startup failure instead of the previous
     runner's stale cause; a cause owned by the current runner still survives.
     """
-    from omnigent.server.host_registry import RunnerExitReports
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.server.host_registry import RunnerExitReports
+    from triune.server.routes import sessions as sessions_module
 
     session_id = "4d9f2c1b7a0e4d5e8c1f2a3b4c5d6e7f"
     original = {"code": "native_turn_error", "message": "Synthetic provider rejection"}
@@ -743,9 +743,9 @@ async def test_session_snapshot_scopes_existing_failure_to_owning_runner(
         agent_id="synthetic-agent",
         live_status="failed",
         labels={
-            "omnigent.last_task_error_code": original["code"],
-            "omnigent.last_task_error_message": original["message"],
-            "omnigent.last_task_error_runner_id": owner_runner,
+            "triune.last_task_error_code": original["code"],
+            "triune.last_task_error_message": original["message"],
+            "triune.last_task_error_runner_id": owner_runner,
         },
     )
     store = _ConversationStore([], conversations={session_id: conv})
@@ -785,8 +785,8 @@ async def test_session_snapshot_surfaces_status_error_labels_as_last_task_error(
         root_conversation_id="bb66c1adb93f9520bc882bcd05c838e2",
         agent_id="087b7cb7ac30abf4debfaa578d052ec6",
         labels={
-            "omnigent.last_task_error_code": "required_terminal_exited",
-            "omnigent.last_task_error_message": "Required terminal exited unexpectedly",
+            "triune.last_task_error_code": "required_terminal_exited",
+            "triune.last_task_error_message": "Required terminal exited unexpectedly",
         },
     )
     conv_store = _ConversationStore(
@@ -840,8 +840,8 @@ async def test_session_snapshot_classifies_preexisting_native_rate_limit_errors(
         root_conversation_id=session_id,
         agent_id="087b7cb7ac30abf4debfaa578d052ec6",
         labels={
-            "omnigent.last_task_error_code": stored_code,
-            "omnigent.last_task_error_message": message,
+            "triune.last_task_error_code": stored_code,
+            "triune.last_task_error_message": message,
         },
     )
     conv_store = _ConversationStore(
@@ -852,7 +852,7 @@ async def test_session_snapshot_classifies_preexisting_native_rate_limit_errors(
     snapshot = await _get_session_snapshot(conv_store, session_id)  # type: ignore[arg-type]
 
     assert snapshot.last_task_error == {"code": expected_code, "message": message}
-    assert conv.labels["omnigent.last_task_error_code"] == stored_code
+    assert conv.labels["triune.last_task_error_code"] == stored_code
 
 
 @pytest.mark.asyncio
@@ -883,8 +883,8 @@ async def test_session_snapshot_classifies_preexisting_gateway_cancel_and_old_cl
         root_conversation_id=session_id,
         agent_id="087b7cb7ac30abf4debfaa578d052ec6",
         labels={
-            "omnigent.last_task_error_code": "native_turn_error",
-            "omnigent.last_task_error_message": message,
+            "triune.last_task_error_code": "native_turn_error",
+            "triune.last_task_error_message": message,
         },
     )
     conv_store = _ConversationStore(
@@ -895,7 +895,7 @@ async def test_session_snapshot_classifies_preexisting_gateway_cancel_and_old_cl
     snapshot = await _get_session_snapshot(conv_store, session_id)  # type: ignore[arg-type]
 
     assert snapshot.last_task_error == {"code": expected_code, "message": message}
-    assert conv.labels["omnigent.last_task_error_code"] == "native_turn_error"
+    assert conv.labels["triune.last_task_error_code"] == "native_turn_error"
 
 
 @pytest.mark.asyncio
@@ -905,7 +905,7 @@ async def test_session_snapshot_no_exit_report_stays_unfailed() -> None:
     Guards the override from firing for healthy/idle sessions — only a
     recorded crash for THIS session's runner should flip it.
     """
-    from omnigent.server.host_registry import RunnerExitReports
+    from triune.server.host_registry import RunnerExitReports
 
     conv = Conversation(
         id="428fdbbaac5e190e6360103acc4fe6c5",
@@ -945,8 +945,8 @@ async def _snapshot_after_runner_exit(
     :param live_status: The session's persisted ``live_status``, e.g. ``"idle"``.
     :returns: The session snapshot read while the exit report is still held.
     """
-    from omnigent.server import session_live_state
-    from omnigent.server.host_registry import RunnerExitReports
+    from triune.server import session_live_state
+    from triune.server.host_registry import RunnerExitReports
 
     session_id = "2d7a5c9e1b3f4a6c8e0d1f2a3b4c5d6e"
     conv = Conversation(
@@ -1030,7 +1030,7 @@ async def test_session_snapshot_queries_runner_on_cache_miss(
 ) -> None:
     """When _session_status_cache is empty, the snapshot should
     query the runner for live status."""
-    from omnigent.server.routes import sessions as _mod
+    from triune.server.routes import sessions as _mod
 
     _mod._session_status_cache.clear()
 
@@ -1051,7 +1051,7 @@ async def test_session_snapshot_queries_runner_on_cache_miss(
 
     fake_client = _FakeRunnerClient()
     monkeypatch.setattr(
-        "omnigent.runtime.get_runner_client",
+        "triune.runtime.get_runner_client",
         lambda: fake_client,
     )
 
@@ -1121,8 +1121,8 @@ class _GatedRunnerClient:
 
 
 def _use_runner_client(monkeypatch: pytest.MonkeyPatch, runner_client: object) -> None:
-    monkeypatch.setattr("omnigent.runtime.get_runner_client", lambda: runner_client)
-    monkeypatch.setattr("omnigent.runtime.get_runner_router", lambda: None)
+    monkeypatch.setattr("triune.runtime.get_runner_client", lambda: runner_client)
+    monkeypatch.setattr("triune.runtime.get_runner_router", lambda: None)
 
 
 @pytest.mark.asyncio
@@ -1134,7 +1134,7 @@ async def test_session_snapshot_skips_runner_status_probe_when_excluded(
     Runner-owned session reads pass the flag because the probe targets the
     very runner waiting on this response.
     """
-    from omnigent.server.routes import sessions as _mod
+    from triune.server.routes import sessions as _mod
 
     session_id = "3db1c2a4e5f60718293a4b5c6d7e8f90"
     _mod._session_status_cache.pop(session_id, None)
@@ -1176,8 +1176,8 @@ async def test_session_snapshot_status_probe_is_bounded_and_backed_off(
     hold every snapshot of the session until the runner spoke or its tunnel
     dropped, and nothing was cached, so the next snapshot waited again.
     """
-    from omnigent.server.routes import sessions as _mod
-    from omnigent.server.routes._sessions import orchestration
+    from triune.server.routes import sessions as _mod
+    from triune.server.routes._sessions import orchestration
 
     session_id = "0a4d2f9c6b1e4e8f9c3a7d5b2e1f0a9c"
     _mod._session_status_cache.pop(session_id, None)
@@ -1187,7 +1187,7 @@ async def test_session_snapshot_status_probe_is_bounded_and_backed_off(
     _use_runner_client(monkeypatch, runner_client)
     conv_store = _ConversationStore([_message_item("item_1", "hi")])
 
-    with caplog.at_level(logging.WARNING, logger="omnigent.server.routes.sessions"):
+    with caplog.at_level(logging.WARNING, logger="triune.server.routes.sessions"):
         first = await _get_session_snapshot(conv_store, session_id)  # type: ignore[arg-type]
         second = await _get_session_snapshot(conv_store, session_id)  # type: ignore[arg-type]
 
@@ -1206,7 +1206,7 @@ async def test_session_snapshot_status_probe_is_bounded_and_backed_off(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("published", ["idle", "waiting", "failed"])
 async def test_runner_probe_cannot_overwrite_live_status(published: str) -> None:
-    from omnigent.server.routes._sessions import orchestration
+    from triune.server.routes._sessions import orchestration
 
     session_id = "4e8b6d3a0f5c4c2d9a7e9b6f5c3d4e1b"
     cache = orchestration._session_status_cache
@@ -1235,8 +1235,8 @@ async def test_session_snapshot_concurrent_cache_misses_share_one_status_probe()
     caller provably attaches while the first probe is still in flight; the pass
     cannot come from two probes merely running back to back.
     """
-    from omnigent.server.routes import sessions as _mod
-    from omnigent.server.routes._sessions import orchestration
+    from triune.server.routes import sessions as _mod
+    from triune.server.routes._sessions import orchestration
 
     session_id = "4e8b6d3a0f5c4c2d9a7e9b6f5c3d4e1a"
     _mod._session_status_cache.pop(session_id, None)
@@ -1263,8 +1263,8 @@ async def test_session_snapshot_concurrent_cache_misses_share_one_status_probe()
 @pytest.mark.asyncio
 async def test_session_snapshot_cancelled_caller_does_not_abort_shared_status_probe() -> None:
     """Cancelling one caller's snapshot leaves the shared probe running for the rest."""
-    from omnigent.server.routes import sessions as _mod
-    from omnigent.server.routes._sessions import orchestration
+    from triune.server.routes import sessions as _mod
+    from triune.server.routes._sessions import orchestration
 
     session_id = "5f9c7e4b1a2d4d3e8b0f1c9d6e5a7b2c"
     _mod._session_status_cache.pop(session_id, None)
@@ -1294,8 +1294,8 @@ async def test_session_snapshot_status_probe_resumes_after_backoff(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Once the backoff has elapsed the next snapshot probes the runner again."""
-    from omnigent.server.routes import sessions as _mod
-    from omnigent.server.routes._sessions import orchestration
+    from triune.server.routes import sessions as _mod
+    from triune.server.routes._sessions import orchestration
 
     session_id = "1b5e3a0d7c2f4f9a8d4b6e3c2f0a1b8d"
     _mod._session_status_cache.pop(session_id, None)
@@ -1321,7 +1321,7 @@ async def test_session_snapshot_status_probe_asks_again_after_non_200(
     A freshly bound runner answers 404 until session init lands; that answer is
     cheap, so it must not put the session in the slow-probe backoff.
     """
-    from omnigent.server.routes import sessions as _mod
+    from triune.server.routes import sessions as _mod
 
     session_id = "2c6f4b1e8d3a4a0b9e5c7f4d3a1b2c9e"
     _mod._session_status_cache.pop(session_id, None)
@@ -1358,8 +1358,8 @@ async def test_session_snapshot_slow_non_200_probe_enters_backoff(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     """A non-200 that took longer than the slow threshold is treated like a failed probe."""
-    from omnigent.server.routes import sessions as _mod
-    from omnigent.server.routes._sessions import orchestration
+    from triune.server.routes import sessions as _mod
+    from triune.server.routes._sessions import orchestration
 
     session_id = "6a0d8f5c2b7e4e4f9c1a3b8d7e6f5a4b"
     _mod._session_status_cache.pop(session_id, None)
@@ -1369,7 +1369,7 @@ async def test_session_snapshot_slow_non_200_probe_enters_backoff(
     _use_runner_client(monkeypatch, runner_client)
     conv_store = _ConversationStore([_message_item("item_1", "hi")])
 
-    with caplog.at_level(logging.WARNING, logger="omnigent.server.routes.sessions"):
+    with caplog.at_level(logging.WARNING, logger="triune.server.routes.sessions"):
         await _get_session_snapshot(conv_store, session_id)  # type: ignore[arg-type]
         await _get_session_snapshot(conv_store, session_id)  # type: ignore[arg-type]
 
@@ -1402,8 +1402,8 @@ async def test_session_snapshot_probe_backoff_doubles_per_slow_probe_and_resets_
     """Consecutive slow probes double the skip window up to the cap; a prompt answer clears it."""
     import time
 
-    from omnigent.server.routes import sessions as _mod
-    from omnigent.server.routes._sessions import orchestration
+    from triune.server.routes import sessions as _mod
+    from triune.server.routes._sessions import orchestration
 
     session_id = "7b1e9a6d3c8f4f5a0d2b4c9e8f7a6b5c"
     _mod._session_status_cache.pop(session_id, None)
@@ -1452,7 +1452,7 @@ async def test_session_snapshot_malformed_200_probe_fails_softly_for_every_waite
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     """A 200 without a status object is a failed probe, not an exception every waiter sees."""
-    from omnigent.server.routes import sessions as _mod
+    from triune.server.routes import sessions as _mod
 
     session_id = "8c2f0b7e4d9a4a6b1e3c5d0f9a8b7c6d"
     _mod._session_status_cache.pop(session_id, None)
@@ -1461,7 +1461,7 @@ async def test_session_snapshot_malformed_200_probe_fails_softly_for_every_waite
     _use_runner_client(monkeypatch, runner_client)
     conv_store = _ConversationStore([_message_item("item_1", "hi")])
 
-    with caplog.at_level(logging.WARNING, logger="omnigent.server.routes.sessions"):
+    with caplog.at_level(logging.WARNING, logger="triune.server.routes.sessions"):
         first, second = await asyncio.gather(
             _get_session_snapshot(conv_store, session_id),  # type: ignore[arg-type]
             _get_session_snapshot(conv_store, session_id),  # type: ignore[arg-type]
@@ -1481,8 +1481,8 @@ async def test_session_snapshot_probe_backoff_is_discarded_when_the_runner_chang
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A skip window recorded against one runner does not silence probes of its replacement."""
-    from omnigent.server.routes import sessions as _mod
-    from omnigent.server.routes._sessions import orchestration
+    from triune.server.routes import sessions as _mod
+    from triune.server.routes._sessions import orchestration
 
     session_id = "9d3a1c8f6b5e4e7d0f2a4b6c8e1d3f5a"
     _mod._session_status_cache.pop(session_id, None)
@@ -1519,11 +1519,11 @@ async def test_session_snapshot_status_probe_bound_holds_over_the_tunnel_transpo
 
     import httpx
 
-    from omnigent.runner.transports.ws_tunnel.frames import HelloFrame
-    from omnigent.runner.transports.ws_tunnel.registry import TunnelRegistry
-    from omnigent.runner.transports.ws_tunnel.transport import WSTunnelTransport
-    from omnigent.server.routes import sessions as _mod
-    from omnigent.server.routes._sessions import orchestration
+    from triune.runner.transports.ws_tunnel.frames import HelloFrame
+    from triune.runner.transports.ws_tunnel.registry import TunnelRegistry
+    from triune.runner.transports.ws_tunnel.transport import WSTunnelTransport
+    from triune.server.routes import sessions as _mod
+    from triune.server.routes._sessions import orchestration
 
     class _IdleWS:
         async def send_text(self, data: str) -> None:
@@ -1574,7 +1574,7 @@ async def test_session_snapshot_uses_persisted_status_after_server_restart(
     working. After a server restart clears the in-memory status cache, the
     conversation row is the surviving relay truth and must win over that probe.
     """
-    from omnigent.server.routes import sessions as _mod
+    from triune.server.routes import sessions as _mod
 
     session_id = "bef42153ba7a4f2cb35350dc23b27c93"
     _mod._session_status_cache.pop(session_id, None)
@@ -1588,8 +1588,8 @@ async def test_session_snapshot_uses_persisted_status_after_server_restart(
             raise AssertionError("persisted running status must avoid the idle runner probe")
 
     runner_client = _IdleRunnerClient()
-    monkeypatch.setattr("omnigent.runtime.get_runner_client", lambda: runner_client)
-    monkeypatch.setattr("omnigent.runtime.get_runner_router", lambda: None)
+    monkeypatch.setattr("triune.runtime.get_runner_client", lambda: runner_client)
+    monkeypatch.setattr("triune.runtime.get_runner_router", lambda: None)
     conv = Conversation(
         id=session_id,
         created_at=1,
@@ -1618,17 +1618,17 @@ async def test_session_snapshot_defaults_idle_when_runner_unreachable(
 ) -> None:
     """When the runner is unreachable on cache miss, status
     defaults to idle rather than crashing."""
-    from omnigent.server.routes import sessions as _mod
+    from triune.server.routes import sessions as _mod
 
     _mod._session_status_cache.clear()
 
     # No runner client available (both router and singleton).
     monkeypatch.setattr(
-        "omnigent.runtime.get_runner_client",
+        "triune.runtime.get_runner_client",
         lambda: None,
     )
     monkeypatch.setattr(
-        "omnigent.runtime.get_runner_router",
+        "triune.runtime.get_runner_router",
         lambda: None,
     )
 
@@ -1654,7 +1654,7 @@ async def test_session_snapshot_uses_router_when_singleton_unset(
     had an active turn — which is exactly the cold-start race that
     flaked ``test_native_session_happy_path_via_ws_tunnel``.
     """
-    from omnigent.server.routes import sessions as _mod
+    from triune.server.routes import sessions as _mod
 
     _mod._session_status_cache.clear()
 
@@ -1672,7 +1672,7 @@ async def test_session_snapshot_uses_router_when_singleton_unset(
             self.get_calls.append(url)
             return _FakeResponse()
 
-    from omnigent.runner.routing import RoutedRunner
+    from triune.runner.routing import RoutedRunner
 
     fake_client = _FakeRunnerClient()
 
@@ -1697,11 +1697,11 @@ async def test_session_snapshot_uses_router_when_singleton_unset(
     # Singleton stays None (production-shape router-only deployment);
     # router resolves the runner via the conversation's affinity.
     monkeypatch.setattr(
-        "omnigent.runtime.get_runner_client",
+        "triune.runtime.get_runner_client",
         lambda: None,
     )
     monkeypatch.setattr(
-        "omnigent.runtime.get_runner_router",
+        "triune.runtime.get_runner_router",
         lambda: fake_router,
     )
 
@@ -1746,7 +1746,7 @@ async def test_session_snapshot_includes_model_options_from_runner(
     regresses to a hardcoded frontend list, this runner path would not be
     called and the snapshot would stay empty.
     """
-    from omnigent.server.routes import sessions as _mod
+    from triune.server.routes import sessions as _mod
 
     _mod._session_status_cache.clear()
     _mod._model_options_cache.clear()
@@ -1789,8 +1789,8 @@ async def test_session_snapshot_includes_model_options_from_runner(
             return _FakeResponse({"status": "idle"})
 
     fake_client = _FakeRunnerClient()
-    monkeypatch.setattr("omnigent.runtime.get_runner_client", lambda: fake_client)
-    monkeypatch.setattr("omnigent.runtime.get_runner_router", lambda: None)
+    monkeypatch.setattr("triune.runtime.get_runner_client", lambda: fake_client)
+    monkeypatch.setattr("triune.runtime.get_runner_router", lambda: None)
 
     conv = Conversation(
         id=session_id,
@@ -1845,7 +1845,7 @@ async def test_kiro_session_snapshot_loads_runner_model_catalog(
     route), so the server's loader must drop to the legacy harness-named
     route and serve its rows — the compat lane until 0.11.0.
     """
-    from omnigent.server.routes import sessions as _mod
+    from triune.server.routes import sessions as _mod
 
     _mod._model_options_cache.clear()
     _mod._model_options_inflight.clear()
@@ -1887,8 +1887,8 @@ async def test_kiro_session_snapshot_loads_runner_model_catalog(
 
     session_id = "5c782829093f4ebcbf18684eed8a9155"
     fake_client = _FakeRunnerClient()
-    monkeypatch.setattr("omnigent.runtime.get_runner_client", lambda: fake_client)
-    monkeypatch.setattr("omnigent.runtime.get_runner_router", lambda: None)
+    monkeypatch.setattr("triune.runtime.get_runner_client", lambda: fake_client)
+    monkeypatch.setattr("triune.runtime.get_runner_router", lambda: None)
     conv = Conversation(
         id=session_id,
         created_at=1,
@@ -1929,7 +1929,7 @@ async def test_claude_session_snapshot_loads_launch_time_model_aliases(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Claude snapshots populate from the runner's launch-time catalog."""
-    from omnigent.server.routes import sessions as _mod
+    from triune.server.routes import sessions as _mod
 
     _mod._session_status_cache.clear()
     _mod._model_options_cache.clear()
@@ -1973,8 +1973,8 @@ async def test_claude_session_snapshot_loads_launch_time_model_aliases(
 
     session_id = "conv_claude_options"
     fake_client = _FakeRunnerClient()
-    monkeypatch.setattr("omnigent.runtime.get_runner_client", lambda: fake_client)
-    monkeypatch.setattr("omnigent.runtime.get_runner_router", lambda: None)
+    monkeypatch.setattr("triune.runtime.get_runner_client", lambda: fake_client)
+    monkeypatch.setattr("triune.runtime.get_runner_router", lambda: None)
     conv = Conversation(
         id=session_id,
         created_at=1,
@@ -2013,10 +2013,10 @@ async def test_session_snapshot_serves_pi_model_options_from_extension_push(
     ``ctx.modelRegistry``) via ``external_model_options``, landing in
     ``_pushed_model_options_cache``. The snapshot serves that directly — no
     runner round-trip — so the picker populates regardless of how pi
-    authenticated (Omnigent provider OR pi's own ``/login``). Before any push,
+    authenticated (Triune provider OR pi's own ``/login``). Before any push,
     the snapshot returns ``[]`` and hides the picker.
     """
-    from omnigent.server.routes import sessions as _mod
+    from triune.server.routes import sessions as _mod
 
     _mod._session_status_cache.clear()
     _mod._model_options_cache.clear()
@@ -2040,8 +2040,8 @@ async def test_session_snapshot_serves_pi_model_options_from_extension_push(
             return _FakeResponse({"status": "idle"})
 
     fake_client = _FakeRunnerClient()
-    monkeypatch.setattr("omnigent.runtime.get_runner_client", lambda: fake_client)
-    monkeypatch.setattr("omnigent.runtime.get_runner_router", lambda: None)
+    monkeypatch.setattr("triune.runtime.get_runner_client", lambda: fake_client)
+    monkeypatch.setattr("triune.runtime.get_runner_router", lambda: None)
 
     conv = Conversation(
         id="conv_pi_options",
@@ -2066,7 +2066,7 @@ async def test_session_snapshot_serves_pi_model_options_from_extension_push(
     assert before.model_options == []
 
     # The ``external_model_options`` handler lands the catalog here.
-    from omnigent.server.schemas import SessionEventInput
+    from triune.server.schemas import SessionEventInput
 
     _mod._persist_external_model_options(
         "conv_pi_options",
@@ -2104,7 +2104,7 @@ async def test_session_snapshot_fetches_live_cursor_model_options(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Cursor options are fetched from the runner and cached for later snapshots."""
-    from omnigent.server.routes import sessions as _mod
+    from triune.server.routes import sessions as _mod
 
     _mod._session_status_cache.clear()
     _mod._model_options_cache.clear()
@@ -2139,8 +2139,8 @@ async def test_session_snapshot_fetches_live_cursor_model_options(
             return _FakeResponse({"status": "idle"})
 
     fake_client = _FakeRunnerClient()
-    monkeypatch.setattr("omnigent.runtime.get_runner_client", lambda: fake_client)
-    monkeypatch.setattr("omnigent.runtime.get_runner_router", lambda: None)
+    monkeypatch.setattr("triune.runtime.get_runner_client", lambda: fake_client)
+    monkeypatch.setattr("triune.runtime.get_runner_router", lambda: None)
 
     conv = Conversation(
         id="4747fb03a3b45bb1f96bf130f4d704e5",
@@ -2192,7 +2192,7 @@ async def test_snapshot_refresh_scopes_cached_options_to_cursor(
     for Cursor until the live response replaces it; Codex retains its existing
     drop-on-refresh behavior.
     """
-    from omnigent.server.routes import sessions as _mod
+    from triune.server.routes import sessions as _mod
 
     _mod._session_status_cache.clear()
     _mod._model_options_cache.clear()
@@ -2237,8 +2237,8 @@ async def test_snapshot_refresh_scopes_cached_options_to_cursor(
             return _FakeResponse({"status": "idle"})
 
     fake_client = _FakeRunnerClient()
-    monkeypatch.setattr("omnigent.runtime.get_runner_client", lambda: fake_client)
-    monkeypatch.setattr("omnigent.runtime.get_runner_router", lambda: None)
+    monkeypatch.setattr("triune.runtime.get_runner_client", lambda: fake_client)
+    monkeypatch.setattr("triune.runtime.get_runner_router", lambda: None)
 
     conv = Conversation(
         id="3626053dfa9668a8604cc06e0b590ae0",
@@ -2292,7 +2292,7 @@ async def test_session_snapshot_serves_cached_model_options_while_runner_offline
     marks the catalog stale, and a ``refresh_state`` snapshot that resolves
     no runner client keeps serving the cached rows.
     """
-    from omnigent.server.routes import sessions as _mod
+    from triune.server.routes import sessions as _mod
 
     session_id = "conv_offline_catalog"
     _mod._session_status_cache.clear()
@@ -2315,8 +2315,8 @@ async def test_session_snapshot_serves_cached_model_options_while_runner_offline
             return _FakeResponse({"status": "idle"})
 
     fake_client = _FakeRunnerClient()
-    monkeypatch.setattr("omnigent.runtime.get_runner_client", lambda: fake_client)
-    monkeypatch.setattr("omnigent.runtime.get_runner_router", lambda: None)
+    monkeypatch.setattr("triune.runtime.get_runner_client", lambda: fake_client)
+    monkeypatch.setattr("triune.runtime.get_runner_router", lambda: None)
 
     conv = Conversation(
         id=session_id,
@@ -2345,7 +2345,7 @@ async def test_session_snapshot_serves_cached_model_options_while_runner_offline
     _mod._invalidate_runner_backed_snapshot_state(
         session_id, cancel_inflight=True, drop_model_options=False
     )
-    monkeypatch.setattr("omnigent.runtime.get_runner_client", lambda: None)
+    monkeypatch.setattr("triune.runtime.get_runner_client", lambda: None)
 
     refreshed = await _get_session_snapshot(
         conv_store,  # type: ignore[arg-type]
@@ -2370,7 +2370,7 @@ async def test_session_snapshot_refetches_stale_model_options_after_relaunch(
     while a background re-fetch runs, and once that lands a later snapshot
     serves the runner's current catalog.
     """
-    from omnigent.server.routes import sessions as _mod
+    from triune.server.routes import sessions as _mod
 
     session_id = "conv_stale_catalog"
     _mod._session_status_cache.clear()
@@ -2396,8 +2396,8 @@ async def test_session_snapshot_refetches_stale_model_options_after_relaunch(
             return _FakeResponse({"status": "idle"})
 
     fake_client = _FakeRunnerClient()
-    monkeypatch.setattr("omnigent.runtime.get_runner_client", lambda: fake_client)
-    monkeypatch.setattr("omnigent.runtime.get_runner_router", lambda: None)
+    monkeypatch.setattr("triune.runtime.get_runner_client", lambda: fake_client)
+    monkeypatch.setattr("triune.runtime.get_runner_router", lambda: None)
 
     conv = Conversation(
         id=session_id,
@@ -2461,7 +2461,7 @@ async def test_session_snapshot_fills_cold_claude_catalog_from_host(
     Host rows are stale-marked so the next live runner replaces them with
     its launch-exact catalog.
     """
-    from omnigent.server.routes import sessions as _mod
+    from triune.server.routes import sessions as _mod
 
     session_id = "conv_host_catalog"
     _mod._session_status_cache.clear()
@@ -2469,8 +2469,8 @@ async def test_session_snapshot_fills_cold_claude_catalog_from_host(
     _mod._model_options_inflight.clear()
     _mod._model_options_stale.discard(session_id)
 
-    monkeypatch.setattr("omnigent.runtime.get_runner_client", lambda: None)
-    monkeypatch.setattr("omnigent.runtime.get_runner_router", lambda: None)
+    monkeypatch.setattr("triune.runtime.get_runner_client", lambda: None)
+    monkeypatch.setattr("triune.runtime.get_runner_router", lambda: None)
 
     host_queries: list[str] = []
 
@@ -2526,7 +2526,7 @@ async def test_session_snapshot_retries_empty_model_options(
     Older runners returned ``200 {"models": []}`` for that window; caching
     that response permanently hid the picker until AP restart.
     """
-    from omnigent.server.routes import sessions as _mod
+    from triune.server.routes import sessions as _mod
 
     _mod._session_status_cache.clear()
     _mod._model_options_cache.clear()
@@ -2570,8 +2570,8 @@ async def test_session_snapshot_retries_empty_model_options(
             return _FakeResponse({"status": "idle"})
 
     fake_client = _FakeRunnerClient()
-    monkeypatch.setattr("omnigent.runtime.get_runner_client", lambda: fake_client)
-    monkeypatch.setattr("omnigent.runtime.get_runner_router", lambda: None)
+    monkeypatch.setattr("triune.runtime.get_runner_client", lambda: fake_client)
+    monkeypatch.setattr("triune.runtime.get_runner_router", lambda: None)
 
     conv = Conversation(
         id="a17f935755fe66e4a0f42878eee28820",
@@ -2624,7 +2624,7 @@ async def test_session_snapshot_retries_503_model_options(
     should stay alive across that transient 503 and publish/cache the catalog
     once the next retry succeeds.
     """
-    from omnigent.server.routes import sessions as _mod
+    from triune.server.routes import sessions as _mod
 
     _mod._session_status_cache.clear()
     _mod._model_options_cache.clear()
@@ -2681,8 +2681,8 @@ async def test_session_snapshot_retries_503_model_options(
             return _FakeResponse({"status": "idle"})
 
     fake_client = _FakeRunnerClient()
-    monkeypatch.setattr("omnigent.runtime.get_runner_client", lambda: fake_client)
-    monkeypatch.setattr("omnigent.runtime.get_runner_router", lambda: None)
+    monkeypatch.setattr("triune.runtime.get_runner_client", lambda: fake_client)
+    monkeypatch.setattr("triune.runtime.get_runner_router", lambda: None)
 
     conv = Conversation(
         id="a5cf1ddab988dcc43e643401b70c56d0",
@@ -2728,8 +2728,8 @@ async def test_session_snapshot_prefers_router_over_singleton(
     router wins — it knows the per-conversation runner affinity, the
     singleton is process-wide and only correct in single-runner mode.
     """
-    from omnigent.runner.routing import RoutedRunner
-    from omnigent.server.routes import sessions as _mod
+    from triune.runner.routing import RoutedRunner
+    from triune.server.routes import sessions as _mod
 
     _mod._session_status_cache.clear()
 
@@ -2765,11 +2765,11 @@ async def test_session_snapshot_prefers_router_over_singleton(
             return RoutedRunner(runner_id="runner_test", client=router_client)  # type: ignore[arg-type]
 
     monkeypatch.setattr(
-        "omnigent.runtime.get_runner_router",
+        "triune.runtime.get_runner_router",
         lambda: _FakeRouter(),
     )
     monkeypatch.setattr(
-        "omnigent.runtime.get_runner_client",
+        "triune.runtime.get_runner_client",
         lambda: singleton_client,
     )
 
@@ -3148,7 +3148,7 @@ def test_truncate_label_empty_string() -> None:
 
 _REJECTED_TUNNEL_ERROR = (
     "error: runner tunnel rejected by server (HTTP 401 persisted across 3 attempts); "
-    "run `omnigent login https://omnigent.example.com/omnigent` to re-authenticate"
+    "run `triune login https://triune.example.com/triune` to re-authenticate"
 )
 _TRACEBACK_LINES = (
     "Traceback (most recent call last):",
@@ -3222,8 +3222,8 @@ def test_truncate_error_message_label_short_report_unchanged() -> None:
 def test_status_error_identity_requires_an_unambiguous_response(
     response_id: str | None, names: list[str], expected: str | None
 ) -> None:
-    from omnigent.entities import MessageData
-    from omnigent.server.routes._sessions.helpers import _response_agent_name_from_store
+    from triune.entities import MessageData
+    from triune.server.routes._sessions.helpers import _response_agent_name_from_store
 
     items = [
         SimpleNamespace(
@@ -3240,7 +3240,7 @@ def test_status_error_identity_requires_an_unambiguous_response(
 async def test_persist_error_labels_truncates_long_message() -> None:
     """A failure message longer than 256 chars is truncated before the store
     write, preventing the ``DataError`` that silently dropped the reason."""
-    from omnigent.server.schemas import ErrorDetail
+    from triune.server.schemas import ErrorDetail
 
     captured: dict[str, dict[str, str]] = {}
 
@@ -3255,7 +3255,7 @@ async def test_persist_error_labels_truncates_long_message() -> None:
         "0099dc8be6d82871e2e450424d46d1b7", error, _MockStore()
     )  # type: ignore[arg-type]
 
-    stored = captured["0099dc8be6d82871e2e450424d46d1b7"]["omnigent.last_task_error_message"]
+    stored = captured["0099dc8be6d82871e2e450424d46d1b7"]["triune.last_task_error_message"]
     assert len(stored) <= _LABEL_VALUE_MAX_LEN
     # The diagnostic prefix survives so the reload-visible reason is still useful.
     assert stored.startswith("Runner MCP execute failed: ")
@@ -3268,8 +3268,8 @@ async def test_persist_error_labels_keeps_host_runner_exit_cause(tmp_path: Path)
     The live failure event carries the whole report, but a reloaded session
     shows the stored label, so the runner's final error line must survive it.
     """
-    from omnigent.host.connect import _runner_exit_error
-    from omnigent.server.schemas import ErrorDetail
+    from triune.host.connect import _runner_exit_error
+    from triune.server.schemas import ErrorDetail
 
     log_path = tmp_path / "runner.log"
     log_path.write_text("\n".join([*_TRACEBACK_LINES, _REJECTED_TUNNEL_ERROR]) + "\n")
@@ -3286,7 +3286,7 @@ async def test_persist_error_labels_keeps_host_runner_exit_cause(tmp_path: Path)
         "d397345925f08ea06e7303c01686efff", error, _MockStore()
     )  # type: ignore[arg-type]
 
-    stored = captured["d397345925f08ea06e7303c01686efff"]["omnigent.last_task_error_message"]
+    stored = captured["d397345925f08ea06e7303c01686efff"]["triune.last_task_error_message"]
     assert len(stored) <= _LABEL_VALUE_MAX_LEN
     assert stored.startswith("runner process exited with code 1")
     assert stored.endswith(f"\n…\n{_REJECTED_TUNNEL_ERROR}")
@@ -3295,7 +3295,7 @@ async def test_persist_error_labels_keeps_host_runner_exit_cause(tmp_path: Path)
 @pytest.mark.asyncio
 async def test_persist_error_labels_short_message_stored_verbatim() -> None:
     """A short failure message is stored without modification."""
-    from omnigent.server.schemas import ErrorDetail
+    from triune.server.schemas import ErrorDetail
 
     captured: dict[str, dict[str, str]] = {}
 
@@ -3310,11 +3310,11 @@ async def test_persist_error_labels_short_message_stored_verbatim() -> None:
     )  # type: ignore[arg-type]
 
     assert (
-        captured["d6e1678fb446a1cf5a892e0df60aaba3"]["omnigent.last_task_error_message"]
+        captured["d6e1678fb446a1cf5a892e0df60aaba3"]["triune.last_task_error_message"]
         == "Process exited with code 1"
     )
     assert (
-        captured["d6e1678fb446a1cf5a892e0df60aaba3"]["omnigent.last_task_error_code"]
+        captured["d6e1678fb446a1cf5a892e0df60aaba3"]["triune.last_task_error_code"]
         == "runner_error"
     )
 
@@ -3326,7 +3326,7 @@ def test_runner_reject_detail_combines_error_code_and_detail() -> None:
     """The runner's own ``{error, detail}`` shape reads as ``code: detail``."""
     import httpx
 
-    from omnigent.server.routes.sessions import _runner_reject_detail
+    from triune.server.routes.sessions import _runner_reject_detail
 
     resp = httpx.Response(
         503,
@@ -3345,7 +3345,7 @@ def test_runner_reject_detail_falls_back_through_code_body_and_status() -> None:
     """
     import httpx
 
-    from omnigent.server.routes.sessions import _runner_reject_detail
+    from triune.server.routes.sessions import _runner_reject_detail
 
     req = httpx.Request("POST", "http://runner/v1/sessions/conv_x/events")
 
@@ -3365,7 +3365,7 @@ def test_runner_reject_detail_tolerates_status_only_response_fake() -> None:
     Runner-client stubs across the server tests return lightweight fakes
     without ``json()``; the helper must not raise on them.
     """
-    from omnigent.server.routes.sessions import _runner_reject_detail
+    from triune.server.routes.sessions import _runner_reject_detail
 
     class _Fake:
         status_code = 503
@@ -3384,8 +3384,8 @@ async def test_persist_and_project_structured_error_round_trip() -> None:
     ``_last_task_error_from_labels`` projects them back so a reload renders the
     same clear card instead of just code + message.
     """
-    from omnigent.server.routes.sessions import _last_task_error_from_labels
-    from omnigent.server.schemas import ErrorDetail
+    from triune.server.routes.sessions import _last_task_error_from_labels
+    from triune.server.schemas import ErrorDetail
 
     captured: dict[str, dict[str, str]] = {}
 
@@ -3427,8 +3427,8 @@ async def test_persist_error_labels_clears_stale_structured_fields() -> None:
     (empty when absent). An error with no title/cause/remediation therefore
     projects back to just code + message.
     """
-    from omnigent.server.routes.sessions import _last_task_error_from_labels
-    from omnigent.server.schemas import ErrorDetail
+    from triune.server.routes.sessions import _last_task_error_from_labels
+    from triune.server.schemas import ErrorDetail
 
     captured: dict[str, dict[str, str]] = {}
 
@@ -3443,10 +3443,10 @@ async def test_persist_error_labels_clears_stale_structured_fields() -> None:
 
     labels = captured["bb22cc33dd44ee55ff66778899001122"]
     # All structured keys are written empty so a stale value can't leak.
-    assert labels["omnigent.last_task_error_title"] == ""
-    assert labels["omnigent.last_task_error_cause"] == ""
-    assert labels["omnigent.last_task_error_remediation"] == ""
-    assert labels["omnigent.last_task_error_agent_name"] == ""
+    assert labels["triune.last_task_error_title"] == ""
+    assert labels["triune.last_task_error_cause"] == ""
+    assert labels["triune.last_task_error_remediation"] == ""
+    assert labels["triune.last_task_error_agent_name"] == ""
     assert _last_task_error_from_labels(labels) == {
         "code": "runner_error",
         "message": "turn setup failed",
@@ -3462,9 +3462,9 @@ def _side_chat_child(
     kind: str = "sub_agent",
 ) -> Any:
     """A conversation row shaped like a codex ``/side`` child."""
-    labels: dict[str, str] = {"omnigent.wrapper": wrapper}
+    labels: dict[str, str] = {"triune.wrapper": wrapper}
     if nickname:
-        labels["omnigent.codex_native.agent_nickname"] = nickname
+        labels["triune.codex_native.agent_nickname"] = nickname
     return SimpleNamespace(
         kind=kind,
         labels=labels,
@@ -3488,7 +3488,7 @@ async def test_side_chat_fork_sealed_on_runner_divergence() -> None:
     """A resumed/relaunched host gives the parent a fresh ``runner_id`` while the
     side-chat child keeps its birth one. The divergence means the ephemeral fork's
     owning runner is gone, so the child seals read-only."""
-    from omnigent.server.routes._sessions.orchestration import (
+    from triune.server.routes._sessions.orchestration import (
         _codex_side_chat_fork_sealed,
     )
 
@@ -3501,7 +3501,7 @@ async def test_side_chat_fork_sealed_on_runner_divergence() -> None:
 async def test_side_chat_fork_not_sealed_when_runner_matches() -> None:
     """A plain page reload keeps the same live runner, so parent and child agree
     and the still-reachable fork stays sendable."""
-    from omnigent.server.routes._sessions.orchestration import (
+    from triune.server.routes._sessions.orchestration import (
         _codex_side_chat_fork_sealed,
     )
 
@@ -3515,7 +3515,7 @@ async def test_side_chat_fork_seal_only_applies_to_side_chats() -> None:
     """The seal is gated to the ``/side`` nickname. An ordinary codex sub-agent
     (durable, not an ephemeral fork) with a diverged runner must NOT be sealed —
     and a non-codex row is ignored entirely."""
-    from omnigent.server.routes._sessions.orchestration import (
+    from triune.server.routes._sessions.orchestration import (
         _codex_side_chat_fork_sealed,
     )
 
@@ -3535,7 +3535,7 @@ async def test_side_chat_fork_not_sealed_without_reliable_signal() -> None:
     """Missing signals can't prove the fork is gone, so the child stays sendable:
     a child with no runner_id, no parent link, or a parent that has no runner_id
     (never diverged) is not sealed."""
-    from omnigent.server.routes._sessions.orchestration import (
+    from triune.server.routes._sessions.orchestration import (
         _codex_side_chat_fork_sealed,
     )
 
@@ -3561,7 +3561,7 @@ async def test_side_chat_fork_not_sealed_without_reliable_signal() -> None:
 async def test_snapshot_does_not_query_runner_skills_or_publish_skill_events(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from omnigent.server.routes import sessions as mod
+    from triune.server.routes import sessions as mod
 
     mod._session_status_cache.clear()
     calls: list[str] = []
@@ -3585,8 +3585,8 @@ async def test_snapshot_does_not_query_runner_skills_or_publish_skill_events(
         def publish(session_id: str, event: dict[str, object]) -> None:
             published.append(event)
 
-    monkeypatch.setattr("omnigent.runtime.get_runner_client", lambda: Runner())
-    monkeypatch.setattr("omnigent.runtime.get_runner_router", lambda: None)
+    monkeypatch.setattr("triune.runtime.get_runner_client", lambda: Runner())
+    monkeypatch.setattr("triune.runtime.get_runner_router", lambda: None)
     monkeypatch.setattr(mod, "session_stream", Stream)
     snapshot = await _get_session_snapshot(_ConversationStore([]), "session-menu-independent")  # type: ignore[arg-type]
     await asyncio.sleep(0)
@@ -3611,13 +3611,13 @@ async def test_side_chat_fork_lost_trusts_only_a_host_verdict(
     monkeypatch: pytest.MonkeyPatch, host_status: str | None, online: bool, lost: bool
 ) -> None:
     """Only the launching host can prove an offline runner is gone; no reply proves nothing."""
-    from omnigent.server.routes._sessions import orchestration
+    from triune.server.routes._sessions import orchestration
 
     async def _status(_conn: Any, _registry: Any, _runner_id: str) -> str | None:
         return host_status
 
     monkeypatch.setattr(orchestration, "_query_host_runner_status", _status)
-    monkeypatch.setattr("omnigent.runner.routing.routing_host_id", lambda _c, _s: "host-1")
+    monkeypatch.setattr("triune.runner.routing.routing_host_id", lambda _c, _s: "host-1")
     registry = SimpleNamespace(get=lambda host_id: object() if host_id == "host-1" else None)
     router = SimpleNamespace(runner_is_online=lambda _runner_id: online)
     store = _ParentStore(SimpleNamespace(runner_id="runner-birth"))  # parent not relaunched yet
@@ -3634,7 +3634,7 @@ async def test_side_chat_fork_lost_trusts_only_a_host_verdict(
 def test_list_and_snapshot_scope_session_fields_to_the_viewer(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from omnigent.runtime import pending_inputs
+    from triune.runtime import pending_inputs
 
     conv = Conversation(
         id="shared",
@@ -3644,11 +3644,11 @@ def test_list_and_snapshot_scope_session_fields_to_the_viewer(
         updated_at=2,
         title="Review:closed:shared",
         labels={
-            "omnigent.pinned.alice": "1",
-            "omnigent.pinned.bob": "2",
-            "omnigent.harness_account_id": "a" * 32,
-            "omnigent.fork.account_host_id": "private",
-            "omnigent.archive_operation": "operation",
+            "triune.pinned.alice": "1",
+            "triune.pinned.bob": "2",
+            "triune.harness_account_id": "a" * 32,
+            "triune.fork.account_host_id": "private",
+            "triune.archive_operation": "operation",
         },
         workspace_transition={"id": "revision", "blocked": True},
         search_snippet="match",
@@ -3677,8 +3677,8 @@ def test_list_and_snapshot_scope_session_fields_to_the_viewer(
             conv, [], "idle", viewer_id=viewer, resolved_harness="codex-native"
         )
         assert row.title == detail.title == "Review"
-        assert row.labels == {"omnigent.pinned": pin, "omnigent.closed": "true"}
-        assert detail.labels == {**row.labels, "omnigent.ui": "terminal"}
+        assert row.labels == {"triune.pinned": pin, "triune.closed": "true"}
+        assert detail.labels == {**row.labels, "triune.ui": "terminal"}
         assert row.workspace_switching and detail.workspace_switching
         assert row.workspace_revision == detail.workspace_revision == "revision"
         assert row.queue_binding is not None and row.queue_binding == detail.queue_binding
@@ -3697,9 +3697,9 @@ def test_native_terminal_fallback_respects_child_ownership(agent, ownership: str
     parent_id = None if ownership == "root" else "parent"
     labels = {}
     if ownership == "mirror":
-        labels = {"omnigent.wrapper": agent.wrapper_label + "-subagent"}
+        labels = {"triune.wrapper": agent.wrapper_label + "-subagent"}
     elif ownership == "explicit_child":
-        labels = {"omnigent.wrapper": agent.wrapper_label, "omnigent.ui": "terminal"}
+        labels = {"triune.wrapper": agent.wrapper_label, "triune.ui": "terminal"}
     conversation = Conversation(
         id="session",
         root_conversation_id=parent_id or "session",
@@ -3710,7 +3710,7 @@ def test_native_terminal_fallback_respects_child_ownership(agent, ownership: str
         labels=labels,
     )
     response = _build_session_response(conversation, [], "running", agent_name=agent.agent_name)
-    assert response.labels.get("omnigent.ui") == (None if ownership == "mirror" else "terminal")
+    assert response.labels.get("triune.ui") == (None if ownership == "mirror" else "terminal")
     assert conversation.labels == labels
 
 
@@ -3725,7 +3725,7 @@ def test_legacy_native_side_chat_exposes_honest_branch_recovery(sealed: bool) ->
         root_conversation_id="parent",
         kind="sub_agent",
         parent_conversation_id="parent",
-        labels={"omnigent.codex_native.agent_nickname": "Side chat"},
+        labels={"triune.codex_native.agent_nickname": "Side chat"},
     )
     item = ConversationItem(
         id="message",
@@ -3743,8 +3743,8 @@ def test_legacy_native_side_chat_exposes_honest_branch_recovery(sealed: bool) ->
     assert snapshot.branch.source_item_id is None
     assert snapshot.branch.inherited_item_count is None
     assert snapshot.branch.recovery == ("unavailable" if sealed else "legacy_unknown")
-    assert snapshot.labels.get("omnigent.closed") == ("true" if sealed else None)
-    assert "omnigent.closed" not in conv.labels
+    assert snapshot.labels.get("triune.closed") == ("true" if sealed else None)
+    assert "triune.closed" not in conv.labels
     assert conv.branch is not None and conv.branch.recovery == "legacy_unknown"
     # The old delegation fields remain intact for existing lifecycle/ACL code.
     assert snapshot.kind == "sub_agent"

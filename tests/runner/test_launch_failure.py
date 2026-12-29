@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the harness launch-failure classifier."""
 
 from __future__ import annotations
@@ -6,8 +7,8 @@ import os
 
 import pytest
 
-from omnigent.errors import ErrorCategory
-from omnigent.runner.launch_failure import (
+from triune.errors import ErrorCategory
+from triune.runner.launch_failure import (
     FailureDiagnosis,
     classify_native_turn_error,
     classify_terminal_failure,
@@ -687,7 +688,7 @@ def test_codex_compaction_model_failure_names_both_models_and_the_way_out(
 )
 def test_codex_compaction_model_failure_cause_fits_its_label(code: str) -> None:
     """A reloaded card keeps the whole cause, even for long model names."""
-    from omnigent.db.db_models import LABEL_VALUE_MAX_LEN
+    from triune.db.db_models import LABEL_VALUE_MAX_LEN
 
     diagnosis = diagnose_codex_compaction_model_failure(
         code,

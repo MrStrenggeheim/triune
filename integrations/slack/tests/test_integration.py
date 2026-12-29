@@ -1,7 +1,8 @@
-"""Vertical integration tests: omnigent-slack ↔ Omnigent HTTP server.
+# Modified for Triune.
+"""Vertical integration tests: triune-slack ↔ Triune HTTP server.
 
-These drive the REAL ``OmnigentClient`` (real ``httpx``) against a fake Omnigent
-server (:class:`FakeOmnigentServer`, a ``respx`` router that owns the API
+These drive the REAL ``TriuneClient`` (real ``httpx``) against a fake Triune
+server (:class:`FakeTriuneServer`, a ``respx`` router that owns the API
 contract), and assert BOTH sides of the seam:
 
   1. the bot issued spec-correct HTTP requests (method, path, bearer, body); and
@@ -11,7 +12,7 @@ contract), and assert BOTH sides of the seam:
 
 Slack and Bolt are mocked: tests call ``service.handle_*`` / ``setup._handle_*``
 directly (as the unit tests do) with a :class:`RecordingSlackClient`. This keeps
-the focus on the omnigent-slack ↔ server logic rather than Slack transport.
+the focus on the triune-slack ↔ server logic rather than Slack transport.
 """
 
 from __future__ import annotations
@@ -23,21 +24,21 @@ import pytest
 import respx
 from cryptography.fernet import Fernet
 from fakes import (
-    FakeOmnigentServer,
+    FakeTriuneServer,
     RecordingSlackClient,
     resolve_test_auth,
     sse_delta,
     sse_status,
 )
-from omnigent_slack.auth_manager import AuthManager
-from omnigent_slack.models import UserConfig
-from omnigent_slack.omnigent import OmnigentClientPool
-from omnigent_slack.service import SlackOmnigentService
-from omnigent_slack.setup import SetupFlow
-from omnigent_slack.store import SQLiteStore
-from omnigent_slack.tokens import EncryptedTokenStore
+from triune_slack.auth_manager import AuthManager
+from triune_slack.models import UserConfig
+from triune_slack.service import SlackTriuneService
+from triune_slack.setup import SetupFlow
+from triune_slack.store import SQLiteStore
+from triune_slack.tokens import EncryptedTokenStore
+from triune_slack.triune import TriuneClientPool
 
-_SERVER = "http://omnigent.test"
+_SERVER = "http://triune.test"
 
 
 async def _store(tmp_path: Path) -> SQLiteStore:
@@ -88,7 +89,7 @@ async def _configure_managed_user(store: SQLiteStore, team_id: str, user_id: str
 _WAIT_TIMEOUT_S = 10.0
 
 
-async def _wait_for_turns(service: SlackOmnigentService, timeout: float = _WAIT_TIMEOUT_S) -> None:
+async def _wait_for_turns(service: SlackTriuneService, timeout: float = _WAIT_TIMEOUT_S) -> None:
     """Wait until the service's spawned turn tasks have finished.
 
     A turn runs as a background task; ``shutdown`` would CANCEL it, so tests that
@@ -105,7 +106,7 @@ async def _wait_for_turns(service: SlackOmnigentService, timeout: float = _WAIT_
 
 async def _wait_for_stream_stop(
     client: RecordingSlackClient,
-    service: SlackOmnigentService,
+    service: SlackTriuneService,
     timeout: float = _WAIT_TIMEOUT_S,
 ) -> None:
     """Wait for the turn to finish, then assert it delivered a stream.
@@ -117,21 +118,21 @@ async def _wait_for_stream_stop(
     assert client.streams and client.stream.stopped, "turn finished without stopping a stream"
 
 
-# ── Scenario 1: /omnigent against an auth-required server → login link ─────────
+# ── Scenario 1: /triune against an auth-required server → login link ─────────
 
 
 @respx.mock
-async def test_omnigent_command_auth_wall_shows_login_link(tmp_path: Path) -> None:
-    """``/omnigent`` without a token: the bot discovers the server's login mode,
+async def test_triune_command_auth_wall_shows_login_link(tmp_path: Path) -> None:
+    """``/triune`` without a token: the bot discovers the server's login mode,
     starts the device grant, and shows the
     verification link in the setup modal — no DM."""
-    server = FakeOmnigentServer(_SERVER)
+    server = FakeTriuneServer(_SERVER)
     server.auth_required = True
     server.install(respx.mock)
 
     store = await _store(tmp_path)
     token_store = await _token_store(tmp_path)
-    pool = OmnigentClientPool()
+    pool = TriuneClientPool()
     auth = AuthManager(token_store)
     pool.set_auth_resolver(auth.resolve_auth)
     setup = SetupFlow(store=store, pool=pool, server_url=_SERVER, auth_manager=auth)
@@ -159,14 +160,14 @@ async def test_omnigent_command_auth_wall_shows_login_link(tmp_path: Path) -> No
     assert client.posts == []
 
 
-# ── Scenario 2: /omnigent happy path → agent/host picker ───────────────────────
+# ── Scenario 2: /triune happy path → agent/host picker ───────────────────────
 
 
 @respx.mock
-async def test_omnigent_command_happy_path_shows_picker(tmp_path: Path) -> None:
-    """``/omnigent`` with a valid token: validate() succeeds and the modal advances
+async def test_triune_command_happy_path_shows_picker(tmp_path: Path) -> None:
+    """``/triune`` with a valid token: validate() succeeds and the modal advances
     to the agent/host/workspace picker built from the server's data."""
-    server = FakeOmnigentServer(_SERVER)
+    server = FakeTriuneServer(_SERVER)
     server.agents = [{"id": "ag_1", "name": "debby"}]
     server.hosts = [{"host_id": "h1", "name": "Host One", "status": "online"}]
     server.install(respx.mock)
@@ -174,7 +175,7 @@ async def test_omnigent_command_happy_path_shows_picker(tmp_path: Path) -> None:
     store = await _store(tmp_path)
     token_store = await _token_store(tmp_path)
     await token_store.put("T1", "U1", _SERVER, access_token="tok-abc", refresh_token="ref-abc")
-    pool = OmnigentClientPool()
+    pool = TriuneClientPool()
     auth = AuthManager(token_store)
     pool.set_auth_resolver(auth.resolve_auth)
     setup = SetupFlow(store=store, pool=pool, server_url=_SERVER, auth_manager=auth)
@@ -193,7 +194,7 @@ async def test_omnigent_command_happy_path_shows_picker(tmp_path: Path) -> None:
     # Slack side: the modal advanced to the select screen (not a login/failure one).
     assert client.updated_views, "expected the modal to advance"
     view = client.updated_views[-1]["view"]
-    assert view.get("callback_id") == "omnigent_setup_select"
+    assert view.get("callback_id") == "triune_setup_select"
     # No login link and no DM — the token was accepted.
     assert server.user_code not in client.last_view_text()
     assert client.posts == []
@@ -206,13 +207,13 @@ async def test_omnigent_command_happy_path_shows_picker(tmp_path: Path) -> None:
 async def test_app_mention_runs_full_turn_and_streams_answer(tmp_path: Path) -> None:
     """An @-mention on a new thread drives the whole turn HTTP contract in order
     and streams the answer back into Slack."""
-    server = FakeOmnigentServer(_SERVER)
+    server = FakeTriuneServer(_SERVER)
     server.install(respx.mock)
 
     store = await _store(tmp_path)
     await _configure_user(store, "T1", "U1")
-    pool = OmnigentClientPool(auth_resolver=resolve_test_auth)
-    service = SlackOmnigentService(store=store, pool=pool, setup=_NoopSetup(), server_url=_SERVER)
+    pool = TriuneClientPool(auth_resolver=resolve_test_auth)
+    service = SlackTriuneService(store=store, pool=pool, setup=_NoopSetup(), server_url=_SERVER)
     client = RecordingSlackClient()
 
     try:
@@ -247,15 +248,15 @@ async def test_managed_session_turn_never_posts_a_runner_launch(tmp_path: Path) 
     """A managed session's host is provisioned by the server, so the turn goes
     create → submit → stream with NO ``POST /v1/hosts/{id}/runners`` in between —
     and the create carries ``host_type`` without a host id or workspace."""
-    server = FakeOmnigentServer(_SERVER)
+    server = FakeTriuneServer(_SERVER)
     server.managed_sandboxes_enabled = True
     server.sandbox_provider = "modal"
     server.install(respx.mock)
 
     store = await _store(tmp_path)
     await _configure_managed_user(store, "T1", "U1")
-    pool = OmnigentClientPool(auth_resolver=resolve_test_auth)
-    service = SlackOmnigentService(store=store, pool=pool, setup=_NoopSetup(), server_url=_SERVER)
+    pool = TriuneClientPool(auth_resolver=resolve_test_auth)
+    service = SlackTriuneService(store=store, pool=pool, setup=_NoopSetup(), server_url=_SERVER)
     client = RecordingSlackClient()
 
     try:
@@ -293,7 +294,7 @@ async def test_managed_session_turn_never_posts_a_runner_launch(tmp_path: Path) 
 @respx.mock
 async def test_auth_wall_mid_turn_prompts_relogin(tmp_path: Path, refusal: str) -> None:
     """A server auth wall or missing local credentials prompts re-login."""
-    server = FakeOmnigentServer(_SERVER)
+    server = FakeTriuneServer(_SERVER)
     server.auth_required = refusal == "server"
     server.install(respx.mock)
 
@@ -301,15 +302,15 @@ async def test_auth_wall_mid_turn_prompts_relogin(tmp_path: Path, refusal: str) 
     await _configure_user(store, "T1", "U1")
     # Pre-map the thread to an existing session so the turn skips create/launch
     # and goes straight to streaming — where the auth wall is hit.
-    from omnigent_slack.models import ThreadKey
+    from triune_slack.models import ThreadKey
 
     key = ThreadKey(team_id="T1", channel_id="C1", thread_ts="100.1")
     await store.upsert_session(
         key, "conv_1", "Slack: t", owner_user_id="U1", host_id="h1", workspace="/home/bot/work"
     )
-    pool = OmnigentClientPool(auth_resolver=resolve_test_auth if refusal == "server" else None)
+    pool = TriuneClientPool(auth_resolver=resolve_test_auth if refusal == "server" else None)
     setup = _RecordingSetup()
-    service = SlackOmnigentService(store=store, pool=pool, setup=setup, server_url=_SERVER)
+    service = SlackTriuneService(store=store, pool=pool, setup=setup, server_url=_SERVER)
     client = RecordingSlackClient()
 
     try:
@@ -341,20 +342,20 @@ async def test_runner_unavailable_triggers_launch_and_retry(tmp_path: Path) -> N
     """A pre-existing session whose bound runner is gone: the first submit returns
     503 runner_unavailable, so the client launches a fresh runner and retries the
     turn — the answer still streams."""
-    server = FakeOmnigentServer(_SERVER)
+    server = FakeTriuneServer(_SERVER)
     server.first_submit_runner_unavailable = True
     server.install(respx.mock)
 
     store = await _store(tmp_path)
     await _configure_user(store, "T1", "U1")
-    from omnigent_slack.models import ThreadKey
+    from triune_slack.models import ThreadKey
 
     key = ThreadKey(team_id="T1", channel_id="C1", thread_ts="100.1")
     await store.upsert_session(
         key, "conv_1", "t", owner_user_id="U1", host_id="h1", workspace="/home/bot/work"
     )
-    pool = OmnigentClientPool(auth_resolver=resolve_test_auth)
-    service = SlackOmnigentService(store=store, pool=pool, setup=_NoopSetup(), server_url=_SERVER)
+    pool = TriuneClientPool(auth_resolver=resolve_test_auth)
+    service = SlackTriuneService(store=store, pool=pool, setup=_NoopSetup(), server_url=_SERVER)
     client = RecordingSlackClient()
 
     try:
@@ -383,14 +384,14 @@ async def test_runner_unavailable_triggers_launch_and_retry(tmp_path: Path) -> N
 async def test_host_unavailable_on_launch_shows_guidance(tmp_path: Path) -> None:
     """A new session is created, but launching its runner 409s (host offline): the
     bot surfaces the host-unavailable guidance rather than a generic failure."""
-    server = FakeOmnigentServer(_SERVER)
+    server = FakeTriuneServer(_SERVER)
     server.launch_status = 409
     server.install(respx.mock)
 
     store = await _store(tmp_path)
     await _configure_user(store, "T1", "U1")
-    pool = OmnigentClientPool(auth_resolver=resolve_test_auth)
-    service = SlackOmnigentService(store=store, pool=pool, setup=_NoopSetup(), server_url=_SERVER)
+    pool = TriuneClientPool(auth_resolver=resolve_test_auth)
+    service = SlackTriuneService(store=store, pool=pool, setup=_NoopSetup(), server_url=_SERVER)
     client = RecordingSlackClient()
 
     try:
@@ -424,20 +425,20 @@ async def test_host_unavailable_on_launch_shows_guidance(tmp_path: Path) -> None
 async def test_harness_not_configured_surfaces_curated_message(tmp_path: Path) -> None:
     """A 412 harness_not_configured carries curated, actionable guidance the bot is
     allowed to surface verbatim (unlike a raw server body)."""
-    server = FakeOmnigentServer(_SERVER)
-    server.harness_not_configured_message = "Run `omnigent setup` on host h1 to install claude."
+    server = FakeTriuneServer(_SERVER)
+    server.harness_not_configured_message = "Run `triune setup` on host h1 to install claude."
     server.install(respx.mock)
 
     store = await _store(tmp_path)
     await _configure_user(store, "T1", "U1")
-    from omnigent_slack.models import ThreadKey
+    from triune_slack.models import ThreadKey
 
     key = ThreadKey(team_id="T1", channel_id="C1", thread_ts="100.1")
     await store.upsert_session(
         key, "conv_1", "t", owner_user_id="U1", host_id="h1", workspace="/home/bot/work"
     )
-    pool = OmnigentClientPool(auth_resolver=resolve_test_auth)
-    service = SlackOmnigentService(store=store, pool=pool, setup=_NoopSetup(), server_url=_SERVER)
+    pool = TriuneClientPool(auth_resolver=resolve_test_auth)
+    service = SlackTriuneService(store=store, pool=pool, setup=_NoopSetup(), server_url=_SERVER)
     client = RecordingSlackClient()
 
     try:
@@ -456,7 +457,7 @@ async def test_harness_not_configured_surfaces_curated_message(tmp_path: Path) -
     surfaced = " ".join(p.get("text", "") for p in client.posts)
     if client.streams:
         surfaced += client.stream.stop_text or ""
-    assert "omnigent setup" in surfaced.lower()
+    assert "triune setup" in surfaced.lower()
 
 
 # ── Scenario 8: mid-stream drop → reconnect + delta de-dup ─────────────────────
@@ -466,7 +467,7 @@ async def test_harness_not_configured_surfaces_curated_message(tmp_path: Path) -
 async def test_mid_stream_drop_reconnects_without_double_render(tmp_path: Path) -> None:
     """The proxy severs the stream mid-answer; the client reconnects WITHOUT
     re-submitting and de-dups the server's cumulative replay so text isn't doubled."""
-    server = FakeOmnigentServer(_SERVER)
+    server = FakeTriuneServer(_SERVER)
     server.stream_legs = [
         # First leg: a running edge + partial answer, then a mid-tail drop.
         (sse_status("running", "r1") + sse_delta("Running tests", "m1") + "<DROP>"),
@@ -481,14 +482,14 @@ async def test_mid_stream_drop_reconnects_without_double_render(tmp_path: Path) 
 
     store = await _store(tmp_path)
     await _configure_user(store, "T1", "U1")
-    from omnigent_slack.models import ThreadKey
+    from triune_slack.models import ThreadKey
 
     key = ThreadKey(team_id="T1", channel_id="C1", thread_ts="100.1")
     await store.upsert_session(
         key, "conv_1", "t", owner_user_id="U1", host_id="h1", workspace="/home/bot/work"
     )
-    pool = OmnigentClientPool(auth_resolver=resolve_test_auth)
-    service = SlackOmnigentService(store=store, pool=pool, setup=_NoopSetup(), server_url=_SERVER)
+    pool = TriuneClientPool(auth_resolver=resolve_test_auth)
+    service = SlackTriuneService(store=store, pool=pool, setup=_NoopSetup(), server_url=_SERVER)
     client = RecordingSlackClient()
 
     try:
@@ -518,7 +519,7 @@ async def test_mid_stream_drop_reconnects_without_double_render(tmp_path: Path) 
 async def test_no_delta_turn_recovers_committed_answer(tmp_path: Path) -> None:
     """A turn that streams no answer text (only status edges) must fall back to the
     server's newest assistant message rather than posting the empty-turn notice."""
-    server = FakeOmnigentServer(_SERVER)
+    server = FakeTriuneServer(_SERVER)
     # A stream that produces a delta but no text, ending on idle — the reply has
     # nothing, so the fallback fetches the committed item.
     server.sse_body = sse_status("running", "r1") + sse_status("idle", "r1")
@@ -534,14 +535,14 @@ async def test_no_delta_turn_recovers_committed_answer(tmp_path: Path) -> None:
 
     store = await _store(tmp_path)
     await _configure_user(store, "T1", "U1")
-    from omnigent_slack.models import ThreadKey
+    from triune_slack.models import ThreadKey
 
     key = ThreadKey(team_id="T1", channel_id="C1", thread_ts="100.1")
     await store.upsert_session(
         key, "conv_1", "t", owner_user_id="U1", host_id="h1", workspace="/home/bot/work"
     )
-    pool = OmnigentClientPool(auth_resolver=resolve_test_auth)
-    service = SlackOmnigentService(store=store, pool=pool, setup=_NoopSetup(), server_url=_SERVER)
+    pool = TriuneClientPool(auth_resolver=resolve_test_auth)
+    service = SlackTriuneService(store=store, pool=pool, setup=_NoopSetup(), server_url=_SERVER)
     client = RecordingSlackClient()
 
     try:

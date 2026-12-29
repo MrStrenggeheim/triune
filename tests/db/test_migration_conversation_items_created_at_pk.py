@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the conversation_items created_at PK-widening migration (z8a2b3c4d5e6).
 
 The migration makes the table partition-ready: ``created_at`` joins the
@@ -18,13 +19,13 @@ import sqlalchemy as sa
 from alembic import command
 from sqlalchemy.engine import Engine
 
-from omnigent.db.utils import (
+from triune.db.utils import (
     _build_alembic_config,
     clear_engine_cache,
     get_or_create_engine,
 )
-from omnigent.entities.conversation import MessageData, NewConversationItem
-from omnigent.stores.conversation_store.sqlalchemy_store import (
+from triune.entities.conversation import MessageData, NewConversationItem
+from triune.stores.conversation_store.sqlalchemy_store import (
     SqlAlchemyConversationStore,
 )
 

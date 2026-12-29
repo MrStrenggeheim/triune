@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the Kiro-native ACP permission mirror."""
 
 from __future__ import annotations
@@ -12,13 +13,13 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 
-from omnigent.harnesses.kiro_native import permissions as knp
-from omnigent.harnesses.kiro_native.bridge import acp_record_path
-from omnigent.harnesses.kiro_native.permissions import (
+from tests.budgets import budget
+from triune.harnesses.kiro_native import permissions as knp
+from triune.harnesses.kiro_native.bridge import acp_record_path
+from triune.harnesses.kiro_native.permissions import (
     kiro_permission_elicitation_id,
     parse_permission_request,
 )
-from tests.budgets import budget
 
 
 def _permission_msg(
@@ -269,8 +270,8 @@ async def test_post_external_elicitation_resolved_shape() -> None:
 async def test_write_permission_matches_recorded_path_before_delivering(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, action, path, trusted_write, keys
 ) -> None:
-    from omnigent.harnesses.kiro_native import bridge
     from tests.test_kiro_native_bridge import _WRITE_PERMISSION_PANE, _install_fake_tmux
+    from triune.harnesses.kiro_native import bridge
 
     monkeypatch.setattr(knp, "_DELIVERY_CONFIRM_TIMEOUT_S", 0.1)
     for setting in (

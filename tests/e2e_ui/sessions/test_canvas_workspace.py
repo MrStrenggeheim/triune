@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Canvas keeps the project board beside a usable, interactive session."""
 
 from __future__ import annotations
@@ -52,7 +53,7 @@ def test_canvas_uses_the_macos_workbench_header(
         Object.defineProperty(navigator, 'userAgent', {
           value: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)', configurable: true,
         });
-        window.omnigentDesktop = {
+        window.triuneDesktop = {
           kind: 'electron',
           setBadgeCount() {},
           notify: () => Promise.resolve(false),

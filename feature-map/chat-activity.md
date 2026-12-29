@@ -1,4 +1,5 @@
 # Chat activity
+<!-- Modified for Triune. -->
 
 Native Codex MCP cards mirror the tool name, status and result counts without storing the private payload.
 Basic Memory search and read calls and conversation-history tools also show allowlisted controls such as the result limit or search mode.
@@ -37,7 +38,7 @@ Activity combines the selected chat's main agent and subagents with recorded she
 
 ## Driving it with the repro environment
 
-Preconditions: use the isolated [verification environment](skills/verify-omnigent/SKILL.md) and temporary terminal sessions; historical coverage depends on recorded tool/lifecycle data.
+Preconditions: use the isolated [verification environment](skills/verify-triune/SKILL.md) and temporary terminal sessions; historical coverage depends on recorded tool/lifecycle data.
 
 - Three shell executions in two persisted turns, collapsed history, output and exit codes: `tests/e2e_ui/agents/test_chat_activity_history.py::test_activity_keeps_commands_without_shell_identity_in_history`.
 - Empty tool cards, recorded details and Codex MCP outcomes use synthetic fixtures in `web/src/components/blocks/ToolCard.test.ts` and `web/src/lib/renderItems.test.ts`.

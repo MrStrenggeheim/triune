@@ -1,3 +1,4 @@
+# Modified for Triune.
 """
 Controllable fixture harness for the Phase 5 retry integration tests.
 
@@ -34,8 +35,8 @@ from pathlib import Path
 
 from fastapi import FastAPI
 
-from omnigent.runtime.harnesses._scaffold import HarnessApp, TurnContext
-from omnigent.server.schemas import CreateResponseRequest, OutputTextDeltaEvent
+from triune.runtime.harnesses._scaffold import HarnessApp, TurnContext
+from triune.server.schemas import CreateResponseRequest, OutputTextDeltaEvent
 
 _logger = logging.getLogger(__name__)
 

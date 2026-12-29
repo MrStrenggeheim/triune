@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { describe, expect, it } from "vitest";
 
 import {
@@ -40,7 +41,7 @@ describe("codexApprovalMode", () => {
     it("does not relabel an old server's current-scope label as future scope", () => {
       expect(
         codexApprovalModeFromSession({
-          labels: { "omnigent.codex_native.approval_mode": "read-only" },
+          labels: { "triune.codex_native.approval_mode": "read-only" },
         }),
       ).toBeNull();
     });
@@ -61,7 +62,7 @@ describe("codexApprovalMode", () => {
       expect(codexApprovalModeFromSession({ labels: {} })).toBeNull();
       expect(
         codexApprovalModeFromSession({
-          labels: { "omnigent.codex_native.bypass_sandbox": "1" },
+          labels: { "triune.codex_native.bypass_sandbox": "1" },
         }),
       ).toBeNull();
     });

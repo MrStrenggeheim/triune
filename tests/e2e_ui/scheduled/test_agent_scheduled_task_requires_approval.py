@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Agent scheduling waits for approval before changing Automations.
 
 ``sys_scheduled_task_create`` / ``sys_scheduled_task_update`` are held to the
@@ -135,7 +136,7 @@ def _approve(page: Page, reply: str) -> None:
 
 def _hold(page: Page) -> None:
     """Keep the asserted state on screen while the journey is being recorded."""
-    if os.environ.get("OMNIGENT_E2E_RECORD_DIR"):
+    if os.environ.get("TRIUNE_E2E_RECORD_DIR"):
         page.wait_for_timeout(_RECORD_HOLD_MS)
 
 

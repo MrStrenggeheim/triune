@@ -88,7 +88,7 @@ function makePage(initialStatus = { state: "idle" }, getStatus) {
       addEventListener: (name, listener) => documentListeners.set(name, listener),
     },
     window: {
-      omnigentAbout: api,
+      triuneAbout: api,
       addEventListener: (name, listener) => windowListeners.set(name, listener),
     },
   };

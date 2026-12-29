@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Project order migration preserves project data through upgrade and downgrade."""
 
 import os
@@ -7,8 +8,8 @@ import pytest
 import sqlalchemy as sa
 from alembic import command
 
-from omnigent.db.utils import _build_alembic_config, get_or_create_engine
-from omnigent.stores.project_store.sqlalchemy_store import SqlAlchemyProjectStore
+from triune.db.utils import _build_alembic_config, get_or_create_engine
+from triune.stores.project_store.sqlalchemy_store import SqlAlchemyProjectStore
 
 
 def test_project_orders_migration_round_trip(tmp_path: Path) -> None:
@@ -79,7 +80,7 @@ def test_mysql_project_order_migration_retains_original_capacity() -> None:
     from alembic.operations import Operations
     from sqlalchemy.dialects import mysql
 
-    from omnigent.db.db_models import SqlPreference
+    from triune.db.db_models import SqlPreference
 
     dialect = mysql.dialect()
     assert SqlPreference.__table__.c.value.type.compile(dialect=dialect) == "BLOB"
@@ -87,9 +88,7 @@ def test_mysql_project_order_migration_retains_original_capacity() -> None:
     context = MigrationContext.configure(
         dialect=dialect, opts={"as_sql": True, "output_buffer": output}
     )
-    migration = import_module(
-        "omnigent.db.migrations.versions.gh1b2c3d4e5f_add_user_project_order"
-    )
+    migration = import_module("triune.db.migrations.versions.gh1b2c3d4e5f_add_user_project_order")
     with Operations.context(context):
         migration.upgrade()
     assert "ADD COLUMN project_order MEDIUMBLOB" in output.getvalue()

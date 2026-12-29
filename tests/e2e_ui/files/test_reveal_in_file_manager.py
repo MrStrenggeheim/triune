@@ -1,7 +1,8 @@
+# Modified for Triune.
 """E2E: right-click a local file or folder to show it in the OS file manager.
 
 The action is desktop-only and local-only: it appears when the SPA runs in the
-desktop shell (an injected ``omnigentDesktop`` bridge) and the session's host is
+desktop shell (an injected ``triuneDesktop`` bridge) and the session's host is
 this machine. A plain browser tab keeps the browser's own context menu.
 """
 
@@ -23,7 +24,7 @@ _HOST_ID = "host_this_machine"
 
 _DESKTOP_BRIDGE = f"""
 window.__revealCalls = [];
-window.omnigentDesktop = {{
+window.triuneDesktop = {{
   kind: "electron",
   setBadgeCount: () => {{}},
   notify: () => Promise.resolve(false),

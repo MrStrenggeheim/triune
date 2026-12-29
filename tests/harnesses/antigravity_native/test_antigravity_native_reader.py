@@ -1,8 +1,8 @@
 # Modified for Triune.
-"""Tests for the RPC read driver (:mod:`omnigent.harnesses.antigravity_native.reader`).
+"""Tests for the RPC read driver (:mod:`triune.harnesses.antigravity_native.reader`).
 
 The reader replaces the transcript-tail forwarder's read loop: it polls agy's
-connect-RPC for trajectory steps, maps each new step to Omnigent conversation
+connect-RPC for trajectory steps, maps each new step to Triune conversation
 items (via the pure Task 4 mapper), POSTs them, emits session-status edges on
 transition, and hands WAITING steps to the Task 8 interaction bridge through an
 ``on_pending_interaction`` callback.
@@ -60,10 +60,10 @@ from typing import Any, cast
 import httpx
 import pytest
 
-from omnigent.harnesses.antigravity_native import reader
-from omnigent.harnesses.antigravity_native.bridge import read_bridge_state
-from omnigent.harnesses.antigravity_native.rpc import AntigravityRpcError
-from omnigent.harnesses.antigravity_native.steps import PendingInteraction
+from triune.harnesses.antigravity_native import reader
+from triune.harnesses.antigravity_native.bridge import read_bridge_state
+from triune.harnesses.antigravity_native.rpc import AntigravityRpcError
+from triune.harnesses.antigravity_native.steps import PendingInteraction
 
 # ---------------------------------------------------------------------------
 # Fixtures + scaffolding
@@ -1100,7 +1100,7 @@ async def test_step_leaving_waiting_withdraws_surfaced_elicitation(
     ``external_elicitation_resolved`` for that step's deterministic elicitation id
     so the lingering web card clears (#1200, direction 2).
     """
-    from omnigent.harnesses.antigravity_native.interactions import agy_elicitation_id
+    from triune.harnesses.antigravity_native.interactions import agy_elicitation_id
 
     waiting = _permission_waiting()
     done = _permission_done()
@@ -1251,7 +1251,7 @@ async def test_withdraw_helper_pops_and_posts_once_directly() -> None:
     Drives the helper directly with a surfaced id so the pop/no-double-post
     contract is asserted without the full supervise loop.
     """
-    from omnigent.harnesses.antigravity_native.interactions import agy_elicitation_id
+    from triune.harnesses.antigravity_native.interactions import agy_elicitation_id
 
     waiting = _permission_waiting()
     done = _permission_done()
@@ -1288,7 +1288,7 @@ async def test_withdraw_helper_pops_and_posts_once_directly() -> None:
 @pytest.mark.asyncio
 async def test_withdraw_helper_noop_while_still_waiting() -> None:
     """``_maybe_withdraw_interaction`` does nothing while the step is still WAITING."""
-    from omnigent.harnesses.antigravity_native.interactions import agy_elicitation_id
+    from triune.harnesses.antigravity_native.interactions import agy_elicitation_id
 
     waiting = _permission_waiting()
     key = reader._step_key(waiting)
@@ -1648,7 +1648,7 @@ async def test_stream_done_closes_the_live_block_with_a_final_delta(
 
     The server retires a native in-flight message only when it has seen a
     ``final: true`` delta AND the joined deltas are byte-equal to the committed
-    text (``omnigent.runtime.inflight_text``). agy emitted neither: every delta
+    text (``triune.runtime.inflight_text``). agy emitted neither: every delta
     was ``final=False``, and the last growth increment before DONE was never
     sent, so the buffered text stayed truncated.
 
@@ -1714,7 +1714,7 @@ async def test_a_transient_shrink_does_not_duplicate_text_or_strand_the_message(
     cannot fully close (published deltas cannot be unsent), this one it can — the
     text re-grows past what was sent, so tracking sent-so-far is exactly enough.
     """
-    from omnigent.runtime import inflight_text
+    from triune.runtime import inflight_text
 
     full = "The plan is complete."
     frames = [
@@ -1843,7 +1843,7 @@ async def test_multi_chunk_answer_leaves_nothing_in_flight_on_the_server(
 
     A single-chunk answer hid this: its one chunk IS the whole text.
     """
-    from omnigent.runtime import inflight_text
+    from triune.runtime import inflight_text
 
     growth = ["Kyoto ", "Kyoto Studio ", "Kyoto Studio is ", "Kyoto Studio is a studio app."]
     full = growth[-1]
@@ -1914,7 +1914,7 @@ async def test_committed_turn_leaves_nothing_in_flight_on_the_server(
     and their interleaving is not fixed. Whatever the order, nothing may
     survive the turn.
     """
-    from omnigent.runtime import inflight_text
+    from triune.runtime import inflight_text
 
     full = "apple banana cherry"
     sink = _PostSink()
@@ -2329,7 +2329,7 @@ async def test_stream_waiting_then_non_waiting_withdraws_elicitation(
     poll fallback (a permission answered in the TUI / timed out surfaces as a
     DONE frame after the WAITING frame).
     """
-    from omnigent.harnesses.antigravity_native.interactions import agy_elicitation_id
+    from triune.harnesses.antigravity_native.interactions import agy_elicitation_id
 
     waiting = _permission_waiting()
     done = _permission_done()
@@ -2685,7 +2685,7 @@ async def test_planner_done_emits_session_usage(
 ) -> None:
     """A PLANNER_RESPONSE DONE with modelUsage emits exactly one external_session_usage.
 
-    The event data must map agy's string-int fields onto the Omnigent shape:
+    The event data must map agy's string-int fields onto the Triune shape:
     - cumulative_input_tokens = inputTokens (int)
     - cumulative_output_tokens = outputTokens (int)
     - cumulative_cache_read_input_tokens = cacheReadTokens (int)
@@ -3496,7 +3496,7 @@ def test_detect_rotation_subagent_child_is_never_a_rotation_target() -> None:
     agy spawns each subagent as a child conversation that reports the SAME
     ``trajectoryType`` as a real root, and is always more recently active than the
     parent it is working for. Rotating onto it promotes a sub-conversation to a
-    new top-level Omnigent session (and drags the tmux pane with it), which is
+    new top-level Triune session (and drags the tmux pane with it), which is
     what made a single subagent fan-out explode into a session per agent.
     """
     summaries = {
@@ -3905,7 +3905,7 @@ async def test_rotate_session_for_cascade_mirrors_claude_sequence(
     ``_create_clear_replacement_session`` makes no such PATCH. The old code PATCHed
     it, which 400'd on the auto-cold-started session and looped the rotation.
     """
-    from omnigent.harnesses.antigravity_native.bridge import (
+    from triune.harnesses.antigravity_native.bridge import (
         ANTIGRAVITY_NATIVE_BRIDGE_ID_LABEL_KEY,
         read_bridge_state,
     )
@@ -3988,7 +3988,7 @@ async def test_rotate_session_for_cascade_returns_none_on_create_failure(
     binding: ``_rotate_session_for_cascade`` returns ``None`` and bridge state still
     names the OLD cascade (no half-rotation).
     """
-    from omnigent.harnesses.antigravity_native.bridge import read_bridge_state
+    from triune.harnesses.antigravity_native.bridge import read_bridge_state
 
     bridge_dir = _bridge_dir(tmp_path)
     snapshot: dict[str, object] = {"agent_id": "agent_xyz", "runner_id": "runner_abc"}
@@ -4067,7 +4067,7 @@ async def test_run_reader_with_bridge_rebinds_after_rotation(
     monkeypatch.setattr(reader, "_rotate_session_for_cascade", _fake_rotate)
     # Avoid importing the heavy interaction-bridge module in this unit test.
     monkeypatch.setattr(
-        "omnigent.harnesses.antigravity_native.interactions.bridge_interaction",
+        "triune.harnesses.antigravity_native.interactions.bridge_interaction",
         lambda *a, **k: None,
     )
 
@@ -4096,7 +4096,7 @@ async def test_run_reader_with_bridge_adopts_first_cascade_in_place(
     The cold-start ``StartCascade`` cascade is a headless placeholder the agy TUI
     never shows; the TUI mints its OWN cascade on the first typed turn. That first
     transition is the conversation STARTING, not a ``/clear`` — so the loop must
-    adopt the new cascade in the SAME Omnigent session (rewrite bridge state, NO
+    adopt the new cascade in the SAME Triune session (rewrite bridge state, NO
     fork) so the user's current session starts mirroring (#1156/#1158). Modeled by
     a supervise_reader that reports ZERO committed turns on the rotation run.
     """
@@ -4133,7 +4133,7 @@ async def test_run_reader_with_bridge_adopts_first_cascade_in_place(
     monkeypatch.setattr(reader, "_rotate_session_for_cascade", _fake_rotate)
     monkeypatch.setattr(reader, "_record_external_session_id", _fake_record_external)
     monkeypatch.setattr(
-        "omnigent.harnesses.antigravity_native.interactions.bridge_interaction",
+        "triune.harnesses.antigravity_native.interactions.bridge_interaction",
         lambda *a, **k: None,
     )
 
@@ -4207,7 +4207,7 @@ async def test_run_reader_with_bridge_keeps_old_binding_when_rotation_fails(
     monkeypatch.setattr(reader, "supervise_reader", _fake_supervise)
     monkeypatch.setattr(reader, "_rotate_session_for_cascade", _fake_rotate_fail)
     monkeypatch.setattr(
-        "omnigent.harnesses.antigravity_native.interactions.bridge_interaction",
+        "triune.harnesses.antigravity_native.interactions.bridge_interaction",
         lambda *a, **k: None,
     )
 

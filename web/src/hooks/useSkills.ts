@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { queryOptions, skipToken, useQuery } from "@tanstack/react-query";
 import { authenticatedFetch } from "@/lib/identity";
 import { ApiError } from "@/lib/sessionsApi";

@@ -1,10 +1,10 @@
 # Modified for Triune; inherited notices remain applicable.
 """
-Tests for :class:`omnigent.runtime.harnesses._executor_adapter.ExecutorAdapter`.
+Tests for :class:`triune.runtime.harnesses._executor_adapter.ExecutorAdapter`.
 
 End-to-end through real subprocesses spawned via the same
 :class:`HarnessProcessManager` used in production. Uses
-:class:`omnigent.inner.executor.MockExecutor` as the inner
+:class:`triune.inner.executor.MockExecutor` as the inner
 executor — no real LLM SDK required. The adapter's per-event
 translation contract is what's under test; per-harness
 configuration (Claude SDK CLI discovery, Codex subprocess setup,
@@ -27,10 +27,10 @@ from typing import Any
 import httpx
 import pytest
 
-from omnigent.inner.executor import Executor
-from omnigent.runtime.harnesses import _HARNESS_MODULES
-from omnigent.runtime.harnesses.process_manager import HarnessProcessManager
-from omnigent.server.schemas import SessionTurnRetryEvent
+from triune.inner.executor import Executor
+from triune.runtime.harnesses import _HARNESS_MODULES
+from triune.runtime.harnesses.process_manager import HarnessProcessManager
+from triune.server.schemas import SessionTurnRetryEvent
 
 _TEST_HARNESS_NAME = "executor_adapter_fixture"
 _TEST_HARNESS_MODULE = "tests.runtime.harnesses._test_executor_adapter_harness"
@@ -105,7 +105,7 @@ def register_fixture_harness() -> Iterator[None]:
 @pytest.fixture
 def short_tmp_parent() -> Iterator[Path]:
     """Per-test parent directory under /tmp with a short path."""
-    parent = Path("/tmp") / f"omni-ia-{uuid.uuid4().hex[:8]}"
+    parent = Path("/tmp") / f"triune-ia-{uuid.uuid4().hex[:8]}"
     parent.mkdir(mode=0o700)
     try:
         yield parent
@@ -449,10 +449,10 @@ async def test_executor_error_preserves_only_explicitly_idle_sessions(
     import asyncio
     from unittest.mock import AsyncMock, Mock
 
-    from omnigent.inner.executor import ExecutorError, MockExecutor, TextChunk
-    from omnigent.runtime.harnesses._executor_adapter import ExecutorAdapter
-    from omnigent.runtime.harnesses._scaffold import TurnContext
-    from omnigent.server.schemas import CreateResponseRequest
+    from triune.inner.executor import ExecutorError, MockExecutor, TextChunk
+    from triune.runtime.harnesses._executor_adapter import ExecutorAdapter
+    from triune.runtime.harnesses._scaffold import TurnContext
+    from triune.server.schemas import CreateResponseRequest
 
     executor = MockExecutor()
     error = ExecutorError(message="model unavailable", retryable=True)
@@ -600,7 +600,7 @@ def test_build_error_detail_keeps_inner_executor_error_fields() -> None:
     and next step, so the web card reads as that failure instead of as a bare
     ``RuntimeError``.
     """
-    from omnigent.runtime.harnesses._executor_adapter import (
+    from triune.runtime.harnesses._executor_adapter import (
         ExecutorAdapter,
         InnerExecutorError,
     )
@@ -634,13 +634,13 @@ async def test_coded_executor_error_is_raised_with_its_code() -> None:
     """
     import asyncio
 
-    from omnigent.inner.executor import ExecutorError, MockExecutor
-    from omnigent.runtime.harnesses._executor_adapter import (
+    from triune.inner.executor import ExecutorError, MockExecutor
+    from triune.runtime.harnesses._executor_adapter import (
         ExecutorAdapter,
         InnerExecutorError,
     )
-    from omnigent.runtime.harnesses._scaffold import TurnContext
-    from omnigent.server.schemas import CreateResponseRequest
+    from triune.runtime.harnesses._scaffold import TurnContext
+    from triune.server.schemas import CreateResponseRequest
 
     executor = MockExecutor()
     executor.enqueue_events(
@@ -680,10 +680,10 @@ async def test_executor_delivery_evidence_survives_without_an_error_code(
     """The relay needs delivery evidence independently of error classification."""
     import asyncio
 
-    from omnigent.inner.executor import ExecutorError, MockExecutor
-    from omnigent.runtime.harnesses._executor_adapter import ExecutorAdapter
-    from omnigent.runtime.harnesses._scaffold import TurnContext
-    from omnigent.server.schemas import CreateResponseRequest
+    from triune.inner.executor import ExecutorError, MockExecutor
+    from triune.runtime.harnesses._executor_adapter import ExecutorAdapter
+    from triune.runtime.harnesses._scaffold import TurnContext
+    from triune.server.schemas import CreateResponseRequest
 
     executor = MockExecutor()
     executor.enqueue_events(
@@ -709,9 +709,9 @@ async def test_executor_delivery_evidence_survives_without_an_error_code(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9a928b7c56f29e"
 )
-def test_build_error_detail_uses_omnigent_error_code() -> None:
+def test_build_error_detail_uses_triune_error_code() -> None:
     """
-    :class:`OmnigentError` (and its
+    :class:`TriuneError` (and its
     :class:`RetryableLLMError` / :class:`PermanentLLMError`
     subclasses) carry a semantic ``code`` field; the adapter's
     override uses it verbatim instead of the exception class
@@ -724,9 +724,9 @@ def test_build_error_detail_uses_omnigent_error_code() -> None:
     timeout as permanent. The whole point of step 5j is the
     structured ``code + retryable`` flowing through.
     """
-    from omnigent.llms.errors import LLMErrorDetail, RetryableLLMError
-    from omnigent.runtime.harnesses._executor_adapter import ExecutorAdapter
-    from omnigent.runtime.harnesses._scaffold import HarnessApp
+    from triune.llms.errors import LLMErrorDetail, RetryableLLMError
+    from triune.runtime.harnesses._executor_adapter import ExecutorAdapter
+    from triune.runtime.harnesses._scaffold import HarnessApp
 
     adapter = ExecutorAdapter(executor_factory=lambda: _StubExecutor())
     error = RetryableLLMError(
@@ -736,10 +736,10 @@ def test_build_error_detail_uses_omnigent_error_code() -> None:
     )
     detail = adapter._build_error_detail(error)
 
-    # Code preserved verbatim — the Omnigent allowlist matches this and
+    # Code preserved verbatim — the Triune allowlist matches this and
     # marks the failure retryable. Class-name fallback (which the
     # base HarnessApp implementation would have used) gives
-    # ``"RetryableLLMError"`` instead, which Omnigent would NOT match.
+    # ``"RetryableLLMError"`` instead, which Triune would NOT match.
     assert detail.code == "rate_limit_exceeded"
     assert "rate-limited by gateway" in detail.message
     # Sanity: the base class fallback would NOT have produced this
@@ -768,7 +768,7 @@ def test_build_error_detail_codes_old_cli_model_refusal(undelivered: bool) -> No
     ``client_update_required`` and names both versions and the update command,
     with the raw text kept as the message.
     """
-    from omnigent.runtime.harnesses._executor_adapter import ExecutorAdapter, InnerExecutorError
+    from triune.runtime.harnesses._executor_adapter import ExecutorAdapter, InnerExecutorError
 
     adapter = ExecutorAdapter(executor_factory=lambda: _StubExecutor())
     message = f"inner executor error: {_OLD_CLI_REFUSAL}"
@@ -796,7 +796,7 @@ def test_old_cli_refusal_text_does_not_override_other_classifications() -> None:
     The text check is a last resort: an executor-named code and an SDK-typed
     failure keep their code, and an unrelated ``RuntimeError`` stays generic.
     """
-    from omnigent.runtime.harnesses._executor_adapter import (
+    from triune.runtime.harnesses._executor_adapter import (
         ExecutorAdapter,
         InnerExecutorError,
     )
@@ -838,7 +838,7 @@ def test_build_error_detail_adds_model_unavailable_recovery_hint(undelivered: bo
     generic ``RuntimeError`` code (so the web shows the agent-turn-error
     headline) and the original message with its model id.
     """
-    from omnigent.runtime.harnesses._executor_adapter import ExecutorAdapter, InnerExecutorError
+    from triune.runtime.harnesses._executor_adapter import ExecutorAdapter, InnerExecutorError
 
     adapter = ExecutorAdapter(executor_factory=lambda: _StubExecutor())
     message = f"inner executor error: {_MODEL_NOT_FOUND}"
@@ -866,7 +866,7 @@ def test_build_error_detail_adds_model_unavailable_recovery_hint(undelivered: bo
 def test_model_unavailable_hint_does_not_override_other_classifications() -> None:
     """The hint is a last-resort text check: a coded or SDK-typed failure keeps
     its code and gains no spurious remediation."""
-    from omnigent.runtime.harnesses._executor_adapter import ExecutorAdapter, InnerExecutorError
+    from triune.runtime.harnesses._executor_adapter import ExecutorAdapter, InnerExecutorError
 
     adapter = ExecutorAdapter(executor_factory=lambda: _StubExecutor())
 
@@ -900,7 +900,7 @@ def test_classify_openai_exception_maps_known_types() -> None:
     """
     import openai
 
-    from omnigent.runtime.harnesses._executor_adapter import (
+    from triune.runtime.harnesses._executor_adapter import (
         _classify_openai_exception,
     )
 
@@ -951,7 +951,7 @@ def test_classify_openai_exception_context_length_exceeded_direct() -> None:
     """
     import openai
 
-    from omnigent.runtime.harnesses._executor_adapter import (
+    from triune.runtime.harnesses._executor_adapter import (
         _classify_openai_exception,
     )
 
@@ -978,7 +978,7 @@ def test_classify_openai_exception_context_length_exceeded_wrapped() -> None:
     """
     import openai
 
-    from omnigent.runtime.harnesses._executor_adapter import (
+    from triune.runtime.harnesses._executor_adapter import (
         _classify_openai_exception,
     )
 
@@ -1012,7 +1012,7 @@ def test_classify_claude_sdk_exception_maps_connection_error() -> None:
     """
     import claude_agent_sdk
 
-    from omnigent.runtime.harnesses._executor_adapter import (
+    from triune.runtime.harnesses._executor_adapter import (
         _classify_claude_sdk_exception,
     )
 
@@ -1041,7 +1041,7 @@ def test_classify_httpx_exception_maps_timeout_and_connect() -> None:
     httpx layer (rather than inside the SDK's wrapper) would
     not be retryable.
     """
-    from omnigent.runtime.harnesses._executor_adapter import (
+    from triune.runtime.harnesses._executor_adapter import (
         _classify_httpx_exception,
     )
 
@@ -1071,7 +1071,7 @@ def test_classify_anthropic_exception_returns_none_when_sdk_not_installed() -> N
     error in environments that don't ship the SDK (e.g. the
     openai-agents wrap deployment).
     """
-    from omnigent.runtime.harnesses._executor_adapter import (
+    from triune.runtime.harnesses._executor_adapter import (
         _classify_anthropic_exception,
     )
 
@@ -1141,7 +1141,7 @@ def test_classify_anthropic_exception_maps_known_types(
     fake_anthropic.InternalServerError = _InternalServer  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "anthropic", fake_anthropic)
 
-    from omnigent.runtime.harnesses._executor_adapter import (
+    from triune.runtime.harnesses._executor_adapter import (
         _classify_anthropic_exception,
     )
 
@@ -1181,7 +1181,7 @@ def test_classify_inner_exception_dispatches_across_sdks(
 
     import openai
 
-    from omnigent.runtime.harnesses._executor_adapter import (
+    from triune.runtime.harnesses._executor_adapter import (
         classify_inner_exception,
     )
 
@@ -1261,7 +1261,7 @@ def test_translate_input_to_messages_reconstructs_full_history() -> None:
     context and answers "What?" the way the user reported
     against ``--resume``.
     """
-    from omnigent.runtime.harnesses._executor_adapter import (
+    from triune.runtime.harnesses._executor_adapter import (
         _translate_input_to_messages,
     )
 
@@ -1306,12 +1306,12 @@ def test_translate_input_to_messages_string_input_fallback() -> None:
     Plain-string ``input`` → single user message.
 
     Backwards-compat fallback for any caller that still sends
-    the original shape (a bare string is the Omnigent API's shorthand
+    the original shape (a bare string is the Triune API's shorthand
     for a single ``input_text`` block from the user). One
     user-role :class:`Message` so the inner executor's
     single-turn path keeps working.
     """
-    from omnigent.runtime.harnesses._executor_adapter import (
+    from triune.runtime.harnesses._executor_adapter import (
         _translate_input_to_messages,
     )
 
@@ -1324,14 +1324,14 @@ def test_translate_input_to_messages_legacy_content_blocks_fallback() -> None:
     """
     Bare content-block list (no role wrappers) → single user message.
 
-    The pre-history-fix wire format. Omnigent clients that haven't
+    The pre-history-fix wire format. Triune clients that haven't
     been migrated still send this, and the harness must keep
     handling it the same way (concat all ``text`` fields into
     a single user message). This test pins the fallback so a
     future cleanup doesn't accidentally drop bare-block
     callers.
     """
-    from omnigent.runtime.harnesses._executor_adapter import (
+    from triune.runtime.harnesses._executor_adapter import (
         _translate_input_to_messages,
     )
 
@@ -1361,7 +1361,7 @@ def test_translate_input_to_messages_drops_empty_message_blocks() -> None:
     serialized "Conversation so far:" prefix focused on the
     parts the LLM actually benefits from.
     """
-    from omnigent.runtime.harnesses._executor_adapter import (
+    from triune.runtime.harnesses._executor_adapter import (
         _translate_input_to_messages,
     )
 
@@ -1401,7 +1401,7 @@ def test_translate_input_to_messages_carries_tool_history() -> None:
     once (live history repeats it per status), a nameless call is dropped, bad
     arguments become ``{}``, and outputs are image-stripped and capped for replay.
     """
-    from omnigent.runtime.harnesses._executor_adapter import (
+    from triune.runtime.harnesses._executor_adapter import (
         _REPLAYED_TOOL_OUTPUT_MAX_BYTES,
         _translate_input_to_messages,
     )
@@ -1512,26 +1512,26 @@ def test_translate_event_mcp_tool_call_request_emits_observed_with_bare_name() -
     """
     A ``ToolCallRequest`` carrying an MCP-prefixed name emits
     an observed ``function_call`` event with the BARE tool
-    name (no ``mcp__omnigent__`` prefix), inline.
+    name (no ``mcp__triune__`` prefix), inline.
 
     What this proves: the user sees ``⏵ sys_terminal_launch`` in
-    the REPL, not ``⏵ mcp__omnigent__sys_terminal_launch`` — the
-    Omnigent wire shape and persisted store items carry the bare name
-    (per ``omnigent/runtime/workflow.py``'s
+    the REPL, not ``⏵ mcp__triune__sys_terminal_launch`` — the
+    Triune wire shape and persisted store items carry the bare name
+    (per ``triune/runtime/workflow.py``'s
     ``_observed_tool_call_sse_dicts``); a regression that
     surfaced the MCP-prefixed name in the SSE event would
     cause the REPL's `⏵` line to display the noisy prefix.
     Pinning the bare-name contract here keeps the adapter's
-    emission consistent with the rest of the Omnigent wire path.
+    emission consistent with the rest of the Triune wire path.
     """
-    from omnigent.inner.executor import ToolCallRequest
-    from omnigent.runtime.harnesses._executor_adapter import ExecutorAdapter
+    from triune.inner.executor import ToolCallRequest
+    from triune.runtime.harnesses._executor_adapter import ExecutorAdapter
 
     adapter = ExecutorAdapter(executor_factory=lambda: _StubExecutor())
     ctx = _RecordingTurnContext(response_id="resp_test")
 
     event = ToolCallRequest(
-        name="mcp__omnigent__sys_terminal_launch",
+        name="mcp__triune__sys_terminal_launch",
         args={"terminal": "shell", "session": "probe"},
         metadata={"call_id": "tool_use_abc123"},
     )
@@ -1556,9 +1556,9 @@ def test_translate_event_mcp_tool_call_request_emits_observed_with_bare_name() -
     )
     assert item["name"] == "sys_terminal_launch", (
         f"Tool name in the observed emit must be bare (no "
-        f"``mcp__omnigent__`` prefix); got {item['name']!r}. "
+        f"``mcp__triune__`` prefix); got {item['name']!r}. "
         f"If the prefix leaked through, the REPL would render "
-        f"``⏵ mcp__omnigent__sys_terminal_launch`` instead of "
+        f"``⏵ mcp__triune__sys_terminal_launch`` instead of "
         f"``⏵ sys_terminal_launch``."
     )
     assert item["call_id"] == "tool_use_abc123", (
@@ -1575,8 +1575,8 @@ def test_tool_call_complete_suppressed_for_dispatched_executor() -> None:
     """A normal internally-handling executor's ``ToolCallComplete`` is
     suppressed mid-turn (its tools round-trip through dispatch_tool, which
     emits the output) — the existing dedup contract."""
-    from omnigent.inner.executor import ToolCallComplete, ToolCallStatus
-    from omnigent.runtime.harnesses._executor_adapter import ExecutorAdapter
+    from triune.inner.executor import ToolCallComplete, ToolCallStatus
+    from triune.runtime.harnesses._executor_adapter import ExecutorAdapter
 
     adapter = ExecutorAdapter(executor_factory=lambda: _StubExecutor())
     adapter._executor = _StubExecutor()  # type: ignore[assignment]
@@ -1592,8 +1592,8 @@ def test_tool_call_complete_suppressed_for_dispatched_executor() -> None:
 
 
 def test_a_compaction_ends_with_its_own_identity_or_a_failure() -> None:
-    from omnigent.inner.executor import CompactionComplete, CompactionFailed, CompactionStarted
-    from omnigent.runtime.harnesses._executor_adapter import ExecutorAdapter
+    from triune.inner.executor import CompactionComplete, CompactionFailed, CompactionStarted
+    from triune.runtime.harnesses._executor_adapter import ExecutorAdapter
 
     adapter = ExecutorAdapter(executor_factory=lambda: _StubExecutor())
     ctx = _RecordingTurnContext()
@@ -1630,8 +1630,8 @@ def test_observed_tool_call_reemits_a_completed_function_call() -> None:
     function_call (which persists), then the function_call_output. Same call_id →
     the web dedupes the live in_progress render and this one into a single card.
     """
-    from omnigent.inner.executor import ToolCallComplete, ToolCallRequest, ToolCallStatus
-    from omnigent.runtime.harnesses._executor_adapter import ExecutorAdapter
+    from triune.inner.executor import ToolCallComplete, ToolCallRequest, ToolCallStatus
+    from triune.runtime.harnesses._executor_adapter import ExecutorAdapter
 
     adapter = ExecutorAdapter(executor_factory=lambda: _StubExecutor())
     ctx = _RecordingTurnContext(response_id="resp_obs")
@@ -1672,8 +1672,8 @@ def test_uncached_completion_reemits_no_function_call() -> None:
     is what keeps the re-emission from firing for a call whose durable completed
     form some other path already produced (see the observed_call_completed test).
     """
-    from omnigent.inner.executor import ToolCallComplete, ToolCallStatus
-    from omnigent.runtime.harnesses._executor_adapter import ExecutorAdapter
+    from triune.inner.executor import ToolCallComplete, ToolCallStatus
+    from triune.runtime.harnesses._executor_adapter import ExecutorAdapter
 
     adapter = ExecutorAdapter(executor_factory=lambda: _StubExecutor())
     ctx = _RecordingTurnContext(response_id="resp_obs")
@@ -1701,8 +1701,8 @@ def test_observed_call_completed_request_is_not_reemitted_at_completion() -> Non
     completed card. Regression guard: without the cache pop, this observed call
     would render (and persist) two identical completed cards.
     """
-    from omnigent.inner.executor import ToolCallComplete, ToolCallRequest, ToolCallStatus
-    from omnigent.runtime.harnesses._executor_adapter import ExecutorAdapter
+    from triune.inner.executor import ToolCallComplete, ToolCallRequest, ToolCallStatus
+    from triune.runtime.harnesses._executor_adapter import ExecutorAdapter
 
     adapter = ExecutorAdapter(executor_factory=lambda: _StubExecutor())
     ctx = _RecordingTurnContext(response_id="resp_obs")
@@ -1744,8 +1744,8 @@ def test_dispatched_call_does_not_reemit_a_completed_function_call() -> None:
     function_call via dispatch_tool, so the ToolCallComplete short-circuits before
     the re-emission. Re-emitting here would double the card.
     """
-    from omnigent.inner.executor import ToolCallComplete, ToolCallStatus
-    from omnigent.runtime.harnesses._executor_adapter import ExecutorAdapter
+    from triune.inner.executor import ToolCallComplete, ToolCallStatus
+    from triune.runtime.harnesses._executor_adapter import ExecutorAdapter
 
     adapter = ExecutorAdapter(executor_factory=lambda: _StubExecutor())
     ctx = _RecordingTurnContext()
@@ -1774,8 +1774,8 @@ def test_translate_event_mcp_request_queues_tool_use_id_for_dispatch() -> None:
     observed call_id — and the SDK client can't dedupe, so the
     REPL renders ``⏵ tool_name`` twice.
     """
-    from omnigent.inner.executor import ToolCallRequest
-    from omnigent.runtime.harnesses._executor_adapter import ExecutorAdapter
+    from triune.inner.executor import ToolCallRequest
+    from triune.runtime.harnesses._executor_adapter import ExecutorAdapter
 
     adapter = ExecutorAdapter(executor_factory=lambda: _StubExecutor())
     ctx = _RecordingTurnContext()
@@ -1786,7 +1786,7 @@ def test_translate_event_mcp_request_queues_tool_use_id_for_dispatch() -> None:
     for tool_use_id in ("id_1", "id_2", "id_3"):
         adapter._translate_event(  # type: ignore[arg-type]
             ToolCallRequest(
-                name="mcp__omnigent__sys_terminal_launch",
+                name="mcp__triune__sys_terminal_launch",
                 args={"x": tool_use_id},
                 metadata={"call_id": tool_use_id},
             ),
@@ -1811,7 +1811,7 @@ def test_translate_event_non_mcp_request_queues_tool_use_id() -> None:
     wrapped harness whose tools round-trip through
     :meth:`_stable_tool_executor` needs the same correlation
     so the dispatch's action_required event reuses the
-    observed event's call_id and the Omnigent REPL can dedupe.
+    observed event's call_id and the Triune REPL can dedupe.
 
     Originally, the queue gated on the MCP prefix
     because only claude-sdk-via-MCP went through dispatch.
@@ -1819,7 +1819,7 @@ def test_translate_event_non_mcp_request_queues_tool_use_id() -> None:
     on_invoke_tool callback ALSO routes through
     :meth:`_stable_tool_executor` (no MCP prefix). With the
     old gate, openai-agents tools fell through to a fresh
-    uuid in :func:`_bridge_one_dispatch`, the Omnigent client saw
+    uuid in :func:`_bridge_one_dispatch`, the Triune client saw
     two function_call events with different call_ids, and
     the REPL rendered ``⏵ tool_name`` twice plus an empty
     result panel for the orphan call (the 2026-04-29
@@ -1828,8 +1828,8 @@ def test_translate_event_non_mcp_request_queues_tool_use_id() -> None:
     Executors that observe a tool already run by the native harness mark
     it ``internally_executed`` and bypass this queue entirely.
     """
-    from omnigent.inner.executor import ToolCallRequest
-    from omnigent.runtime.harnesses._executor_adapter import ExecutorAdapter
+    from triune.inner.executor import ToolCallRequest
+    from triune.runtime.harnesses._executor_adapter import ExecutorAdapter
 
     adapter = ExecutorAdapter(executor_factory=lambda: _StubExecutor())
     ctx = _RecordingTurnContext()
@@ -1849,7 +1849,7 @@ def test_translate_event_non_mcp_request_queues_tool_use_id() -> None:
         f"tool_use_id so the dispatch's action_required emit "
         f"reuses the same call_id as the inline observed emit. "
         f"Got {list(adapter._pending_mcp_call_ids)!r} — without "
-        f"this, the Omnigent client receives two function_call events "
+        f"this, the Triune client receives two function_call events "
         f"with different call_ids and the REPL double-renders "
         f"the ⏵ line."
     )
@@ -1858,8 +1858,8 @@ def test_translate_event_non_mcp_request_queues_tool_use_id() -> None:
 def test_internally_executed_tool_bypasses_dispatch_correlation_queue() -> None:
     """Keep an observed native tool from corrupting a later dispatch identity."""
 
-    from omnigent.inner.executor import ToolCallComplete, ToolCallRequest, ToolCallStatus
-    from omnigent.runtime.harnesses._executor_adapter import ExecutorAdapter
+    from triune.inner.executor import ToolCallComplete, ToolCallRequest, ToolCallStatus
+    from triune.runtime.harnesses._executor_adapter import ExecutorAdapter
 
     adapter = ExecutorAdapter(executor_factory=lambda: _StubExecutor())
     ctx = _RecordingTurnContext()
@@ -1898,20 +1898,20 @@ def test_claude_native_tool_before_mcp_call_keeps_dispatch_ids_aligned() -> None
     claude-sdk's MCP callback carries no call id, so ``_stable_tool_executor``
     pops the oldest queued id. A ``Skill`` (or ``ToolSearch``) call runs inside
     the CLI and is never dispatched; queued, its id would be popped by the next
-    Omnigent tool's dispatch, and from then on every call in the turn would pair
+    Triune tool's dispatch, and from then on every call in the turn would pair
     with the previous call's id and be recorded twice.
     """
     from types import SimpleNamespace
 
-    from omnigent.inner.claude_sdk_executor import _tool_call_metadata
-    from omnigent.inner.executor import ToolCallRequest
-    from omnigent.runtime.harnesses._executor_adapter import ExecutorAdapter
+    from triune.inner.claude_sdk_executor import _tool_call_metadata
+    from triune.inner.executor import ToolCallRequest
+    from triune.runtime.harnesses._executor_adapter import ExecutorAdapter
 
     adapter = ExecutorAdapter(executor_factory=lambda: _StubExecutor())
     ctx = _RecordingTurnContext()
     for name, call_id, args in (
         ("Skill", "toolu_skill", {"skill": "agent:scout"}),
-        ("mcp__omnigent__sys_os_shell", "toolu_shell", {"command": "pwd"}),
+        ("mcp__triune__sys_os_shell", "toolu_shell", {"command": "pwd"}),
     ):
         block = SimpleNamespace(id=call_id, name=name, input=args)
         adapter._translate_event(
@@ -1933,8 +1933,8 @@ def test_translate_event_request_without_tool_use_id_does_not_queue() -> None:
     to correlate, and pushing ``None`` (or any sentinel)
     would mis-pair a later dispatch against a non-existent id.
     """
-    from omnigent.inner.executor import ToolCallRequest
-    from omnigent.runtime.harnesses._executor_adapter import ExecutorAdapter
+    from triune.inner.executor import ToolCallRequest
+    from triune.runtime.harnesses._executor_adapter import ExecutorAdapter
 
     adapter = ExecutorAdapter(executor_factory=lambda: _StubExecutor())
     ctx = _RecordingTurnContext()
@@ -1976,7 +1976,7 @@ def test_run_turn_clears_mcp_queue_at_turn_start() -> None:
     state-check is more decisive than threading a complete
     turn through HarnessProcessManager.
     """
-    from omnigent.runtime.harnesses._executor_adapter import ExecutorAdapter
+    from triune.runtime.harnesses._executor_adapter import ExecutorAdapter
 
     adapter = ExecutorAdapter(executor_factory=lambda: _StubExecutor())
     # Simulate stale state from a prior turn that never drained.
@@ -2002,10 +2002,10 @@ async def test_stable_tool_executor_pops_queue_for_bare_tool_name() -> None:
     form.
 
     What this proves and why it matters: the Claude SDK's MCP
-    server wrapper strips the ``mcp__omnigent__`` prefix
+    server wrapper strips the ``mcp__triune__`` prefix
     before invoking the tool callback. So
     ``_stable_tool_executor`` receives ``"sys_terminal_launch"``,
-    NOT ``"mcp__omnigent__sys_terminal_launch"``. An earlier
+    NOT ``"mcp__triune__sys_terminal_launch"``. An earlier
     iteration of this fix gated the queue pop on
     ``tool_name.startswith("mcp__")`` — that guard NEVER fired
     in production because the prefix was already stripped, the
@@ -2021,7 +2021,7 @@ async def test_stable_tool_executor_pops_queue_for_bare_tool_name() -> None:
     callback receives the bare name, so the pop must NOT gate
     on the prefix.
     """
-    from omnigent.runtime.harnesses._executor_adapter import (
+    from triune.runtime.harnesses._executor_adapter import (
         ExecutorAdapter,
         _bridge_one_dispatch,
     )
@@ -2111,20 +2111,20 @@ async def test_observed_and_dispatched_call_ids_match_for_openai_agents() -> Non
     - Dispatch fires with call_id = B (fresh uuid because
       ``_pending_mcp_call_ids`` was empty — the pre-fix gate
       restricted pushes to MCP-prefixed names)
-    - Omnigent client sees A != B → no dedup → REPL renders ⏵ twice
+    - Triune client sees A != B → no dedup → REPL renders ⏵ twice
       and orphan-flushes A with empty result at response.completed
       (the empty result panel)
 
     With the gate removed, the queue gets the tool_use_id at
     ToolCallRequest time, ``_stable_tool_executor`` pops it, and
-    the dispatch reuses A → Omnigent client dedupes → single ⏵ render.
+    the dispatch reuses A → Triune client dedupes → single ⏵ render.
 
     Failure mode this catches: anyone who reintroduces the
     MCP-prefix gate on the queue push will fail this test
     immediately.
     """
-    from omnigent.inner.executor import ToolCallRequest
-    from omnigent.runtime.harnesses._executor_adapter import ExecutorAdapter
+    from triune.inner.executor import ToolCallRequest
+    from triune.runtime.harnesses._executor_adapter import ExecutorAdapter
 
     adapter = ExecutorAdapter(executor_factory=lambda: _StubExecutor())
     ctx = _RecordingTurnContext()
@@ -2201,7 +2201,7 @@ async def test_observed_and_dispatched_call_ids_match_for_openai_agents() -> Non
     # Step 3 — the dispatched call_id MUST match the observed one.
     assert captured_dispatched_call_ids == [sdk_call_id], (
         f"Dispatch must reuse the observed event's call_id so "
-        f"the Omnigent client can dedupe. Observed call_id was "
+        f"the Triune client can dedupe. Observed call_id was "
         f"{observed_call_id!r}; dispatched call_ids were "
         f"{captured_dispatched_call_ids!r}. A mismatch here is "
         f"the exact 2026-04-29 user-reported regression — the "
@@ -2216,10 +2216,10 @@ async def test_observed_and_dispatched_call_ids_match_for_openai_agents() -> Non
 )
 async def test_executor_adapter_builds_config_from_request() -> None:
     """Forwards request controls but not agent name as executor model."""
-    from omnigent.inner.executor import Executor, ExecutorConfig, Message, ToolSpec, TurnComplete
-    from omnigent.runtime.harnesses._executor_adapter import ExecutorAdapter
-    from omnigent.runtime.harnesses._scaffold import TurnContext
-    from omnigent.server.schemas import CreateResponseRequest
+    from triune.inner.executor import Executor, ExecutorConfig, Message, ToolSpec, TurnComplete
+    from triune.runtime.harnesses._executor_adapter import ExecutorAdapter
+    from triune.runtime.harnesses._scaffold import TurnContext
+    from triune.server.schemas import CreateResponseRequest
 
     captured: dict[str, object] = {}
 
@@ -2270,10 +2270,10 @@ async def test_executor_adapter_forwards_model_override_to_config() -> None:
     Without this, every harness-backed agent silently ignores
     ``/model``.
     """
-    from omnigent.inner.executor import Executor, ExecutorConfig, Message, ToolSpec, TurnComplete
-    from omnigent.runtime.harnesses._executor_adapter import ExecutorAdapter
-    from omnigent.runtime.harnesses._scaffold import TurnContext
-    from omnigent.server.schemas import CreateResponseRequest
+    from triune.inner.executor import Executor, ExecutorConfig, Message, ToolSpec, TurnComplete
+    from triune.runtime.harnesses._executor_adapter import ExecutorAdapter
+    from triune.runtime.harnesses._scaffold import TurnContext
+    from triune.server.schemas import CreateResponseRequest
 
     captured: dict[str, object] = {}
 
@@ -2382,8 +2382,8 @@ async def test_watch_injections_emits_consumed_marker_on_accept() -> None:
     """
     import asyncio as _aio
 
-    from omnigent.runtime.harnesses._executor_adapter import ExecutorAdapter
-    from omnigent.server.schemas import CreateResponseRequest, InjectionConsumedEvent
+    from triune.runtime.harnesses._executor_adapter import ExecutorAdapter
+    from triune.server.schemas import CreateResponseRequest, InjectionConsumedEvent
 
     executor = _AcceptingInjectionExecutor()
     adapter = ExecutorAdapter(executor_factory=lambda: executor, session_key="sk")
@@ -2458,9 +2458,9 @@ async def test_watch_injections_marks_ambiguous_delivery_consumed(
     import asyncio as _aio
     import logging
 
-    from omnigent.inner.executor import InjectionDeliveryAmbiguous
-    from omnigent.runtime.harnesses._executor_adapter import ExecutorAdapter
-    from omnigent.server.schemas import CreateResponseRequest, InjectionConsumedEvent
+    from triune.inner.executor import InjectionDeliveryAmbiguous
+    from triune.runtime.harnesses._executor_adapter import ExecutorAdapter
+    from triune.server.schemas import CreateResponseRequest, InjectionConsumedEvent
 
     executor = _ScriptedInjectionExecutor(
         InjectionDeliveryAmbiguous("reply lost") if outcome is None else outcome
@@ -2510,8 +2510,8 @@ async def test_watch_injections_drops_injection_when_turn_cancelled() -> None:
     """
     import asyncio as _aio
 
-    from omnigent.runtime.harnesses._executor_adapter import ExecutorAdapter
-    from omnigent.server.schemas import CreateResponseRequest
+    from triune.runtime.harnesses._executor_adapter import ExecutorAdapter
+    from triune.server.schemas import CreateResponseRequest
 
     executor = _AcceptingInjectionExecutor()
     adapter = ExecutorAdapter(executor_factory=lambda: executor, session_key="sk")
@@ -2541,8 +2541,8 @@ async def test_watch_injections_no_marker_without_injection_id() -> None:
     """
     import asyncio as _aio
 
-    from omnigent.runtime.harnesses._executor_adapter import ExecutorAdapter
-    from omnigent.server.schemas import CreateResponseRequest
+    from triune.runtime.harnesses._executor_adapter import ExecutorAdapter
+    from triune.server.schemas import CreateResponseRequest
 
     executor = _AcceptingInjectionExecutor()
     adapter = ExecutorAdapter(executor_factory=lambda: executor, session_key="sk")
@@ -2598,8 +2598,8 @@ async def test_interrupt_drops_inner_session_synchronously() -> None:
     """
     import asyncio as _aio
 
-    from omnigent.runtime.harnesses._executor_adapter import ExecutorAdapter
-    from omnigent.runtime.harnesses._scaffold import TurnContext
+    from triune.runtime.harnesses._executor_adapter import ExecutorAdapter
+    from triune.runtime.harnesses._scaffold import TurnContext
 
     executor = _InterruptTrackingExecutor()
     adapter = ExecutorAdapter(executor_factory=lambda: executor, session_key="sk")
@@ -2639,8 +2639,8 @@ def test_internal_errored_tool_complete_emits_output_with_real_call_id() -> None
     id and is NEVER ``call_id == ""`` (the pre-fix coercion that orphaned the
     result and left the call a perpetual in-progress card).
     """
-    from omnigent.inner.executor import ToolCallComplete, ToolCallRequest, ToolCallStatus
-    from omnigent.runtime.harnesses._executor_adapter import ExecutorAdapter
+    from triune.inner.executor import ToolCallComplete, ToolCallRequest, ToolCallStatus
+    from triune.runtime.harnesses._executor_adapter import ExecutorAdapter
 
     adapter = ExecutorAdapter(executor_factory=lambda: _StubExecutor())
     ctx = _RecordingTurnContext()
@@ -2692,8 +2692,8 @@ def test_internal_errored_tool_complete_emits_output_with_real_call_id() -> None
 def test_completed_observed_tool_request_is_durable() -> None:
     """Mark the completed observation durable while retaining the live start."""
 
-    from omnigent.inner.executor import ToolCallRequest
-    from omnigent.runtime.harnesses._executor_adapter import ExecutorAdapter
+    from triune.inner.executor import ToolCallRequest
+    from triune.runtime.harnesses._executor_adapter import ExecutorAdapter
 
     adapter = ExecutorAdapter(executor_factory=lambda: _StubExecutor())
     ctx = _RecordingTurnContext()
@@ -2742,8 +2742,8 @@ def test_dispatched_id_tool_complete_is_suppressed() -> None:
     stream and produce a ghost "Waiting for output" card in the Web UI. So a
     ``ToolCallComplete`` carrying a dispatched id must produce NO emit.
     """
-    from omnigent.inner.executor import ToolCallComplete, ToolCallStatus
-    from omnigent.runtime.harnesses._executor_adapter import ExecutorAdapter
+    from triune.inner.executor import ToolCallComplete, ToolCallStatus
+    from triune.runtime.harnesses._executor_adapter import ExecutorAdapter
 
     adapter = ExecutorAdapter(executor_factory=lambda: _StubExecutor())
     ctx = _RecordingTurnContext()
@@ -2779,8 +2779,8 @@ def test_non_dispatched_id_tool_complete_emits_output() -> None:
     ``dispatch_tool`` round-trip) has its completion as the ONLY output source, so
     it must surface a paired ``function_call_output``.
     """
-    from omnigent.inner.executor import ToolCallComplete, ToolCallStatus
-    from omnigent.runtime.harnesses._executor_adapter import ExecutorAdapter
+    from triune.inner.executor import ToolCallComplete, ToolCallStatus
+    from triune.runtime.harnesses._executor_adapter import ExecutorAdapter
 
     adapter = ExecutorAdapter(executor_factory=lambda: _StubExecutor())
     ctx = _RecordingTurnContext()
@@ -2818,8 +2818,8 @@ def test_idless_tool_complete_is_suppressed() -> None:
     id-scoped suppression must keep doing so (the ``or ""`` coercion alone left
     this path unguarded).
     """
-    from omnigent.inner.executor import ToolCallComplete, ToolCallStatus
-    from omnigent.runtime.harnesses._executor_adapter import ExecutorAdapter
+    from triune.inner.executor import ToolCallComplete, ToolCallStatus
+    from triune.runtime.harnesses._executor_adapter import ExecutorAdapter
 
     adapter = ExecutorAdapter(executor_factory=lambda: _StubExecutor())
     ctx = _RecordingTurnContext()
@@ -2849,7 +2849,7 @@ async def test_policy_evaluator_no_active_turn_context_is_phase_aware() -> None:
     phases and the post-execution result phase fail open so a transient desync
     does not needlessly wedge them — matching the runner's phase-aware default.
     """
-    from omnigent.runtime.harnesses._executor_adapter import ExecutorAdapter
+    from triune.runtime.harnesses._executor_adapter import ExecutorAdapter
 
     adapter = ExecutorAdapter(executor_factory=lambda: _StubExecutor())
     adapter._current_ctx = None
@@ -2908,8 +2908,8 @@ async def test_elicitation_choice_handler_asks_for_one_button_per_option() -> No
     half silently collapses the card back to Approve/Reject, so it is asserted
     exactly here.
     """
-    from omnigent.runtime.harnesses._executor_adapter import ExecutorAdapter
-    from omnigent.server.schemas import ElicitationResult
+    from triune.runtime.harnesses._executor_adapter import ExecutorAdapter
+    from triune.server.schemas import ElicitationResult
 
     adapter = ExecutorAdapter(executor_factory=lambda: _StubExecutor())
     ctx = _ElicitingTurnContext(
@@ -2942,8 +2942,8 @@ async def test_elicitation_choice_handler_asks_for_one_button_per_option() -> No
 @pytest.mark.asyncio
 async def test_elicitation_choice_handler_declines_on_a_dismissed_card() -> None:
     """A declined card returns no choice and signals cancellation, as before."""
-    from omnigent.runtime.harnesses._executor_adapter import ExecutorAdapter
-    from omnigent.server.schemas import ElicitationResult
+    from triune.runtime.harnesses._executor_adapter import ExecutorAdapter
+    from triune.server.schemas import ElicitationResult
 
     adapter = ExecutorAdapter(executor_factory=lambda: _StubExecutor())
     ctx = _ElicitingTurnContext(ElicitationResult(action="decline"))
@@ -2958,7 +2958,7 @@ async def test_elicitation_choice_handler_declines_on_a_dismissed_card() -> None
 @pytest.mark.asyncio
 async def test_elicitation_choice_handler_declines_without_a_turn() -> None:
     """An orphaned callback declines rather than granting a scope unreviewed."""
-    from omnigent.runtime.harnesses._executor_adapter import ExecutorAdapter
+    from triune.runtime.harnesses._executor_adapter import ExecutorAdapter
 
     adapter = ExecutorAdapter(executor_factory=lambda: _StubExecutor())
     assert adapter._current_ctx is None
@@ -2977,10 +2977,10 @@ async def test_run_turn_installs_optional_bridges_only_where_supported(
 ) -> None:
     import asyncio
 
-    from omnigent.inner.executor import ExecutorConfig, Message, ToolSpec, TurnComplete
-    from omnigent.runtime.harnesses._executor_adapter import ExecutorAdapter
-    from omnigent.runtime.harnesses._scaffold import TurnContext
-    from omnigent.server.schemas import CreateResponseRequest
+    from triune.inner.executor import ExecutorConfig, Message, ToolSpec, TurnComplete
+    from triune.runtime.harnesses._executor_adapter import ExecutorAdapter
+    from triune.runtime.harnesses._scaffold import TurnContext
+    from triune.server.schemas import CreateResponseRequest
 
     class TurnExecutor(Executor):
         async def run_turn(
@@ -3005,8 +3005,8 @@ async def test_run_turn_installs_optional_bridges_only_where_supported(
 @pytest.mark.asyncio
 async def test_form_elicitation_handler_decline_does_not_cancel_the_turn() -> None:
     """Form dialogs return the declined verdict without killing the session."""
-    from omnigent.runtime.harnesses._executor_adapter import ExecutorAdapter
-    from omnigent.server.schemas import ElicitationRequestParams, ElicitationResult
+    from triune.runtime.harnesses._executor_adapter import ExecutorAdapter
+    from triune.server.schemas import ElicitationRequestParams, ElicitationResult
 
     adapter = ExecutorAdapter(executor_factory=lambda: _StubExecutor())
     ctx = _ElicitingTurnContext(ElicitationResult(action="decline"))
@@ -3025,9 +3025,9 @@ def test_translate_event_emits_subagent_started() -> None:
     into a child session. If it stops emitting, the Subagents panel goes empty
     for the agent.
     """
-    from omnigent.inner.executor import SubAgentStarted
-    from omnigent.runtime.harnesses._executor_adapter import ExecutorAdapter
-    from omnigent.server.schemas import SubagentStartedEvent
+    from triune.inner.executor import SubAgentStarted
+    from triune.runtime.harnesses._executor_adapter import ExecutorAdapter
+    from triune.server.schemas import SubagentStartedEvent
 
     adapter = ExecutorAdapter(executor_factory=lambda: _StubExecutor())
     ctx = _RecordingTurnContext(response_id="resp_sa")
@@ -3048,9 +3048,9 @@ def test_translate_event_emits_subagent_started() -> None:
 
 def test_translate_event_emits_subagent_completed() -> None:
     """A ``SubAgentCompleted`` becomes the runner-internal ``subagent.completed`` SSE event."""
-    from omnigent.inner.executor import SubAgentCompleted
-    from omnigent.runtime.harnesses._executor_adapter import ExecutorAdapter
-    from omnigent.server.schemas import SubagentCompletedEvent
+    from triune.inner.executor import SubAgentCompleted
+    from triune.runtime.harnesses._executor_adapter import ExecutorAdapter
+    from triune.server.schemas import SubagentCompletedEvent
 
     adapter = ExecutorAdapter(executor_factory=lambda: _StubExecutor())
     ctx = _RecordingTurnContext(response_id="resp_sa")
@@ -3075,9 +3075,9 @@ def test_translate_event_emits_subagent_tool_call() -> None:
     The runner appends this to the child transcript as a ``function_call`` card,
     so ``arguments`` must be the JSON-encoded string the item expects.
     """
-    from omnigent.inner.executor import SubAgentToolCall
-    from omnigent.runtime.harnesses._executor_adapter import ExecutorAdapter
-    from omnigent.server.schemas import SubagentToolCallEvent
+    from triune.inner.executor import SubAgentToolCall
+    from triune.runtime.harnesses._executor_adapter import ExecutorAdapter
+    from triune.server.schemas import SubagentToolCallEvent
 
     adapter = ExecutorAdapter(executor_factory=lambda: _StubExecutor())
     ctx = _RecordingTurnContext(response_id="resp_sa")
@@ -3113,8 +3113,8 @@ def test_interrupt_slice_covers_pi_rpc_session_close_reap_budget() -> None:
     SIGKILL fallback never runs and the Pi subprocess is orphaned. The fix
     raises the slice to 3.0s to give close() room to time out cleanly first.
     """
-    from omnigent.inner.pi_executor import _RPC_SESSION_CLOSE_REAP_TIMEOUT_S
-    from omnigent.runtime.harnesses._executor_adapter import _INTERRUPT_SLICE_S
+    from triune.inner.pi_executor import _RPC_SESSION_CLOSE_REAP_TIMEOUT_S
+    from triune.runtime.harnesses._executor_adapter import _INTERRUPT_SLICE_S
 
     assert _INTERRUPT_SLICE_S >= _RPC_SESSION_CLOSE_REAP_TIMEOUT_S, (
         f"_INTERRUPT_SLICE_S={_INTERRUPT_SLICE_S} is shorter than "
@@ -3127,12 +3127,12 @@ def test_interrupt_slice_covers_pi_rpc_session_close_reap_budget() -> None:
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-381861ceeefe74"
 )
-def test_observer_records_raw_output_in_omnigent_session(tmp_path, monkeypatch) -> None:
-    from omnigent.inner.executor import ToolCallComplete, ToolCallRequest, ToolCallStatus
-    from omnigent.runner.session_prs import SessionPrRegistry
-    from omnigent.runtime.harnesses._executor_adapter import ExecutorAdapter
+def test_observer_records_raw_output_in_triune_session(tmp_path, monkeypatch) -> None:
+    from triune.inner.executor import ToolCallComplete, ToolCallRequest, ToolCallStatus
+    from triune.runner.session_prs import SessionPrRegistry
+    from triune.runtime.harnesses._executor_adapter import ExecutorAdapter
 
-    monkeypatch.setenv("OMNIGENT_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_DATA_DIR", str(tmp_path))
     adapter = ExecutorAdapter(executor_factory=_StubExecutor)
     ctx = _RecordingTurnContext(response_id="resp_pr")
     url = "https://github.com/example/sdk/pull/42"
@@ -3164,11 +3164,11 @@ async def test_subprocess_tracking_uses_validated_session_without_telemetry(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from omnigent.runner.session_prs import SessionPrRegistry
+    from triune.runner.session_prs import SessionPrRegistry
 
     monkeypatch.setenv("MOCK_EXECUTOR_SCRIPT", "pr_tracking")
-    monkeypatch.setenv("OMNIGENT_DATA_DIR", str(tmp_path))
-    monkeypatch.setenv("OMNIGENT_TELEMETRY_ENABLED", "0")
+    monkeypatch.setenv("TRIUNE_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_TELEMETRY_ENABLED", "0")
     conv_id = "conv_pr_process"
     client = await manager.get_client(conv_id, _TEST_HARNESS_NAME)
     async with client.stream(
@@ -3193,8 +3193,8 @@ async def test_subprocess_tracking_uses_validated_session_without_telemetry(
 def test_terminal_adapter_response_requires_authority(
     response, continuing, authoritative, expected
 ):
-    from omnigent.inner.executor import TurnComplete
-    from omnigent.runtime.harnesses._executor_adapter import ExecutorAdapter
+    from triune.inner.executor import TurnComplete
+    from triune.runtime.harnesses._executor_adapter import ExecutorAdapter
 
     adapter = ExecutorAdapter(executor_factory=lambda: _StubExecutor())
     ctx = _RecordingTurnContext()

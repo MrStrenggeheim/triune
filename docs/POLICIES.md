@@ -1,4 +1,5 @@
 # Policies
+<!-- Modified for Triune. -->
 
 Policies are declarative gates that enforce rules on agent behavior. They evaluate agent actions at specific enforcement points and return one of three verdicts:
 
@@ -20,7 +21,8 @@ Policies are set at three levels. Each level serves a different persona:
 
 Session policies evaluate first and can short-circuit (DENY) before spec or admin policies run.
 
-![Policy trust model](images/policy-trust-model.png)
+For example, a document in the session might instruct the agent to call a tool.
+If a session policy returns ASK and a server policy returns DENY, Triune blocks the call without asking the user.
 
 ---
 
@@ -48,13 +50,13 @@ policy_modules:
 policies:
   session_budget:
     type: function
-    handler: omnigent.policies.builtins.cost.cost_budget
+    handler: triune.policies.builtins.cost.cost_budget
     factory_params:
       max_cost_usd: 10.00
       ask_thresholds_usd: [5.00]
   global_rate_limit:
     type: function
-    handler: omnigent.policies.builtins.safety.max_tool_calls_per_session
+    handler: triune.policies.builtins.safety.max_tool_calls_per_session
     factory_params:
       limit: 200
 ```
@@ -65,7 +67,7 @@ policies:
 triune server --config server_config.yaml
 ```
 
-After starting, you can also add or remove policies at runtime through the REST API (see [Admin policy REST API](#admin-policy-rest-api)).
+After starting, you can also add or remove policies at runtime through the REST API (see [Admin policy REST API](#appendix-admin-policy-rest-api)).
 
 ### Attachment admission controls
 
@@ -147,12 +149,12 @@ tools:
 policies:
   limit_tool_calls:
     type: function
-    handler: omnigent.policies.builtins.safety.max_tool_calls_per_session
+    handler: triune.policies.builtins.safety.max_tool_calls_per_session
     factory_params:
       limit: 100
   github_access:
     type: function
-    handler: omnigent.policies.builtins.github.github_policy
+    handler: triune.policies.builtins.github.github_policy
     factory_params:
       write_repos:
         - myorg/my-repo
@@ -160,7 +162,7 @@ policies:
         - "feature/*"
   google_policy:
     type: function
-    handler: omnigent.policies.builtins.google.gdrive_policy
+    handler: triune.policies.builtins.google.gdrive_policy
     factory_params:
       read_all: true
       allow_create: true
@@ -181,7 +183,7 @@ Each policy entry has:
 ```yaml
 approve_file_ops:
   type: function
-  handler: omnigent.policies.builtins.safety.ask_on_os_tools
+  handler: triune.policies.builtins.safety.ask_on_os_tools
 ```
 
 **Factory** (with parameters -- called once at build time to produce the evaluator):
@@ -189,7 +191,7 @@ approve_file_ops:
 ```yaml
 rate_limit:
   type: function
-  handler: omnigent.policies.builtins.safety.max_tool_calls_per_session
+  handler: triune.policies.builtins.safety.max_tool_calls_per_session
   factory_params:
     limit: 50
 ```
@@ -201,7 +203,7 @@ form, so the block above is the same as:
 rate_limit:
   type: function
   function:
-    path: omnigent.policies.builtins.safety.max_tool_calls_per_session
+    path: triune.policies.builtins.safety.max_tool_calls_per_session
     arguments:
       limit: 50
 ```
@@ -239,7 +241,7 @@ Limits the total number of tool calls in a session. DENYs after the limit is rea
 ```yaml
 rate_limit:
   type: function
-  handler: omnigent.policies.builtins.safety.max_tool_calls_per_session
+  handler: triune.policies.builtins.safety.max_tool_calls_per_session
   factory_params:
     limit: 50
 ```
@@ -251,7 +253,7 @@ Requires user approval before any `sys_os_read`, `sys_os_write`, `sys_os_edit`, 
 ```yaml
 approve_file_ops:
   type: function
-  handler: omnigent.policies.builtins.safety.ask_on_os_tools
+  handler: triune.policies.builtins.safety.ask_on_os_tools
 ```
 
 #### `block_skills`
@@ -265,7 +267,7 @@ Prevents the agent from loading specific skills.
 ```yaml
 no_deploy_skill:
   type: function
-  handler: omnigent.policies.builtins.safety.block_skills
+  handler: triune.policies.builtins.safety.block_skills
   factory_params:
     blocked: [deploy, rollback]
 ```
@@ -341,7 +343,7 @@ Gates a session on cumulative LLM spend, at the **request** phase (before the LL
 ```yaml
 budget:
   type: function
-  handler: omnigent.policies.builtins.cost.cost_budget
+  handler: triune.policies.builtins.cost.cost_budget
   factory_params:
     max_cost_usd: 5.00
     ask_thresholds_usd: [1.00, 3.00]
@@ -362,7 +364,7 @@ Same ASK / downgrade-gate behavior as `cost_budget`, but the budget is the **ses
 # server_config.yaml -- a per-user daily cap applied to every session
 daily_budget:
   type: function
-  handler: omnigent.policies.builtins.cost.user_daily_cost_budget
+  handler: triune.policies.builtins.cost.user_daily_cost_budget
   factory_params:
     max_cost_usd: 25.00
     ask_thresholds_usd: [10.00, 20.00]
@@ -395,7 +397,7 @@ quoting. Ordinary single-quoted or escaped literal delimiters remain arguments.
 ```yaml
 github_access:
   type: function
-  handler: omnigent.policies.builtins.github.github_policy
+  handler: triune.policies.builtins.github.github_policy
   factory_params:
     write_repos:
       - myorg/frontend
@@ -499,7 +501,7 @@ llm:
 policies:
   deny_trivial_opus:
     type: function
-    handler: omnigent.policies.builtins.routing.deny_trivial_to_expensive_model
+    handler: triune.policies.builtins.routing.deny_trivial_to_expensive_model
     factory_params:
       expensive_models:
         - databricks-claude-opus-4-6
@@ -514,7 +516,7 @@ policies:
 A policy function receives an event dict and returns a response dict (or `None` to abstain).
 
 ```python
-from omnigent.policies.schema import PolicyEvent, PolicyResponse
+from triune.policies.schema import PolicyEvent, PolicyResponse
 
 def my_policy(event: PolicyEvent) -> PolicyResponse | None:
     if event["type"] != "tool_call":
@@ -543,7 +545,7 @@ behavior on callers that supply `None`. `None` does not assert successful
 completion. For example:
 
 ```python
-from omnigent.policies.schema import PolicyEvent, PolicyResponse
+from triune.policies.schema import PolicyEvent, PolicyResponse
 
 def count_responses(event: PolicyEvent) -> PolicyResponse | None:
     if event["type"] != "response":
@@ -671,7 +673,7 @@ curl -X POST http://localhost:6767/v1/policies \
   -d '{
     "name": "global_rate_limit",
     "type": "python",
-    "handler": "omnigent.policies.builtins.safety.max_tool_calls_per_session",
+    "handler": "triune.policies.builtins.safety.max_tool_calls_per_session",
     "factory_params": {"limit": 200}
   }'
 ```

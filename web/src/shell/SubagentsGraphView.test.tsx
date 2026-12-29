@@ -54,9 +54,6 @@ vi.mock("@/components/icons/OpenCodeIcon", () => ({
 vi.mock("@/components/icons/PiIcon", () => ({
   PiIcon: (props: Record<string, unknown>) => <svg {...props} data-icon="pi" />,
 }));
-vi.mock("@/components/icons/OttoIcon", () => ({
-  OttoIcon: (props: Record<string, unknown>) => <svg {...props} data-icon="otto" />,
-}));
 
 const useChildSessionsMock = vi.mocked(useChildSessions);
 const useSessionMock = vi.mocked(useSession);
@@ -157,8 +154,8 @@ describe("childActivity", () => {
       busy: true,
       current_task_status: "in_progress",
       labels: {
-        "omnigent.wrapper": "codex-native-ui-subagent",
-        "omnigent.codex_native.side_chat_terminal_only": "1",
+        "triune.wrapper": "codex-native-ui-subagent",
+        "triune.codex_native.side_chat_terminal_only": "1",
       },
     });
     expect(childActivity(marked)).toEqual({ activity: "idle", label: "Idle", terminalOnly: true });
@@ -641,7 +638,7 @@ describe("buildTree", () => {
         title: "rpw-published:debug-lead:a09d1dd1d8dbc0151",
         session_name: "a09d1dd1d8dbc0151",
         tool: "Investigate flaky auth test",
-        labels: { "omnigent.wrapper": "claude-code-native-ui-subagent" },
+        labels: { "triune.wrapper": "claude-code-native-ui-subagent" },
       }),
       // Same wrapper without a resolved `tool`: falls back to title, not
       // the opaque session_name.
@@ -649,7 +646,7 @@ describe("buildTree", () => {
         id: "c2",
         title: "general-purpose:b7c2e9f4a1d3c5e60",
         session_name: "b7c2e9f4a1d3c5e60",
-        labels: { "omnigent.wrapper": "claude-code-native-ui-subagent" },
+        labels: { "triune.wrapper": "claude-code-native-ui-subagent" },
       }),
       // Codex native sub-agent children take the same path.
       childInfo({
@@ -657,7 +654,7 @@ describe("buildTree", () => {
         title: "worker:thread-4",
         session_name: "thread-4",
         tool: "Summarize release notes",
-        labels: { "omnigent.wrapper": "codex-native-ui-subagent" },
+        labels: { "triune.wrapper": "codex-native-ui-subagent" },
       }),
       // User-added rows keep the generic label path.
       childInfo({
@@ -665,7 +662,7 @@ describe("buildTree", () => {
         title: "ui:claude:my-agent",
         session_name: "my-agent",
         tool: "should-not-win",
-        labels: { "omnigent.wrapper": "claude-code-native-ui-subagent" },
+        labels: { "triune.wrapper": "claude-code-native-ui-subagent" },
       }),
     ]);
 

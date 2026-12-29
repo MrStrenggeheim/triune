@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Function-policy validation is consistent across uploaded bundle formats."""
 
 from __future__ import annotations
@@ -7,12 +8,12 @@ import os
 import pytest
 import yaml
 
-from omnigent.errors import ErrorCode, OmnigentError
-from omnigent.server.bundles import validate_agent_bundle
 from tests.server.test_bundles import _make_bundle_bytes
+from triune.errors import ErrorCode, TriuneError
+from triune.server.bundles import validate_agent_bundle
 
-_SHIM_PATH = "omnigent.spec._omnigent_legacy_shim.build"
-_REGISTERED = "omnigent.policies.builtins.safety.max_tool_calls_per_session"
+_SHIM_PATH = "triune.spec._triune_legacy_shim.build"
+_REGISTERED = "triune.policies.builtins.safety.max_tool_calls_per_session"
 _CUSTOM = "example_policies.review"
 
 
@@ -24,7 +25,7 @@ def _bundle(policy: dict[str, object], shape: str) -> bytes:
         path = "agent.yaml"
     else:
         config["spec_version"] = 1
-        config["executor"] = {"type": "omnigent", "config": {"harness": "claude-sdk"}}
+        config["executor"] = {"type": "triune", "config": {"harness": "claude-sdk"}}
         config["guardrails"] = {"policies": {"review": {"type": "function", **policy}}}
         path = "config.yaml"
     return _make_bundle_bytes({path: yaml.safe_dump(config)})
@@ -41,7 +42,7 @@ def _bundle(policy: dict[str, object], shape: str) -> bytes:
     ids=["string", "factory", "wrapped"],
 )
 def test_uploaded_function_requires_registered_handler(shape: str, function: object) -> None:
-    with pytest.raises(OmnigentError, match="not a registered policy handler") as raised:
+    with pytest.raises(TriuneError, match="not a registered policy handler") as raised:
         validate_agent_bundle(_bundle({"function": function}, shape))
     assert raised.value.code == ErrorCode.INVALID_INPUT
 

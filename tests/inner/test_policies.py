@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the Policy type hierarchy and PolicyEngine."""
 
 import asyncio
@@ -9,17 +10,17 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from omnigent.inner.datamodel import AgentDef, ExecutorSpec
-from omnigent.inner.executor import MockExecutor
-from omnigent.inner.policies import (
+from tests.resources.examples._shared.rate_limit_policy import (
+    max_tool_calls_per_turn,
+)
+from triune.inner.datamodel import AgentDef, ExecutorSpec
+from triune.inner.executor import MockExecutor
+from triune.inner.policies import (
     FunctionPolicy,
     PolicyAction,
     PolicyResult,
     PolicyRuntimeContext,
     PromptPolicy,
-)
-from tests.resources.examples._shared.rate_limit_policy import (
-    max_tool_calls_per_turn,
 )
 
 
@@ -244,7 +245,7 @@ class TestPromptPolicy(unittest.TestCase):
         _run(_t())
 
     def test_prompt_policy_loader_fields(self):
-        from omnigent.inner.loader import load_agent_def
+        from triune.inner.loader import load_agent_def
 
         agent = load_agent_def(
             {

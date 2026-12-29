@@ -1,3 +1,4 @@
+# Modified for Triune.
 """
 The input-box reclaim never presses Escape on a dialog that Escape would quit.
 
@@ -14,8 +15,8 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.harnesses.claude_native import bridge as claude_native_bridge
-from omnigent.harnesses.claude_native.bridge import (
+from triune.harnesses.claude_native import bridge as claude_native_bridge
+from triune.harnesses.claude_native.bridge import (
     ClaudeTerminalDialog,
     inject_slash_command,
     inject_user_message,

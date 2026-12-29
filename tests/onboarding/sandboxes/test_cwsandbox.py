@@ -1,4 +1,5 @@
-"""Tests for :mod:`omnigent.onboarding.sandboxes.cwsandbox`."""
+# Modified for Triune.
+"""Tests for :mod:`triune.onboarding.sandboxes.cwsandbox`."""
 
 from __future__ import annotations
 
@@ -11,8 +12,7 @@ from pathlib import Path
 import click
 import pytest
 
-from omnigent.onboarding.sandboxes.base import DEFAULT_HOST_IMAGE
-from omnigent.onboarding.sandboxes.cwsandbox import (
+from triune.onboarding.sandboxes.cwsandbox import (
     HOST_IMAGE_ENV_VAR,
     SANDBOX_ENV_PASSTHROUGH_ENV_VAR,
     CWSandboxLauncher,
@@ -152,7 +152,7 @@ def sdk(monkeypatch: pytest.MonkeyPatch) -> _State:
     monkeypatch.setitem(sys.modules, "cwsandbox", mod)
     monkeypatch.setitem(sys.modules, "cwsandbox.exceptions", exc)
     monkeypatch.setenv("CWSANDBOX_API_KEY", "cw-test-key")
-    monkeypatch.delenv(HOST_IMAGE_ENV_VAR, raising=False)
+    monkeypatch.setenv(HOST_IMAGE_ENV_VAR, "registry.example.test/triune-host:v1")
     monkeypatch.delenv(SANDBOX_ENV_PASSTHROUGH_ENV_VAR, raising=False)
     return state
 
@@ -169,9 +169,9 @@ def test_prepare_requires_api_key(sdk: _State, monkeypatch: pytest.MonkeyPatch) 
 def test_provision_requests_host_image_and_egress(sdk: _State) -> None:
     assert CWSandboxLauncher().provision("managed-x") == "sb-1"
     assert sdk.run_command == ("sleep", "infinity")
-    assert sdk.run_kwargs["container_image"] == DEFAULT_HOST_IMAGE
+    assert sdk.run_kwargs["container_image"] == "registry.example.test/triune-host:v1"
     assert sdk.run_kwargs["network"].egress_mode == "internet"
-    assert sdk.run_kwargs["tags"] == ["omnigent", "managed-x"]
+    assert sdk.run_kwargs["tags"] == ["triune", "managed-x"]
 
 
 @pytest.mark.skipif(
@@ -262,7 +262,7 @@ def test_exec_foreground_records_pid_and_streams_output(sdk: _State) -> None:
         _FakeProcess(_FakeResult()),  # cleanup exec on normal exit
     ]
 
-    returncode = CWSandboxLauncher().exec_foreground("sb-1", "omnigent host --server u")
+    returncode = CWSandboxLauncher().exec_foreground("sb-1", "triune host --server u")
 
     assert returncode == 0
     remote = sdk.exec_commands[0][-1]
@@ -271,7 +271,7 @@ def test_exec_foreground_records_pid_and_streams_output(sdk: _State) -> None:
     assert "mkdir -m 700 /tmp/oa-foreground-" in remote
     assert "echo $$ > /tmp/oa-foreground-" in remote and "/pid" in remote
     # `exec` keeps the recorded pid across the swap to the real command.
-    assert "exec omnigent host --server u" in remote
+    assert "exec triune host --server u" in remote
     # A normal exit cleans up the run dir so it isn't orphaned in /tmp.
     assert len(sdk.exec_commands) == 2
     cleanup = sdk.exec_commands[1][-1]
@@ -283,7 +283,7 @@ def test_exec_foreground_kills_remote_on_interrupt(sdk: _State) -> None:
     sdk.exec_processes = [_FakeProcess(_FakeResult(), wait_raises=KeyboardInterrupt())]
 
     with pytest.raises(KeyboardInterrupt):
-        CWSandboxLauncher().exec_foreground("sb-1", "omnigent host --server u")
+        CWSandboxLauncher().exec_foreground("sb-1", "triune host --server u")
 
     # Second exec is the kill, addressed via the recorded pidfile. The pid is
     # validated as numeric before being signalled, and the dir is cleaned up.
@@ -291,3 +291,13 @@ def test_exec_foreground_kills_remote_on_interrupt(sdk: _State) -> None:
     kill = sdk.exec_commands[1][-1]
     assert 'case "$pid" in' in kill and 'kill "$pid"' in kill
     assert "rm -rf /tmp/oa-foreground-" in kill
+
+
+def test_provision_requires_host_image(sdk: _State, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(HOST_IMAGE_ENV_VAR)
+    with pytest.raises(
+        click.ClickException,
+        match="Configure the sandbox image or set TRIUNE_CWSANDBOX_HOST_IMAGE",
+    ):
+        CWSandboxLauncher().provision("missing-image")
+    assert not sdk.run_kwargs

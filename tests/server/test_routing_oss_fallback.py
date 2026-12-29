@@ -1,3 +1,4 @@
+# Modified for Triune.
 """The built-in judge answers when the external router cannot.
 
 The deployment under test is the fully-OSS one: a ``llm:`` block for the judge,
@@ -25,16 +26,16 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from omnigent.server.routing_backend import RoutingBackends, routing_sources, select_router
-from omnigent.server.smart_routing import (
+from tests.e2e.routing._mock_router import MockRouter, serve_mock_router
+from tests.server.helpers import FakeCaps, FakeRoutingClient
+from triune.server.routing_backend import RoutingBackends, routing_sources, select_router
+from triune.server.smart_routing import (
     ExternalRoutingClient,
     RoutingResult,
     RoutingSettings,
     route_session_harness,
     route_turn,
 )
-from tests.e2e.routing._mock_router import MockRouter, serve_mock_router
-from tests.server.helpers import FakeCaps, FakeRoutingClient
 
 OPUS = "databricks-claude-opus-4-8"
 SONNET = "databricks-claude-sonnet-5"
@@ -93,7 +94,7 @@ def _deployment(
         routing_backends=RoutingBackends(external=external, local=local),
         routing_settings=RoutingSettings(),
     )
-    with patch("omnigent.runtime._globals._caps", new=caps):
+    with patch("triune.runtime._globals._caps", new=caps):
         yield caps
 
 
@@ -247,27 +248,27 @@ async def test_the_oss_config_routes_with_its_judge(router: MockRouter) -> None:
     default for a workspace that HAS the API — and the judge covers the one
     that does not.
     """
-    from omnigent.cli import _build_routing_backends
+    from triune.cli import _build_routing_backends
 
     router.disabled = True
     host = router.base_url[: -len("/ai-gateway/routing/v1")]
     cfg = {"providers": {"ws": {"kind": "databricks", "profile": "ws", "default": True}}}
     with (
         patch(
-            "omnigent.runtime.credentials.databricks.resolve_databricks_workspace",
+            "triune.runtime.credentials.databricks.resolve_databricks_workspace",
             return_value=MagicMock(host=host),
         ),
         patch(
-            "omnigent.runtime.policies.builder._resolve_server_llm_connection",
+            "triune.runtime.policies.builder._resolve_server_llm_connection",
             return_value=None,
         ),
         patch(
-            "omnigent.runtime.policies.builder._build_policy_llm_client",
+            "triune.runtime.policies.builder._build_policy_llm_client",
             return_value=MagicMock(),
         ),
         patch.object(ExternalRoutingClient, "_resolve_credentials", return_value=(None, {})),
     ):
-        from omnigent.spec import parse_server_llm
+        from triune.spec import parse_server_llm
 
         backends = _build_routing_backends(
             cfg, parse_server_llm({"model": OPUS}), RoutingSettings()

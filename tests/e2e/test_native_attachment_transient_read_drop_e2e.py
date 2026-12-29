@@ -1,3 +1,4 @@
+# Modified for Triune.
 """A transient file-store read failure must not drop a native-turn attachment.
 
 A real server returns 500 for the first read, then the runner retries and delivers
@@ -24,15 +25,15 @@ from pathlib import Path
 import httpx
 import pytest
 
-from omnigent.harnesses.claude_native.bridge import (
+from tests._helpers.live_server import find_free_port
+from triune.harnesses.claude_native.bridge import (
     _BRIDGE_ROOT,
     _capture_pane,
     write_tmux_target,
 )
-from omnigent.inner.claude_native_executor import ClaudeNativeExecutor
-from omnigent.inner.executor import TurnComplete
-from omnigent.runner.app import _resolve_forwarded_message_content
-from tests._helpers.live_server import find_free_port
+from triune.inner.claude_native_executor import ClaudeNativeExecutor
+from triune.inner.executor import TurnComplete
+from triune.runner.app import _resolve_forwarded_message_content
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -52,7 +53,7 @@ _PYTHONPATH = os.pathsep.join(
 
 # Fail each file's first metadata read through the real route's 500 response.
 _SERVER_BOOTSTRAP = """
-import omnigent.stores.file_store.sqlalchemy_store as _fs
+import triune.stores.file_store.sqlalchemy_store as _fs
 
 _orig_get = _fs.SqlAlchemyFileStore.get
 _failed = set()
@@ -65,7 +66,7 @@ def _flaky_get(self, file_id, session_id=None):
 
 _fs.SqlAlchemyFileStore.get = _flaky_get
 
-from omnigent.cli import main
+from triune.cli import main
 
 main()
 """
@@ -172,18 +173,18 @@ def _wait_http_ok(url: str, deadline: float) -> None:
 
 
 def _create_claude_native_session(base_url: str) -> str:
-    """Create a claude-native wrapper session exactly like ``omnigent claude``.
+    """Create a claude-native wrapper session exactly like ``triune claude``.
 
     :param base_url: Spawned server base URL.
     :returns: The new session/conversation id.
     """
-    from omnigent._wrapper_labels import (
+    from triune._wrapper_labels import (
         CLAUDE_NATIVE_WRAPPER_VALUE,
         UI_MODE_LABEL_KEY,
         UI_MODE_TERMINAL_VALUE,
         WRAPPER_LABEL_KEY,
     )
-    from omnigent.harnesses.claude_native.main import _materialize_claude_agent_spec
+    from triune.harnesses.claude_native.main import _materialize_claude_agent_spec
 
     with tempfile.TemporaryDirectory() as tmp:
         yaml_text = _materialize_claude_agent_spec(Path(tmp)).read_text()
@@ -221,7 +222,7 @@ def _upload_file(base_url: str, session_id: str, name: str, data: bytes) -> str:
 
 @pytest.fixture
 def fault_injected_server(tmp_path: Path) -> Iterator[str]:
-    """A real ``omnigent server`` whose file store fails the first read of each
+    """A real ``triune server`` whose file store fails the first read of each
     file id (a transient blip) and succeeds every read after.
 
     Yields the base URL. The server is always terminated on teardown.

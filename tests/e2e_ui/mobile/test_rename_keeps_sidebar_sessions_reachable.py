@@ -1,3 +1,4 @@
+# Modified for Triune.
 """iOS sidebar must stay scrollable/reachable while renaming a session.
 
 Reported journey: open the app on an iPhone -> open the left sidebar drawer
@@ -7,7 +8,7 @@ inline edit field focuses, raising the soft keyboard) -> touch-scroll the list
 
 The iOS app is a thin native shell (WKWebView) over this same server-served
 SPA, so the journey is driven on the web lane at a phone viewport with the
-suite's standard ``window.omnigentNative = {kind: "ios"}`` bridge stub (the
+suite's standard ``window.triuneNative = {kind: "ios"}`` bridge stub (the
 feature-detection path ``test_ios_switcher_in_header.py`` uses). The one
 environmental input a browser cannot produce by itself -- the soft keyboard --
 is simulated exactly the way WebKit publishes it to the page: the
@@ -56,11 +57,11 @@ _FILLER_COUNT = 22
 _LIST_SELECTOR = 'aside[aria-label="Conversations"] nav.overflow-y-auto'
 
 # Minimal stand-in for the iOS WKWebView bridge (``web/ios``'s injected
-# ``window.omnigentNative``), mirroring test_ios_switcher_in_header.py. Runs
+# ``window.triuneNative``), mirroring test_ios_switcher_in_header.py. Runs
 # before any app script so ``isIOSShell()`` sees the iOS shell and the SPA
 # applies its iOS-native chrome + keyboard handling.
 _IOS_SHELL_INIT_SCRIPT = """
-window.omnigentNative = {
+window.triuneNative = {
   kind: "ios",
   setBadgeCount: function () {},
   notify: function () { return Promise.resolve(false); },
@@ -188,7 +189,7 @@ def _new_phone_context(browser: Browser) -> BrowserContext:
     directly.
     """
     ctx_kwargs: dict = {"viewport": _VIEWPORT, "has_touch": True, "is_mobile": True}
-    record_dir = os.environ.get("OMNIGENT_E2E_RECORD_DIR")
+    record_dir = os.environ.get("TRIUNE_E2E_RECORD_DIR")
     if record_dir:
         ctx_kwargs["record_video_dir"] = record_dir
     return browser.new_context(**ctx_kwargs)
@@ -209,7 +210,7 @@ def _open_ios_drawer(
     expect(page.locator(".app-shell")).to_have_attribute("data-ios-native", "true")
 
     # Open the sidebar drawer and wait for its slide-in to settle.
-    page.locator('button[aria-label="Open sidebar"]').click()
+    page.get_by_role("button", name="Open navigation", exact=True).tap()
     expect(page.get_by_text(row_text, exact=False)).to_be_visible(timeout=10_000)
     page.wait_for_function(
         f"() => document.querySelector('{_LIST_SELECTOR}').getBoundingClientRect().x > -1"

@@ -13,9 +13,9 @@ import httpx
 import pytest
 from fastapi import FastAPI, WebSocketDisconnect
 
-from omnigent.db.db_models import workspace_scope
-from omnigent.harness_availability import harness_launch_availability
-from omnigent.host.frames import (
+from triune.db.db_models import workspace_scope
+from triune.harness_availability import harness_launch_availability
+from triune.host.frames import (
     CAP_CODEX_SIDE_CHAT,
     CAP_HARNESS_ACCOUNTS,
     HOST_CAPABILITIES,
@@ -26,7 +26,7 @@ from omnigent.host.frames import (
     decode_host_frame,
     encode_host_frame,
 )
-from omnigent.server.host_registry import HostRegistry, RunnerExitReports, _public_harness_account
+from triune.server.host_registry import HostRegistry, RunnerExitReports, _public_harness_account
 
 
 @dataclass
@@ -122,8 +122,8 @@ def test_harness_account_inventory_only_accepts_boolean_status() -> None:
 
 @pytest.mark.parametrize(("status", "http_status"), [(True, 200), (False, 200), ("true", 502)])
 async def test_default_claude_status_route(monkeypatch, status, http_status):
-    from omnigent.server.auth import RESERVED_USER_LOCAL
-    from omnigent.server.routes.hosts import create_hosts_router
+    from triune.server.auth import RESERVED_USER_LOCAL
+    from triune.server.routes.hosts import create_hosts_router
 
     registry = HostRegistry()
     hello = _make_hello()
@@ -137,9 +137,7 @@ async def test_default_claude_status_route(monkeypatch, status, http_status):
         account_generation=conn.account_generation,
     )
     request = AsyncMock(return_value={"signed_in": status, "private": "fixture"})
-    monkeypatch.setattr(
-        "omnigent.server.workbench_terminal_service.request_host_terminal", request
-    )
+    monkeypatch.setattr("triune.server.workbench_terminal_service.request_host_terminal", request)
     app = FastAPI()
     app.include_router(create_hosts_router(registry, store, Mock()), prefix="/v1")
     async with httpx.AsyncClient(
@@ -159,7 +157,7 @@ async def test_default_claude_status_route(monkeypatch, status, http_status):
 
 
 async def test_refresh_persists_advisory_auth_failure_before_reply():
-    from omnigent.server.routes.host_tunnel import _receive_loop
+    from triune.server.routes.host_tunnel import _receive_loop
 
     registry = HostRegistry()
     conn = registry.register("fixture", FakeWebSocket(), _make_hello(), owner="alice")

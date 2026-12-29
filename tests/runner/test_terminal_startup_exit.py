@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Terminal startup failures preserve lifecycle evidence before registration."""
 
 from __future__ import annotations
@@ -9,20 +10,20 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from omnigent.debug_logging import record_to_row
-from omnigent.inner.datamodel import TerminalEnvSpec
-from omnigent.inner.terminal import TerminalCreateResult
-from omnigent.runner.native import orchestration
-from omnigent.runner.resource_registry import (
+from tests.runner.helpers import make_test_terminal_instance
+from triune.debug_logging import record_to_row
+from triune.inner.datamodel import TerminalEnvSpec
+from triune.inner.terminal import TerminalCreateResult
+from triune.runner.native import orchestration
+from triune.runner.resource_registry import (
     CLAUDE_NATIVE_TERMINAL_ROLE,
     CODEX_NATIVE_TERMINAL_ROLE,
     PI_NATIVE_TERMINAL_ROLE,
     SessionResourceRegistry,
     TerminalExitEvent,
 )
-from omnigent.terminals import registry as terminal_registry_module
-from omnigent.terminals.registry import TerminalRegistry
-from tests.runner.helpers import make_test_terminal_instance
+from triune.terminals import registry as terminal_registry_module
+from triune.terminals.registry import TerminalRegistry
 
 
 @pytest.mark.parametrize("phase", ["launch", "observe"])
@@ -41,7 +42,7 @@ async def test_dead_before_observation_records_exit_without_publishing_a_resourc
     capture: str,
     role: str,
 ) -> None:
-    monkeypatch.setenv("OMNIGENT_HARNESS_STDERR_ENABLED", capture)
+    monkeypatch.setenv("TRIUNE_HARNESS_STDERR_ENABLED", capture)
     terminals = TerminalRegistry()
     resources = SessionResourceRegistry(terminal_registry=terminals)
     resources._set_session_status_memo("failed-child", "running", record_activity=True)
@@ -87,7 +88,7 @@ async def test_dead_before_observation_records_exit_without_publishing_a_resourc
         else resources.launch_required_terminal
     )
 
-    with caplog.at_level(logging.INFO, logger="omnigent.runner.resource_registry"):
+    with caplog.at_level(logging.INFO, logger="triune.runner.resource_registry"):
         with pytest.raises(RuntimeError, match="exit status 2") as exited:
             await launch(
                 "failed-child",
@@ -145,7 +146,7 @@ async def test_dead_before_observation_records_exit_without_publishing_a_resourc
     assert context["failure_id"] == error["error_id"]
     assert context["failure_source"] == "native_terminal_start"
     assert context["exception_type"] == "TerminalExitedDuringLaunch"
-    assert context["native_launch_code_origin"].startswith("omnigent.")
+    assert context["native_launch_code_origin"].startswith("triune.")
     assert "private-startup-token" not in str(context)
     assert event == {
         "type": "session.status",

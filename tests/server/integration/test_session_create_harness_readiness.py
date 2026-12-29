@@ -19,9 +19,9 @@ async def test_connected_session_validates_extra_roots_before_persisting(
 ):
     from unittest.mock import AsyncMock
 
-    from omnigent.server.routes import _session_create_validation as validation
-    from omnigent.server.routes._sessions import orchestration
-    from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+    from triune.server.routes import _session_create_validation as validation
+    from triune.server.routes._sessions import orchestration
+    from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 
     agent = await create_test_agent(client)
     host_id = "a" * 32
@@ -65,13 +65,13 @@ async def test_child_create_rejects_unavailable_harness(
 ) -> None:
     agent = await create_test_agent(client)
     parent = (await client.post("/v1/sessions", json={"agent_id": agent["id"]})).json()
-    from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+    from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 
     store = SqlAlchemyConversationStore(db_uri)
     store.set_host_id(parent["id"], "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", workspace="/tmp/workspace")
     store.set_runner_id(parent["id"], "runner_test")
-    from omnigent.harness_availability import HarnessAvailability
-    from omnigent.stores.host_store import HostStore
+    from triune.harness_availability import HarnessAvailability
+    from triune.stores.host_store import HostStore
 
     report: dict[str, HarnessAvailability] = {"claude-sdk": True}
     if readiness != "absent":
@@ -91,7 +91,7 @@ async def test_child_create_rejects_unavailable_harness(
                     "agent.tar.gz",
                     build_agent_bundle(
                         "jcode-child",
-                        executor={"type": "omnigent", "config": {"harness": "jcode"}},
+                        executor={"type": "triune", "config": {"harness": "jcode"}},
                     ),
                     "application/gzip",
                 )
@@ -119,8 +119,8 @@ async def test_child_create_preserves_ready_and_unknown_hosts(
     db_uri: str,
     readiness: dict | None,
 ) -> None:
-    from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
-    from omnigent.stores.host_store import HostStore
+    from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+    from triune.stores.host_store import HostStore
 
     agent = await create_test_agent(client)
     parent = (await client.post("/v1/sessions", json={"agent_id": agent["id"]})).json()
@@ -154,9 +154,9 @@ async def test_top_level_create_rejects_unavailable_harness(
 ) -> None:
     from unittest.mock import AsyncMock
 
-    from omnigent.server.routes import _session_create_validation
-    from omnigent.server.routes._sessions import orchestration
-    from omnigent.stores.host_store import HostStore
+    from triune.server.routes import _session_create_validation
+    from triune.server.routes._sessions import orchestration
+    from triune.stores.host_store import HostStore
 
     monkeypatch.setattr(
         orchestration, "_validate_session_workspace", AsyncMock(return_value="/tmp/workspace")
@@ -188,7 +188,7 @@ async def test_top_level_create_rejects_unavailable_harness(
                 "bundle": (
                     "agent.tar.gz",
                     build_agent_bundle(
-                        "jcode-top", executor={"type": "omnigent", "config": {"harness": "jcode"}}
+                        "jcode-top", executor={"type": "triune", "config": {"harness": "jcode"}}
                     ),
                     "application/gzip",
                 )
@@ -211,9 +211,9 @@ async def test_agent_id_child_uses_parent_host_even_if_request_names_another(
 ) -> None:
     from unittest.mock import AsyncMock
 
-    from omnigent.server.routes._sessions import orchestration
-    from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
-    from omnigent.stores.host_store import HostStore
+    from triune.server.routes._sessions import orchestration
+    from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+    from triune.stores.host_store import HostStore
 
     monkeypatch.setattr(
         orchestration, "_validate_session_workspace", AsyncMock(return_value="/tmp/workspace")
@@ -224,7 +224,7 @@ async def test_agent_id_child_uses_parent_host_even_if_request_names_another(
         client,
         name="jcode-worker",
         executor={
-            "type": "omnigent",
+            "type": "triune",
             "config": {"harness": "jcode"},
         },
     )
@@ -267,9 +267,9 @@ async def test_loaded_parent_does_not_require_another_session_read(
     db_uri: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from omnigent.server.routes._session_harness_readiness import validate_create_harness_readiness
-    from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
-    from omnigent.stores.host_store import HostStore
+    from triune.server.routes._session_harness_readiness import validate_create_harness_readiness
+    from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+    from triune.stores.host_store import HostStore
 
     agent = await create_test_agent(client)
     parent_id = (await client.post("/v1/sessions", json={"agent_id": agent["id"]})).json()["id"]
@@ -309,10 +309,10 @@ async def test_nested_parent_readiness_has_bounded_reads(
 ) -> None:
     from unittest.mock import Mock
 
-    from omnigent.errors import OmnigentError
-    from omnigent.server.routes._session_harness_readiness import validate_create_harness_readiness
-    from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
-    from omnigent.stores.host_store import HostStore
+    from triune.errors import TriuneError
+    from triune.server.routes._session_harness_readiness import validate_create_harness_readiness
+    from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+    from triune.stores.host_store import HostStore
 
     agent = await create_test_agent(client)
     store = SqlAlchemyConversationStore(db_uri)
@@ -347,6 +347,6 @@ async def test_nested_parent_readiness_has_bounded_reads(
         host_store=hosts,
         parent=parent,
     )
-    with pytest.raises(OmnigentError, match="not configured"):
+    with pytest.raises(TriuneError, match="not configured"):
         await validation
     assert read.call_count == min(depth, 16)

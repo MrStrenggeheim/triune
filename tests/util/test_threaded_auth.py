@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Async transport and cancellation behavior of blocking auth providers."""
 
 from __future__ import annotations
@@ -9,7 +10,7 @@ from contextlib import suppress
 
 import httpx
 
-from omnigent.util.threaded_auth import ThreadedAuth
+from triune.util.threaded_auth import ThreadedAuth
 
 
 async def test_async_streaming_bodies_remain_available_to_auth() -> None:

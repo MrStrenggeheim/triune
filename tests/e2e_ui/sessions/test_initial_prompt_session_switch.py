@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: a new chat's initial prompt never leaks into another session.
 
 Guards the initial-prompt cross-session leak (sibling of the queued-
@@ -185,7 +186,7 @@ async def _drive_initial_prompt_switch(base_url: str, session_a: str, session_b:
             # composer auto-selects from the stubbed /v1/hosts.
             await page.evaluate(
                 """() => localStorage.setItem(
-                    "omnigent:recent-workspaces",
+                    "triune:recent-workspaces",
                     JSON.stringify({ host_e2e: ["/tmp"] }),
                 )"""
             )

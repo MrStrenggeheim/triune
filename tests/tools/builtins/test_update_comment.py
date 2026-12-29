@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Unit tests for :class:`UpdateCommentTool`."""
 
 from __future__ import annotations
@@ -9,10 +10,10 @@ from typing import Any
 
 import pytest
 
-from omnigent.entities.comment import Comment, CommentsFingerprint
-from omnigent.stores.comment_store import CommentStore
-from omnigent.tools.base import ToolContext
-from omnigent.tools.builtins.update_comment import UpdateCommentTool
+from triune.entities.comment import Comment, CommentsFingerprint
+from triune.stores.comment_store import CommentStore
+from triune.tools.base import ToolContext
+from triune.tools.builtins.update_comment import UpdateCommentTool
 
 # ── In-memory store stub ──────────────────────────────────────────────────────
 
@@ -232,7 +233,7 @@ def tool(store: _InMemoryCommentStore, monkeypatch: pytest.MonkeyPatch) -> Updat
     """
     :class:`UpdateCommentTool` wired to an in-memory comment store.
 
-    Patches ``omnigent.runtime.get_comment_store`` so the tool uses
+    Patches ``triune.runtime.get_comment_store`` so the tool uses
     *store* without needing the real runtime initialised.
     The import is lazy (inside ``invoke``), so we patch the source module.
 
@@ -240,7 +241,7 @@ def tool(store: _InMemoryCommentStore, monkeypatch: pytest.MonkeyPatch) -> Updat
     :param monkeypatch: pytest monkeypatching fixture.
     :returns: Configured :class:`UpdateCommentTool` instance.
     """
-    import omnigent.runtime as _runtime
+    import triune.runtime as _runtime
 
     monkeypatch.setattr(_runtime, "get_comment_store", lambda: store)
     return UpdateCommentTool()
@@ -292,7 +293,7 @@ def test_no_conversation_id(monkeypatch: pytest.MonkeyPatch) -> None:
     Without a session id the tool cannot verify ownership; an error is
     returned rather than allowing a cross-session update.
     """
-    import omnigent.runtime as _runtime
+    import triune.runtime as _runtime
 
     monkeypatch.setattr(_runtime, "get_comment_store", lambda: _InMemoryCommentStore())
     t = UpdateCommentTool()
@@ -307,11 +308,11 @@ def test_no_store_configured(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     Returns an error when ``get_comment_store()`` returns ``None``.
 
-    Deployments without Omnigent server do not initialise a comment store;
+    Deployments without Triune server do not initialise a comment store;
     the tool must surface a clear message rather than raising on
     ``None.get(...)``.
     """
-    import omnigent.runtime as _runtime
+    import triune.runtime as _runtime
 
     monkeypatch.setattr(_runtime, "get_comment_store", lambda: None)
     t = UpdateCommentTool()

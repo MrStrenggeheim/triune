@@ -1,3 +1,4 @@
+# Modified for Triune.
 """End-to-end coverage for browser mitigation without a connected renderer."""
 
 from __future__ import annotations
@@ -9,7 +10,6 @@ from typing import Any
 import httpx
 import pytest
 
-from omnigent.tools.builtins.browser import BROWSER_TOOL_NAMES
 from tests.e2e.conftest import (
     configure_mock_llm,
     create_runner_bound_session,
@@ -18,6 +18,7 @@ from tests.e2e.conftest import (
     register_inline_agent,
     send_user_message_to_session,
 )
+from triune.tools.builtins.browser import BROWSER_TOOL_NAMES
 
 
 def _tool_names_in_request(request: dict[str, Any]) -> set[str]:

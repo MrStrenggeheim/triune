@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Exercise credential renewal through a real SDK harness and OS sandbox."""
 
 from __future__ import annotations
@@ -95,7 +96,7 @@ def test_claude_sdk_credential_proxy_survives_transport_and_renews(
     assert shutil.which("claude"), "Install the Claude CLI to exercise the real SDK harness"
     assert shutil.which("curl"), "Install curl to exercise the sandbox's outbound request"
     assert shutil.which("bwrap"), "Install bubblewrap to exercise the Linux sandbox"
-    monkeypatch.setitem(http_client.headers, "x-omnigent-background-session-titles", "off")
+    monkeypatch.setitem(http_client.headers, "x-triune-background-session-titles", "off")
 
     workspace = tmp_path / "workspace"
     workspace.mkdir()
@@ -166,7 +167,7 @@ def test_claude_sdk_credential_proxy_survives_transport_and_renews(
                 "tool_calls": [
                     {
                         "call_id": f"call_{uuid.uuid4().hex}",
-                        "name": "mcp__omnigent__sys_os_shell",
+                        "name": "mcp__triune__sys_os_shell",
                         "arguments": json.dumps({"command": "\n".join(commands)}),
                     }
                 ]

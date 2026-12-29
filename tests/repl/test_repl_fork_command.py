@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the REPL ``/fork`` slash command.
 
 Exercises every branch of ``_cmd_fork``: happy path (prints old
@@ -15,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from omnigent.repl import _repl as repl_mod
+from triune.repl import _repl as repl_mod
 
 pytestmark = pytest.mark.asyncio
 

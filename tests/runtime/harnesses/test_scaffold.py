@@ -1,6 +1,6 @@
 # Modified for Triune.
 """
-Tests for :class:`omnigent.runtime.harnesses._scaffold.HarnessApp`.
+Tests for :class:`triune.runtime.harnesses._scaffold.HarnessApp`.
 
 End-to-end through real subprocesses spawned via the same
 :class:`HarnessProcessManager` used in production. Each test
@@ -40,12 +40,12 @@ from typing import Any
 import httpx
 import pytest
 
-from omnigent.errors import ErrorCode, OmnigentError
-from omnigent.runtime.harnesses import _HARNESS_MODULES
-from omnigent.runtime.harnesses._scaffold import HarnessApp, TurnContext
-from omnigent.runtime.harnesses.process_manager import HarnessProcessManager
-from omnigent.runtime.tool_output import MAX_TOOL_OUTPUT_BYTES
-from omnigent.server.schemas import (
+from triune.errors import ErrorCode, TriuneError
+from triune.runtime.harnesses import _HARNESS_MODULES
+from triune.runtime.harnesses._scaffold import HarnessApp, TurnContext
+from triune.runtime.harnesses.process_manager import HarnessProcessManager
+from triune.runtime.tool_output import MAX_TOOL_OUTPUT_BYTES
+from triune.server.schemas import (
     CreateResponseRequest,
     ElicitationRequestParams,
     ElicitationResult,
@@ -64,7 +64,7 @@ _TRUNCATION_MARKER = "[output truncated by triune:"
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7a84cca174f82f"
 )
 def test_default_idle_watchdog_allows_one_hour_progress_free_calls() -> None:
-    from omnigent.runtime.harnesses import _scaffold
+    from triune.runtime.harnesses import _scaffold
 
     assert _scaffold._DEFAULT_TURN_IDLE_TIMEOUT_S == 3600.0
 
@@ -151,14 +151,14 @@ async def test_stale_continuation_without_model_is_rejected() -> None:
         previous_response_id="resp_stale",
     )
 
-    with pytest.raises(OmnigentError, match="model is required"):
+    with pytest.raises(TriuneError, match="model is required"):
         await HarnessApp()._start_or_inject_turn(request)
 
 
 @pytest.mark.asyncio
 async def test_turn_end_freezes_gc_once_only_when_armed(monkeypatch: pytest.MonkeyPatch) -> None:
     """After its first completed turn's stream ends, the subprocess collects then freezes, once."""
-    from omnigent.runtime.harnesses import _scaffold
+    from triune.runtime.harnesses import _scaffold
 
     gc_calls: list[str] = []
     monkeypatch.setattr(_scaffold.gc, "collect", lambda: gc_calls.append("collect") or 0)
@@ -341,7 +341,7 @@ def register_fixture_harness() -> Iterator[None]:
 @pytest.fixture
 def short_tmp_parent() -> Iterator[Path]:
     """Per-test parent directory under /tmp with a short path."""
-    parent = Path("/tmp") / f"omni-sc-{uuid.uuid4().hex[:8]}"
+    parent = Path("/tmp") / f"triune-sc-{uuid.uuid4().hex[:8]}"
     parent.mkdir(mode=0o700)
     try:
         yield parent
@@ -913,13 +913,13 @@ async def test_turn_stalling_past_absolute_ceiling_fails_via_idle_watchdog(
     ceiling — whichever first) fails it within ~idle_timeout, preserving the
     runaway backstop for a loop that stops making real progress.
     """
-    from omnigent.runtime.harnesses import _scaffold
+    from triune.runtime.harnesses import _scaffold
 
     class _StallsAfterProgressApp(HarnessApp):
         async def run_turn(self, request: Any, ctx: TurnContext) -> None:
             """Emit past the absolute ceiling, then wedge forever."""
             del request
-            from omnigent.server.schemas import OutputTextDeltaEvent
+            from triune.server.schemas import OutputTextDeltaEvent
 
             for i in range(8):  # 0.8s of steady progress > 0.5s ceiling
                 ctx.emit(
@@ -1153,7 +1153,7 @@ async def test_session_events_404s_on_conversation_id_mismatch(
     to the wrong conversation indicates the caller routed to the
     wrong subprocess — fail loud rather than silently start a
     turn under a mismatched id (which would produce a turn that
-    Omnigent could never correlate).
+    Triune could never correlate).
     """
     conv_id = "conv_session_mismatch"
     client = await manager.get_client(conv_id, _TEST_HARNESS_NAME)
@@ -1168,8 +1168,8 @@ async def test_session_events_404s_on_conversation_id_mismatch(
     )
     assert resp.status_code == 404
     body = resp.json()
-    # Error envelope shape matches OmnigentError's serialization
-    # (see _handle_omnigent_error). Without this, AP-side error
+    # Error envelope shape matches TriuneError's serialization
+    # (see _handle_triune_error). Without this, AP-side error
     # handling would have to special-case session 404s.
     assert "error" in body
     assert body["error"]["code"] == ErrorCode.NOT_FOUND
@@ -1457,7 +1457,7 @@ async def test_session_interrupt_event_404s_when_no_turn_in_flight(
 
     The harness has no concept of an idle interrupt — if no turn
     is in flight, there is nothing to cancel. Fail loud rather
-    than silently no-op so a stray interrupt from Omnigent after a turn
+    than silently no-op so a stray interrupt from Triune after a turn
     already ended surfaces as an obvious operator error.
     """
     conv_id = "conv_session_interrupt_idle"
@@ -2046,8 +2046,8 @@ async def test_idle_watchdog_attaches_recent_forwarder_post_failure(
     Fails on the unfixed watchdog (reason omits the forwarder cause); passes
     once the watchdog reads ``_native_forwarder_health``.
     """
-    from omnigent.native import _native_forwarder_health as health
-    from omnigent.runtime.harnesses import _scaffold
+    from triune.native import _native_forwarder_health as health
+    from triune.runtime.harnesses import _scaffold
 
     class _WedgedApp(HarnessApp):
         async def run_turn(self, request: Any, ctx: TurnContext) -> None:

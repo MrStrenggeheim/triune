@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Unit tests for useFileDiff: the enable gate (only fires when a session,
 // a path, a serveable workspace, and a changed-files match all line up), the
 // per-segment path encoding of the diff URL, and the throw-on-non-2xx guard.

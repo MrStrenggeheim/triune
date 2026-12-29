@@ -1,3 +1,4 @@
+# Modified for Triune.
 """OIDC /auth/login must forward prompt=login on reauth=1 — anti-phishing gate guard.
 
 The device-grant consent page's anti-phishing gate rejects a session whose
@@ -36,13 +37,13 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from omnigent.server.auth import UnifiedAuthProvider
-from omnigent.server.oidc import OIDCConfig
-from omnigent.server.routes.auth import create_auth_router
-from omnigent.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
+from triune.server.auth import UnifiedAuthProvider
+from triune.server.oidc import OIDCConfig
+from triune.server.routes.auth import create_auth_router
+from triune.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
 
 _ISSUER = "https://sso.example.test"
-_CLIENT_ID = "omni-oidc-client"
+_CLIENT_ID = "triune-oidc-client"
 _AUTHORIZATION_ENDPOINT = f"{_ISSUER}/authorize"
 _TEST_SECRET = bytes.fromhex("bb" * 32)
 
@@ -76,7 +77,7 @@ def login_client(
     db_uri: str,
 ) -> TestClient:
     """Mount the OIDC auth router; return a TestClient for /auth/login probes."""
-    from omnigent.server.admin_list import AdminList
+    from triune.server.admin_list import AdminList
 
     admins = tmp_path / "admins"
     admins.write_text("")
@@ -145,7 +146,7 @@ def test_login_with_reauth_forces_prompt_login_at_idp(login_client: TestClient) 
 @pytest.fixture
 def github_client(tmp_path, db_uri: str) -> TestClient:
     """Mount the auth router for a GitHub OAuth provider."""
-    from omnigent.server.admin_list import AdminList
+    from triune.server.admin_list import AdminList
 
     admins = tmp_path / "admins"
     admins.write_text("")

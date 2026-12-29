@@ -208,7 +208,7 @@ it.skip("does not confirm a missing directory or discard invalid typed input", a
 it.skip("keeps typed drafts per host and confirms the selected host", async () => {
   const onConfirm = vi.fn();
   localStorage.setItem(
-    "omnigent:recent-workspaces",
+    "triune:recent-workspaces",
     JSON.stringify({ a: ["/recent-a"], b: ["/recent-b"] }),
   );
   mount(onConfirm);

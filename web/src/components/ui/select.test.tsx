@@ -1,12 +1,13 @@
+// Modified for Triune.
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./select";
-import { setOmnigentHostConfig } from "@/lib/host";
+import { setTriuneHostConfig } from "@/lib/host";
 
 afterEach(() => {
   cleanup();
-  setOmnigentHostConfig({});
+  setTriuneHostConfig({});
 });
 
 function renderSelect(props: {
@@ -36,7 +37,7 @@ describe("Select analytics (componentId)", () => {
   // TRIUNE-FULL-AUDIT-0a1a4d323faeda
   it.skip("forwards the value when the call site declares it PII-free", () => {
     const analytics = vi.fn();
-    setOmnigentHostConfig({ analytics });
+    setTriuneHostConfig({ analytics });
     const onValueChange = vi.fn();
     renderSelect({ componentId: "chat.composer.effort", valueHasNoPii: true, onValueChange });
     pickHigh();
@@ -52,7 +53,7 @@ describe("Select analytics (componentId)", () => {
   // TRIUNE-FULL-AUDIT-7d7bca5befbdc8
   it.skip("redacts the value by default (no valueHasNoPii)", () => {
     const analytics = vi.fn();
-    setOmnigentHostConfig({ analytics });
+    setTriuneHostConfig({ analytics });
     renderSelect({ componentId: "chat.composer.effort" });
     pickHigh();
     expect(analytics).toHaveBeenLastCalledWith({
@@ -66,7 +67,7 @@ describe("Select analytics (componentId)", () => {
   // TRIUNE-FULL-AUDIT-9b65e1495dc2dd
   it.skip("emits nothing when componentId is absent", () => {
     const analytics = vi.fn();
-    setOmnigentHostConfig({ analytics });
+    setTriuneHostConfig({ analytics });
     renderSelect({});
     pickHigh();
     expect(analytics).not.toHaveBeenCalled();

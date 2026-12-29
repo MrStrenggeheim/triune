@@ -1,3 +1,4 @@
+# Modified for Triune.
 """GitHub descriptor: PR URL identity, remote host matching, and registry compatibility."""
 
 from __future__ import annotations
@@ -12,9 +13,9 @@ from typing import IO, Any
 
 import pytest
 
-import omnigent.git_providers as registry
-import omnigent.git_providers.github as github_module
-from omnigent.git_providers import (
+import triune.git_providers as registry
+import triune.git_providers.github as github_module
+from triune.git_providers import (
     EnvInstances,
     ParsedPullRequest,
     ParsedRemote,
@@ -23,8 +24,8 @@ from omnigent.git_providers import (
     resolve_pr_url,
     resolve_remote,
 )
-from omnigent.git_providers.github import PROVIDER
-from omnigent.runner.session_prs import PullRequestRef, SessionPrRegistry
+from triune.git_providers.github import PROVIDER
+from triune.runner.session_prs import PullRequestRef, SessionPrRegistry
 
 A = "https://github.com/example/one/pull/42"
 ENTERPRISE_REMOTE = "https://ghe.example.test/o/r.git"
@@ -36,9 +37,9 @@ _MAX_DNS_HOST = ".".join(["a" * 63] * 3 + ["a" * 61])
 @pytest.fixture(autouse=True)
 def gh_config_dir(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Path]:
     """Hide ambient GitHub host configuration; yield an empty gh config dir."""
-    monkeypatch.setattr(registry, "PROVIDER_MODULES", ("omnigent.git_providers.github",))
+    monkeypatch.setattr(registry, "PROVIDER_MODULES", ("triune.git_providers.github",))
     for name in (
-        "OMNIGENT_GIT_PROVIDER_GITHUB_HOSTS",
+        "TRIUNE_GIT_PROVIDER_GITHUB_HOSTS",
         "GH_HOST",
         "XDG_CONFIG_HOME",
     ):
@@ -195,7 +196,7 @@ def test_github_remotes_with_a_port_parse(url: str) -> None:
     assert resolve_remote(url) == GITHUB_REMOTE
 
 
-@pytest.mark.parametrize("name", ["GH_HOST", "OMNIGENT_GIT_PROVIDER_GITHUB_HOSTS"])
+@pytest.mark.parametrize("name", ["GH_HOST", "TRIUNE_GIT_PROVIDER_GITHUB_HOSTS"])
 @pytest.mark.parametrize(
     "url", ["https://ghe.example.test:8443/o/r.git", "ssh://git@ghe.example.test:7999/o/r.git"]
 )
@@ -235,8 +236,8 @@ def test_other_hosts_are_not_github_remotes(url: str) -> None:
     [
         ("GH_HOST", "ghe.example.test"),
         ("GH_HOST", " GHE.Example.Test "),
-        ("OMNIGENT_GIT_PROVIDER_GITHUB_HOSTS", "ghe.example.test"),
-        ("OMNIGENT_GIT_PROVIDER_GITHUB_HOSTS", "other.example.test, GHE.example.test"),
+        ("TRIUNE_GIT_PROVIDER_GITHUB_HOSTS", "ghe.example.test"),
+        ("TRIUNE_GIT_PROVIDER_GITHUB_HOSTS", "other.example.test, GHE.example.test"),
     ],
 )
 @pytest.mark.skipif(

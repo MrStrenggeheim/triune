@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Real browser/server/runner/tmux journeys with lost or delayed fake Kiro input."""
 
 from __future__ import annotations
@@ -12,9 +13,9 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import Page, Route, expect
 
-from omnigent.harnesses.kiro_native.bridge import acp_record_path
-from omnigent.harnesses.kiro_native.permissions import kiro_permission_elicitation_id
 from tests._helpers.polling import poll_until
+from triune.harnesses.kiro_native.bridge import acp_record_path
+from triune.harnesses.kiro_native.permissions import kiro_permission_elicitation_id
 
 from .test_kiro_concurrent_permissions import (
     _FAKE_KIRO_SOURCE,
@@ -207,7 +208,7 @@ def test_kiro_late_confirmation_removes_retry(
     [
         {
             "source": _shim("delay"),
-            "server_checkout": os.environ.get("OMNIGENT_E2E_KIRO_LEGACY_SERVER_CHECKOUT"),
+            "server_checkout": os.environ.get("TRIUNE_E2E_KIRO_LEGACY_SERVER_CHECKOUT"),
         }
     ],
     indirect=True,

@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { describe, it, expect } from "vitest";
 import type { NativeCodingAgentSpec } from "./nativeCodingAgents";
 import {
@@ -20,11 +21,11 @@ import {
 
 // TRIUNE-FULL-AUDIT-e092a70fe640ab
 it.skip("requires both terminal-only provenance and the Codex child wrapper", () => {
-  const marker = "omnigent.codex_native.side_chat_terminal_only";
+  const marker = "triune.codex_native.side_chat_terminal_only";
   const child = { [WRAPPER_LABEL_KEY]: "codex-native-ui-subagent" };
   expect(isTerminalOnlyCodexSideChat({ ...child, [marker]: "1" })).toBe(true);
   expect(
-    isTerminalOnlyCodexSideChat({ ...child, "omnigent.codex_native.agent_nickname": "Side chat" }),
+    isTerminalOnlyCodexSideChat({ ...child, "triune.codex_native.agent_nickname": "Side chat" }),
   ).toBe(false);
   expect(
     isTerminalOnlyCodexSideChat({ [WRAPPER_LABEL_KEY]: "codex-native-ui", [marker]: "1" }),

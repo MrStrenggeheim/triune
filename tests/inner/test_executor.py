@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the Executor interface and MockExecutor."""
 
 import asyncio
@@ -8,7 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from omnigent.inner.executor import (
+from triune.inner.executor import (
     MockExecutor,
     TextChunk,
     ToolCallRequest,

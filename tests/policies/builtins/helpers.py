@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Shared event builders for built-in Google policy tests.
 
 Construct :class:`PolicyEvent` dicts in the current shape:
@@ -12,7 +13,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from omnigent.policies.schema import PolicyEvent
+from triune.policies.schema import PolicyEvent
 
 
 def tool_call_event(

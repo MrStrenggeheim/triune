@@ -16,16 +16,16 @@ import pytest
 from sqlalchemy import Select, event
 from sqlalchemy.dialects import postgresql
 
-from omnigent.db.db_models import workspace_scope
-from omnigent.entities import MessageData, NewConversationItem
-from omnigent.native.child_metadata import child_metadata, display_task_summary
-from omnigent.server.routes._sessions.orchestration import (
+from triune.db.db_models import workspace_scope
+from triune.entities import MessageData, NewConversationItem
+from triune.native.child_metadata import child_metadata, display_task_summary
+from triune.server.routes._sessions.orchestration import (
     _persist_external_conversation_item,
     _persist_external_conversation_items,
 )
-from omnigent.server.schemas import SessionEventInput
-from omnigent.server.subagent_activity import delegation_message_item, record_subagent_activity
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.server.schemas import SessionEventInput
+from triune.server.subagent_activity import delegation_message_item, record_subagent_activity
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 
 
 @pytest.fixture(params=["codex", "claude"])
@@ -33,11 +33,11 @@ def native_rebind(request: pytest.FixtureRequest):
     """Exercise each explicit API through the existing identity/transaction scenarios."""
     native = request.param
     wrapper, id_label, id_argument = (
-        ("codex-native-ui-subagent", "omnigent.codex_native.subagent_thread_id", "thread_id")
+        ("codex-native-ui-subagent", "triune.codex_native.subagent_thread_id", "thread_id")
         if native == "codex"
         else (
             "claude-code-native-ui-subagent",
-            "omnigent.claude_native.subagent_id",
+            "triune.claude_native.subagent_id",
             "subagent_id",
         )
     )
@@ -47,7 +47,7 @@ def native_rebind(request: pytest.FixtureRequest):
             child_id, **{id_argument: "thread-child"}, **kwargs
         )
 
-    return {"omnigent.wrapper": wrapper, id_label: "thread-child"}, id_label, rebind
+    return {"triune.wrapper": wrapper, id_label: "thread-child"}, id_label, rebind
 
 
 @pytest.mark.parametrize("split", [False, True], ids=["shared", "split"])
@@ -106,15 +106,15 @@ def test_native_child_rebind_compares_fresh_identity_and_both_bindings(
         store.set_labels(
             child.id,
             {
-                "omnigent.wrapper": "codex-native-ui-subagent"
-                if labels["omnigent.wrapper"].startswith("claude")
+                "triune.wrapper": "codex-native-ui-subagent"
+                if labels["triune.wrapper"].startswith("claude")
                 else "claude-code-native-ui-subagent"
             },
         )
     elif change == "side-chat":
-        store.set_labels(child.id, {"omnigent.codex_native.agent_nickname": "Side chat"})
+        store.set_labels(child.id, {"triune.codex_native.agent_nickname": "Side chat"})
     elif change == "side-chat-label":
-        store.set_labels(child.id, {"omnigent.side_chat": "1"})
+        store.set_labels(child.id, {"triune.side_chat": "1"})
     elif change.startswith("legacy"):
         store.clear_runner_id(parent.id)
         if change == "legacy-unbound":
@@ -157,7 +157,7 @@ def test_native_child_rebind_holds_parent_binding_until_commit(
     binding_read, release, contender_started = Event(), Event(), Event()
 
     def hold_binding_read(conn, cursor, statement, parameters, context, executemany):
-        if "FROM omnigent_conversation_metadata" in statement and not binding_read.is_set():
+        if "FROM triune_conversation_metadata" in statement and not binding_read.is_set():
             binding_read.set()
             assert release.wait(5), "binding transaction was not released"
 
@@ -222,13 +222,13 @@ def test_native_child_identity_writer_waits_for_binding_commit(
     key = (
         native_id_label
         if writer == "native-id"
-        else "omnigent.side_chat"
+        else "triune.side_chat"
         if writer == "side-chat"
-        else "omnigent.codex_native.agent_nickname"
+        else "triune.codex_native.agent_nickname"
     )
 
     def hold_binding(conn, cursor, statement, parameters, context, executemany):
-        if "FROM omnigent_conversation_metadata" in statement and not binding_read.is_set():
+        if "FROM triune_conversation_metadata" in statement and not binding_read.is_set():
             binding_read.set()
             assert release.wait(5)
 
@@ -320,9 +320,9 @@ def test_native_identity_operations_use_conversation_first_postgresql_lock_order
     event.listen(store._conv_engine, "before_execute", record)
     try:
         if operation == "set-label":
-            store.set_labels(child.id, {"omnigent.side_chat": "1"})
+            store.set_labels(child.id, {"triune.side_chat": "1"})
         elif operation == "delete-label":
-            store.delete_label(child.id, "omnigent.side_chat")
+            store.delete_label(child.id, "triune.side_chat")
         elif operation == "delete-session":
             assert asyncio.run(store.delete_conversation(parent.id))
         else:
@@ -391,9 +391,9 @@ def test_claude_collision_recovery_validates_before_identity_stamp(
     )
     if change in {"wrapper", "native-id", "side-chat"}:
         key = {
-            "wrapper": "omnigent.wrapper",
-            "native-id": "omnigent.claude_native.subagent_id",
-            "side-chat": "omnigent.side_chat",
+            "wrapper": "triune.wrapper",
+            "native-id": "triune.claude_native.subagent_id",
+            "side-chat": "triune.side_chat",
         }[change]
         store.set_labels(child.id, {key: "foreign"})
     if change == "parent":
@@ -415,10 +415,10 @@ def test_claude_collision_recovery_validates_before_identity_stamp(
     if accepted:
         assert after.runner_id == before.runner_id
         assert after.labels == {
-            "omnigent.wrapper": "claude-code-native-ui-subagent",
-            "omnigent.claude_native.subagent_id": "native-child",
-            "omnigent.claude_native.tool_use_id": "native-call",
-            "omnigent.claude_native.description": "Audit",
+            "triune.wrapper": "claude-code-native-ui-subagent",
+            "triune.claude_native.subagent_id": "native-child",
+            "triune.claude_native.tool_use_id": "native-call",
+            "triune.claude_native.description": "Audit",
         }
     else:
         assert after == before
@@ -490,7 +490,7 @@ def test_claude_identity_recovery_holds_binding_fence_through_identity_commit(
         event.remove(store._conv_engine, "commit", hold_identity_commit)
         event.remove(store._engine, "before_cursor_execute", observe_contender)
     after = store.get_conversation(child.id)
-    assert after.labels["omnigent.claude_native.subagent_id"] == "native-child"
+    assert after.labels["triune.claude_native.subagent_id"] == "native-child"
     assert after.runner_id == (runner if contender_target == "parent" else "runner-c")
 
 
@@ -534,7 +534,7 @@ def test_claude_identity_recovery_rolls_back_failed_identity_commit(
     assert store.get_conversation(child.id) == child
     assert store.recover_claude_native_child_identity(child.id, **kwargs)
     assert (
-        store.get_conversation(child.id).labels["omnigent.claude_native.subagent_id"]
+        store.get_conversation(child.id).labels["triune.claude_native.subagent_id"]
         == "native-child"
     )
 
@@ -551,7 +551,7 @@ async def test_lifecycle_publishes_once_per_child_turn(
     parent = store.create_conversation()
     child = store.create_conversation(parent_conversation_id=parent.id, title="researcher:Audit")
     publish = Mock()
-    monkeypatch.setattr("omnigent.server.subagent_activity.session_stream.publish", publish)
+    monkeypatch.setattr("triune.server.subagent_activity.session_stream.publish", publish)
     await record_subagent_activity(child.id, "delegated", store, parent_id="wrong-parent")
     await record_subagent_activity(child.id, "returned", store)
     assert store.list_items(parent.id).data == []
@@ -607,10 +607,10 @@ async def test_side_chat_child_records_no_lifecycle_notices(
     parent = store.create_conversation()
     child = store.create_conversation(
         parent_conversation_id=parent.id,
-        labels={"omnigent.codex_native.agent_nickname": "Side chat"},
+        labels={"triune.codex_native.agent_nickname": "Side chat"},
     )
     publish = Mock()
-    monkeypatch.setattr("omnigent.server.subagent_activity.session_stream.publish", publish)
+    monkeypatch.setattr("triune.server.subagent_activity.session_stream.publish", publish)
     await record_subagent_activity(child.id, "delegated", store)
     await record_subagent_activity(child.id, "returned", store, turn_id="t1")
     assert store.list_items(parent.id).data == []
@@ -731,9 +731,9 @@ async def test_claude_completion_survives_retries_and_late_child_discovery(
         store.set_labels(
             child.id,
             {
-                "omnigent.claude_native.subagent_id": "agent-1",
-                "omnigent.claude_native.tool_use_id": "tool-1",
-                "omnigent.claude_native.description": "Inspect authentication",
+                "triune.claude_native.subagent_id": "agent-1",
+                "triune.claude_native.tool_use_id": "tool-1",
+                "triune.claude_native.description": "Inspect authentication",
             },
         )
         await record_subagent_activity(child.id, "delegated", store)
@@ -894,20 +894,20 @@ async def test_reused_managed_child_keeps_each_dispatch_input_and_result(db_uri:
 async def test_managed_native_echo_records_each_assignment_without_creation_placeholder(
     db_uri: str, wrapper: str
 ) -> None:
-    from omnigent.runner.subagent_work import undelivered_subagent_dispatch_id
+    from triune.runner.subagent_work import undelivered_subagent_dispatch_id
 
     store = SqlAlchemyConversationStore(db_uri)
     parent = store.create_conversation()
     child = store.create_conversation(
         parent_conversation_id=parent.id,
         title="Review",
-        labels={"omnigent.wrapper": wrapper, "omnigent.ui": "terminal"},
+        labels={"triune.wrapper": wrapper, "triune.ui": "terminal"},
     )
     await record_subagent_activity(child.id, "delegated", store)
     assert store.list_items(parent.id).data == []
     for index in range(2):
         work_id = f"subagent_assignment_{index}"
-        store.set_labels(child.id, {"omnigent.subagent.dispatch_id": work_id})
+        store.set_labels(child.id, {"triune.subagent.dispatch_id": work_id})
         body = SessionEventInput(
             type="external_conversation_item",
             data={
@@ -966,7 +966,7 @@ async def test_managed_native_echo_records_each_assignment_without_creation_plac
         returned = store.list_items(parent.id).data[-1].data.resource
         assert returned["dispatch_id"] == assigned["dispatch_id"]
         assert returned["result_text"] == f"Final {index}"
-        store.set_labels(child.id, {"omnigent.subagent.delivered_id": work_id})
+        store.set_labels(child.id, {"triune.subagent.delivered_id": work_id})
         assert undelivered_subagent_dispatch_id(store.get_conversation(child.id).labels) is None
 
 
@@ -977,8 +977,8 @@ async def test_managed_native_echo_records_each_assignment_without_creation_plac
 async def test_claude_original_call_and_clean_peer_return_project_into_cards(db_uri: str) -> None:
     import json
 
-    from omnigent.entities import FunctionCallData
-    from omnigent.native.communication import native_message_text, native_peer_metadata
+    from triune.entities import FunctionCallData
+    from triune.native.communication import native_message_text, native_peer_metadata
 
     store = SqlAlchemyConversationStore(db_uri)
     parent = store.create_conversation()
@@ -1007,8 +1007,8 @@ async def test_claude_original_call_and_clean_peer_return_project_into_cards(db_
         parent_conversation_id=parent.id,
         title="general-purpose:agent-1",
         labels={
-            "omnigent.claude_native.subagent_id": "agent-1",
-            "omnigent.claude_native.tool_use_id": "tool-1",
+            "triune.claude_native.subagent_id": "agent-1",
+            "triune.claude_native.tool_use_id": "tool-1",
         },
     )
     await record_subagent_activity(child.id, "delegated", store)
@@ -1063,11 +1063,11 @@ async def test_steering_keeps_original_task_identity(db_uri: str, native: bool) 
     child = store.create_conversation(
         parent_conversation_id=parent.id,
         labels={
-            "omnigent.wrapper": "codex-native-ui-subagent",
-            "omnigent.codex_native.subagent_thread_id": "thread-1",
-            "omnigent.codex_native.task_name": "Inspect navigation",
-            "omnigent.codex_native.collab_tool_call_id": "spawn-1",
-            "omnigent.codex_native.prompt": "Full original navigation task",
+            "triune.wrapper": "codex-native-ui-subagent",
+            "triune.codex_native.subagent_thread_id": "thread-1",
+            "triune.codex_native.task_name": "Inspect navigation",
+            "triune.codex_native.collab_tool_call_id": "spawn-1",
+            "triune.codex_native.prompt": "Full original navigation task",
         }
         if native
         else {},
@@ -1140,14 +1140,14 @@ async def test_return_before_transcript_enriches_same_event_and_republishes(
     child = store.create_conversation(
         parent_conversation_id=parent.id,
         labels={
-            "omnigent.wrapper": "codex-native-ui-subagent",
-            "omnigent.codex_native.subagent_thread_id": "native-child",
-            "omnigent.codex_native.task_name": "Inspect navigation",
-            "omnigent.codex_native.collab_tool_call_id": "spawn-1",
+            "triune.wrapper": "codex-native-ui-subagent",
+            "triune.codex_native.subagent_thread_id": "native-child",
+            "triune.codex_native.task_name": "Inspect navigation",
+            "triune.codex_native.collab_tool_call_id": "spawn-1",
         },
     )
     publish = Mock()
-    monkeypatch.setattr("omnigent.server.subagent_activity.session_stream.publish", publish)
+    monkeypatch.setattr("triune.server.subagent_activity.session_stream.publish", publish)
     await record_subagent_activity(child.id, "delegated", store)
     await record_subagent_activity(child.id, "returned", store, turn_id="native-turn")
     delegated, initial = store.list_items(parent.id).data
@@ -1211,14 +1211,14 @@ async def test_return_before_transcript_enriches_same_event_and_republishes(
 async def test_codex_terminal_side_marker_is_persisted_only_on_its_child(
     client, db_uri: str
 ) -> None:
-    from omnigent.harnesses.codex_native.side_chat import (
+    from tests.server.helpers import create_test_agent
+    from triune.harnesses.codex_native.side_chat import (
         SIDE_CHAT_DISPLAY_NAME,
         TERMINAL_ONLY_SIDE_CHAT_LABEL,
     )
-    from omnigent.server.routes._sessions.orchestration import (
+    from triune.server.routes._sessions.orchestration import (
         _persist_external_codex_subagent_start,
     )
-    from tests.server.helpers import create_test_agent
 
     agent = await create_test_agent(client)
     store = SqlAlchemyConversationStore(db_uri)
@@ -1257,10 +1257,10 @@ async def test_native_v2_registration_keeps_named_task_without_inventing_prompt(
     client,
     db_uri: str,
 ) -> None:
-    from omnigent.server.routes._sessions.orchestration import (
+    from tests.server.helpers import create_test_agent
+    from triune.server.routes._sessions.orchestration import (
         _persist_external_codex_subagent_start,
     )
-    from tests.server.helpers import create_test_agent
 
     agent = await create_test_agent(client)
     store = SqlAlchemyConversationStore(db_uri)
@@ -1297,8 +1297,8 @@ async def test_native_v2_registration_keeps_named_task_without_inventing_prompt(
     assert delegated.data.resource["task_summary"] == "Sleep three minutes"
     assert "task_input" not in delegated.data.resource
     child = store.get_conversation(child_id)
-    assert child.labels["omnigent.codex_native.task_name"] == "sleep_three_minutes"
-    assert child.labels["omnigent.codex_native.collab_tool_call_id"] == "spawn-1"
+    assert child.labels["triune.codex_native.task_name"] == "sleep_three_minutes"
+    assert child.labels["triune.codex_native.collab_tool_call_id"] == "spawn-1"
 
 
 @pytest.mark.asyncio
@@ -1309,10 +1309,10 @@ async def test_native_registration_persists_each_full_handoff_once_without_call_
     client,
     db_uri: str,
 ) -> None:
-    from omnigent.server.routes._sessions.orchestration import (
+    from tests.server.helpers import create_test_agent
+    from triune.server.routes._sessions.orchestration import (
         _persist_external_codex_subagent_start,
     )
-    from tests.server.helpers import create_test_agent
 
     agent = await create_test_agent(client)
     store = SqlAlchemyConversationStore(db_uri)
@@ -1383,14 +1383,14 @@ async def test_native_registration_persists_each_full_handoff_once_without_call_
     assert len(activities()) == 2
     assert len(handoffs()) == 2
     child = store.get_conversation(child_id)
-    assert child.labels["omnigent.subagent.dispatch_id"] == "spawn-second"
-    assert child.labels["omnigent.codex_native.collab_tool_call_id"] == "spawn-second"
-    assert child.labels["omnigent.codex_native.task_name"] == "second_assignment"
+    assert child.labels["triune.subagent.dispatch_id"] == "spawn-second"
+    assert child.labels["triune.codex_native.collab_tool_call_id"] == "spawn-second"
+    assert child.labels["triune.codex_native.task_name"] == "second_assignment"
     assert activities()[0].data.resource == first_snapshot
 
     store.replace_runner_id(child_id, "runner-before-restart")
     parent = store.replace_runner_id(parent.id, "runner-after-restart")
-    store.set_labels(child_id, {"omnigent.subagent.completed_dispatch_id": "spawn-second"})
+    store.set_labels(child_id, {"triune.subagent.completed_dispatch_id": "spawn-second"})
     store.set_session_live_status(child_id, "idle")
     before_replay = store.get_conversation(child_id)
     items_before = {
@@ -1424,12 +1424,12 @@ async def test_late_native_name_refreshes_only_the_same_dispatch(db_uri: str) ->
     child = store.create_conversation(
         parent_conversation_id=parent.id,
         labels={
-            "omnigent.wrapper": "codex-native-ui-subagent",
-            "omnigent.codex_native.subagent_thread_id": "thread-1",
-            "omnigent.codex_native.collab_tool_call_id": "spawn-1",
-            "omnigent.codex_native.agent_role": "Codex",
-            "omnigent.codex_native.task_name": "research_PEPS_contraction",
-            "omnigent.codex_native.prompt": "Full original handoff",
+            "triune.wrapper": "codex-native-ui-subagent",
+            "triune.codex_native.subagent_thread_id": "thread-1",
+            "triune.codex_native.collab_tool_call_id": "spawn-1",
+            "triune.codex_native.agent_role": "Codex",
+            "triune.codex_native.task_name": "research_PEPS_contraction",
+            "triune.codex_native.prompt": "Full original handoff",
         },
     )
     await record_subagent_activity(child.id, "delegated", store)
@@ -1437,7 +1437,7 @@ async def test_late_native_name_refreshes_only_the_same_dispatch(db_uri: str) ->
     assert delegated.data.resource["agent_name"] == "Codex"
     assert delegated.data.resource["task_summary"] == "Research PEPS contraction"
 
-    store.set_labels(child.id, {"omnigent.codex_native.agent_nickname": "Hooke"})
+    store.set_labels(child.id, {"triune.codex_native.agent_nickname": "Hooke"})
     refreshed = store.get_conversation(child.id)
     await record_subagent_activity(refreshed.id, "delegated", store)
     [delegated] = store.list_items(parent.id).data
@@ -1448,14 +1448,14 @@ async def test_late_native_name_refreshes_only_the_same_dispatch(db_uri: str) ->
     store.set_labels(
         child.id,
         {
-            "omnigent.codex_native.agent_nickname": "Peirce",
-            "omnigent.codex_native.collab_tool_call_id": "spawn-2",
-            "omnigent.codex_native.task_name": "new_assignment",
-            "omnigent.subagent.dispatch_id": "spawn-2",
+            "triune.codex_native.agent_nickname": "Peirce",
+            "triune.codex_native.collab_tool_call_id": "spawn-2",
+            "triune.codex_native.task_name": "new_assignment",
+            "triune.subagent.dispatch_id": "spawn-2",
         },
     )
     current = child_metadata(store.get_conversation(child.id))
-    from omnigent.server.subagent_activity import _refresh_native_identity
+    from triune.server.subagent_activity import _refresh_native_identity
 
     unchanged = _refresh_native_identity(current, old_metadata)
     assert unchanged["agent_name"] == "Hooke"
@@ -1475,15 +1475,15 @@ async def test_legacy_report_uses_authorized_exact_refs_without_mutating_history
 ) -> None:
     from unittest.mock import AsyncMock
 
-    from omnigent.entities import ResourceEventData
-    from omnigent.server.subagent_activity import recover_subagent_activity
+    from triune.entities import ResourceEventData
+    from triune.server.subagent_activity import recover_subagent_activity
 
     store = SqlAlchemyConversationStore(db_uri)
     parent = store.create_conversation()
     child = store.create_conversation(
         parent_conversation_id=parent.id,
         labels={
-            "omnigent.subagent.task_summary": "New unrelated task",
+            "triune.subagent.task_summary": "New unrelated task",
         },
     )
     original, result, _ = store.append(
@@ -1595,8 +1595,8 @@ async def test_late_old_report_updates_only_original_dispatch(
     monkeypatch: pytest.MonkeyPatch,
     legacy: bool,
 ) -> None:
-    from omnigent.entities import ResourceEventData
-    from omnigent.server.subagent_activity import _activity_id
+    from triune.entities import ResourceEventData
+    from triune.server.subagent_activity import _activity_id
 
     store = SqlAlchemyConversationStore(db_uri)
     parent = store.create_conversation()
@@ -1652,7 +1652,7 @@ async def test_late_old_report_updates_only_original_dispatch(
     )
     await record_subagent_activity(child.id, "delegated", store)
     publish = Mock()
-    monkeypatch.setattr("omnigent.server.subagent_activity.session_stream.publish", publish)
+    monkeypatch.setattr("triune.server.subagent_activity.session_stream.publish", publish)
     body = SessionEventInput(
         type="external_conversation_item",
         data={
@@ -1677,9 +1677,7 @@ async def test_late_old_report_updates_only_original_dispatch(
     assert current.data.resource["task_summary"] == "New unrelated task"
     assert current.data.resource["dispatch_id"] == new_request.id
     assert "result_text" not in current.data.resource
-    assert (
-        store.get_conversation(child.id).labels["omnigent.subagent.dispatch_id"] == new_request.id
-    )
+    assert store.get_conversation(child.id).labels["triune.subagent.dispatch_id"] == new_request.id
     updates = [
         call.args[1]
         for call in publish.call_args_list
@@ -1696,11 +1694,11 @@ async def test_full_native_input_survives_label_limit_and_exact_reference(
 ) -> None:
     import json
 
-    from omnigent.entities import FunctionCallData
-    from omnigent.server.routes._sessions.orchestration import (
+    from tests.server.helpers import create_test_agent
+    from triune.entities import FunctionCallData
+    from triune.server.routes._sessions.orchestration import (
         _persist_external_codex_subagent_start,
     )
-    from tests.server.helpers import create_test_agent
 
     agent = await create_test_agent(client)
     store = SqlAlchemyConversationStore(db_uri)
@@ -1736,7 +1734,7 @@ async def test_full_native_input_survives_label_limit_and_exact_reference(
         store,
     )
     child = store.get_conversation(child_id)
-    assert len(child.labels["omnigent.codex_native.prompt"]) == 256
+    assert len(child.labels["triune.codex_native.prompt"]) == 256
     [delegated] = store.list_items(parent.id, type="resource_event").data
     assert delegated.data.resource["task_input"] == prompt
     assert delegated.data.resource["task_input_ref"] == {
@@ -1780,8 +1778,8 @@ async def test_complete_activity_refresh_skips_source_authorization_and_reads(
 ) -> None:
     from unittest.mock import AsyncMock
 
-    from omnigent.server.routes.sessions import routes_items
-    from omnigent.server.subagent_activity import recover_subagent_activity
+    from triune.server.routes.sessions import routes_items
+    from triune.server.subagent_activity import recover_subagent_activity
 
     store = SqlAlchemyConversationStore(db_uri)
     parent = store.create_conversation()
@@ -1975,7 +1973,7 @@ async def test_progress_shorter_final_atomic_replacement_and_old_turn_guard(db_u
 async def test_native_missing_task_summary_uses_nonblocking_cached_title_coordinator(
     db_uri: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from omnigent.server.routes._sessions.orchestration import (
+    from triune.server.routes._sessions.orchestration import (
         _persist_external_codex_subagent_start,
     )
 
@@ -1983,7 +1981,7 @@ async def test_native_missing_task_summary_uses_nonblocking_cached_title_coordin
     agent_id = "1234567890abcdef1234567890abcdef"
     parent = store.create_conversation(agent_id=agent_id)
     coordinator = Mock()
-    monkeypatch.setattr("omnigent.server.subagent_activity.session_stream.publish", Mock())
+    monkeypatch.setattr("triune.server.subagent_activity.session_stream.publish", Mock())
     body = SessionEventInput(
         type="external_codex_subagent_start",
         data={
@@ -2021,7 +2019,7 @@ async def test_native_missing_task_summary_uses_nonblocking_cached_title_coordin
     )
     coordinator.schedule_task_summary.assert_called_once()
     assert (
-        store.get_conversation(child_id).labels["omnigent.subagent.card_summary"]
+        store.get_conversation(child_id).labels["triune.subagent.card_summary"]
         == "Navigation review"
     )
 
@@ -2036,7 +2034,7 @@ async def test_loaded_child_summary_uses_original_authorized_input_and_cached_ge
 ) -> None:
     from unittest.mock import AsyncMock
 
-    from omnigent.server.routes._sessions.orchestration import (
+    from triune.server.routes._sessions.orchestration import (
         _schedule_missing_child_task_summaries,
     )
 
@@ -2093,7 +2091,7 @@ async def test_child_summary_fill_runs_in_background_once_per_child(db_uri: str)
     """A child list read starts the fill and returns; a concurrent read does not repeat it."""
     from unittest.mock import AsyncMock
 
-    from omnigent.server.routes._sessions.orchestration import (
+    from triune.server.routes._sessions.orchestration import (
         _CHILD_SUMMARY_TASKS,
         _start_missing_child_task_summaries,
     )
@@ -2137,7 +2135,7 @@ async def test_child_summary_fill_runs_in_background_once_per_child(db_uri: str)
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-286d36aadadd5a"
 )
 async def test_pending_summary_steering_cannot_mask_later_generated_card_name(db_uri) -> None:
-    from omnigent.server.routes._sessions.orchestration import (
+    from triune.server.routes._sessions.orchestration import (
         _persist_external_codex_subagent_start,
     )
 
@@ -2160,7 +2158,7 @@ async def test_pending_summary_steering_cannot_mask_later_generated_card_name(db
         background_title_coordinator=coordinator,
     )
     store.set_task_summary(child_id, "Delegated task")
-    store.set_labels(child_id, {"omnigent.subagent.card_summary": "Delegated task"})
+    store.set_labels(child_id, {"triune.subagent.card_summary": "Delegated task"})
     await _persist_external_codex_subagent_start(
         parent.id,
         parent,
@@ -2186,7 +2184,7 @@ async def test_child_list_backfills_legacy_raw_summary_once_with_title_preferenc
     import asyncio
     from unittest.mock import AsyncMock
 
-    from omnigent.server.routes._sessions.orchestration import _CHILD_SUMMARY_TASKS
+    from triune.server.routes._sessions.orchestration import _CHILD_SUMMARY_TASKS
 
     store = SqlAlchemyConversationStore(db_uri)
     parent = store.create_conversation()
@@ -2197,8 +2195,8 @@ async def test_child_list_backfills_legacy_raw_summary_once_with_title_preferenc
         kind="sub_agent",
         parent_conversation_id=parent.id,
         labels={
-            "omnigent.subagent.card_summary": original,
-            "omnigent.subagent.task_summary": original,
+            "triune.subagent.card_summary": original,
+            "triune.subagent.task_summary": original,
         },
     )
     store.set_task_summary(child.id, original)
@@ -2219,7 +2217,7 @@ async def test_child_list_backfills_legacy_raw_summary_once_with_title_preferenc
     generated = AsyncMock(return_value="Navigation review")
     monkeypatch.setattr(coordinator, "_generator", generated)
     path = f"/v1/sessions/{parent.id}/child_sessions"
-    disabled = await client.get(path, headers={"x-omnigent-background-session-titles": "off"})
+    disabled = await client.get(path, headers={"x-triune-background-session-titles": "off"})
     assert disabled.status_code == 200
     generated.assert_not_called()
     assert store.get_conversation(child.id).task_summary == original
@@ -2234,5 +2232,5 @@ async def test_child_list_backfills_legacy_raw_summary_once_with_title_preferenc
     assert refreshed.json()["data"][0]["task_summary"] == "Navigation review"
     generated.assert_awaited_once()
     assert store.get_item(child.id, source.id).data.content[0]["text"] == original
-    legacy = store.get_conversation(child.id).labels["omnigent.subagent.legacy_task_summary"]
+    legacy = store.get_conversation(child.id).labels["triune.subagent.legacy_task_summary"]
     assert legacy and original.startswith(legacy)

@@ -27,19 +27,19 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 
-from omnigent.runner import create_runner_app
-from omnigent.runner.resource_registry import SessionResourceRegistry
-from omnigent.runner.session_init_protocol import (
-    build_runner_session_init_payload,
-)
-from omnigent.spec.types import AgentSpec
-from omnigent.tools.builtins.browser import BROWSER_TOOL_NAMES
 from tests.runner.conftest import (
     _FakeProcessManager,
     _runner_client,
     _ScriptedHarnessClient,
     _sse,
 )
+from triune.runner import create_runner_app
+from triune.runner.resource_registry import SessionResourceRegistry
+from triune.runner.session_init_protocol import (
+    build_runner_session_init_payload,
+)
+from triune.spec.types import AgentSpec
+from triune.tools.builtins.browser import BROWSER_TOOL_NAMES
 
 # ── helpers ────────────────────────────────────────────────────────────
 
@@ -142,7 +142,7 @@ def _session_init_payload(
     suppress_recovery_turn: bool,
     server_version: str = "0.0.0-test",
 ) -> dict[str, Any]:
-    from omnigent.entities import Conversation
+    from triune.entities import Conversation
 
     conv = Conversation(
         id=SESSION_ID,
@@ -202,7 +202,7 @@ async def test_suppress_recovery_turn_prevents_recovery_turn_from_history(
     - A subsequent message-forward triggers exactly one turn.
     """
     app, _pm, harness = _build_sdk_app(_HistoryServerClient())
-    caplog.set_level(logging.INFO, logger="omnigent.runner.app")
+    caplog.set_level(logging.INFO, logger="triune.runner.app")
 
     async with _runner_client(app) as client:
         init_resp = await client.post(
@@ -263,7 +263,7 @@ async def test_without_suppress_recovery_turn_starts_recovery_turn_from_history(
     message as a second turn, so the harness is called twice.
     """
     app, _pm, harness = _build_sdk_app(_HistoryServerClient())
-    caplog.set_level(logging.INFO, logger="omnigent.runner.app")
+    caplog.set_level(logging.INFO, logger="triune.runner.app")
 
     async with _runner_client(app) as client:
         init_resp = await client.post(
@@ -313,7 +313,7 @@ async def test_without_suppress_recovery_turn_starts_recovery_turn_from_history(
 @pytest.mark.asyncio
 async def test_catch_up_turn_hides_browser_tools_without_renderer_evidence() -> None:
     """Reconnect catch-up fails closed when no renderer hint accompanies the item."""
-    from omnigent.runner.app import _session_histories_ref
+    from triune.runner.app import _session_histories_ref
 
     server_client = _CatchUpServerClient()
     app, _pm, harness = _build_sdk_app(server_client)
@@ -345,7 +345,7 @@ async def test_suppressed_reinitialization_preserves_active_turn(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A connected parent's Retry handshake must preserve its in-flight context."""
-    from omnigent.runner.app import _session_histories_ref
+    from triune.runner.app import _session_histories_ref
 
     started, release = asyncio.Event(), asyncio.Event()
     original = _ScriptedHarnessClient._StreamHandle.aiter_text
@@ -394,7 +394,7 @@ async def test_explicit_recovery_deduplicates_history_heuristic(
 ) -> None:
     """Retrying a continuation must not also replay a trailing user item."""
     app, _pm, harness = _build_sdk_app(_HistoryServerClient())
-    caplog.set_level(logging.INFO, logger="omnigent.runner.app")
+    caplog.set_level(logging.INFO, logger="triune.runner.app")
     payload = _session_init_payload(suppress_recovery_turn=False)
     payload["session_init"].update(resume_interrupted_turn=True, recovery_id="same-interruption")
     async with _runner_client(app) as client:
@@ -418,7 +418,7 @@ async def test_explicit_recovery_deduplicates_history_heuristic(
 @pytest.mark.asyncio
 async def test_newer_turn_finishing_during_initialization_supersedes_recovery() -> None:
     """A completed newer turn must not be followed by a stale recovery prompt."""
-    from omnigent.runner.app import _session_histories_ref
+    from triune.runner.app import _session_histories_ref
 
     entered, release = asyncio.Event(), asyncio.Event()
 
@@ -475,7 +475,7 @@ async def test_forward_in_flight_during_initialization_skips_history_recovery(
     both reach the harness; a real harness answers the second with 204, which
     the runner reports as ``turn failed (status 204)``.
     """
-    from omnigent.runner.app import _session_histories_ref
+    from triune.runner.app import _session_histories_ref
 
     # The history cache is module-global; a leftover entry would let the
     # forward skip the history read this test parks on.
@@ -494,7 +494,7 @@ async def test_forward_in_flight_during_initialization_skips_history_recovery(
             return response
 
     app, _pm, harness = _build_sdk_app(PausedHistoryServer())
-    caplog.set_level(logging.INFO, logger="omnigent.runner.app")
+    caplog.set_level(logging.INFO, logger="triune.runner.app")
     async with _runner_client(app) as client:
         init = asyncio.create_task(
             client.post("/v1/sessions", json=_session_init_payload(suppress_recovery_turn=False))
@@ -550,7 +550,7 @@ async def test_native_activity_during_initialization_distinguishes_turns_from_re
     """Explicit turns suppress recovery after returning to idle; startup repaints do not."""
     from unittest.mock import AsyncMock
 
-    from omnigent.runner import app as runner_app
+    from triune.runner import app as runner_app
 
     launched = AsyncMock(return_value=True)
     monkeypatch.setattr(runner_app, "_launch_native_terminal", launched)
@@ -620,7 +620,7 @@ async def test_native_activity_during_initialization_distinguishes_turns_from_re
 @pytest.mark.parametrize("child_input", [False, True])
 async def test_branch_reference_tail_never_starts_parent_work(child_input: bool) -> None:
     """Attaching a branch stays idle until child-owned work exists after its boundary."""
-    from omnigent.runtime.prompt import BRANCH_REFERENCE_INSTRUCTIONS
+    from triune.runtime.prompt import BRANCH_REFERENCE_INSTRUCTIONS
 
     boundary = {
         "id": "branch_boundary",
@@ -651,7 +651,7 @@ async def test_branch_reference_tail_never_starts_parent_work(child_input: bool)
     app, _pm, harness = _build_sdk_app(BranchHistory())
     payload = _session_init_payload(suppress_recovery_turn=False)
     payload["session_init"]["snapshot"]["labels"] = {
-        "omnigent.branch.reference_boundary_item_id": "branch_boundary",
+        "triune.branch.reference_boundary_item_id": "branch_boundary",
     }
     async with _runner_client(app) as client:
         response = await client.post("/v1/sessions", json=payload)

@@ -1,1 +1,1 @@
-AI,agents,coding,automation,terminal,workflow,collaboration,developer,orchestration,sandbox
+agents,chat,developer,automation,coding,files,research,self-hosted,workflow

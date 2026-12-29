@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Runner loop diagnostics identify code without recording callback payloads."""
 
 import asyncio
@@ -9,8 +10,8 @@ import os
 import pytest
 from websockets.exceptions import ConnectionClosedOK
 
-from omnigent.debug_logging import record_to_row
-from omnigent.runner import _entry
+from triune.debug_logging import record_to_row
+from triune.runner import _entry
 
 
 @pytest.mark.asyncio

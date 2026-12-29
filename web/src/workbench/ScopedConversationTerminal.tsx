@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { useMemo, useState, type ReactNode } from "react";
 import { useSession } from "@/hooks/useSession";
 import { isNativeTerminalSession } from "@/lib/nativeCodingAgents";
@@ -16,12 +17,12 @@ export function ScopedConversationTerminal({
 }) {
   const { session } = useSession(conversationId);
   const [view, setView] = useState<TerminalFirstView>("chat");
-  const terminalFirst = !chatOnly && session?.labels?.["omnigent.ui"] === "terminal";
+  const terminalFirst = !chatOnly && session?.labels?.["triune.ui"] === "terminal";
   const { terminals } = useTerminals(terminalFirst ? conversationId : null, { workspace: null });
   const terminal = findAgentTerminal(terminals);
   const value = useMemo(
     () => ({
-      isClaudeNative: session?.labels?.["omnigent.wrapper"] === "claude-code-native-ui",
+      isClaudeNative: session?.labels?.["triune.wrapper"] === "claude-code-native-ui",
       isNativeWrapper: isNativeTerminalSession(session),
       isTerminalFirst: terminalFirst,
       isShellView: false,

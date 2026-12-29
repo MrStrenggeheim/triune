@@ -1,7 +1,8 @@
+// Modified for Triune.
 // Per-device preference: open plain-clicked chat links in the desktop shell's
 // in-app browser instead of the default external browser. Off by default.
 
-const STORAGE_KEY = "omnigent:open-links-in-app";
+const STORAGE_KEY = "triune:open-links-in-app";
 
 export function readOpenLinksInApp(): boolean {
   try {

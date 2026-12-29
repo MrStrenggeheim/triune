@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Endpoint output-token cap discovery and clamping for Pi-native config."""
 
 from __future__ import annotations
@@ -7,8 +8,8 @@ import os
 import httpx
 import pytest
 
-from omnigent.harnesses.pi_native import credentials as pnc
-from omnigent.models import model_catalog
+from triune.harnesses.pi_native import credentials as pnc
+from triune.models import model_catalog
 
 
 def _transport(status: int, text: str) -> httpx.MockTransport:

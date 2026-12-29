@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Atomic model-selection resets preserve concurrent session settings."""
 
 from __future__ import annotations
@@ -15,15 +16,15 @@ from sqlalchemy.dialects import mysql, postgresql, sqlite
 from sqlalchemy.engine.interfaces import Dialect
 from sqlalchemy.sql.dml import Update
 
-from omnigent.db import current_query_name
-from omnigent.db.db_models import (
+from triune.db import current_query_name
+from triune.db.db_models import (
     SqlConversation,
     SqlConversationMetadata,
     current_workspace_id,
     workspace_scope,
 )
-from omnigent.stores.conversation_store import sqlalchemy_store
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.stores.conversation_store import sqlalchemy_store
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 
 
 @pytest.fixture(params=["conversation_store", "split_db_conversation_store"])
@@ -266,7 +267,7 @@ def test_clear_model_override_uses_one_semantic_query_name(
 
     assert {kind for kind, _ in queries} == {"SELECT", "UPDATE"}
     assert {name for _, name in queries} == {
-        "omnigent.conversation_store.clear_model_override_if_matches"
+        "triune.conversation_store.clear_model_override_if_matches"
     }
 
 

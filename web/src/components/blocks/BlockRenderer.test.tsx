@@ -329,7 +329,7 @@ describe("BlockRenderer dispatch", () => {
           "Required terminal exited unexpectedly; the session runtime is no longer available.",
           "Terminal diagnostics:",
           "terminal: required-runtime:main",
-          "Last captured terminal output: unavailable. The process exited before Omnigent captured a pane snapshot.",
+          "Last captured terminal output: unavailable. The process exited before Triune captured a pane snapshot.",
         ].join("\n"),
       },
     ];
@@ -758,7 +758,7 @@ describe("BlockRenderer dispatch", () => {
     });
 
     it("never offers Vault approval from a tool-supplied result or path", () => {
-      const request = tool(2, "mcp__omnigent__sys_vault_request");
+      const request = tool(2, "mcp__triune__sys_vault_request");
       if (request.kind !== "tool") throw new Error("Missing tool fixture");
       request.output = JSON.stringify({
         requires_approval: true,

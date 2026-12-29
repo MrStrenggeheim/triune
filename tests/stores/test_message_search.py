@@ -12,11 +12,11 @@ from types import SimpleNamespace
 import pytest
 from sqlalchemy import event
 
-from omnigent.db.db_models import workspace_scope
-from omnigent.entities import FunctionCallOutputData, MessageData, NewConversationItem
-from omnigent.server.auth import LEVEL_OWNER, LEVEL_READ
-from omnigent.stores.conversation_store import SIDE_CHAT_LABEL_KEY
-from omnigent.stores.conversation_store.message_search import (
+from triune.db.db_models import workspace_scope
+from triune.entities import FunctionCallOutputData, MessageData, NewConversationItem
+from triune.server.auth import LEVEL_OWNER, LEVEL_READ
+from triune.stores.conversation_store import SIDE_CHAT_LABEL_KEY
+from triune.stores.conversation_store.message_search import (
     MAX_SEARCH_OCCURRENCES,
     MAX_SEARCH_TEXT,
     decode_search_cursor,
@@ -24,8 +24,8 @@ from omnigent.stores.conversation_store.message_search import (
     literal_matcher,
     sqlite_message_search,
 )
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
-from omnigent.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
 
 
 @pytest.fixture(params=["conversation_store", "split_db_conversation_store"])
@@ -54,9 +54,7 @@ def _message(text: str, role: str = "user", **metadata) -> NewConversationItem:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a3b96525bc430c"
 )
 def test_message_search_unicode_ranges_raw_blocks_and_bounded_text(store, monkeypatch) -> None:
-    monkeypatch.setattr(
-        "omnigent.stores.conversation_store.sqlalchemy_store.now_epoch", lambda: 100
-    )
+    monkeypatch.setattr("triune.stores.conversation_store.sqlalchemy_store.now_epoch", lambda: 100)
     conv = store.create_conversation(title="Notes", agent_id="a" * 32)
     message = _message("😀 **Écho**\n")
     message.data.content.append({"type": "input_text", "text": "éCHO İ i"})
@@ -105,9 +103,7 @@ def test_message_search_literal_special_characters(store, query, decoy) -> None:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a1252d1d65f7bb"
 )
 def test_message_search_pages_all_messages_not_history_window(store, monkeypatch) -> None:
-    monkeypatch.setattr(
-        "omnigent.stores.conversation_store.sqlalchemy_store.now_epoch", lambda: 100
-    )
+    monkeypatch.setattr("triune.stores.conversation_store.sqlalchemy_store.now_epoch", lambda: 100)
     convs = [store.create_conversation(title=str(i), agent_id="a" * 32) for i in range(3)]
     expected = []
     for conv in sorted(convs, key=lambda c: c.id):
@@ -243,7 +239,7 @@ def test_message_search_child_access_follows_parent_on_every_page(store) -> None
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-011dd297168e93"
 )
 def test_message_search_explicit_chat_supports_public_and_admin_access(store) -> None:
-    from omnigent.server.auth import RESERVED_USER_PUBLIC
+    from triune.server.auth import RESERVED_USER_PUBLIC
 
     perms = SqlAlchemyPermissionStore(store.storage_location)
     for user in ("alice", "bob", RESERVED_USER_PUBLIC):
@@ -369,7 +365,7 @@ def test_sqlite_message_search_deadline_and_connection_cleanup() -> None:
 
 
 def test_sqlite_message_search_checks_deadline_inside_matcher(monkeypatch) -> None:
-    from omnigent.stores.conversation_store import message_search
+    from triune.stores.conversation_store import message_search
 
     # A single-row query never reaches the SQLite VM's progress callback.
     ticks = iter([0.0, 0.0, 0.0, 0.002])
@@ -378,7 +374,7 @@ def test_sqlite_message_search_checks_deadline_inside_matcher(monkeypatch) -> No
         with pytest.raises(sqlite3.OperationalError, match="interrupted"):
             with sqlite_message_search(connection, literal_matcher("needle"), timeout_ms=1):
                 connection.execute(
-                    "SELECT omnigent_message_matches(?)", ("x" * (2 * MAX_SEARCH_TEXT),)
+                    "SELECT triune_message_matches(?)", ("x" * (2 * MAX_SEARCH_TEXT),)
                 ).fetchone()
         assert connection.execute("SELECT 1").fetchone() == (1,)
 
@@ -390,7 +386,7 @@ def test_sqlite_message_search_matches_across_chunk_boundary() -> None:
     with sqlite3.connect(":memory:") as connection:
         with sqlite_message_search(connection, literal_matcher("😀écho"), timeout_ms=1000):
             assert connection.execute(
-                "SELECT omnigent_message_matches(?)", ("x" * (MAX_SEARCH_TEXT - 2) + "😀ÉCHO",)
+                "SELECT triune_message_matches(?)", ("x" * (MAX_SEARCH_TEXT - 2) + "😀ÉCHO",)
             ).fetchone() == (1,)
 
 
@@ -454,7 +450,7 @@ def test_all_chat_search_authorizes_branch_and_delegate_roots_on_every_page(stor
 def test_search_newest_date_and_stable_ties_across_message_and_title_pages(store, monkeypatch):
     clock = [100]
     monkeypatch.setattr(
-        "omnigent.stores.conversation_store.sqlalchemy_store.now_epoch", lambda: clock[0]
+        "triune.stores.conversation_store.sqlalchemy_store.now_epoch", lambda: clock[0]
     )
     convs = [store.create_conversation(title="needle", agent_id="a" * 32) for _ in range(2)]
     clock[0] = 300
@@ -570,7 +566,7 @@ def test_search_filters_trusted_humans_final_agents_and_legacy_history(store):
 def test_search_title_utf16_latest_preview_empty_fallback_and_one_batch(store, monkeypatch):
     clock = [100]
     monkeypatch.setattr(
-        "omnigent.stores.conversation_store.sqlalchemy_store.now_epoch", lambda: clock[0]
+        "triune.stores.conversation_store.sqlalchemy_store.now_epoch", lambda: clock[0]
     )
     convs = [store.create_conversation(title="😀 ÉCHO 50%_/", agent_id="a" * 32) for _ in range(4)]
     latest = {}

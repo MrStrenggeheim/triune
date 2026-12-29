@@ -1,3 +1,4 @@
+# Modified for Triune.
 """A remote host must register without loading server database dependencies."""
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ import pytest
 from tests._helpers.host import isolated_host
 from tests._helpers.live_server import isolated_local_server, isolated_process_env
 
-# Run before any Omnigent imports in a fresh interpreter, outside pytest's module cache.
+# Run before any Triune imports in a fresh interpreter, outside pytest's module cache.
 _NO_DATABASE_IMPORTS = dedent("""\
     import importlib.abc
     import sys
@@ -22,7 +23,7 @@ _NO_DATABASE_IMPORTS = dedent("""\
     def is_database_module(name):
         return any(
             name == prefix or name.startswith(prefix + ".")
-            for prefix in ("sqlalchemy", "alembic", "omnigent.db")
+            for prefix in ("sqlalchemy", "alembic", "triune.db")
         )
 
     preloaded = [name for name in sys.modules if is_database_module(name)]
@@ -59,7 +60,7 @@ def _run_without_database_imports(tmp_path: Path, code: str, *args: str) -> None
 
 @pytest.mark.parametrize(
     "module",
-    ["omnigent.cli", "omnigent.host.connect", "omnigent.runner.app", "omnigent.runtime"],
+    ["triune.cli", "triune.host.connect", "triune.runner.app", "triune.runtime"],
 )
 def test_startup_modules_do_not_import_database(tmp_path: Path, module: str) -> None:
     """Host/runner imports must stay cheap regardless of which entry point runs first."""
@@ -74,7 +75,7 @@ def test_runner_health_without_database_imports(tmp_path: Path) -> None:
         import asyncio
         import httpx
 
-        from omnigent.runner.app import create_runner_app
+        from triune.runner.app import create_runner_app
 
         async def check_health():
             async with httpx.AsyncClient(base_url="http://localhost") as server:
@@ -99,7 +100,7 @@ def test_host_identity_does_not_import_database(tmp_path: Path, source: str) -> 
         from pathlib import Path
         from uuid import UUID, uuid4
 
-        from omnigent.host.identity import (
+        from triune.host.identity import (
             load_host_identity_if_present,
             load_or_create_host_identity,
         )
@@ -108,8 +109,8 @@ def test_host_identity_does_not_import_database(tmp_path: Path, source: str) -> 
         path = Path(filename)
         host_id = uuid4().hex
         if source == "environment":
-            os.environ["OMNIGENT_HOST_ID"] = "host_" + host_id
-            os.environ["OMNIGENT_HOST_NAME"] = "import-test"
+            os.environ["TRIUNE_HOST_ID"] = "host_" + host_id
+            os.environ["TRIUNE_HOST_NAME"] = "import-test"
         elif source == "config":
             path.write_text("host:\\n  host_id: host_" + host_id + "\\n  name: import-test\\n")
 
@@ -126,7 +127,7 @@ def test_host_identity_does_not_import_database(tmp_path: Path, source: str) -> 
 
 @pytest.mark.parametrize("entrypoint", ["cli", "host._daemon_entry"])
 def test_host_registers_without_database_imports(tmp_path: Path, entrypoint: str) -> None:
-    bootstrap = _NO_DATABASE_IMPORTS + f"from omnigent.{entrypoint} import main\nmain()\n"
+    bootstrap = _NO_DATABASE_IMPORTS + f"from triune.{entrypoint} import main\nmain()\n"
     args = ["host", "--no-open", "--non-interactive"] if entrypoint == "cli" else []
     # No ambient credentials or installed harnesses are needed for registration.
     base_env = {"PATH": os.defpath}

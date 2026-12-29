@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Tests for the auto-save status pill in MarkdownEditorToolbar.
 //
 // The pill replaces the old explicit Save button. It reflects the live

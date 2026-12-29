@@ -21,18 +21,18 @@ import httpx
 import pytest
 import pytest_asyncio
 
-from omnigent.db.utils import generate_agent_id
-from omnigent.entities import USER_SESSION_TITLE_MAX_CHARS, MessageData, NewConversationItem
-from omnigent.harnesses.opencode_native.app_server import OpenCodeNativeServer
-from omnigent.runner import create_runner_app
-from omnigent.server.routes import sessions as sessions_module
-from omnigent.spec.types import AgentSpec
-from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
-from omnigent.stores.conversation_store.sqlalchemy_store import (
-    SqlAlchemyConversationStore,
-)
 from tests.runner.conftest import _FakeProcessManager, _ScriptedHarnessClient
 from tests.runner.helpers import NullServerClient
+from triune.db.utils import generate_agent_id
+from triune.entities import USER_SESSION_TITLE_MAX_CHARS, MessageData, NewConversationItem
+from triune.harnesses.opencode_native.app_server import OpenCodeNativeServer
+from triune.runner import create_runner_app
+from triune.server.routes import sessions as sessions_module
+from triune.spec.types import AgentSpec
+from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
+from triune.stores.conversation_store.sqlalchemy_store import (
+    SqlAlchemyConversationStore,
+)
 
 
 @pytest_asyncio.fixture()
@@ -164,8 +164,8 @@ async def test_delete_session_survives_blob_delete_failure(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """A failing attachment blob delete is logged; the session is still deleted."""
-    from omnigent.stores.artifact_store.local import LocalArtifactStore
-    from omnigent.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
+    from triune.stores.artifact_store.local import LocalArtifactStore
+    from triune.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
 
     file_store = SqlAlchemyFileStore(db_uri)
     file_ids = [
@@ -532,8 +532,8 @@ async def test_list_projects_returns_names_sorted(
     conv_store = SqlAlchemyConversationStore(db_uri)
     a = conv_store.create_conversation()
     b = conv_store.create_conversation()
-    conv_store.set_labels(a.id, {"omni_project": "Sprint 42"})
-    conv_store.set_labels(b.id, {"omni_project": "Customer X"})
+    conv_store.set_labels(a.id, {"triune_project": "Sprint 42"})
+    conv_store.set_labels(b.id, {"triune_project": "Customer X"})
 
     resp = await client.get("/v1/sessions/projects")
     assert resp.status_code == 200
@@ -560,7 +560,7 @@ async def test_list_sessions_filtered_by_project(
     agent_store.create(agent_id, name="project-agent", bundle_location="test:///bundle")
     filed = conv_store.create_conversation(agent_id=agent_id)
     conv_store.create_conversation(agent_id=agent_id)  # unfiled
-    conv_store.set_labels(filed.id, {"omni_project": "X"})
+    conv_store.set_labels(filed.id, {"triune_project": "X"})
 
     resp = await client.get("/v1/sessions?project=X")
     assert resp.status_code == 200
@@ -579,7 +579,7 @@ async def test_list_sessions_empty_project_returns_unfiled(
     agent_store.create(agent_id, name="project-agent", bundle_location="test:///bundle")
     filed = conv_store.create_conversation(agent_id=agent_id)
     unfiled = conv_store.create_conversation(agent_id=agent_id)
-    conv_store.set_labels(filed.id, {"omni_project": "X"})
+    conv_store.set_labels(filed.id, {"triune_project": "X"})
 
     resp = await client.get("/v1/sessions?project=")
     assert resp.status_code == 200
@@ -602,7 +602,7 @@ async def test_patch_session_sets_project_label(
     """PATCH with ``labels: {project: X}`` upserts the project label."""
     resp = await client.patch(
         f"/v1/sessions/{session_id}",
-        json={"labels": {"omni_project": "Sprint 42"}},
+        json={"labels": {"triune_project": "Sprint 42"}},
         headers={"Content-Type": "application/json"},
     )
     assert resp.status_code == 200
@@ -610,7 +610,7 @@ async def test_patch_session_sets_project_label(
     conv_store = SqlAlchemyConversationStore(db_uri)
     conv = conv_store.get_conversation(session_id)
     assert conv is not None
-    assert conv.labels.get("omni_project") == "Sprint 42"
+    assert conv.labels.get("triune_project") == "Sprint 42"
 
 
 @pytest.mark.skipif(
@@ -624,21 +624,21 @@ async def test_patch_session_empty_project_removes_label(
     """PATCH with ``labels: {project: ""}`` removes the project label rather
     than persisting an empty value — so the session returns to Unfiled."""
     conv_store = SqlAlchemyConversationStore(db_uri)
-    conv_store.set_labels(session_id, {"omni_project": "Sprint 42"})
+    conv_store.set_labels(session_id, {"triune_project": "Sprint 42"})
 
     resp = await client.patch(
         f"/v1/sessions/{session_id}",
-        json={"labels": {"omni_project": ""}},
+        json={"labels": {"triune_project": ""}},
         headers={"Content-Type": "application/json"},
     )
     assert resp.status_code == 200
 
     conv = conv_store.get_conversation(session_id)
     assert conv is not None
-    assert "omni_project" not in conv.labels
+    assert "triune_project" not in conv.labels
 
 
-# ── Pinned session label (omnigent.pinned) ───────────────────────────
+# ── Pinned session label (triune.pinned) ───────────────────────────
 
 
 @pytest.mark.skipif(
@@ -649,11 +649,11 @@ async def test_patch_session_pins_and_unpins(
     session_id: str,
     db_uri: str,
 ) -> None:
-    """PATCH with the canonical ``labels: {"omnigent.pinned": <pin-time>}`` pins
+    """PATCH with the canonical ``labels: {"triune.pinned": <pin-time>}`` pins
     the session for the CALLER: the server rewrites it to the per-user key
-    ``omnigent.pinned.<user>`` in storage (so it doesn't pin for others), and an
+    ``triune.pinned.<user>`` in storage (so it doesn't pin for others), and an
     empty value deletes that per-user key (unpin)."""
-    from omnigent.stores.conversation_store import pinned_label_key
+    from triune.stores.conversation_store import pinned_label_key
 
     conv_store = SqlAlchemyConversationStore(db_uri)
     # No auth header on this client ⇒ the single-user ``local`` identity.
@@ -661,7 +661,7 @@ async def test_patch_session_pins_and_unpins(
 
     resp = await client.patch(
         f"/v1/sessions/{session_id}",
-        json={"labels": {"omnigent.pinned": "1721760000000"}},
+        json={"labels": {"triune.pinned": "1721760000000"}},
         headers={"Content-Type": "application/json"},
     )
     assert resp.status_code == 200
@@ -669,14 +669,14 @@ async def test_patch_session_pins_and_unpins(
     assert conv is not None
     # Stored under the per-user key, NOT the bare canonical key.
     assert conv.labels.get(user_key) == "1721760000000"
-    assert "omnigent.pinned" not in conv.labels
+    assert "triune.pinned" not in conv.labels
     # …but the response collapses it back to the canonical key for the caller.
-    assert resp.json()["labels"].get("omnigent.pinned") == "1721760000000"
+    assert resp.json()["labels"].get("triune.pinned") == "1721760000000"
 
     # Unpin: empty string clears the per-user key.
     resp = await client.patch(
         f"/v1/sessions/{session_id}",
-        json={"labels": {"omnigent.pinned": ""}},
+        json={"labels": {"triune.pinned": ""}},
         headers={"Content-Type": "application/json"},
     )
     assert resp.status_code == 200
@@ -696,7 +696,7 @@ async def test_archiving_clears_the_callers_pin(
     """Archiving a session drops the caller's own pin: a pinned row shouldn't
     linger if the session is later unarchived. Only the requester's per-user key
     is cleared."""
-    from omnigent.stores.conversation_store import pinned_label_key
+    from triune.stores.conversation_store import pinned_label_key
 
     conv_store = SqlAlchemyConversationStore(db_uri)
     user_key = pinned_label_key(None)
@@ -704,7 +704,7 @@ async def test_archiving_clears_the_callers_pin(
     # Pin, then archive.
     resp = await client.patch(
         f"/v1/sessions/{session_id}",
-        json={"labels": {"omnigent.pinned": "1721760000000"}},
+        json={"labels": {"triune.pinned": "1721760000000"}},
         headers={"Content-Type": "application/json"},
     )
     assert resp.status_code == 200
@@ -735,14 +735,14 @@ async def test_archiving_wins_over_a_same_request_pin(
     """A single PATCH carrying both ``archived: true`` and a pin is
     contradictory; archive is authoritative. The pin-clear runs after the label
     upsert, so the session ends up archived and unpinned, not re-pinned."""
-    from omnigent.stores.conversation_store import pinned_label_key
+    from triune.stores.conversation_store import pinned_label_key
 
     conv_store = SqlAlchemyConversationStore(db_uri)
     user_key = pinned_label_key(None)
 
     resp = await client.patch(
         f"/v1/sessions/{session_id}",
-        json={"archived": True, "labels": {"omnigent.pinned": "1721760000000"}},
+        json={"archived": True, "labels": {"triune.pinned": "1721760000000"}},
         headers={"Content-Type": "application/json"},
     )
     assert resp.status_code == 200
@@ -757,8 +757,8 @@ async def test_patch_rejects_client_supplied_per_user_pin_key(
     session_id: str,
     db_uri: str,
 ) -> None:
-    """A client may only write the bare canonical ``omnigent.pinned`` key. A
-    suffixed ``omnigent.pinned.<user>`` is server-derived — accepting one would
+    """A client may only write the bare canonical ``triune.pinned`` key. A
+    suffixed ``triune.pinned.<user>`` is server-derived — accepting one would
     let a caller pin/unpin a shared session for another user. It must be
     rejected, and nothing persisted."""
     conv_store = SqlAlchemyConversationStore(db_uri)
@@ -766,13 +766,13 @@ async def test_patch_rejects_client_supplied_per_user_pin_key(
     for value in ("1721760000000", ""):
         resp = await client.patch(
             f"/v1/sessions/{session_id}",
-            json={"labels": {"omnigent.pinned.bob@example.com": value}},
+            json={"labels": {"triune.pinned.bob@example.com": value}},
             headers={"Content-Type": "application/json"},
         )
         assert resp.status_code == 400
     conv = conv_store.get_conversation(session_id)
     assert conv is not None
-    assert "omnigent.pinned.bob@example.com" not in conv.labels
+    assert "triune.pinned.bob@example.com" not in conv.labels
 
 
 async def test_patch_rejects_client_supplied_sandbox_labels(
@@ -780,7 +780,7 @@ async def test_patch_rejects_client_supplied_sandbox_labels(
     session_id: str,
     db_uri: str,
 ) -> None:
-    """The ``omnigent.sandbox.*`` namespace is server-internal — the server
+    """The ``triune.sandbox.*`` namespace is server-internal — the server
     writes these labels (e.g. the repository a relaunch re-clones) and re-reads
     them to rebuild the runner's workspace. A client seed would forge that
     reconstruction state (e.g. redirect the relaunch clone), so every key under
@@ -789,9 +789,9 @@ async def test_patch_rejects_client_supplied_sandbox_labels(
     conv_store = SqlAlchemyConversationStore(db_uri)
 
     for key in (
-        "omnigent.sandbox.agent",
-        "omnigent.sandbox.repo",
-        "omnigent.sandbox.future",
+        "triune.sandbox.agent",
+        "triune.sandbox.repo",
+        "triune.sandbox.future",
     ):
         resp = await client.patch(
             f"/v1/sessions/{session_id}",
@@ -809,7 +809,7 @@ async def test_patch_rejects_client_supplied_side_chat_thread_id_label(
     session_id: str,
     db_uri: str,
 ) -> None:
-    """``omnigent.codex_native.subagent_thread_id`` records the Codex thread a
+    """``triune.codex_native.subagent_thread_id`` records the Codex thread a
     ``/side`` child forwards follow-up turns onto. The server writes it and later
     re-reads the child's own copy to drive ``turn/start``, so a client seed would
     redirect another session's follow-up into an attacker-chosen thread. It must
@@ -818,13 +818,13 @@ async def test_patch_rejects_client_supplied_side_chat_thread_id_label(
 
     resp = await client.patch(
         f"/v1/sessions/{session_id}",
-        json={"labels": {"omnigent.codex_native.subagent_thread_id": "thread_evil"}},
+        json={"labels": {"triune.codex_native.subagent_thread_id": "thread_evil"}},
         headers={"Content-Type": "application/json"},
     )
     assert resp.status_code == 400
     conv = conv_store.get_conversation(session_id)
     assert conv is not None
-    assert "omnigent.codex_native.subagent_thread_id" not in conv.labels
+    assert "triune.codex_native.subagent_thread_id" not in conv.labels
 
 
 async def test_patch_rejects_client_supplied_archived_at_label(
@@ -832,11 +832,11 @@ async def test_patch_rejects_client_supplied_archived_at_label(
     session_id: str,
     db_uri: str,
 ) -> None:
-    """``omnigent.archived_at`` is stamped by the server on the archive
+    """``triune.archived_at`` is stamped by the server on the archive
     transition only. A client write would forge the retention clock (including
     on shared sessions the caller does not own), so it must be rejected and
     nothing persisted."""
-    from omnigent.stores.conversation_store import ARCHIVED_AT_LABEL_KEY
+    from triune.stores.conversation_store import ARCHIVED_AT_LABEL_KEY
 
     conv_store = SqlAlchemyConversationStore(db_uri)
 
@@ -858,7 +858,7 @@ async def test_list_sessions_pinned_filter(
 ) -> None:
     """``?pinned=true`` returns only sessions the CALLER pinned — matched by
     their per-user key. Another user's pin on a session does not surface."""
-    from omnigent.stores.conversation_store import pinned_label_key
+    from triune.stores.conversation_store import pinned_label_key
 
     agent_store = SqlAlchemyAgentStore(db_uri)
     conv_store = SqlAlchemyConversationStore(db_uri)
@@ -885,7 +885,7 @@ async def test_patch_rejects_forged_worktree_identity(
     client: httpx.AsyncClient, session_id: str, db_uri: str
 ) -> None:
     """The cleanup identity must remain server-owned after creation."""
-    from omnigent.server.routes._host_worktree import WORKTREE_ROOT_LABEL_KEY
+    from triune.server.routes._host_worktree import WORKTREE_ROOT_LABEL_KEY
 
     response = await client.patch(
         f"/v1/sessions/{session_id}", json={"labels": {WORKTREE_ROOT_LABEL_KEY: "forged"}}

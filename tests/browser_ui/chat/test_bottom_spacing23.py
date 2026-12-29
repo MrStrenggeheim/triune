@@ -94,7 +94,7 @@ def test_tail_spacing_survives_pending_reload_and_completion(
     chat.harness = "codex-native"
     chat.contract.json(f"/v1/sessions/{chat.session_id}/codex_goal", {"goal": None})
     todos = [{"content": "Inspect spacing", "status": "in_progress", "activeForm": "Inspecting"}]
-    chat.update_session(labels={"omnigent.wrapper": "codex-native-ui"}, todos=todos)
+    chat.update_session(labels={"triune.wrapper": "codex-native-ui"}, todos=todos)
     original = message_item("spacing-original", "user", "Inspect spacing", response_id="initial")
     history = transcript_items(history_turns)
     chat.set_items([original, *history])
@@ -102,8 +102,8 @@ def test_tail_spacing_survives_pending_reload_and_completion(
     page.emulate_media(reduced_motion="reduce", color_scheme=theme)
     page.add_init_script(
         "localStorage.setItem('triune:chat-scroll', 'follow');"
-        "localStorage.setItem('omnigent:always-steer', 'true');"
-        f"localStorage.setItem('omnigent:list-density', {json.dumps(density)});"
+        "localStorage.setItem('triune:always-steer', 'true');"
+        f"localStorage.setItem('triune:list-density', {json.dumps(density)});"
         f"localStorage.setItem('web-theme', {json.dumps(theme)});"
     )
     artifacts = Path(output_path)
@@ -395,7 +395,7 @@ def test_growing_answer_respects_saved_reading_position(
 ) -> None:
     chat = chat_session_contract
     chat.set_items(transcript_items(20))
-    page.add_init_script("localStorage.setItem('omnigent:always-steer', 'true')")
+    page.add_init_script("localStorage.setItem('triune:always-steer', 'true')")
     if not follow:
         page.add_init_script("localStorage.setItem('triune:chat-scroll', 'stay')")
     page.goto(chat.url)

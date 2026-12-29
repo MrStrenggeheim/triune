@@ -1,15 +1,21 @@
-"""The published images' web SPA build must not run under QEMU arm64 emulation."""
+# Modified for Triune.
+"""Triune image builds must run the SPA build on the native build platform."""
 
 from __future__ import annotations
 
 import re
+import runpy
+import shlex
+import sys
+import tomllib
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
 import yaml
 
 _ROOT = Path(__file__).resolve().parents[2]
-_WORKFLOW = _ROOT / ".github/workflows/oss-publish-images.yml"
+_WORKFLOW = _ROOT / ".github/workflows/docker-build.yml"
 _DOCKERFILE = _ROOT / "deploy/docker/Dockerfile"
 
 _FROM_LINE = re.compile(
@@ -76,15 +82,12 @@ def test_release_image_builds_do_not_run_web_build_under_emulation() -> None:
     inspected, emulated = [], []
     for job_name, job in workflow["jobs"].items():
         steps = job.get("steps", [])
-        if not any(_uses(step, "docker/setup-qemu-action") for step in steps):
-            continue
         for step in steps:
             if not _uses(step, "docker/build-push-action"):
                 continue
             label = f"{job_name} / {step.get('name', step['uses'])}"
             inputs = step.get("with", {})
-            if "linux/arm64" not in _step_platforms(inputs, label):
-                continue
+            _step_platforms(inputs, label)
             inspected.append(label)
             dockerfile = str(inputs.get("file", "Dockerfile"))
             if dockerfile not in stages_by_file:
@@ -94,13 +97,9 @@ def test_release_image_builds_do_not_run_web_build_under_emulation() -> None:
             for stage in _emulated_web_build_stages(stages, target):
                 emulated.append(f"{label} -> stage {stage}")
 
-    assert inspected, "no QEMU-emulated linux/arm64 image build found in the publish workflow"
-    assert not emulated, (
-        "These image builds run the web SPA build (`pnpm ... run build`) under QEMU arm64 "
-        "emulation, where it has hung past the job timeout and left release tags "
-        "unpublished. Pin the stage to --platform=$BUILDPLATFORM or build linux/arm64 "
-        "natively:\n  " + "\n  ".join(emulated)
-    )
+    assert inspected, "no Docker image builds found in the build workflow"
+    assert set(stages_by_file) >= {"deploy/docker/Dockerfile", "deploy/docker/Dockerfile.ubi"}
+    assert not emulated, f"Web stages need --platform=$BUILDPLATFORM for cross-builds: {emulated}"
 
 
 @pytest.mark.parametrize(
@@ -113,6 +112,64 @@ def test_web_builder_stage_is_pinned_to_the_build_platform(dockerfile: Path) -> 
         f"{dockerfile.name}: web-builder runs the SPA build on the target platform; pin it "
         "to --platform=$BUILDPLATFORM so a cross-build never emulates it"
     )
+
+
+def test_wrapper_builds_use_the_smoked_local_server_image() -> None:
+    job = yaml.safe_load(_WORKFLOW.read_text())["jobs"]["build"]
+    assert job["env"]["TRIUNE_IMAGE"].startswith("triune-server:pr-")
+    steps = job["steps"]
+    server = next(step["with"] for step in steps if _uses(step, "docker/build-push-action"))
+    assert server["file"] == "deploy/docker/Dockerfile"
+    assert server["load"] and server["tags"] == "${{ env.TRIUNE_IMAGE }}"
+    smoke = next(step for step in steps if step.get("name") == "CLI smoke")
+    assert smoke["run"] == 'docker run --rm "$TRIUNE_IMAGE" triune --help'
+
+    consumers = steps[steps.index(smoke) + 1 :]
+    wrangler = next(
+        step for step in consumers if "wrangler deploy --dry-run" in step.get("run", "")
+    )
+    assert wrangler["env"]["BUILDX_BUILDER"] == "default"
+    assert "ARG TRIUNE_IMAGE=$TRIUNE_IMAGE" in wrangler["run"]
+
+    wrappers = set()
+    for step in consumers:
+        run = step.get("run", "")
+        if run.startswith("docker build "):
+            args = shlex.split(run)
+            assert args[args.index("--builder") + 1] == "default"
+            assert args[args.index("--build-arg") + 1] == "TRIUNE_IMAGE=$TRIUNE_IMAGE"
+            wrappers.add(args[args.index("-f") + 1])
+    assert wrappers == {
+        "deploy/cloudflare/Dockerfile",
+        "deploy/hf-spaces/Dockerfile",
+        "deploy/docker/Dockerfile.prebuilt",
+    }
+
+
+def test_operator_builds_use_the_checkout_or_an_explicit_image() -> None:
+    railway = tomllib.loads((_ROOT / "railway.toml").read_text())["build"]
+    fly = tomllib.loads((_ROOT / "deploy/fly/fly.toml").read_text())["build"]
+    render = yaml.safe_load((_ROOT / "render.yaml").read_text())["services"][0]
+    assert railway["dockerfilePath"] == fly["dockerfile"] == "deploy/docker/Dockerfile"
+    assert "image" not in fly
+    assert render["dockerContext"] == "." and _ROOT / render["dockerfilePath"] == _DOCKERFILE
+    deployment = yaml.safe_load((_ROOT / "deploy/kubernetes/base/deployment.yaml").read_text())
+    server = deployment["spec"]["template"]["spec"]["containers"][0]
+    assert server["image"] == "registry.invalid/triune-server:replace-me"
+
+
+def test_modal_requires_an_operator_image(monkeypatch: pytest.MonkeyPatch) -> None:
+    modal = MagicMock()
+    monkeypatch.setitem(sys.modules, "modal", modal)
+    app = str(_ROOT / "deploy/modal/modal_app.py")
+    monkeypatch.delenv("TRIUNE_IMAGE", raising=False)
+    with pytest.raises(KeyError, match="TRIUNE_IMAGE"):
+        runpy.run_path(app)
+    image = "registry.invalid/team/triune-server:test"
+    monkeypatch.setenv("TRIUNE_IMAGE", image)
+    runpy.run_path(app)
+    modal.Image.from_registry.assert_called_once_with(image)
+    modal.Image.from_registry.return_value.env.assert_called_once_with({"TRIUNE_IMAGE": image})
 
 
 def test_stages_detects_a_line_continued_web_build() -> None:

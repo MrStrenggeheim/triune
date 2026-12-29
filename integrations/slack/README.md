@@ -1,10 +1,11 @@
-# Omnigent Slack Bot
+# Triune Slack Bot
+<!-- Modified for Triune. -->
 
-Slack Socket Mode bot that maps one Slack thread to one Omnigent session. The
-bot talks to **one** Omnigent server, set by the operator via
-`OMNIGENT_SERVER_URL` — Slack users never enter a URL, so the bot only ever
+Slack Socket Mode bot that maps one Slack thread to one Triune session. The
+bot talks to **one** Triune server, set by the operator via
+`TRIUNE_SERVER_URL` — Slack users never enter a URL, so the bot only ever
 issues requests to that fixed host. Each user still authenticates as their own
-Omnigent identity against it.
+Triune identity against it.
 
 > This README is the operator/user guide (setup, scopes, running, auth). For the
 > user-facing behaviour contract (setup, DM, channels, error handling), see
@@ -13,12 +14,15 @@ Omnigent identity against it.
 
 ## Setup
 
+Use a checkout and install the matching Slack package with `uv sync --locked --extra slack`.
+The three-wheel server download excludes the separate Slack integration.
+
 **The quick path — create the app from the manifest.** At
 [api.slack.com/apps](https://api.slack.com/apps) → **Create New App** → **From
 an app manifest** → pick the workspace → paste
 [`deploy/slack-app-manifest.yaml`](deploy/slack-app-manifest.yaml). That sets
 Socket Mode, Interactivity, the default scopes and events below, and the
-`/omnigent` command in one step. For Databricks web-auth, uncomment
+`/triune` command in one step. For Databricks web-auth, uncomment
 `users:read` and `users:read.email` in the manifest before pasting it. A
 manifest cannot mint tokens, so finish with the two steps from the manifest
 header — generate a `connections:write` app-level token (**Basic Information →
@@ -31,13 +35,13 @@ Doing it by hand instead:
   Mode delivers the interactive button/modal payloads — no request URL needed).
 2. Add the OAuth scopes and event subscriptions listed under **Required scopes**
    below.
-3. Add a slash command `/omnigent` (Features → Slash Commands). In Socket Mode
+3. Add a slash command `/triune` (Features → Slash Commands). In Socket Mode
   the request URL is ignored, so any placeholder works.
 4. Install the app into the workspace.
-5. Set the two Slack tokens (`OMNIGENT_SLACK_BOT_TOKEN`,
-   `OMNIGENT_SLACK_APP_TOKEN`) and your Omnigent server URL
-   (`OMNIGENT_SERVER_URL`) as **environment variables**. If your server sets
-   `OMNIGENT_DEVICE_CLIENT_SECRET`, set the same value here so the bot is
+5. Set the two Slack tokens (`TRIUNE_SLACK_BOT_TOKEN`,
+   `TRIUNE_SLACK_APP_TOKEN`) and your Triune server URL
+   (`TRIUNE_SERVER_URL`) as **environment variables**. If your server sets
+   `TRIUNE_DEVICE_CLIENT_SECRET`, set the same value here so the bot is
    accepted as an authorized device-grant client. See **Configuration** below
    for how the bot reads config.
 6. Run the bot — see **Running the bot** below.
@@ -48,7 +52,7 @@ The bot uses two tokens, each carrying different scopes. These are mirrored in
 [`deploy/slack-app-manifest.yaml`](deploy/slack-app-manifest.yaml) — change both
 together.
 
-### Bot token scopes (`OMNIGENT_SLACK_BOT_TOKEN`, `xoxb-…`)
+### Bot token scopes (`TRIUNE_SLACK_BOT_TOKEN`, `xoxb-…`)
 
 Add these under **OAuth & Permissions → Scopes → Bot Token Scopes**. All are
 required for the bot's core behaviour:
@@ -59,7 +63,7 @@ required for the bot's core behaviour:
 | `chat:write` | Post, delete, and stream replies (`chat.postMessage`, `chat.delete`, `chat.startStream`), including ephemeral setup nudges (`chat.postEphemeral`). |
 | `im:write` | Open a DM with the user (`conversations.open`) to send the setup button and logout confirmation. |
 | `im:history` | Read direct messages. DMs are a first-class entry point and do **not** fire `app_mention`, so without this the bot can't respond in DMs. |
-| `commands` | Register and receive the `/omnigent` slash command. |
+| `commands` | Register and receive the `/triune` slash command. |
 | `team:read` | Read the workspace name (`team.info`) to label the delegated-login request. |
 | `users:read`, `users:read.email` | Read the user's email (`users.info`) — **required only for Databricks web-auth mode**, where it's signed into the enrollment link and matched against the OAuth-authenticated email to bind the token to the right person. Omit for `accounts`/`oidc` mode. |
 
@@ -75,7 +79,7 @@ the plain-`message` event; add only the ones matching where you'll use the bot:
 If you only use the bot via DMs and channel `@mention`s, `im:history` alone is
 enough and the three channel-history scopes can be omitted.
 
-### App-level token scope (`OMNIGENT_SLACK_APP_TOKEN`, `xapp-…`)
+### App-level token scope (`TRIUNE_SLACK_APP_TOKEN`, `xapp-…`)
 
 | Scope | Why it's needed |
 | --- | --- |
@@ -94,38 +98,40 @@ Under **Event Subscriptions → Subscribe to bot events**, add:
 
 ## Running the bot
 
-With the `omni` CLI installed, the Slack bot is managed as a background daemon:
+With the `triune` CLI installed, the Slack bot is managed as a background daemon:
 
 ```bash
-omni integration slack              # run in the foreground (Ctrl-C to stop)
-omni integration slack --background # run in the background (detached)
-omni integration slack status       # is the background bot running?
-omni integration slack stop         # stop the background bot
-omni integration slack logs         # print the background bot's log path
-omni integration slack logs -f      # follow the log (like tail -f)
+triune integration slack              # run in the foreground (Ctrl-C to stop)
+triune integration slack --background # run in the background (detached)
+triune integration slack status       # is the background bot running?
+triune integration slack stop         # stop the background bot
+triune integration slack logs         # print the background bot's log path
+triune integration slack logs -f      # follow the log (like tail -f)
 ```
 
-`omni integration slack --background` spawns a detached daemon and returns
+`triune integration slack --background` spawns a detached daemon and returns
 immediately; `status`/`stop`/`logs` manage it. Running `--background` again
 while it's already up is a no-op that reports the existing process.
 
 ### Configuration
 
-All configuration (the two Slack tokens, `OMNIGENT_SERVER_URL`, and the
-optional `OMNIGENT_DEVICE_CLIENT_SECRET` / `OMNIGENT_SLACK_TOKEN_ENCRYPTION_KEY`
+All configuration (the two Slack tokens, `TRIUNE_SERVER_URL`, and the
+optional `TRIUNE_DEVICE_CLIENT_SECRET` / `TRIUNE_SLACK_TOKEN_ENCRYPTION_KEY`
 / the setup defaults below) comes from **real environment variables** — the bot does **not** read a `.env`
 file itself. For local dev, either export the vars, or launch under a tool that
-injects a `.env` — e.g. `uv run --env-file .env omni integration slack`, or
+injects a `.env` — e.g. `uv run --env-file .env triune integration slack`, or
 `export $(grep -v '^#' .env | xargs)` before running. In production the
 Docker / Databricks deploy sets them directly. `.env.example` documents the
 full set of variables to copy from.
 
-The bot lives in the separate `omnigent-slack` package, which must be installed
-**in the same environment as** `omni` for the `omni integration slack` commands
-to find it. Install it as the `slack` extra of omnigent:
+The bot lives in the separate `triune-slack` package, which must be installed
+**in the same environment as** `triune` for the `triune integration slack` commands
+to find it.
+From the root of your Triune checkout, install the `slack` extra and activate that environment.
 
 ```bash
-uv tool install "omnigent[slack]"     # or, from a source checkout: uv sync --extra slack
+uv sync --locked --extra slack
+. .venv/bin/activate
 ```
 
 Set `LOG_LEVEL=DEBUG` in the environment when diagnosing why Slack events are not producing replies.
@@ -133,13 +139,13 @@ Set `LOG_LEVEL=DEBUG` in the environment when diagnosing why Slack events are no
 ## Per-user setup flow
 
 The first time a user interacts with the bot (a channel `@mention` or a DM)
-without having configured, the bot DMs them a **Set up Omnigent** button and,
+without having configured, the bot DMs them a **Set up Triune** button and,
 for channel mentions, drops an ephemeral pointer in the thread.
 
 The button opens a modal that connects to the operator-configured server (no
 URL to enter):
 
-1. The bot validates connectivity to `OMNIGENT_SERVER_URL`. If the server has
+1. The bot validates connectivity to `TRIUNE_SERVER_URL`. If the server has
   authentication enabled, the modal shows a login link; once the user approves
    it in their browser the **same modal advances automatically** (see
    **Authentication** below). If the server has no online host, setup shows how
@@ -162,11 +168,11 @@ making two decisions they have no opinion on:
 
 | Variable | Effect |
 | --- | --- |
-| `OMNIGENT_SLACK_DEFAULT_AGENT_ID` | Opens the **Agent** menu on this agent id. |
-| `OMNIGENT_SLACK_DEFAULT_HOST_TYPE` | Only `managed` — opens the **Host** menu on the server-provisioned sandbox. |
+| `TRIUNE_SLACK_DEFAULT_AGENT_ID` | Opens the **Agent** menu on this agent id. |
+| `TRIUNE_SLACK_DEFAULT_HOST_TYPE` | Only `managed` — opens the **Host** menu on the server-provisioned sandbox. |
 
 Either variable may be left unset or blank for no default; any other non-blank
-value for `OMNIGENT_SLACK_DEFAULT_HOST_TYPE` fails at startup.
+value for `TRIUNE_SLACK_DEFAULT_HOST_TYPE` fails at startup.
 
 Set them in the bot's environment like every other variable (see
 **Configuration** above); `.env.example` carries the same notes.
@@ -199,19 +205,19 @@ owner across callers and are unsupported by this integration.
 
 The Slack integration supports accounts, OIDC, and Databricks Apps deployments
 with per-user delegated credentials. For Databricks Apps, set
-`OMNIGENT_SLACK_SERVER_AUTH=databricks` and use the delegated-token setup below.
+`TRIUNE_SLACK_SERVER_AUTH=databricks` and use the delegated-token setup below.
 Anonymous servers and ordinary header/proxy deployments without delegated-token
 enrollment are unsupported: user operations require an individual delegated
 token even if the target server would accept them without one. Before upgrading
 an unsupported deployment, configure a supported authentication flow, then have
-each Slack user complete `/omnigent` setup again.
+each Slack user complete `/triune` setup again.
 Accounts deployments must also enable the device grant described below.
 Each Slack user logs in with
-their own Omnigent identity — no Omnigent credential ever passes through Slack.
-Login happens inside the single `/omnigent` configuration modal, not a separate
+their own Triune identity — no Triune credential ever passes through Slack.
+Login happens inside the single `/triune` configuration modal, not a separate
 command.
 
-The bot **auto-detects the server's auth mode** (an unauthenticated `GET /v1/me`, exactly as the `omnigent login` CLI does) and picks the matching flow:
+The bot **auto-detects the server's auth mode** (an unauthenticated `GET /v1/me`, exactly as the `triune login` CLI does) and picks the matching flow:
 
 - `accounts` **mode** → **OAuth 2.0 Device Authorization Grant** (RFC 8628).
 The modal shows a one-click login link (code prefilled) and the short code to
@@ -221,11 +227,11 @@ even if the user is already signed in — so a link the user didn't personally
 start can't be approved by reflex.) The server issues a short-lived,
 session-scoped delegated
 token plus a rotating refresh token, so the bot silently refreshes and the
-token can't reach admin endpoints. **The Omnigent server must have the device
-grant enabled** (`OMNIGENT_DEVICE_GRANT_ENABLED=1` — it is default-off);
+token can't reach admin endpoints. **The Triune server must have the device
+grant enabled** (`TRIUNE_DEVICE_GRANT_ENABLED=1` — it is default-off);
 otherwise the `/oauth/*` routes are absent and accounts-mode login can't
-complete. If the server sets `OMNIGENT_DEVICE_CLIENT_SECRET`, set the same
-value as the bot's `OMNIGENT_DEVICE_CLIENT_SECRET` so only this authorized
+complete. If the server sets `TRIUNE_DEVICE_CLIENT_SECRET`, set the same
+value as the bot's `TRIUNE_DEVICE_CLIENT_SECRET` so only this authorized
 socket server can drive the device flow.
 - `oidc` **mode** → the server's **PKCE-bound cli-login ticket flow**
 (`/auth/cli-login` + `/auth/cli-poll`). The modal shows a login link and
@@ -239,7 +245,7 @@ again.
 header (e.g. `X-Forwarded-Email`), so the server mints no token and exposes no
 per-user login the auto-detect flow can drive. Two options:
   - **Databricks Apps** (the common case): set
-    `OMNIGENT_SLACK_SERVER_AUTH=databricks` and the bot enrolls each user
+    `TRIUNE_SLACK_SERVER_AUTH=databricks` and the bot enrolls each user
     through a web page it serves as its own Databricks App — see
     [Databricks Apps web-auth](#databricks-apps-web-auth) below.
   - Otherwise run the server in `accounts`/`oidc` mode. A shared identity proxy
@@ -255,31 +261,30 @@ Either way the flow is the same from Slack's side:
 4. The **same modal advances automatically** to the agent / host / workspace
   picker as the now-authenticated identity — no DM, no re-running the command.
 
-The bot reads no auth-mode config itself; the Omnigent server's own
-`OMNIGENT_OIDC_*` / `OMNIGENT_AUTH_*` env vars decide its mode (see the server's
-`[deploy/README.md](../../deploy/README.md#auth)`).
+The Triune server selects the authentication mode through its `TRIUNE_OIDC_*` and `TRIUNE_AUTH_*` environment variables.
+See the [server authentication guide](../../deploy/README.md#auth).
 
-Set `OMNIGENT_SLACK_TOKEN_ENCRYPTION_KEY` (see `.env.example`) to persist tokens
+Set `TRIUNE_SLACK_TOKEN_ENCRYPTION_KEY` (see `.env.example`) to persist tokens
 encrypted at rest; without it tokens are kept in memory only and lost on restart
 (users simply re-authenticate) — the integration works either way.
 
-`/omnigent logout` fully resets you: it revokes your delegated token and clears
+`/triune logout` fully resets you: it revokes your delegated token and clears
 all your saved settings (agent, host, workspace, and thread→session mappings).
-Run `/omnigent` afterwards to set up again.
+Run `/triune` afterwards to set up again.
 
 See `designs/DEVICE_AUTH.md` in the main repo for the full design and
 threat model.
 
 ### Databricks Apps web-auth
 
-When the Omnigent server is deployed as a **Databricks App**, it runs in header
+When the Triune server is deployed as a **Databricks App**, it runs in header
 mode: the Databricks Apps proxy authenticates every request and injects the
 user's identity. A Socket-Mode event carries no such proxy-authenticated
 request, so the device/OIDC flows above can't be driven. Instead the bot runs a
 **custom U2M OAuth app** (authorization code + PKCE, `offline_access`) via an
 enrollment page it serves as its own Databricks App:
 
-1. On `/omnigent`, the bot looks up the user's email (`users.info`), generates a
+1. On `/triune`, the bot looks up the user's email (`users.info`), generates a
    PKCE verifier + single-use nonce, and posts a *Sign in with Databricks* link
    — the workspace `/oidc/v1/authorize` URL whose signed `state` carries that
    email and nonce.
@@ -294,7 +299,7 @@ enrollment page it serves as its own Databricks App:
    link bound to user A, signed in by victim V, can't store V's token under A.
    Mismatch → refused (HTTP 403).
 5. **Confirm before storing:** the GET stores nothing — it shows a consent page
-   naming the exact identities being linked ("your Omnigent `<server>` account
+   naming the exact identities being linked ("your Triune `<server>` account
    `<idp-email>` with Slack user `<slack-email>`") and a **Confirm** button. The
    pair is persisted only when the user submits the confirming POST, then the
    setup modal advances automatically. The token is bounded by the OAuth app's
@@ -304,27 +309,27 @@ enrollment page it serves as its own Databricks App:
    user — **no server-side change needed**. On expiry the bot refreshes silently
    via the refresh token; the user signs in once, not hourly.
 
-Enabled with `OMNIGENT_SLACK_SERVER_AUTH=databricks` plus the custom OAuth app's
-`OMNIGENT_SLACK_DATABRICKS_CLIENT_ID` / `OMNIGENT_SLACK_DATABRICKS_CLIENT_SECRET`
-and a `OMNIGENT_SLACK_DATABRICKS_STATE_SECRET` (see `.env.example`). To deploy
+Enabled with `TRIUNE_SLACK_SERVER_AUTH=databricks` plus the custom OAuth app's
+`TRIUNE_SLACK_DATABRICKS_CLIENT_ID` / `TRIUNE_SLACK_DATABRICKS_CLIENT_SECRET`
+and a `TRIUNE_SLACK_DATABRICKS_STATE_SECRET` (see `.env.example`). To deploy
 the bot as its own Databricks App, see
 [`deploy/databricks/README.md`](deploy/databricks/README.md); for the full
 design and threat model, [`docs/DATABRICKS_APP_WEBAUTH_DESIGN.md`](docs/DATABRICKS_APP_WEBAUTH_DESIGN.md).
 
-Run `/omnigent` (or `/omnigent config`) any time to reopen this modal and change
+Run `/triune` (or `/triune config`) any time to reopen this modal and change
 your agent, host, or workspace. The server is fixed by the operator, so there's
 no URL to change.
 
 Each new session **launches a fresh runner** on the chosen host rooted at the
 configured workspace — the server keeps no standing runners.
 
-If the bot can't reach your server, it replies telling you to run `/omnigent` to
+If the bot can't reach your server, it replies telling you to run `/triune` to
 reconfigure. If no host is online (or your preferred host is offline), it replies
 with the command to start one, then reconfigure:
 
 ```text
-Run this on the machine you want to use, then run /omnigent:
-`omni host --server <your-server-url>`
+Run this on the machine you want to use, then run /triune:
+`triune host --server <your-server-url>`
 ```
 
 
@@ -338,7 +343,7 @@ Mention the bot with a message to start a session:
 ```
 
 Replies stream in live and render Markdown. Replies in that Slack thread continue
-the same Omnigent session. A channel thread belongs to whoever started it; a
+the same Triune session. A channel thread belongs to whoever started it; a
 follow-up from a different user gets a private ("Only visible to you") note
 pointing them to start their own thread.
 
@@ -358,9 +363,9 @@ concurrency, ordering) live in the module docstrings and inline comments.
 
 ## Development
 
-This integration is a **separate package** (`omnigent-slack`) with heavy deps
-(slack_bolt, aiohttp) kept out of the core `omnigent` install. It resolves as an
-editable path dep of the root `omnigent` package via the `slack` extra (see
+This integration is a **separate package** (`triune-slack`) with heavy deps
+(slack_bolt, aiohttp) kept out of the core `triune` install. It resolves as an
+editable path dep of the root `triune` package via the `slack` extra (see
 `[tool.uv.sources]` in the root `pyproject.toml`), and shares the root's dev
 tooling (Ruff, Pyrefly, pytest) and config rather than carrying its own. Work on it
 from the repo-root env:
@@ -368,5 +373,5 @@ from the repo-root env:
 ```bash
 # From the repo root — install the Slack capability and contributor tooling:
 uv sync --extra slack --group dev
-uv run --no-sync omni integration slack
+uv run --no-sync triune integration slack
 ```

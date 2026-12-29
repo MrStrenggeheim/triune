@@ -9,24 +9,24 @@ import pytest
 import uvicorn
 from playwright.async_api import async_playwright, expect
 
-from omnigent.runner.proxy_mcp_manager import ProxyMcpManager
-from omnigent.runtime import get_agent_cache, get_agent_store, get_conversation_store
-from omnigent.server import personal_mcp
-from omnigent.server.app import create_app
-from omnigent.server.auth import UnifiedAuthProvider
-from omnigent.server.mcp_registry import McpRegistry, McpRegistryConfig
-from omnigent.spec.types import AgentSpec, MCPServerConfig
-from omnigent.stores.artifact_store.local import LocalArtifactStore
-from omnigent.stores.credential_store.local_cipher import LOCAL_KEY_FILE
-from omnigent.stores.credential_store.secret_cipher import build_secret_cipher
-from omnigent.stores.credential_store.sqlalchemy_store import CredentialStore
-from omnigent.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
-from omnigent.stores.preference_store.sqlalchemy_store import SqlAlchemyPreferenceStore
 from tests._helpers.live_server import reserve_port
 from tests.server.conftest import mock_llm as mock_llm
 from tests.server.conftest import runtime_init as runtime_init
 from tests.server.helpers import create_test_session
 from tests.server.integration.test_personal_mcp import endpoint as endpoint
+from triune.runner.proxy_mcp_manager import ProxyMcpManager
+from triune.runtime import get_agent_cache, get_agent_store, get_conversation_store
+from triune.server import personal_mcp
+from triune.server.app import create_app
+from triune.server.auth import UnifiedAuthProvider
+from triune.server.mcp_registry import McpRegistry, McpRegistryConfig
+from triune.spec.types import AgentSpec, MCPServerConfig
+from triune.stores.artifact_store.local import LocalArtifactStore
+from triune.stores.credential_store.local_cipher import LOCAL_KEY_FILE
+from triune.stores.credential_store.secret_cipher import build_secret_cipher
+from triune.stores.credential_store.sqlalchemy_store import CredentialStore
+from triune.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
+from triune.stores.preference_store.sqlalchemy_store import SqlAlchemyPreferenceStore
 
 
 @pytest.mark.asyncio
@@ -37,7 +37,7 @@ async def test_connector_vault(
     key = tmp_path / "synthetic.key"
     key.write_bytes(os.urandom(32))
     key.chmod(0o600)
-    monkeypatch.setenv("OMNIGENT_CREDENTIAL_CIPHER", "local")
+    monkeypatch.setenv("TRIUNE_CREDENTIAL_CIPHER", "local")
     monkeypatch.setenv(LOCAL_KEY_FILE, str(key))
     cipher = build_secret_cipher()
     assert cipher is not None

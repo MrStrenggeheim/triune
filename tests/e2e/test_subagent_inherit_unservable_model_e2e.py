@@ -1,3 +1,4 @@
+# Modified for Triune.
 """A parent's model must not be inherited into a foreign multi-model worker.
 
 Reproduces the reported journey. A user selects a Claude model
@@ -187,7 +188,7 @@ def _observed_child_model_overrides(
             [
                 sys.executable,
                 "-m",
-                "omnigent",
+                "triune",
                 "run",
                 str(polly_dir),
                 "--server",

@@ -9,16 +9,16 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import event, insert, select, text, update
 
-from omnigent.db.db_models import SqlConversation, SqlConversationItem, workspace_scope
-from omnigent.entities.conversation import (
+from triune.db.db_models import SqlConversation, SqlConversationItem, workspace_scope
+from triune.entities.conversation import (
     CompactionData,
     MessageData,
     NewConversationItem,
     StartupInputOptions,
 )
-from omnigent.errors import OmnigentError
-from omnigent.stores.conversation_store import MAX_PENDING_INPUTS, PENDING_INPUT_RESPONSE_ID
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.errors import TriuneError
+from triune.stores.conversation_store import MAX_PENDING_INPUTS, PENDING_INPUT_RESPONSE_ID
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 
 
 def _input(message="saved prompt", **kwargs):
@@ -133,7 +133,7 @@ def test_bound_pending_read_and_failed_claim_does_not_change_history(db_uri):
     store = SqlAlchemyConversationStore(db_uri)
     session = store.create_conversation()
     saved = store.append(session.id, [_input() for _ in range(MAX_PENDING_INPUTS)])
-    with pytest.raises(OmnigentError, match="Too many messages"):
+    with pytest.raises(TriuneError, match="Too many messages"):
         store.append(session.id, [_input()])
     assert not store.transition_pending_input(
         session.id, saved[0].id, expected="failed", status="completed"
@@ -170,7 +170,7 @@ def test_host_pagination_and_workspace_isolation(db_uri):
     with store._session("test_host_query_plan") as db:
         plan = db.execute(
             text(
-                "EXPLAIN QUERY PLAN SELECT id FROM omnigent_conversation_metadata "
+                "EXPLAIN QUERY PLAN SELECT id FROM triune_conversation_metadata "
                 "WHERE workspace_id=0 AND host_id=:host AND id>:after ORDER BY id LIMIT 2"
             ),
             {"host": bytes.fromhex(host_id), "after": bytes.fromhex(ids[0])},
@@ -201,17 +201,17 @@ def test_host_startup_work_selects_only_unarchived_sessions_with_work(pending_st
     idle = [host_session() for _ in range(3)]
     working = sorted(
         [
-            host_session({"omnigent.startup": "pending"}),
-            host_session({"omnigent.startup": "ready"}),
-            host_session({"omnigent.startup": "cancelled"}),
+            host_session({"triune.startup": "pending"}),
+            host_session({"triune.startup": "ready"}),
+            host_session({"triune.startup": "cancelled"}),
             host_session(inputs=["in_progress"]),
             host_session(inputs=["failed", "incomplete"]),
         ]
     )
-    host_session({"omnigent.startup": "failed"})
+    host_session({"triune.startup": "failed"})
     host_session(inputs=["failed"])
-    host_session({"omnigent.startup": "pending"}, inputs=["in_progress"], archived=True)
-    store.set_labels(store.create_conversation().id, {"omnigent.startup": "pending"})
+    host_session({"triune.startup": "pending"}, inputs=["in_progress"], archived=True)
+    store.set_labels(store.create_conversation().id, {"triune.startup": "pending"})
 
     assert store.list_host_startup_work_ids(host_id) == (working, None)
     found, after = [], None
@@ -242,7 +242,7 @@ async def test_deleting_conversation_deletes_pending_input(db_uri):
 def test_fork_does_not_copy_undelivered_messages(db_uri, cancelled):
     store = SqlAlchemyConversationStore(db_uri)
     session = store.create_conversation()
-    store.set_labels(session.id, {"omnigent.startup": "pending"})
+    store.set_labels(session.id, {"triune.startup": "pending"})
     [saved] = store.append(session.id, [_input()])
     if cancelled:
         assert store.transition_pending_input(
@@ -256,7 +256,7 @@ def test_fork_does_not_copy_undelivered_messages(db_uri, cancelled):
     fork = store.fork_conversation(session.id)
     assert store.list_pending_inputs(fork.id) == []
     assert store.list_items(fork.id).data == []
-    assert "omnigent.startup" not in fork.labels
+    assert "triune.startup" not in fork.labels
 
 
 def test_pending_payload_and_options_use_item_encoding_hooks(db_uri):
@@ -466,7 +466,7 @@ def test_pending_page_index_bounds_history_scan(pending_store):
 def test_legacy_peer_receipt_batch_probes_exact_keys_and_requires_a_persisted_parent(
     pending_store,
 ):
-    from omnigent.db.enum_codecs import encode_item_status, encode_item_type
+    from triune.db.enum_codecs import encode_item_status, encode_item_type
 
     store = pending_store
     if store._conv_engine.dialect.name != "sqlite":

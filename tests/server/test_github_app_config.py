@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for GitHub App config parsing and credential handling.
 
 Config half only — no network. The HTTP client is exercised in
@@ -18,26 +19,26 @@ from cryptography.hazmat.primitives.serialization import (
     PrivateFormat,
 )
 
-from omnigent.server.github_app import (
+from tests.server.github_app_fixtures import make_config
+from triune.server.github_app import (
     GitHubAppConfig,
     GitHubAppError,
     build_authorize_url,
     token_set_from_payload,
 )
-from tests.server.github_app_fixtures import make_config
 
 
 def _clear_env(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in (
-        "OMNIGENT_GITHUB_APP_ID",
-        "OMNIGENT_GITHUB_APP_CLIENT_ID",
-        "OMNIGENT_GITHUB_APP_CLIENT_SECRET",
-        "OMNIGENT_GITHUB_APP_PRIVATE_KEY",
-        "OMNIGENT_GITHUB_APP_PRIVATE_KEY_PATH",
-        "OMNIGENT_GITHUB_APP_REDIRECT_URI",
-        "OMNIGENT_GITHUB_APP_SLUG",
-        "OMNIGENT_GITHUB_APP_TOKEN_ENC_KEY",
-        "OMNIGENT_DOMAIN",
+        "TRIUNE_GITHUB_APP_ID",
+        "TRIUNE_GITHUB_APP_CLIENT_ID",
+        "TRIUNE_GITHUB_APP_CLIENT_SECRET",
+        "TRIUNE_GITHUB_APP_PRIVATE_KEY",
+        "TRIUNE_GITHUB_APP_PRIVATE_KEY_PATH",
+        "TRIUNE_GITHUB_APP_REDIRECT_URI",
+        "TRIUNE_GITHUB_APP_SLUG",
+        "TRIUNE_GITHUB_APP_TOKEN_ENC_KEY",
+        "TRIUNE_DOMAIN",
     ):
         monkeypatch.delenv(name, raising=False)
 
@@ -58,20 +59,20 @@ def test_from_env_disabled_without_client(monkeypatch: pytest.MonkeyPatch) -> No
 )
 def test_from_env_disabled_without_redirect(monkeypatch: pytest.MonkeyPatch) -> None:
     _clear_env(monkeypatch)
-    monkeypatch.setenv("OMNIGENT_GITHUB_APP_CLIENT_ID", "Iv1abc")
-    monkeypatch.setenv("OMNIGENT_GITHUB_APP_CLIENT_SECRET", "shh")
+    monkeypatch.setenv("TRIUNE_GITHUB_APP_CLIENT_ID", "Iv1abc")
+    monkeypatch.setenv("TRIUNE_GITHUB_APP_CLIENT_SECRET", "shh")
     assert GitHubAppConfig.from_env() is None
 
 
 def test_from_env_enabled_without_store_key(monkeypatch: pytest.MonkeyPatch) -> None:
     # Token-at-rest encryption is the credential store's concern
-    # (OMNIGENT_CREDENTIAL_ENC_KEY), not GitHub's: client id/secret + a
+    # (TRIUNE_CREDENTIAL_ENC_KEY), not GitHub's: client id/secret + a
     # resolvable redirect are enough for a valid GitHub App config. Whether
     # a connection store is wired is decided separately by the caller.
     _clear_env(monkeypatch)
-    monkeypatch.setenv("OMNIGENT_GITHUB_APP_CLIENT_ID", "Iv1abc")
-    monkeypatch.setenv("OMNIGENT_GITHUB_APP_CLIENT_SECRET", "shh")
-    monkeypatch.setenv("OMNIGENT_GITHUB_APP_REDIRECT_URI", "https://x/cb")
+    monkeypatch.setenv("TRIUNE_GITHUB_APP_CLIENT_ID", "Iv1abc")
+    monkeypatch.setenv("TRIUNE_GITHUB_APP_CLIENT_SECRET", "shh")
+    monkeypatch.setenv("TRIUNE_GITHUB_APP_REDIRECT_URI", "https://x/cb")
     config = GitHubAppConfig.from_env()
     assert config is not None
     assert config.client_id == "Iv1abc"
@@ -83,14 +84,14 @@ def test_from_env_enabled_without_store_key(monkeypatch: pytest.MonkeyPatch) -> 
 )
 def test_from_env_derives_redirect_from_domain(monkeypatch: pytest.MonkeyPatch) -> None:
     _clear_env(monkeypatch)
-    monkeypatch.setenv("OMNIGENT_GITHUB_APP_CLIENT_ID", "Iv1abc")
-    monkeypatch.setenv("OMNIGENT_GITHUB_APP_CLIENT_SECRET", "shh")
-    monkeypatch.setenv("OMNIGENT_DOMAIN", "omni.example.com")
-    monkeypatch.setenv("OMNIGENT_GITHUB_APP_SLUG", "omni-app")
+    monkeypatch.setenv("TRIUNE_GITHUB_APP_CLIENT_ID", "Iv1abc")
+    monkeypatch.setenv("TRIUNE_GITHUB_APP_CLIENT_SECRET", "shh")
+    monkeypatch.setenv("TRIUNE_DOMAIN", "triune.example.com")
+    monkeypatch.setenv("TRIUNE_GITHUB_APP_SLUG", "triune-app")
     config = GitHubAppConfig.from_env()
     assert config is not None
-    assert config.redirect_uri == "https://omni.example.com/v1/connections/github/callback"
-    assert config.install_url == "https://github.com/apps/omni-app/installations/new"
+    assert config.redirect_uri == "https://triune.example.com/v1/connections/github/callback"
+    assert config.install_url == "https://github.com/apps/triune-app/installations/new"
 
 
 @pytest.mark.skipif(
@@ -98,9 +99,9 @@ def test_from_env_derives_redirect_from_domain(monkeypatch: pytest.MonkeyPatch) 
 )
 def test_from_env_explicit_redirect(monkeypatch: pytest.MonkeyPatch) -> None:
     _clear_env(monkeypatch)
-    monkeypatch.setenv("OMNIGENT_GITHUB_APP_CLIENT_ID", "Iv1abc")
-    monkeypatch.setenv("OMNIGENT_GITHUB_APP_CLIENT_SECRET", "shh")
-    monkeypatch.setenv("OMNIGENT_GITHUB_APP_REDIRECT_URI", "https://x/cb")
+    monkeypatch.setenv("TRIUNE_GITHUB_APP_CLIENT_ID", "Iv1abc")
+    monkeypatch.setenv("TRIUNE_GITHUB_APP_CLIENT_SECRET", "shh")
+    monkeypatch.setenv("TRIUNE_GITHUB_APP_REDIRECT_URI", "https://x/cb")
     config = GitHubAppConfig.from_env()
     assert config is not None
     assert config.redirect_uri == "https://x/cb"

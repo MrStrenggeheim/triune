@@ -1,4 +1,5 @@
 # Terminal lifecycle diagnostics
+<!-- Modified for Triune. -->
 
 Structured fields distinguish terminal disappearance from session failure.
 Error severity, terminal lifecycle behavior, and dashboard exclusions are
@@ -37,7 +38,7 @@ Pane text is limited to Codex `terminal_exit_observed` records: registered
 terminals export `terminal_last_output`, a bounded excerpt of the final screen
 with terminal control sequences stripped and known credential patterns redacted.
 This existing excerpt is exported independently of
-`OMNIGENT_HARNESS_STDERR_ENABLED`.
+`TRIUNE_HARNESS_STDERR_ENABLED`.
 
 A terminal that exits before registration also emits `terminal_exit_observed`,
 with `before_observation=True`. Available exit metadata is always included;
@@ -57,7 +58,7 @@ startup-failure fields, and app-server logging controls.
 uv run --no-sync pytest -q tests/inner/test_terminal.py tests/runner/test_resource_registry.py
 ```
 
-Run `omnidev` and explicitly close a disposable terminal. Verify that
+Run `triunedev` and explicitly close a disposable terminal. Verify that
 `terminal_close_requested` carries its session and terminal-instance identifiers
 in the debug-log table. For a naturally observed terminal disappearance, use the
 instance identifier to find the probe warning and lifecycle record. Compare

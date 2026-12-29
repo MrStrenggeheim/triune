@@ -162,7 +162,7 @@ def test_side_chat_returns_to_follow_after_growth(
 ) -> None:
     parent, chat = workspace_journey.chats
     chat.update_session(
-        labels={"omnigent.side_chat": "1", "omnigent.side_chat.source_id": parent.session_id}
+        labels={"triune.side_chat": "1", "triune.side_chat.source_id": parent.session_id}
     )
     chat.seed_transcript(8)
     open_live(page, chat, viewport)

@@ -870,7 +870,7 @@ function PullRequestCommentsTab({
 // ── Sidebar file tree ────────────────────────────────────────────────────
 // The changed files group into a folder tree. A single-child directory chain
 // collapses into one row (VS Code "compact folders"): a lone change under
-// omnigent/runner/x.py shows an "omnigent/runner" row, not two nested folders.
+// triune/runner/x.py shows an "triune/runner" row, not two nested folders.
 // Files are leaves that jump the diff scroll to their section; folders toggle.
 
 interface TreeFileNode {

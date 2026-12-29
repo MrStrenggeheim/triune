@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Runtime companion to the `ConversationState` type: its key set and its
 // initial values.
 //

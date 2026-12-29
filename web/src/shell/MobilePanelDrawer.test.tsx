@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MobilePanelDrawer } from "./MobilePanelDrawer";
@@ -14,7 +15,7 @@ function stubIOSKeyboard(): (keyboardHeight: number) => void {
   vi.stubGlobal("innerWidth", 390);
   vi.stubGlobal("innerHeight", 844);
   vi.stubGlobal("visualViewport", Object.assign(new EventTarget(), { height: 844, offsetTop: 0 }));
-  vi.stubGlobal("omnigentNative", {
+  vi.stubGlobal("triuneNative", {
     kind: "ios",
     getKeyboardViewport: () => ({ width: 390, height: 844 - keyboardHeight }),
     onKeyboardViewportChanged: (callback: () => void) => {

@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Link detection over the xterm buffer: which rows join into one URL and
 // where the link lands. The buffer is driven headlessly with the same bytes
 // the pane would receive.

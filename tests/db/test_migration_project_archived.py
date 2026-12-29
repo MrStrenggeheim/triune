@@ -9,7 +9,7 @@ import sqlalchemy as sa
 from alembic import command
 from sqlalchemy.exc import IntegrityError
 
-from omnigent.db.utils import _build_alembic_config, _get_head_db_revision
+from triune.db.utils import _build_alembic_config, _get_head_db_revision
 
 _PRE_ARCHIVE_REVISION = "b2e4f6a8c013"
 _ARCHIVE_REVISION = "9f71b6c2d480"

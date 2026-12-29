@@ -1,9 +1,10 @@
+<!-- Modified for Triune. -->
 ### 4.2 — Keep the branch mergeable, then drive CI to green
 
 **First, the branch must merge cleanly into latest `origin/main`.** A PR can pass
 CI and still be un-landable because `main` moved under it — GitHub reports this as
 `mergeable: CONFLICTING` / `mergeStateStatus: DIRTY`, and a conflicted branch is
-**not done** no matter how green its checks look (its CI and preview ran against a
+**not done** no matter how green its checks look (its CI ran against a
 stale base). Never report success (Resolve: `fixed`) on a branch that doesn't merge. Check it, and
 re-check after every push and again right before the final verdict (4.5):
 

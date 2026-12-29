@@ -1,9 +1,10 @@
+# Modified for Triune.
 r"""E2E: ``/login`` from web chat on a claude-native session with an expired login.
 
 On a claude-native session whose Claude Code login has expired, every web
 turn answers ``Login expired · Please run /login`` — and typing ``/login``
 in the composer cannot fix it, because ``/login`` is in
-``_CLAUDE_CLI_DROPPED_COMMANDS`` (``omnigent/harnesses/claude_native/bridge.py``) and
+``_CLAUDE_CLI_DROPPED_COMMANDS`` (``triune/harnesses/claude_native/bridge.py``) and
 not in ``_CLAUDE_NATIVE_ALLOWED_USER_SLASH_COMMANDS``, so
 ``_escape_unsupported_slash_command`` prefixes it with a space and Claude
 Code receives it as ordinary prose. The CLI then answers it like any other
@@ -24,7 +25,7 @@ halves of the bug fire and the test FAILS:
   ``" /login"`` (the silently-spent turn).
 
 A fix that intercepts ``/login``/``/logout`` before injection — e.g.
-answering with what actually re-authenticates (``omni setup`` on the host,
+answering with what actually re-authenticates (``triune setup`` on the host,
 whose anthropic step runs ``claude auth login --claudeai``) — makes both
 checks pass without pinning the fix's exact UI shape.
 """
@@ -225,5 +226,5 @@ def test_login_slash_is_not_silently_spent_on_the_model(
             f"{_LOGIN_EXPIRED_LINE!r} dead-end, so the session can never be "
             "recovered from the web UI. /login (and /logout) must be "
             "intercepted before injection and answered with what actually "
-            "re-authenticates (e.g. `omni setup` on the host) instead."
+            "re-authenticates (e.g. `triune setup` on the host) instead."
         )

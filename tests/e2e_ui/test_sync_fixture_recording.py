@@ -1,3 +1,4 @@
+# Modified for Triune.
 """The optional recorder must capture sync Playwright calls and pytest fixtures."""
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ def record_dir(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
     """Set an isolated recording directory before function-scoped browser fixtures run."""
     target = tmp_path_factory.mktemp("record")
     mp = pytest.MonkeyPatch()
-    mp.setenv("OMNIGENT_E2E_RECORD_DIR", str(target))
+    mp.setenv("TRIUNE_E2E_RECORD_DIR", str(target))
     yield target
     mp.undo()
 

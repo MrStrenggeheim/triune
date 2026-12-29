@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Plugin discovery through Codex's real model-free runtime catalog."""
 
 from __future__ import annotations
@@ -10,9 +11,9 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from omnigent.harnesses.codex_native import skill_discovery
-from omnigent.spec.skill_sources import SkillSourceContext, resolve_harness_skills
 from tests._helpers.codex_plugins import install_codex_plugin
+from triune.harnesses.codex_native import skill_discovery
+from triune.spec.skill_sources import SkillSourceContext, resolve_harness_skills
 
 
 @pytest.mark.parametrize(
@@ -59,10 +60,10 @@ async def test_catalog_query_closes_client_and_process(
 def test_installed_plugin_survives_marketplace_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    codex = os.environ.get("OMNIGENT_CODEX_PATH") or shutil.which("codex")
+    codex = os.environ.get("TRIUNE_CODEX_PATH") or shutil.which("codex")
     if not codex:
         pytest.skip("Codex CLI required for the real plugin-loading contract")
-    monkeypatch.setenv("OMNIGENT_CODEX_PATH", codex)
+    monkeypatch.setenv("TRIUNE_CODEX_PATH", codex)
     home, workspace, marketplace = (tmp_path / name for name in ("codex", "workspace", "market"))
     home.mkdir()
     workspace.mkdir()

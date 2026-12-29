@@ -1,4 +1,5 @@
-"""Tests for the native Antigravity (``omnigent antigravity``) launcher.
+# Modified for Triune.
+"""Tests for the native Antigravity (``triune antigravity``) launcher.
 
 No live agy or server is started — the terminal-launch POST is driven through
 an ``httpx.MockTransport`` so the request body shape is asserted without a real
@@ -17,15 +18,15 @@ from pathlib import Path
 import httpx
 import pytest
 
-import omnigent.harnesses.antigravity_native.bridge as bridge_mod
-import omnigent.harnesses.antigravity_native.main as _mod
-from omnigent._wrapper_labels import ANTIGRAVITY_NATIVE_WRAPPER_VALUE, WRAPPER_LABEL_KEY
-from omnigent.harnesses.antigravity_native.bridge import (
+import triune.harnesses.antigravity_native.bridge as bridge_mod
+import triune.harnesses.antigravity_native.main as _mod
+from triune._wrapper_labels import ANTIGRAVITY_NATIVE_WRAPPER_VALUE, WRAPPER_LABEL_KEY
+from triune.harnesses.antigravity_native.bridge import (
     ANTIGRAVITY_NATIVE_BRIDGE_ID_LABEL_KEY,
     read_bridge_state,
     read_tmux_info,
 )
-from omnigent.harnesses.antigravity_native.main import antigravity_terminal_resource_id
+from triune.harnesses.antigravity_native.main import antigravity_terminal_resource_id
 
 
 def _mock_client(handler: Callable[[httpx.Request], httpx.Response]) -> httpx.AsyncClient:
@@ -49,7 +50,7 @@ def _stub_agy_binary(monkeypatch: pytest.MonkeyPatch) -> None:
     ``build_agy_launch`` uses ``agy_binary_path()`` as ``argv[0]`` unconditionally,
     and that raises ``RuntimeError`` when agy is absent from ``PATH`` — which is the
     case in CI. Patch the name at the site where ``build_agy_launch`` looks it up
-    (its own module), plus the re-export in :mod:`omnigent.harnesses.antigravity_native.main` used
+    (its own module), plus the re-export in :mod:`triune.harnesses.antigravity_native.main` used
     by the direct-CLI launch path, so no test depends on agy being installed.
 
     This is autouse for the whole module; the real resolution / missing-agy
@@ -58,7 +59,7 @@ def _stub_agy_binary(monkeypatch: pytest.MonkeyPatch) -> None:
     (which patches ``shutil.which`` directly), so nothing here needs the unstubbed binary lookup.
     """
     monkeypatch.setattr(
-        "omnigent.harnesses.antigravity_native.launch.agy_binary_path", lambda: "agy"
+        "triune.harnesses.antigravity_native.launch.agy_binary_path", lambda: "agy"
     )
     monkeypatch.setattr(_mod, "agy_binary_path", lambda: "agy")
 
@@ -220,7 +221,7 @@ async def test_daemon_resume_reattaches_to_running_terminal(
     :param tmp_path: pytest temp dir, used to isolate the bridge root.
     :returns: None.
     """
-    import omnigent.harnesses.antigravity_native.bridge as bridge_mod
+    import triune.harnesses.antigravity_native.bridge as bridge_mod
 
     monkeypatch.setattr(bridge_mod, "_BRIDGE_ROOT", tmp_path / "antigravity-native")
     terminal_id = antigravity_terminal_resource_id()
@@ -286,7 +287,7 @@ async def test_daemon_resume_cold_falls_through_to_launch(
     :param tmp_path: pytest temp dir, used to isolate the bridge root.
     :returns: None.
     """
-    import omnigent.harnesses.antigravity_native.bridge as bridge_mod
+    import triune.harnesses.antigravity_native.bridge as bridge_mod
 
     monkeypatch.setattr(bridge_mod, "_BRIDGE_ROOT", tmp_path / "antigravity-native")
     terminal_id = antigravity_terminal_resource_id()
@@ -362,7 +363,7 @@ async def test_daemon_fresh_launch_reattaches_to_runner_autocreated_terminal(
     redundant terminal POST 500s). The pre-bind reattach check (resume path) cannot
     catch this because the runner only auto-creates AFTER the bind.
     """
-    import omnigent.harnesses.antigravity_native.bridge as bridge_mod
+    import triune.harnesses.antigravity_native.bridge as bridge_mod
 
     monkeypatch.setattr(bridge_mod, "_BRIDGE_ROOT", tmp_path / "antigravity-native")
     terminal_id = antigravity_terminal_resource_id()
@@ -433,7 +434,7 @@ async def test_local_fresh_launch_reattaches_to_runner_autocreated_terminal(
     The LOCAL (non-daemon) prepare path also reattaches to the runner-owned terminal.
 
     Regression for the double-launch/double-forward gap on the default
-    ``omnigent antigravity`` path: the local server spawns a CLI runner, and
+    ``triune antigravity`` path: the local server spawns a CLI runner, and
     binding it triggers the runner's ``_auto_create_antigravity_terminal`` exactly
     as the daemon path does. ``_prepare_antigravity_terminal`` must reattach to that
     runner-owned terminal after the bind — NOT call ``_launch_and_record`` (whose
@@ -443,7 +444,7 @@ async def test_local_fresh_launch_reattaches_to_runner_autocreated_terminal(
     ``_prepare_antigravity_terminal_via_daemon``; this guards the local-server
     path.
     """
-    import omnigent.harnesses.antigravity_native.bridge as bridge_mod
+    import triune.harnesses.antigravity_native.bridge as bridge_mod
 
     monkeypatch.setattr(bridge_mod, "_BRIDGE_ROOT", tmp_path / "antigravity-native")
     terminal_id = antigravity_terminal_resource_id()
@@ -659,7 +660,7 @@ async def test_launch_and_record_isolates_gemini_dir_and_wires_relay(
 
     agy loads MCP servers and settings only from the dir its ``--gemini_dir``
     points at. Without the flag this path read the user's real ``~/.gemini``: agy
-    saw no Omnigent relay (so no ``sys_*`` tools, #1194) and the survey/trust
+    saw no Triune relay (so no ``sys_*`` tools, #1194) and the survey/trust
     seeds rewrote the user's own ``settings.json``. Asserts the relay config lands
     in the isolated dir, the flag points at it, and ``HOME`` stays real so
     keyring-backed auth (macOS Keychain) still resolves (#1477).
@@ -704,7 +705,7 @@ async def test_launch_and_record_isolates_gemini_dir_and_wires_relay(
     # The relay config + token exist, so the wrapped agy can reach the sys_* tools.
     relay_config = iso_gemini / "config" / "mcp_config.json"
     payload = json.loads(relay_config.read_text(encoding="utf-8"))
-    assert "sys_session_create" in payload["mcpServers"]["omnigent"]["enabledTools"]
+    assert "sys_session_create" in payload["mcpServers"]["triune"]["enabledTools"]
     assert (bridge_dir / "bridge.json").is_file()
     # The survey/trust seeds landed in the isolated dir, never the user's own file.
     iso_settings = json.loads(
@@ -1057,7 +1058,7 @@ async def test_attach_omits_remote_pane_from_cold_start(
 
 def _seed_bridge_state(bridge_dir: Path, conversation_id: str) -> None:
     """Seed bridge state with a given conversation id for cold-start tests."""
-    from omnigent.harnesses.antigravity_native.bridge import (
+    from triune.harnesses.antigravity_native.bridge import (
         AntigravityNativeBridgeState,
         write_bridge_state,
     )
@@ -1177,7 +1178,7 @@ async def test_cli_cold_start_scopes_to_pane_agy(
     exists. Exercises the REAL ``resolve_cold_start_agy_rpc_port`` dispatch by
     stubbing its rpc-module seams.
     """
-    import omnigent.harnesses.antigravity_native.rpc as rpc
+    import triune.harnesses.antigravity_native.rpc as rpc
 
     monkeypatch.setattr(bridge_mod, "_BRIDGE_ROOT", tmp_path / "antigravity-native")
     bridge_dir = bridge_mod.bridge_dir_for_bridge_id("bridge_cs_pane")
@@ -1230,7 +1231,7 @@ async def test_cli_cold_start_falls_back_when_no_pane(
     path that has no local tmux socket: the cold-start falls back to
     ``_candidate_agy_rpc_ports()[0]`` and never consults the pane-scoped resolver.
     """
-    import omnigent.harnesses.antigravity_native.rpc as rpc
+    import triune.harnesses.antigravity_native.rpc as rpc
 
     monkeypatch.setattr(bridge_mod, "_BRIDGE_ROOT", tmp_path / "antigravity-native")
     bridge_dir = bridge_mod.bridge_dir_for_bridge_id("bridge_cs_nopane")
@@ -1281,7 +1282,7 @@ async def test_cli_cold_start_waits_when_pane_agy_absent(
     cold-start MUST keep polling (and, at the collapsed deadline, leave the
     placeholder) — NOT bind the foreign candidate.
     """
-    import omnigent.harnesses.antigravity_native.rpc as rpc
+    import triune.harnesses.antigravity_native.rpc as rpc
 
     monkeypatch.setattr(bridge_mod, "_BRIDGE_ROOT", tmp_path / "antigravity-native")
     bridge_dir = bridge_mod.bridge_dir_for_bridge_id("bridge_cs_earlypoll")
@@ -1338,7 +1339,7 @@ async def test_cli_cold_start_falls_back_when_port_unattributable(
     (``agy_found=True``) but its port is not lsof-attributable, so the lone
     candidate (ours) is used.
     """
-    import omnigent.harnesses.antigravity_native.rpc as rpc
+    import triune.harnesses.antigravity_native.rpc as rpc
 
     monkeypatch.setattr(bridge_mod, "_BRIDGE_ROOT", tmp_path / "antigravity-native")
     bridge_dir = bridge_mod.bridge_dir_for_bridge_id("bridge_cs_noport")

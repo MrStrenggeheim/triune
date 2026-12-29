@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Unit tests for the runner-side ``upload_file`` dispatch containment.
 
 These cover the upload-containment fix: the runner's ``_execute_file_tool``
@@ -24,8 +25,8 @@ from typing import Any
 import httpx
 import pytest
 
-from omnigent.runner import subagent_work
-from omnigent.runner.tool_dispatch import _execute_file_tool, execute_tool
+from triune.runner import subagent_work
+from triune.runner.tool_dispatch import _execute_file_tool, execute_tool
 
 _CONVERSATION_ID = "conv_sec20870"
 
@@ -241,7 +242,7 @@ def _spawn_server_handler(
     meta_gets: list[str] | None = None,
 ):
     """
-    Build a mock Omnigent-server handler for a fresh named spawn.
+    Build a mock Triune-server handler for a fresh named spawn.
 
     Serves the no-existing-child lookup, the child create, the copy
     endpoint (recording its body and answering with ``mapping`` or an
@@ -324,7 +325,7 @@ async def _run_spawn(
     handler,
 ) -> str:
     """Dispatch one ``sys_session_send`` against ``handler`` and clean up."""
-    from omnigent.runner import app as runner_app
+    from triune.runner import app as runner_app
 
     monkeypatch.setattr(runner_app, "get_session_agent_id", lambda _sid: "ag_parent")
     monkeypatch.setattr(subagent_work, "register_child_session", lambda *a, **k: None)

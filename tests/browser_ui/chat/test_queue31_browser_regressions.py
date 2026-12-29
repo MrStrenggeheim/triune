@@ -80,7 +80,7 @@ def test_inline_artifact_matches_other_prose_block_spacing(
 ) -> None:
     _, _, touch = surface
     density = "compact" if touch else "comfortable"
-    page.add_init_script(f"localStorage.setItem('omnigent:list-density', '{density}')")
+    page.add_init_script(f"localStorage.setItem('triune:list-density', '{density}')")
     title = _seed_artifact(
         workspace_journey,
         reply=(

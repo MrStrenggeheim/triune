@@ -1,5 +1,5 @@
 # Modified for Triune.
-"""E2E: saving a harness credential to a host running omnigent v0.6.0.
+"""E2E: saving a harness credential to a host running triune v0.6.0.
 
 A 0.6.0 host daemon predates ``host.store_secret``: it cannot decode the frame
 and drops it without replying. The bug lived between the credential route and
@@ -32,7 +32,13 @@ import httpx
 import pytest
 from playwright.async_api import async_playwright, expect
 
-from omnigent.host.frames import (
+from tests._helpers.async_thread import run_in_fresh_loop as _run_in_fresh_loop
+from tests.e2e_ui.conftest import _BUILD_OUTPUT, _REPO_ROOT, _find_free_port
+from tests.e2e_ui.start_session.helpers import (
+    commit_landing_workspace_picker,
+    open_landing_workspace_picker,
+)
+from triune.host.frames import (
     HostCreateDirResultFrame,
     HostHelloFrame,
     HostListDirResultFrame,
@@ -40,17 +46,11 @@ from omnigent.host.frames import (
     HostStatResultFrame,
     encode_host_frame,
 )
-from omnigent.runner.transports.ws_tunnel.frames import (
+from triune.runner.transports.ws_tunnel.frames import (
     PingFrame,
     PongFrame,
     decode_frame,
     encode_frame,
-)
-from tests._helpers.async_thread import run_in_fresh_loop as _run_in_fresh_loop
-from tests.e2e_ui.conftest import _BUILD_OUTPUT, _REPO_ROOT, _find_free_port
-from tests.e2e_ui.start_session.helpers import (
-    commit_landing_workspace_picker,
-    open_landing_workspace_picker,
 )
 
 _HOST_NAME = "old-host-0-6-0-e2e"
@@ -176,7 +176,7 @@ def old_host_server(
     built_spa: None,
     tmp_path_factory: pytest.TempPathFactory,
 ) -> Iterator[str]:
-    """Spawn a server with ``OMNIGENT_FEATURES=harness_install`` and yield its URL.
+    """Spawn a server with ``TRIUNE_FEATURES=harness_install`` and yield its URL.
 
     The suite's shared ``live_server`` doesn't enable the flag, and the
     credential route 404s without it. Mirrors the shared spawn (random port,
@@ -199,9 +199,9 @@ def old_host_server(
         **os.environ,
         "PYTHONPATH": f"{_REPO_ROOT}{os.pathsep}{os.environ.get('PYTHONPATH', '')}",
         # The whole point of the dedicated spawn: the credential route exists.
-        "OMNIGENT_FEATURES": "harness_install",
+        "TRIUNE_FEATURES": "harness_install",
         # Serve the HEAD SPA bundle regardless of what's installed in the venv.
-        "OMNIGENT_WEB_UI_DIST": str(_BUILD_OUTPUT),
+        "TRIUNE_WEB_UI_DIST": str(_BUILD_OUTPUT),
         # No turns run here; strip ambient credentials so none can leak in.
         "ANTHROPIC_API_KEY": "",
         "OPENAI_API_KEY": "mock-key",
@@ -211,7 +211,7 @@ def old_host_server(
         [
             sys.executable,
             "-c",
-            "from omnigent.cli import main; main()",
+            "from triune.cli import main; main()",
             "server",
             "--host",
             "127.0.0.1",
@@ -317,11 +317,11 @@ async def _drive_setup_dialog_save(base_url: str) -> None:
             toast = page.get_by_test_id("toast").first
             await expect(toast).to_be_visible(timeout=int(_PROMPT_FEEDBACK_S * 1000))
             # … naming the remedy, never the misleading responsiveness blame.
-            await expect(toast).to_contain_text("update omnigent on the host")
+            await expect(toast).to_contain_text("update triune on the host")
             await expect(toast).not_to_contain_text("did not respond")
-            # The e2e_ui conftest films every context when OMNIGENT_E2E_RECORD_DIR is
+            # The e2e_ui conftest films every context when TRIUNE_E2E_RECORD_DIR is
             # set; keep the toast on screen so that clip ends on it.
-            if os.environ.get("OMNIGENT_E2E_RECORD_DIR"):
+            if os.environ.get("TRIUNE_E2E_RECORD_DIR"):
                 await page.wait_for_timeout(3_000)
         finally:
             await context.close()

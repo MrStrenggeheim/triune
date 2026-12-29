@@ -1,7 +1,8 @@
 ---
 name: otto-drive-pr
-description: PR mergeability, CI, and live preview.
+description: PR mergeability, CI, and local validation.
 ---
+<!-- Modified for Triune. -->
 
 # Shared PR-driving resources
 
@@ -10,7 +11,7 @@ Read each resource when the agent's PR-driving procedure reaches its substep:
 | Substep | Resource |
 | --- | --- |
 | 4.2, current CI and mergeability | [ci.md](ci.md) |
-| 4.1, preview after CI and both reviews are clean | [preview.md](preview.md) |
+| 4.1, local validation environment | [preview.md](preview.md) |
 
 Use `read_skill_file` with this skill name and the relative filename, or read
 relative to the directory supplied by the native Skill tool.

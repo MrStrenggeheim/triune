@@ -3,12 +3,13 @@ import type { Stroke } from "./keybindingRegistry";
 
 // Bridge between the web app and the optional native shells.
 //
-// The SAME `web` bundle runs in two places:
-//   1. A normal browser tab (served by the Omnigent server).
+// The same web bundle runs in the browser and three native clients.
+//   1. A normal browser tab (served by the Triune server).
 //   2. Inside the Electron desktop wrapper (`web/electron`), which loads
 //      that exact server-served bundle in a Chromium BrowserWindow.
 //   3. Inside the iOS wrapper (`web/ios`), which loads the same bundle in
 //      a WKWebView.
+//   4. Inside the Android client (`web/android`) using WebView.
 //
 // In native cases we can do better than the Web platform: fire OS-native
 // notifications and paint an app badge count via a small injected bridge. In
@@ -17,8 +18,8 @@ import type { Stroke } from "./keybindingRegistry";
 // has.
 //
 // Design notes:
-//   * Detection is feature-based (an injected `window.omnigentNative` or the
-//     legacy Electron `window.omnigentDesktop` object), never a build flag —
+//   * Detection is feature-based (an injected `window.triuneNative` or the
+//     legacy Electron `window.triuneDesktop` object), never a build flag —
 //     one bundle, multiple runtimes, decided at runtime.
 //   * This module never throws: a broken/old shell must not take down
 //     notifications in the browser path.
@@ -83,7 +84,7 @@ export interface BadgeActivation {
 
 /**
  * Minimal API surface exposed by native shells. Electron exposes the legacy
- * `window.omnigentDesktop`; newer shells expose `window.omnigentNative`.
+ * `window.triuneDesktop`; newer shells expose `window.triuneNative`.
  * Kept intentionally tiny and string/number only so it survives bridge
  * serialization.
  */
@@ -93,6 +94,7 @@ interface NativeShellApi {
   onShortcutCommand?: (callback: (request: NativeShortcutRequest) => void) => () => void;
   /** Discriminator so feature detection is unambiguous. */
   kind: "electron" | "ios" | "android";
+  storeRelease?: boolean;
   /**
    * Paint the dock/taskbar badge; 0 clears it. `activation` is consumed only by
    * the Android shell, which renders the badge as a tray notification and needs
@@ -231,7 +233,7 @@ interface ElectronDesktopApi extends NativeShellApi {
   /** Desktop feature gates (MDM-managed); absent on older shells. */
   getDesktopFeatures?: () => Promise<DesktopFeatures | null>;
 
-  /** The local `omni` CLI status (installed, resolved path, version, source). */
+  /** The local `triune` CLI status (installed, resolved path, version, source). */
   getCliStatus?: () => Promise<CliStatus | null>;
   /** Clear the CLI-path override (revert to auto-detection); resolves status. */
   resetCliPath?: () => Promise<CliStatus | null>;
@@ -355,7 +357,7 @@ export interface DesktopFeatures {
   chromeCookieImport?: boolean;
 }
 
-/** Status of the local `omni` CLI, from the desktop shell. */
+/** Status of the local `triune` CLI, from the desktop shell. */
 export interface CliStatus {
   /** Whether the CLI was found and is runnable. */
   installed: boolean;
@@ -375,7 +377,7 @@ export interface CliStatus {
 
 /** This machine's identity, read from local config (fast — no subprocess). */
 export interface HostIdentity {
-  /** Whether the `omnigent` CLI was found and is runnable. */
+  /** Whether the `triune` CLI was found and is runnable. */
   cliInstalled: boolean;
   /** This machine's host id, or null if it has none yet. */
   hostId: string | null;
@@ -389,7 +391,7 @@ export interface HostActionResult {
    * True when the failure was an authentication/sign-in problem — e.g. the
    * server needs a Databricks/OIDC login the desktop couldn't complete
    * headlessly — so the UI can offer a sign-in/retry affordance rather than a
-   * generic error. Set by the desktop's `omnigent:host-control` handler.
+   * generic error. Set by the desktop's `triune:host-control` handler.
    */
   authError?: boolean;
 }
@@ -478,7 +480,7 @@ export interface ServerPickerInfo {
   /** Recently-connected server URLs, most recent first. */
   recentServers: string[];
   /**
-   * The connected server's version manifest (`/.well-known/omnigent.json`),
+   * The connected server's version manifest (`/.well-known/triune.json`),
    * forwarded by the shell. Optional: shells older than the manifest simply
    * don't send it — see {@link serverManifestOf}, which supplies the
    * pre-manifest baseline so callers never handle `undefined`.
@@ -488,7 +490,7 @@ export interface ServerPickerInfo {
 
 /**
  * The server's version manifest, as forwarded by the desktop shell from
- * `GET /.well-known/omnigent.json`.
+ * `GET /.well-known/triune.json`.
  *
  * Read it through {@link serverManifestOf} and gate on `manifestVersion >= N`,
  * never `=== N`: a newer server must keep working with an older client, which
@@ -501,7 +503,7 @@ export interface ServerManifest {
    * `>= 1` gate excludes it without callers testing for null.
    */
   manifestVersion: number;
-  /** Installed omnigent package version. Display only, never gate on it. */
+  /** Installed triune package version. Display only, never gate on it. */
   serverVersion: string | null;
   /** Oldest supported desktop build, or null for no floor (the normal case). */
   minDesktopVersion: string | null;
@@ -548,14 +550,14 @@ export function serverManifestOf(info: ServerPickerInfo | null): ServerManifest 
 /** The Electron preload bridge, or undefined outside the Electron shell. */
 function electronApi(): ElectronDesktopApi | undefined {
   if (typeof window === "undefined") return undefined;
-  const api = (window as unknown as { omnigentDesktop?: ElectronDesktopApi }).omnigentDesktop;
+  const api = (window as unknown as { triuneDesktop?: ElectronDesktopApi }).triuneDesktop;
   return api?.kind === "electron" ? api : undefined;
 }
 
 /** The native shell bridge, or undefined outside any native shell. */
 function nativeApi(): NativeShellApi | undefined {
   if (typeof window === "undefined") return undefined;
-  const api = (window as unknown as { omnigentNative?: NativeShellApi }).omnigentNative;
+  const api = (window as unknown as { triuneNative?: NativeShellApi }).triuneNative;
   if (api?.kind === "ios" || api?.kind === "android" || api?.kind === "electron") return api;
   return electronApi();
 }
@@ -584,7 +586,7 @@ export function updateBridge(): ElectronUpdateBridge | undefined {
 
 /**
  * True when the desktop shell is new enough to host the embedded browser pane.
- * Older installed builds expose `omnigentDesktop` but predate the `browser*`
+ * Older installed builds expose `triuneDesktop` but predate the `browser*`
  * bridge, so `isElectronShell()` alone would surface a dead Browser tab whose
  * calls no-op. Probes the foundational browser method (the suite ships
  * together); false in a plain browser and on shells without the feature.
@@ -683,13 +685,18 @@ export function isAndroidShell(): boolean {
   return nativeApi()?.kind === "android";
 }
 
+/** Only the store builds require a companion disclosure to connect. */
+export function isMobileStoreRelease(): boolean {
+  return (isIOSShell() || isAndroidShell()) && nativeApi()?.storeRelease === true;
+}
+
 /**
  * True when running inside the native desktop shell (Electron).
  *
  * The shell loads the same server-served SPA in a Chromium webview, so the
  * web code can do better than the Web platform: OS notifications and a
  * dock/taskbar badge. Detection is feature-based — the Electron preload
- * exposes `window.omnigentDesktop` — never a build flag. In a plain browser
+ * exposes `window.triuneDesktop` — never a build flag. In a plain browser
  * this is false and every native call here degrades to a no-op / web fallback.
  */
 export function isNativeShell(): boolean {
@@ -859,9 +866,9 @@ export async function setBadgeCount(count: number, activation?: BadgeActivation)
 /**
  * Set one of the inset-system CSS variables on the document root. Visibility of
  * the native bars is web-owned (the web app is what shows/hides them), so the
- * setters below fold it into `--omnigent-*-bar-visible`; the bars' size comes
+ * setters below fold it into `--triune-*-bar-visible`; the bars' size comes
  * from the native bridge (see {@link onNativeInsets} / nativeInsets.ts). Both
- * combine in `--omnigent-inset-*` (index.css). Harmless off-shell — the size
+ * combine in `--triune-inset-*` (index.css). Harmless off-shell — the size
  * vars stay 0 there, so a stray visibility flag contributes nothing.
  */
 function setInsetVar(name: string, value: string): void {
@@ -874,7 +881,7 @@ function setInsetVar(name: string, value: string): void {
  * simply lack this optional method, so this degrades to a no-op.
  */
 export function setNativeServerSwitcherHidden(hidden: boolean): void {
-  setInsetVar("--omnigent-top-bar-visible", hidden ? "0" : "1");
+  setInsetVar("--triune-top-bar-visible", hidden ? "0" : "1");
   const native = nativeApi();
   const setter = native?.setServerSwitcherHidden ?? native?.setSidebarOpen;
   if (!setter) return;
@@ -897,7 +904,7 @@ export function setNativeSidebarOpen(open: boolean): void {
  * hideNativeChatTerminalBar). No-op on shells without the method.
  */
 export function setNativeViewMode(params: NativeViewModeParams): void {
-  setInsetVar("--omnigent-bottom-bar-visible", params.visible ? "1" : "0");
+  setInsetVar("--triune-bottom-bar-visible", params.visible ? "1" : "0");
   const native = nativeApi();
   if (!native?.setViewMode) return;
   try {
@@ -1117,7 +1124,7 @@ export function onHostStatusChanged(callback: () => void): () => void {
 }
 
 /**
- * Fetch the local `omni` CLI status from the desktop shell (installed, resolved
+ * Fetch the local `triune` CLI status from the desktop shell (installed, resolved
  * path, version, source). Resolves `null` outside the Electron shell or under a
  * shell too old to expose the CLI bridge.
  */

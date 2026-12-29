@@ -1,4 +1,4 @@
-"""Tests for the scheduled-task fire path (:mod:`omnigent.server.scheduled.fire`).
+"""Tests for the scheduled-task fire path (:mod:`triune.server.scheduled.fire`).
 
 Exercises the ``on_fire`` callback the scheduler invokes when a task is due:
 
@@ -31,18 +31,18 @@ import pytest
 from fastapi import HTTPException
 from starlette.datastructures import Headers
 
-from omnigent.db.db_models import current_workspace_id
-from omnigent.db.utils import generate_agent_id
-from omnigent.entities import ScheduledTask
-from omnigent.errors import ErrorCode, OmnigentError
-from omnigent.server.auth import LEVEL_OWNER, LEVEL_READ, RESERVED_USER_LOCAL, RESERVED_USER_PUBLIC
-from omnigent.server.bundles import bundle_location
-from omnigent.server.scheduled import fire as fire_mod
-from omnigent.server.scheduled.fire import FireDeps, build_on_fire, build_run_now
-from omnigent.server.schemas import SessionEventInput
-from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
-from omnigent.stores.artifact_store.local import LocalArtifactStore
 from tests.server.helpers import build_agent_bundle
+from triune.db.db_models import current_workspace_id
+from triune.db.utils import generate_agent_id
+from triune.entities import ScheduledTask
+from triune.errors import ErrorCode, TriuneError
+from triune.server.auth import LEVEL_OWNER, LEVEL_READ, RESERVED_USER_LOCAL, RESERVED_USER_PUBLIC
+from triune.server.bundles import bundle_location
+from triune.server.scheduled import fire as fire_mod
+from triune.server.scheduled.fire import FireDeps, build_on_fire, build_run_now
+from triune.server.schemas import SessionEventInput
+from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
+from triune.stores.artifact_store.local import LocalArtifactStore
 
 # ── Fakes ──────────────────────────────────────────────────────────────────
 
@@ -262,7 +262,7 @@ class FakePermissionStore:
         return self.users is None or user_id in self.users
 
     def get_user(self, user_id: str):
-        from omnigent.entities.account import Account
+        from triune.entities.account import Account
 
         return Account(user_id, False, None, None, False) if self.user_exists(user_id) else None
 
@@ -611,9 +611,9 @@ def _claude_agent_deps(
 
 @pytest.mark.asyncio
 async def test_inheritance_changes_model_but_cannot_widen_automation_permissions() -> None:
-    from omnigent.server.execution_defaults import Choices
-    from omnigent.server.scheduled.execution import resolve_task
-    from omnigent.stores.harness_identity_store import _Record
+    from triune.server.execution_defaults import Choices
+    from triune.server.scheduled.execution import resolve_task
+    from triune.stores.harness_identity_store import _Record
 
     conversations = FakeConversationStore()
     store = FakeScheduledTaskStore()
@@ -664,7 +664,7 @@ def _personal_deps(
     agent_id: str = "ag_1",
 ) -> FireDeps:
     """Deps whose owner saved *defaults* for *agent_id*."""
-    from omnigent.stores.harness_identity_store import _Record
+    from triune.stores.harness_identity_store import _Record
 
     deps = _claude_agent_deps(store, conversations, harness=harness)
     host_store: Any = FakeHostStore(hosts)
@@ -681,7 +681,7 @@ async def _no_launch(conv: Any, task: Any) -> None:
 
 
 async def _reviewed_execution(**launch: Any):
-    from omnigent.server.scheduled.execution import TaskReviewRequired, resolve_task
+    from triune.server.scheduled.execution import TaskReviewRequired, resolve_task
 
     try:
         return await resolve_task(**launch)
@@ -693,8 +693,8 @@ async def _reviewed_execution(**launch: Any):
 
 @pytest.mark.asyncio
 async def test_custom_agent_changes_while_confirmation_is_open() -> None:
-    from omnigent.server.execution_defaults import Choices
-    from omnigent.server.scheduled.execution import TaskReviewRequired, resolve_task
+    from triune.server.execution_defaults import Choices
+    from triune.server.scheduled.execution import TaskReviewRequired, resolve_task
 
     deps = _personal_deps(FakeScheduledTaskStore(), FakeConversationStore(), {})
     agent = deps.agent_store.get("ag_1")
@@ -723,7 +723,7 @@ async def test_custom_agent_changes_while_confirmation_is_open() -> None:
     assert first.value.review.revision != stale.value.review.revision
     assert "ag_1/revised" not in stale.value.review.model_dump_json()
     # Even a valid interactive approval cannot be used by a timer.
-    with pytest.raises(OmnigentError) as denied:
+    with pytest.raises(TriuneError) as denied:
         await resolve_task(
             **launch, firing=True, confirmed=True, permission_revision=stale.value.review.revision
         )
@@ -749,7 +749,7 @@ async def test_custom_agent_changes_while_confirmation_is_open() -> None:
 async def test_elevated_task_consent_tracks_the_custom_agent_bundle(
     custom: bool, mode: str, changed: bool, legacy: bool, blocked: bool
 ) -> None:
-    from omnigent.server.execution_defaults import Choices
+    from triune.server.execution_defaults import Choices
 
     conversations = FakeConversationStore()
     store = FakeScheduledTaskStore()
@@ -811,7 +811,7 @@ async def test_task_saved_before_consent_keeps_its_mode_and_inherits_the_rest() 
 
 @pytest.mark.asyncio
 async def test_task_on_a_private_copy_inherits_what_was_saved_for_the_original() -> None:
-    from omnigent.server.execution_defaults import Choices, TaskSettings
+    from triune.server.execution_defaults import Choices, TaskSettings
 
     settings = TaskSettings(
         overrides=Choices(),
@@ -848,7 +848,7 @@ async def test_newly_inherited_broad_mode_blocks_an_unconfirmed_task(trigger: st
 
 @pytest.mark.asyncio
 async def test_confirmed_task_without_a_machine_keeps_running_on_the_resolved_one() -> None:
-    from omnigent.server.execution_defaults import Choices
+    from triune.server.execution_defaults import Choices
 
     conversations = FakeConversationStore()
     store = FakeScheduledTaskStore()
@@ -903,8 +903,8 @@ async def test_unusable_inherited_setting_fails_the_run_instead_of_being_dropped
 async def test_run_uses_the_inherited_account_or_fails(
     monkeypatch: pytest.MonkeyPatch, profile: str | None, signed_in: bool
 ) -> None:
-    from omnigent.server import session_harness_accounts as accounts
-    from omnigent.stores.harness_identity_store import Identity, Profile
+    from triune.server import session_harness_accounts as accounts
+    from triune.stores.harness_identity_store import Identity, Profile
 
     checked: list[tuple[str, str | None]] = []
 
@@ -916,7 +916,7 @@ async def test_run_uses_the_inherited_account_or_fails(
 
     async def check_machine_login(*args: Any) -> None:
         if not signed_in:
-            raise OmnigentError("Sign in to the default harness first", code=ErrorCode.CONFLICT)
+            raise TriuneError("Sign in to the default harness first", code=ErrorCode.CONFLICT)
 
     monkeypatch.setattr(accounts, "validate_personal_profile", check)
     monkeypatch.setattr(accounts, "require_default_harness_ready", check_machine_login)
@@ -943,7 +943,7 @@ async def test_run_uses_the_inherited_account_or_fails(
 
 @pytest.mark.asyncio
 async def test_account_linked_only_on_another_machine_fails_the_run() -> None:
-    from omnigent.stores.harness_identity_store import Identity, Profile
+    from triune.stores.harness_identity_store import Identity, Profile
 
     identity = Identity(
         id="i" * 32,
@@ -1116,11 +1116,11 @@ async def test_no_reasoning_effort_when_spec_has_none() -> None:
 async def test_native_wrapper_task_stamps_terminal_first_labels() -> None:
     """A native-CLI (Pi) automation session gets the terminal-first labels.
 
-    Interactive New Chat stamps ``omnigent.ui = terminal`` + the wrapper label
+    Interactive New Chat stamps ``triune.ui = terminal`` + the wrapper label
     so the web UI shows the Chat/Terminal switcher; the fire path must stamp the
     same labels or the session renders Chat-only with no way to its terminal.
     """
-    from omnigent.native.native_coding_agents import PI_NATIVE_AGENT_NAME
+    from triune.native.native_coding_agents import PI_NATIVE_AGENT_NAME
 
     conv_store = FakeConversationStore()
     store = FakeScheduledTaskStore(rows={"task_1": _task()})
@@ -1141,16 +1141,16 @@ async def test_native_wrapper_task_stamps_terminal_first_labels() -> None:
     await _drain()
 
     assert conv_store.label_writes["conv_1"] == {
-        "omnigent.ui": "terminal",
-        "omnigent.wrapper": PI_NATIVE_AGENT_NAME,
+        "triune.ui": "terminal",
+        "triune.wrapper": PI_NATIVE_AGENT_NAME,
     }
 
 
 @pytest.mark.asyncio
 async def test_non_native_host_bound_task_stamps_repl_terminal_label() -> None:
-    """A non-native SDK automation on a host gets ``omnigent.ui = terminal``.
+    """A non-native SDK automation on a host gets ``triune.ui = terminal``.
 
-    Its runner auto-creates the omnigent REPL terminal, so the switcher must be
+    Its runner auto-creates the triune REPL terminal, so the switcher must be
     available from creation — mirroring ``_repl_terminal_ui_labels``.
     """
     conv_store = FakeConversationStore()
@@ -1169,7 +1169,7 @@ async def test_non_native_host_bound_task_stamps_repl_terminal_label() -> None:
     await on_fire(0, "task_1")
     await _drain()
 
-    assert conv_store.label_writes["conv_1"] == {"omnigent.ui": "terminal"}
+    assert conv_store.label_writes["conv_1"] == {"triune.ui": "terminal"}
 
 
 @pytest.mark.asyncio
@@ -1205,7 +1205,7 @@ async def test_native_wrapper_labels_resolve_without_agent_cache() -> None:
     cache dependency — a deployment with no fire-deps cache must not silently
     drop the switcher for a Pi/OpenCode/etc. automation.
     """
-    from omnigent.native.native_coding_agents import PI_NATIVE_AGENT_NAME
+    from triune.native.native_coding_agents import PI_NATIVE_AGENT_NAME
 
     conv_store = FakeConversationStore()
     store = FakeScheduledTaskStore(rows={"task_1": _task()})
@@ -1224,8 +1224,8 @@ async def test_native_wrapper_labels_resolve_without_agent_cache() -> None:
     await _drain()
 
     assert conv_store.label_writes["conv_1"] == {
-        "omnigent.ui": "terminal",
-        "omnigent.wrapper": PI_NATIVE_AGENT_NAME,
+        "triune.ui": "terminal",
+        "triune.wrapper": PI_NATIVE_AGENT_NAME,
     }
 
 
@@ -1298,8 +1298,8 @@ async def test_explicit_owner_is_granted() -> None:
 async def test_connected_host_dispatch_uses_resolved_local_owner(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import omnigent.server.routes._host_launch as host_launch
-    import omnigent.server.routes.sessions as sessions_routes
+    import triune.server.routes._host_launch as host_launch
+    import triune.server.routes.sessions as sessions_routes
 
     captured: dict[str, Any] = {}
 
@@ -1363,7 +1363,7 @@ async def test_on_fire_returns_before_launch_completes(tmp_path, monkeypatch) ->
     import os
 
     fcntl = pytest.importorskip("fcntl")
-    from omnigent import release_admission
+    from triune import release_admission
 
     (tmp_path / "releases").mkdir()
     monkeypatch.setattr(release_admission, "MANAGED", True)
@@ -1795,7 +1795,7 @@ async def test_resolve_default_workspace_returns_canonical_path(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The default workspace is the host's stat'd canonical home path, not '~'."""
-    import omnigent.server.routes._workspace_validation as wsv
+    import triune.server.routes._workspace_validation as wsv
 
     captured: dict[str, Any] = {}
 
@@ -1824,7 +1824,7 @@ async def test_resolve_default_workspace_raises_when_home_missing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A stat that returns no canonical path is an honest launch failure."""
-    import omnigent.server.routes._workspace_validation as wsv
+    import triune.server.routes._workspace_validation as wsv
 
     async def _fake_stat(*, host_registry: Any, host_conn: Any, path: str) -> dict[str, Any]:
         return {"status": "ok", "exists": False, "type": None, "canonical_path": None}
@@ -1966,7 +1966,7 @@ async def test_managed_sandbox_dispatch_failure_records_one_failed_run() -> None
 
 
 def _managed_sandbox_config() -> Any:
-    from omnigent.server.managed_hosts import ManagedSandboxConfig, ManagedSandboxDeployment
+    from triune.server.managed_hosts import ManagedSandboxConfig, ManagedSandboxDeployment
 
     return ManagedSandboxDeployment.single(
         ManagedSandboxConfig(
@@ -1981,7 +1981,7 @@ def _managed_sandbox_config() -> Any:
 
 async def _drain_managed_launches() -> None:
     """Await the background managed launches fires started."""
-    from omnigent.server.routes import sessions
+    from triune.server.routes import sessions
 
     await asyncio.gather(*list(sessions._managed_launch_tasks), return_exceptions=True)
 
@@ -1992,8 +1992,8 @@ async def test_managed_fire_saves_prompt_then_launches_fresh_sandbox(
     monkeypatch: pytest.MonkeyPatch, launch_outcome: str
 ) -> None:
     """A managed fire saves its prompt before provisioning; a failed launch fails the run."""
-    from omnigent.server.managed_hosts import ManagedLaunchTracker
-    from omnigent.server.routes import sessions
+    from triune.server.managed_hosts import ManagedLaunchTracker
+    from triune.server.routes import sessions
 
     config = _managed_sandbox_config()
     calls: list[str] = []
@@ -2032,7 +2032,7 @@ async def test_managed_fire_saves_prompt_then_launches_fresh_sandbox(
     for saved in startup.enqueued:
         assert saved["user_id"] == RESERVED_USER_LOCAL
         assert saved["event"].data["content"] == [{"type": "input_text", "text": "do the thing"}]
-        assert saved["headers"].get("x-omnigent-background-session-titles") == "on"
+        assert saved["headers"].get("x-triune-background-session-titles") == "on"
     for call in managed_launch.await_args_list:
         assert call.kwargs["sandbox_config"] is config
         assert call.kwargs["owner"] == RESERVED_USER_LOCAL
@@ -2076,8 +2076,8 @@ async def test_managed_fire_does_not_block_next_fire_while_provisioning(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A fire due while the previous sandbox still provisions runs in its own sandbox."""
-    from omnigent.server.managed_hosts import ManagedLaunchTracker
-    from omnigent.server.routes import sessions
+    from triune.server.managed_hosts import ManagedLaunchTracker
+    from triune.server.routes import sessions
 
     release = asyncio.Event()
 
@@ -2311,7 +2311,7 @@ async def test_max_cost_usd_attaches_cost_budget_policy() -> None:
     assert len(policy_store.created) == 1
     pol = policy_store.created[0]
     assert pol["session_id"] == "conv_1"
-    assert pol["handler"] == "omnigent.policies.builtins.cost.cost_budget"
+    assert pol["handler"] == "triune.policies.builtins.cost.cost_budget"
     assert pol["factory_params"] == {"max_cost_usd": 5.0}
     assert pol["enabled"] is True
     assert store.runs[0]["status"] == "running"

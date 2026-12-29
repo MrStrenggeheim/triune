@@ -1,4 +1,5 @@
-"""Tests for :mod:`omnigent.db.workspace_cache`.
+# Modified for Triune.
+"""Tests for :mod:`triune.db.workspace_cache`.
 
 The wrapper's whole point is that the SAME bare key stored under two
 different ``workspace_scope`` contexts never collides, so a request in one
@@ -9,8 +10,8 @@ from __future__ import annotations
 
 import cachetools
 
-from omnigent.db.db_models import DEFAULT_WORKSPACE_ID, workspace_scope
-from omnigent.db.workspace_cache import WorkspaceScopedCache, WorkspaceScopedSet
+from triune.db.db_models import DEFAULT_WORKSPACE_ID, workspace_scope
+from triune.db.workspace_cache import WorkspaceScopedCache, WorkspaceScopedSet
 
 
 def test_same_key_isolated_across_workspaces() -> None:

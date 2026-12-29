@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Revocation ordering against real database transactions (including the PG lane)."""
 
 from __future__ import annotations
@@ -9,16 +10,16 @@ from threading import Event
 
 import pytest
 
-from omnigent.db.account_authority import account_authority_scope
-from omnigent.errors import ErrorCode, OmnigentError
-from omnigent.runtime import session_change_signal
-from omnigent.server import accounts_store as accounts_module
-from omnigent.server.accounts_store import SqlAlchemyAccountStore
-from omnigent.server.device_grant_store import DeviceGrantStore
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
-from omnigent.stores.host_store import HostStore
-from omnigent.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
-from omnigent.stores.scheduled_task_store.sqlalchemy_store import SqlAlchemyScheduledTaskStore
+from triune.db.account_authority import account_authority_scope
+from triune.errors import ErrorCode, TriuneError
+from triune.runtime import session_change_signal
+from triune.server import accounts_store as accounts_module
+from triune.server.accounts_store import SqlAlchemyAccountStore
+from triune.server.device_grant_store import DeviceGrantStore
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.stores.host_store import HostStore
+from triune.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
+from triune.stores.scheduled_task_store.sqlalchemy_store import SqlAlchemyScheduledTaskStore
 
 
 def test_account_generation_survives_delete_and_rejects_old_writes(db_uri: str) -> None:
@@ -31,7 +32,7 @@ def test_account_generation_survives_delete_and_rejects_old_writes(db_uri: str) 
     # Open streams must re-check their cached grants once the account is gone.
     assert session_change_signal.access_epoch() > epoch_before_delete
     assert accounts.get_user("alice") is None
-    with pytest.raises(OmnigentError, match="revoked"):
+    with pytest.raises(TriuneError, match="revoked"):
         permissions.ensure_user("alice")
     new = accounts.create_user_with_password("alice", "replacement-password-hash")
     assert new.account_generation and new.account_generation != old.account_generation
@@ -43,7 +44,7 @@ def test_account_generation_survives_delete_and_rejects_old_writes(db_uri: str) 
             lambda: DeviceGrantStore(db_uri).create_redeemed_grant(
                 "late-grant",
                 user_id="alice",
-                client_id="omnigent-cli",
+                client_id="triune-cli",
                 refresh_token_hash="hash",
                 created_at=int(time.time()),
             ),
@@ -55,7 +56,7 @@ def test_account_generation_survives_delete_and_rejects_old_writes(db_uri: str) 
                 "alice", "2026-09-18", 0.5
             ),
         ):
-            with pytest.raises(OmnigentError, match="revoked"):
+            with pytest.raises(TriuneError, match="revoked"):
                 write()
     with account_authority_scope("alice", new.account_generation):
         permissions.ensure_user("alice")
@@ -113,7 +114,7 @@ def test_host_replacement_serializes_with_account_deletion(
         finally:
             resume.set()
         assert deleting.result(timeout=10) is True
-        with pytest.raises(OmnigentError, match="revoked"):
+        with pytest.raises(TriuneError, match="revoked"):
             replacing.result(timeout=10)
     assert hosts.get_host(host_id) is None
     assert hosts.resolve_launch_token(host_id, "replacement") is None
@@ -152,7 +153,7 @@ def test_deletion_retains_sandbox_cleanup_and_invalidates_magic_links(db_uri: st
 def test_session_revocation_moves_only_current_registration_work(db_uri: str) -> None:
     from sqlalchemy import select
 
-    from omnigent.db.db_models import SqlHost
+    from triune.db.db_models import SqlHost
 
     accounts = SqlAlchemyAccountStore(db_uri)
     hosts = HostStore(db_uri)
@@ -196,7 +197,7 @@ def test_session_revocation_moves_only_current_registration_work(db_uri: str) ->
     grants.create_redeemed_grant(
         "cli-grant",
         user_id="alice",
-        client_id="omnigent-cli",
+        client_id="triune-cli",
         refresh_token_hash="hash",
         created_at=int(time.time()),
     )
@@ -227,7 +228,7 @@ def test_session_revocation_moves_only_current_registration_work(db_uri: str) ->
         sandbox_id="new-sandbox",
         token_expires_at=int(time.time()) + 3600,
     )
-    with pytest.raises(OmnigentError, match="revoked"):
+    with pytest.raises(TriuneError, match="revoked"):
         grants.authorize_access("cli-grant")
     magic = accounts.redeem_token("magic", kind="magic", now_epoch_seconds=1)
     assert magic is not None and magic.account_generation == old
@@ -271,9 +272,9 @@ def test_failed_session_revocation_rolls_back_password_and_work(db_uri: str) -> 
 
 
 def test_username_reuse_does_not_inherit_connections_projects_or_spending(db_uri: str) -> None:
-    from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
-    from omnigent.stores.project_store.sqlalchemy_store import SqlAlchemyProjectStore
     from tests.server.test_credential_store import _store
+    from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+    from triune.stores.project_store.sqlalchemy_store import SqlAlchemyProjectStore
 
     accounts = SqlAlchemyAccountStore(db_uri)
     projects = SqlAlchemyProjectStore(db_uri)
@@ -297,14 +298,14 @@ def test_username_reuse_does_not_inherit_connections_projects_or_spending(db_uri
     assert projects.get_order(user_id="alice") is None
     assert credentials.get("alice", "github", with_secret=True) is None
     with account_authority_scope("alice", old.account_generation):
-        with pytest.raises(OmnigentError, match="revoked"):
+        with pytest.raises(TriuneError, match="revoked"):
             credentials.upsert(
                 "alice", "github", secret={"access_token": "late-token"}, metadata={}
             )
-        with pytest.raises(OmnigentError, match="revoked"):
+        with pytest.raises(TriuneError, match="revoked"):
             projects.create(uuid.uuid4().hex, "late-project", "alice")
         for order in ([], None):
-            with pytest.raises(OmnigentError, match="revoked"):
+            with pytest.raises(TriuneError, match="revoked"):
                 projects.save_order(order, user_id="alice")
 
 
@@ -312,7 +313,7 @@ def test_deletion_removes_all_preferences_only_for_user_in_workspace(db_uri: str
     from sqlalchemy import select
     from sqlalchemy.orm import Session
 
-    from omnigent.db.db_models import SqlPreference, workspace_scope
+    from triune.db.db_models import SqlPreference, workspace_scope
 
     accounts = SqlAlchemyAccountStore(db_uri)
     for workspace_id in (101, 102):
@@ -347,7 +348,7 @@ def test_deletion_removes_all_preferences_only_for_user_in_workspace(db_uri: str
 def test_cleanup_failure_rolls_back_revocation(
     db_uri: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from omnigent.stores import host_store as hosts_module
+    from triune.stores import host_store as hosts_module
 
     accounts = SqlAlchemyAccountStore(db_uri)
     permissions = SqlAlchemyPermissionStore(db_uri)
@@ -380,11 +381,11 @@ def test_cleanup_failure_rolls_back_revocation(
 def test_background_budget_write_pins_owner_registration(
     db_uri, monkeypatch, operation, account_owner
 ):
-    from omnigent.db.utils import now_epoch, utc_day
-    from omnigent.policies.schema import USER_DAILY_ASK_APPROVED_STATE_KEY
-    from omnigent.runtime.policies.engine import PolicyEngine
-    from omnigent.server.routes._sessions.helpers import _record_daily_cost
-    from omnigent.spec.types import StateUpdate, StateUpdateAction
+    from triune.db.utils import now_epoch, utc_day
+    from triune.policies.schema import USER_DAILY_ASK_APPROVED_STATE_KEY
+    from triune.runtime.policies.engine import PolicyEngine
+    from triune.server.routes._sessions.helpers import _record_daily_cost
+    from triune.spec.types import StateUpdate, StateUpdateAction
 
     accounts = SqlAlchemyAccountStore(db_uri)
     permissions = SqlAlchemyPermissionStore(db_uri)
@@ -413,7 +414,7 @@ def test_background_budget_write_pins_owner_registration(
 
     monkeypatch.setattr(conversations, "get_session_owner_authority", replace_after_lookup)
     with account_authority_scope(None, None):
-        with pytest.raises(OmnigentError, match="revoked") as error:
+        with pytest.raises(TriuneError, match="revoked") as error:
             if operation == "approval":
                 engine = PolicyEngine(
                     policies=[],
@@ -447,7 +448,7 @@ def test_background_budget_write_pins_owner_registration(
 @pytest.mark.parametrize("writer_name", ["add_daily_cost", "set_daily_ask_approved"])
 @pytest.mark.parametrize("delete_first", [False, True])
 def test_budget_writes_serialize_with_deletion(db_uri, monkeypatch, writer_name, delete_first):
-    from omnigent.stores.conversation_store import sqlalchemy_store as conversation_module
+    from triune.stores.conversation_store import sqlalchemy_store as conversation_module
 
     accounts = SqlAlchemyAccountStore(db_uri)
     conversations = SqlAlchemyConversationStore(db_uri)
@@ -491,7 +492,7 @@ def test_budget_writes_serialize_with_deletion(db_uri, monkeypatch, writer_name,
             resume.set()
         first.result(timeout=10)
         if delete_first:
-            with pytest.raises(OmnigentError, match="revoked"):
+            with pytest.raises(TriuneError, match="revoked"):
                 waiting.result(timeout=10)
         else:
             assert waiting.result(timeout=10) is True
@@ -507,7 +508,7 @@ def test_unbound_saved_authority_cannot_acquire_new_account(db_uri: str) -> None
     permissions = SqlAlchemyPermissionStore(db_uri)
     accounts.create_user_with_password("alice", "test-password-hash")
     with account_authority_scope("alice", None):
-        with pytest.raises(OmnigentError, match="revoked"):
+        with pytest.raises(TriuneError, match="revoked"):
             permissions.ensure_user("alice")
 
 
@@ -527,9 +528,9 @@ def test_host_identity_changes_preserve_account_generation(db_uri: str) -> None:
 
 @pytest.mark.parametrize("revoked_owner", ["alice", "z-host-owner"])
 def test_runner_issuance_serializes_with_deletion(db_uri: str, revoked_owner) -> None:
-    from omnigent.db.account_authority import account_generation
-    from omnigent.server.auth import LEVEL_OWNER
-    from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+    from triune.db.account_authority import account_generation
+    from triune.server.auth import LEVEL_OWNER
+    from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 
     accounts = SqlAlchemyAccountStore(db_uri)
     account = accounts.create_user_with_password("alice", "test-password-hash")
@@ -582,7 +583,7 @@ def test_concurrent_admin_deletions_preserve_an_active_admin(db_uri: str) -> Non
             barrier.wait(timeout=10)
             try:
                 return accounts.delete_user(target.id)
-            except OmnigentError:
+            except TriuneError:
                 return False
 
     with ThreadPoolExecutor(max_workers=2) as pool:
@@ -593,7 +594,7 @@ def test_concurrent_admin_deletions_preserve_an_active_admin(db_uri: str) -> Non
 
 
 def test_launch_admission_requires_binding_unless_initial_bind(db_uri: str) -> None:
-    from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+    from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 
     accounts = SqlAlchemyAccountStore(db_uri)
     account = accounts.create_user_with_password("alice", "test-password-hash")
@@ -602,22 +603,22 @@ def test_launch_admission_requires_binding_unless_initial_bind(db_uri: str) -> N
     hosts.upsert_on_connect(host_id, "laptop", "alice")
     conversations = SqlAlchemyConversationStore(db_uri)
     conv = conversations.create_conversation()
-    with pytest.raises(OmnigentError, match="bound"):
+    with pytest.raises(TriuneError, match="bound"):
         hosts.admit_launch(host_id, conv.id, "alice", account.account_generation)
     hosts.admit_launch(host_id, conv.id, "alice", account.account_generation, allow_unbound=True)
     conversations.set_host_id(conv.id, host_id, workspace="/tmp/workspace")
     hosts.admit_launch(host_id, conv.id, "alice", account.account_generation)
     assert accounts.delete_user("alice") is True
-    with pytest.raises(OmnigentError, match="revoked"):
+    with pytest.raises(TriuneError, match="revoked"):
         hosts.admit_launch(
             host_id, conv.id, "alice", account.account_generation, allow_unbound=True
         )
 
 
 def test_launch_admission_serializes_with_session_owner_deletion(db_uri, monkeypatch):
-    from omnigent.server.auth import LEVEL_OWNER
-    from omnigent.stores import host_store as hosts_module
-    from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+    from triune.server.auth import LEVEL_OWNER
+    from triune.stores import host_store as hosts_module
+    from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 
     accounts = SqlAlchemyAccountStore(db_uri)
     owner = accounts.create_user_with_password("a-session-owner", "hash")
@@ -663,16 +664,16 @@ def test_launch_admission_serializes_with_session_owner_deletion(db_uri, monkeyp
             resume.set()
         assert admission.result(timeout=10) is None
         assert deletion.result(timeout=10) is True
-    with pytest.raises(OmnigentError, match="active account owner"):
+    with pytest.raises(TriuneError, match="active account owner"):
         admit()
 
 
 @pytest.mark.parametrize("change", ["registration", "permission"])
 def test_launch_admission_rechecks_session_owner_snapshot(db_uri, monkeypatch, change):
-    from omnigent.db import account_authority
-    from omnigent.server.auth import LEVEL_OWNER
-    from omnigent.stores import host_store as hosts_module
-    from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+    from triune.db import account_authority
+    from triune.server.auth import LEVEL_OWNER
+    from triune.stores import host_store as hosts_module
+    from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 
     accounts = SqlAlchemyAccountStore(db_uri)
     owner = accounts.create_user_with_password("a-session-owner", "hash")
@@ -726,13 +727,13 @@ def test_launch_admission_rechecks_session_owner_snapshot(db_uri, monkeypatch, c
                 permissions.revoke(owner.id, conversation.id)
         finally:
             resume.set()
-        with pytest.raises(OmnigentError) as caught:
+        with pytest.raises(TriuneError) as caught:
             admission.result(timeout=10)
         assert caught.value.code == ErrorCode.UNAUTHORIZED
 
 
 def test_transfer_admission_checks_source_and_saved_generation(db_uri: str) -> None:
-    from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+    from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 
     accounts = SqlAlchemyAccountStore(db_uri)
     account = accounts.create_user_with_password("alice", "test-password-hash")
@@ -743,9 +744,9 @@ def test_transfer_admission_checks_source_and_saved_generation(db_uri: str) -> N
     conversations = SqlAlchemyConversationStore(db_uri)
     conv = conversations.create_conversation()
     conversations.set_host_id(conv.id, source, workspace="/tmp/source")
-    with pytest.raises(OmnigentError, match="bound"):
+    with pytest.raises(TriuneError, match="bound"):
         hosts.admit_launch(destination, conv.id, "alice", account.account_generation)
-    with pytest.raises(OmnigentError, match="bound"):
+    with pytest.raises(TriuneError, match="bound"):
         hosts.admit_launch(
             destination, conv.id, "alice", account.account_generation, allow_unbound=True
         )
@@ -763,18 +764,18 @@ def test_transfer_admission_checks_source_and_saved_generation(db_uri: str) -> N
     admit_transfer()
     assert conversations.get_conversation(conv.id).host_id == source
     conversations.set_host_id(conv.id, other)
-    with pytest.raises(OmnigentError, match="bound"):
+    with pytest.raises(TriuneError, match="bound"):
         admit_transfer()
     conversations.set_host_id(conv.id, source)
     assert accounts.delete_user("alice") is True
     accounts.create_user_with_password("alice", "replacement-password-hash")
     hosts.upsert_on_connect(destination, "new-laptop", "alice")
-    with pytest.raises(OmnigentError, match="revoked"):
+    with pytest.raises(TriuneError, match="revoked"):
         admit_transfer()
 
 
 def test_transfer_admission_waits_for_account_deletion(db_uri, monkeypatch):
-    from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+    from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 
     accounts = SqlAlchemyAccountStore(db_uri)
     account = accounts.create_user_with_password("alice", "test-password-hash")
@@ -815,14 +816,14 @@ def test_transfer_admission_waits_for_account_deletion(db_uri, monkeypatch):
         finally:
             resume.set()
         assert deleting.result(timeout=10) is True
-        with pytest.raises(OmnigentError, match="revoked"):
+        with pytest.raises(TriuneError, match="revoked"):
             admitting.result(timeout=10)
     assert conversations.get_conversation(conv.id).runner_id is None
 
 
 @pytest.mark.parametrize("revoked_user", ["actor", "target", "both"])
 def test_target_scope_preserves_actor_and_target_checks(db_uri, revoked_user):
-    from omnigent.db.account_authority import target_account_scope
+    from triune.db.account_authority import target_account_scope
 
     accounts = SqlAlchemyAccountStore(db_uri)
     permissions = SqlAlchemyPermissionStore(db_uri)
@@ -837,7 +838,7 @@ def test_target_scope_preserves_actor_and_target_checks(db_uri, revoked_user):
         accounts.create_user_with_password(user_id, "replacement-hash")
     with account_authority_scope(actor.id, actor.account_generation):
         with target_account_scope(target.id, target.account_generation):
-            with pytest.raises(OmnigentError, match="revoked") as caught:
+            with pytest.raises(TriuneError, match="revoked") as caught:
                 permissions.grant(target.id, uuid.uuid4().hex, 1)
             assert caught.value.code == (
                 ErrorCode.CONFLICT if revoked_user == "target" else ErrorCode.UNAUTHORIZED
@@ -853,7 +854,7 @@ def test_target_scope_preserves_actor_and_target_checks(db_uri, revoked_user):
 
 @pytest.mark.parametrize("existing_external_user", [False, True])
 def test_target_without_registration_cannot_acquire_new_account(db_uri, existing_external_user):
-    from omnigent.db.account_authority import target_account_scope
+    from triune.db.account_authority import target_account_scope
 
     accounts = SqlAlchemyAccountStore(db_uri)
     permissions = SqlAlchemyPermissionStore(db_uri)
@@ -866,18 +867,18 @@ def test_target_without_registration_cannot_acquire_new_account(db_uri, existing
             if existing_external_user:
                 assert accounts.delete_user("target") is True
             accounts.create_user_with_password("target", "new-password-hash")
-            with pytest.raises(OmnigentError, match="revoked"):
+            with pytest.raises(TriuneError, match="revoked"):
                 permissions.ensure_user("target")
-            with pytest.raises(OmnigentError, match="revoked"):
+            with pytest.raises(TriuneError, match="revoked"):
                 permissions.grant("target", uuid.uuid4().hex, 1)
 
 
 @pytest.mark.parametrize("change", ["host_owner", "session_owner", "host", "runner", "permission"])
 def test_runner_issuance_rechecks_both_owners_and_binding(db_uri, monkeypatch, change):
-    from omnigent.db import account_authority
-    from omnigent.db.account_authority import account_generation
-    from omnigent.server.auth import LEVEL_OWNER
-    from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+    from triune.db import account_authority
+    from triune.db.account_authority import account_generation
+    from triune.server.auth import LEVEL_OWNER
+    from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 
     accounts = SqlAlchemyAccountStore(db_uri)
     owner = accounts.create_user_with_password("a-session-owner", "hash")
@@ -939,7 +940,7 @@ def test_runner_issuance_rechecks_both_owners_and_binding(db_uri, monkeypatch, c
         finally:
             resume.set()
         if change in ("host_owner", "session_owner"):
-            with pytest.raises(OmnigentError) as caught:
+            with pytest.raises(TriuneError) as caught:
                 pending.result(timeout=15)
             assert caught.value.code == ErrorCode.UNAUTHORIZED
         else:

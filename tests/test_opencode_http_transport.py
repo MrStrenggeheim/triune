@@ -1,4 +1,5 @@
-"""Unit tests for :class:`omnigent.harnesses.opencode_native.http_transport.OpenCodeHttpTransport`.
+# Modified for Triune.
+"""Unit tests for :class:`triune.harnesses.opencode_native.http_transport.OpenCodeHttpTransport`.
 
 Covers the payload builder + every transport method over an injected fake
 ``OpenCodeClient`` (the documented ``client_factory`` test seam), so the
@@ -12,11 +13,11 @@ from typing import Any
 
 import pytest
 
-from omnigent.harnesses.opencode_native.http_transport import (
+from triune.harnesses.opencode_native.http_transport import (
     OpenCodeHttpTransport,
     build_prompt_payload,
 )
-from omnigent.native.native_server_transport import (
+from triune.native.native_server_transport import (
     NativeLaunchConfig,
     NativePermissionDecision,
     NativePrompt,
@@ -121,7 +122,7 @@ def _transport(client: _FakeClient) -> OpenCodeHttpTransport:
 
 
 def _launch(**kwargs: Any) -> NativeLaunchConfig:
-    return NativeLaunchConfig(omnigent_session_id="conv_1", workspace="/w", **kwargs)
+    return NativeLaunchConfig(triune_session_id="conv_1", workspace="/w", **kwargs)
 
 
 async def test_create_session_when_no_external_id() -> None:

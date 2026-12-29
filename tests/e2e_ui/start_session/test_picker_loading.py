@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Cold loads spin; cached pickers accept edits before live configuration arrives."""
 
 from __future__ import annotations
@@ -168,12 +169,12 @@ async def _drive(
                 sessions,
             )
             await context.add_init_script(
-                f"""localStorage.setItem('omnigent:last-agent-id', 'ag_claude_e2e');
-                localStorage.setItem('omnigent:last-host-choice', '{_HOST_ID}');
-                localStorage.setItem('omnigent:recent-workspaces',
+                f"""localStorage.setItem('triune:last-agent-id', 'ag_claude_e2e');
+                localStorage.setItem('triune:last-host-choice', '{_HOST_ID}');
+                localStorage.setItem('triune:recent-workspaces',
                     JSON.stringify({{{_HOST_ID}: ['/work/repo']}}));
-                if (!localStorage.getItem('omnigent:last-mode-by-harness')) {{
-                    localStorage.setItem('omnigent:last-mode-by-harness', JSON.stringify({{
+                if (!localStorage.getItem('triune:last-mode-by-harness')) {{
+                    localStorage.setItem('triune:last-mode-by-harness', JSON.stringify({{
                         'claude-native': {{
                             model: 'opus', effort: 'max', routing: 'off', mode: 'plan'
                         }}

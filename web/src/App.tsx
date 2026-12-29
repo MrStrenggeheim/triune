@@ -7,7 +7,7 @@ import { ChatPageRoute } from "@/pages/ChatPage";
 import { ConversationNavigationProvider } from "@/workbench/ConversationNavigation";
 import { NewChatLandingScreen } from "@/shell/NewChatDialog";
 import { NotFoundPage as NotFoundPageImpl } from "@/pages/NotFoundPage";
-import { useOmnigentPageView } from "@/lib/analytics";
+import { useTriunePageView } from "@/lib/analytics";
 import { PageLoading } from "@/components/PageLoading";
 import { ChunkLoadErrorBoundary } from "@/components/ChunkLoadErrorBoundary";
 import { isFeatureEnabled, type FeatureKey } from "@/lib/capabilities";
@@ -18,15 +18,15 @@ import { ExtensionPageRoute } from "@/extensions/ExtensionPageRoute";
 
 // Bind a page component to its analytics page-view id. Declaring the id here,
 // beside the component, keeps the route table clean and means no route ships
-// without one. Re-fires on pathname change (see useOmnigentPageView), so a page
+// without one. Re-fires on pathname change (see useTriunePageView), so a page
 // kept mounted across a param change (ChatPage across `/` ↔ `/c/:id`) still emits
 // one view per destination under the same id.
 //
 // SettingsPage opts out (stays unwrapped): its id is param-derived
-// (`settings.<section>`), so it calls useOmnigentPageView itself.
+// (`settings.<section>`), so it calls useTriunePageView itself.
 function withPageView<P extends object>(id: string, Component: ComponentType<P>): ComponentType<P> {
   return function WithPageView(props: P) {
-    useOmnigentPageView(id);
+    useTriunePageView(id);
     return (
       <Suspense fallback={<ContentSkeleton label="Loading page…" rows={6} />}>
         <Component {...props} />
@@ -108,14 +108,11 @@ function FeatureGatedPage({ feature, children }: { feature: FeatureKey; children
 
 interface AppProps {
   /**
-   * Mount prefix when embedded (e.g. `/ml/omnigent-embed`). The route table
+   * Mount prefix when embedded (e.g. `/workspace/triune`). The route table
    * matches the FULL pathname, so paths are declared as `${basename}/c/:id`.
    *
-   * Why not rely on descendant-route prefix stripping? When embedded, web's
-   * `<Routes>` uses the host's externalized react-router instance, but the host
-   * mounts via `@databricks/web-shared/routing`, whose internal react-router
-   * may be a DIFFERENT physical module — so the parent route-match context that
-   * normally rebases descendant routes isn't reliably visible here. Matching
+   * An embed can share React Router with the host without inheriting the
+   * parent route-match context used to rebase descendant routes. Matching
    * the absolute pathname removes that dependency. Standalone passes no
    * basename (BrowserRouter handles the root) and matches relatively (`prefix`
    * is empty, so every path is unchanged from the standalone route table).
@@ -134,10 +131,8 @@ interface AppProps {
  *
  * **Accounts routes are CONDITIONAL** on the ``/v1/info`` probe
  * (see ``main.tsx`` + ``lib/CapabilitiesContext.tsx``). When
- * ``accounts_enabled`` is false — every header / OIDC deploy,
- * including the internal hosted product that syncs from this repo
- * — ``/login`` / ``/register`` / ``/members`` are NOT in the route
- * table at all. Navigating to any of those paths lands on
+ * ``accounts_enabled`` is false, ``/login``, ``/register`` and ``/members`` are
+ * absent from the route table. Navigating to those paths lands on
  * ``<NotFoundPage />``. The bundle still ships those components as
  * separate chunks (via ``React.lazy``) but they're never downloaded.
  *

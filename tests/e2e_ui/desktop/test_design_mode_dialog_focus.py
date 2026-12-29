@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Exercise the desktop's injected picker in Chromium with real modal focus rules.
 
 The fixtures and picker are shared with the packaged Electron E2E. Only the
@@ -65,8 +66,8 @@ def test_floating_editor_owns_modal_typing(
     page.goto("http://design-fixture.test/modal")
     field = page.locator("#scenario-period")
     modal = page.locator("#capacity-dialog")
-    popup = page.locator("#__omni-popup")
-    editor = page.locator("#__omni-popup-input")
+    popup = page.locator("#__triune-popup")
+    editor = page.locator("#__triune-popup-input")
     expect(field).to_be_visible()
     field.click()
     page.keyboard.press("ControlOrMeta+A")
@@ -89,11 +90,11 @@ def test_floating_editor_owns_modal_typing(
     expect(editor).to_have_value("asdf")
     expect(field).to_have_value("W41")
     expect(modal).to_be_visible()
-    assert page.locator("#__omni-design-layer").evaluate("el => el.matches(':popover-open')")
+    assert page.locator("#__triune-design-layer").evaluate("el => el.matches(':popover-open')")
     for control in [
         editor,
-        page.locator("#__omni-popup-send"),
-        page.locator("#__omni-popup-close"),
+        page.locator("#__triune-popup-send"),
+        page.locator("#__triune-popup-close"),
     ]:
         assert control.evaluate(
             """el => {
@@ -108,7 +109,7 @@ def test_floating_editor_owns_modal_typing(
     expect(modal).to_be_visible()
     expect(field).to_have_value("W41")
     expect(field).to_be_focused()
-    submit_prefix = f"__omni_{_NONCE}_element_prompt_submit__"
+    submit_prefix = f"__triune_{_NONCE}_element_prompt_submit__"
     assert not any(message.startswith(submit_prefix) for message in messages)
 
     field.click()
@@ -120,7 +121,7 @@ def test_floating_editor_owns_modal_typing(
     ):
         page.keyboard.down("Enter")
     expect(editor).to_be_disabled()
-    expect(page.locator("#__omni-popup-close")).to_be_focused()
+    expect(page.locator("#__triune-popup-close")).to_be_focused()
     # Holding Enter repeats on Close after submission transfers keyboard focus.
     page.keyboard.down("Enter")
     page.keyboard.up("Enter")
@@ -140,8 +141,8 @@ def test_floating_editor_owns_modal_typing(
     expect(popup).to_be_hidden()
     expect(modal).to_be_visible()
 
-    page.evaluate("() => window.__omniDisableDesignMode()")
-    expect(page.locator("#__omni-design-layer")).to_have_count(0)
+    page.evaluate("() => window.__triuneDisableDesignMode()")
+    expect(page.locator("#__triune-design-layer")).to_have_count(0)
     field.click()
     page.keyboard.press("ControlOrMeta+A")
     page.keyboard.type("W42")

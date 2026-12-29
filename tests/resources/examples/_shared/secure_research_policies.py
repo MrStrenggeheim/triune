@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Function-based policies for the secure research agent example.
 
 Uses ``set_labels`` and ``session_state`` to implement information
@@ -14,7 +15,7 @@ flow control:
 
 from __future__ import annotations
 
-from omnigent.policies.schema import PolicyEvent, PolicyResponse
+from triune.policies.schema import PolicyEvent, PolicyResponse
 
 _ALLOW: PolicyResponse = {"result": "ALLOW"}
 

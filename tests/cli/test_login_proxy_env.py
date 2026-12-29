@@ -1,4 +1,5 @@
-"""``omnigent login`` behavior under a proxy-configured environment.
+# Modified for Triune.
+"""``triune login`` behavior under a proxy-configured environment.
 
 The login flow probes ``GET /v1/me`` and drives the detected auth flow with
 plain httpx calls. Those calls must follow the repo's loopback convention
@@ -9,7 +10,7 @@ the proxy's own answer (e.g. an unconditional 403) replaces the server's
 dying on ``POST /auth/cli-login`` with a misleading provider hint.
 
 For non-loopback targets the proxy is honored (it may be the only route to
-the server), so a probe answer that matches no Omnigent auth mode must fail
+the server), so a probe answer that matches no Triune auth mode must fail
 on the probe itself — naming the suspect proxy — instead of falling into
 the OIDC ticket flow.
 """
@@ -28,7 +29,7 @@ import httpx
 import pytest
 from click.testing import CliRunner
 
-import omnigent.cli as cli_mod
+import triune.cli as cli_mod
 
 cli_group = cli_mod.cli
 
@@ -53,10 +54,10 @@ def token_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     :returns: The temp directory path.
     """
     monkeypatch.setattr(
-        "omnigent.cli_auth._token_file_path",
+        "triune.cli_auth._token_file_path",
         lambda: tmp_path / "auth_tokens.json",
     )
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
     return tmp_path
 
 
@@ -217,12 +218,12 @@ def test_login_unexpected_probe_answer_fails_on_probe_not_cli_login(
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv("HTTP_PROXY", "http://proxy.corp.example:3128")
 
-    result = CliRunner().invoke(cli_group, ["login", "http://omni.internal:8000"])
+    result = CliRunner().invoke(cli_group, ["login", "http://triune.internal:8000"])
 
     assert result.exit_code != 0
-    assert "Unexpected response from http://omni.internal:8000/v1/me: HTTP 403" in result.output
+    assert "Unexpected response from http://triune.internal:8000/v1/me: HTTP 403" in result.output
     assert "NO_PROXY" in result.output
-    assert "OMNIGENT_AUTH_PROVIDER" not in result.output
+    assert "TRIUNE_AUTH_PROVIDER" not in result.output
     assert posted == []
 
 
@@ -234,10 +235,10 @@ def test_login_unexpected_probe_answer_omits_proxy_hint_without_proxy_env(
     for var in _PROXY_ENV_VARS:
         monkeypatch.delenv(var, raising=False)
 
-    result = CliRunner().invoke(cli_group, ["login", "http://omni.internal:8000"])
+    result = CliRunner().invoke(cli_group, ["login", "http://triune.internal:8000"])
 
     assert result.exit_code != 0
-    assert "Unexpected response from http://omni.internal:8000/v1/me: HTTP 500" in result.output
+    assert "Unexpected response from http://triune.internal:8000/v1/me: HTTP 500" in result.output
     assert "NO_PROXY" not in result.output
 
 
@@ -249,12 +250,12 @@ def test_login_unexpected_probe_answer_omits_proxy_hint_when_no_proxy_covers_hos
     for var in _PROXY_ENV_VARS:
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv("HTTP_PROXY", "http://proxy.corp.example:3128")
-    monkeypatch.setenv("NO_PROXY", "omni.internal")
+    monkeypatch.setenv("NO_PROXY", "triune.internal")
 
-    result = CliRunner().invoke(cli_group, ["login", "http://omni.internal:8000"])
+    result = CliRunner().invoke(cli_group, ["login", "http://triune.internal:8000"])
 
     assert result.exit_code != 0
-    assert "Unexpected response from http://omni.internal:8000/v1/me: HTTP 500" in result.output
+    assert "Unexpected response from http://triune.internal:8000/v1/me: HTTP 500" in result.output
     assert "NO_PROXY" not in result.output
 
 
@@ -271,10 +272,10 @@ def test_login_probe_hint_ignores_other_scheme_proxy_vars(
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv("HTTPS_PROXY", "http://proxy.corp.example:3128")
 
-    result = CliRunner().invoke(cli_group, ["login", "http://omni.internal:8000"])
+    result = CliRunner().invoke(cli_group, ["login", "http://triune.internal:8000"])
 
     assert result.exit_code != 0
-    assert "Unexpected response from http://omni.internal:8000/v1/me: HTTP 500" in result.output
+    assert "Unexpected response from http://triune.internal:8000/v1/me: HTTP 500" in result.output
     assert "NO_PROXY" not in result.output
 
 
@@ -290,12 +291,12 @@ def test_login_probe_hint_honors_port_qualified_no_proxy(
     for var in _PROXY_ENV_VARS:
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv("HTTP_PROXY", "http://proxy.corp.example:3128")
-    monkeypatch.setenv("NO_PROXY", "omni.internal:8000")
+    monkeypatch.setenv("NO_PROXY", "triune.internal:8000")
 
-    result = CliRunner().invoke(cli_group, ["login", "http://omni.internal:8000"])
+    result = CliRunner().invoke(cli_group, ["login", "http://triune.internal:8000"])
 
     assert result.exit_code != 0
-    assert "Unexpected response from http://omni.internal:8000/v1/me: HTTP 500" in result.output
+    assert "Unexpected response from http://triune.internal:8000/v1/me: HTTP 500" in result.output
     assert "NO_PROXY" not in result.output
 
 
@@ -320,11 +321,11 @@ def test_login_unrecognized_401_falls_back_to_oidc_ticket_flow(
     for var in _PROXY_ENV_VARS:
         monkeypatch.delenv(var, raising=False)
 
-    result = CliRunner().invoke(cli_group, ["login", "http://omni.internal:8000"])
+    result = CliRunner().invoke(cli_group, ["login", "http://triune.internal:8000"])
 
     assert result.exit_code != 0
-    assert posted == ["http://omni.internal:8000/auth/cli-login"]
-    assert "OMNIGENT_AUTH_PROVIDER" in result.output
+    assert posted == ["http://triune.internal:8000/auth/cli-login"]
+    assert "TRIUNE_AUTH_PROVIDER" in result.output
 
 
 def test_login_probe_keeps_env_proxy_support_for_non_loopback(
@@ -341,6 +342,6 @@ def test_login_probe_keeps_env_proxy_support_for_non_loopback(
     for var in _PROXY_ENV_VARS:
         monkeypatch.delenv(var, raising=False)
 
-    CliRunner().invoke(cli_group, ["login", "http://omni.internal:8000"])
+    CliRunner().invoke(cli_group, ["login", "http://triune.internal:8000"])
 
     assert seen == [True]

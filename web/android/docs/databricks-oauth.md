@@ -1,56 +1,33 @@
-# Databricks OAuth on Android
+# Optional Databricks OAuth on Android
 
-The Android app uses a public-client Databricks OAuth flow for workspace-hosted
-Omnigent. It authenticates, creates the platform web session, and installs that
-session into an isolated persistent WebView profile before loading the page.
+<!-- Modified for Triune. -->
 
-Databricks Apps are a different server type and retain inline platform SSO.
-Other Omnigent servers follow [OIDC sign-in](../README.md#oidc-sign-in), which
-reuses Auth Tab and the callback receiver but never reads Databricks credentials.
+The store companion supports self-hosted Triune servers.
+Workspace OAuth is disabled in release and unconfigured development builds.
+A configured debug build can open a workspace through native OAuth and install the resulting session in an isolated WebView profile.
+Databricks Apps use separate inline platform SSO in debug.
+Self-hosted servers use [Triune sign-in](../README.md#oidc-sign-in).
 
 ## Build configuration
 
-Set these Gradle project properties when building the app:
+The integration owner must register a public client and callback for this app.
+Both Gradle properties are required together.
+Never use a vendor client ID or put a client secret in the app.
 
-| Property                     | Default                                 | Purpose                                                                                     |
-| ---------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------- |
-| `databricksOAuthClientId`    | `omnigent`                              | Registered Databricks public OAuth client ID.                                               |
-| `databricksOAuthRedirectUrl` | `ai.omnigent.android://mobile-redirect` | Exact callback registered for that client; an HTTPS app-link redirect remains configurable. |
+| Property                     | Value                               |
+| ---------------------------- | ----------------------------------- |
+| `databricksOAuthClientId`    | Owner’s registered public client ID |
+| `databricksOAuthRedirectUrl` | Exact registered callback           |
 
-For example:
-
-```sh
-cd web/android
-./gradlew :app:assembleDebug \
-  -PdatabricksOAuthClientId=your-public-client-id \
-  -PdatabricksOAuthRedirectUrl=ai.omnigent.android://mobile-redirect
-```
-
-The values are public configuration, not secrets. The default `omnigent` is the
-public first-party client the desktop and iOS apps also use; override it only for
-a different registered client. Do not add a client secret to the app and do not
-borrow a Databricks CLI client ID. An empty client ID is accepted by Gradle, but
-native workspace sign-in rejects it when configuration is loaded.
-
-The default private callback must be registered on the Databricks OAuth client
-as `ai.omnigent.android://mobile-redirect` (including both slashes). No Android
-Digital Asset Links file is needed for this scheme. The provider must accept it
-as `redirect_uri` at both the authorization and token endpoints; changing the
-Android build alone cannot register it. A custom HTTPS redirect is also supported:
-it must use the default HTTPS port, contain a nonempty path, and have no
-credentials, query, or fragment. HTTPS Auth Tab callbacks additionally require
-Android association metadata on the callback host for the app's signing
-certificate, including when a browser falls back to a verified app link. Other
-apps can claim the private scheme; PKCE protects an intercepted code from
-redemption without the verifier, but a verified HTTPS app link offers stronger
-callback ownership.
+Use either `io.github.mrstrenggeheim.triune.android://mobile-redirect` or an HTTPS app link on an owner-controlled host.
+HTTPS requires the default port, a nonempty path, and no credentials, query or fragment.
+Configure Android Digital Asset Links on that host for the app signing certificate.
+The private scheme uses PKCE to protect intercepted codes and does not establish exclusive ownership of the callback.
+Without registration, workspace URLs are unavailable and the workspace callback receiver stays disabled.
 
 ## Verify the provider registration
 
-Register `ai.omnigent.android://mobile-redirect` as an exact redirect URI for
-the public client used by the build (default `omnigent`). Then install this
-build on an Android device with a browser that supports Auth Tab and connect
-to a test workspace:
+With both properties set, use a test workspace and a browser that supports Auth Tab.
 
 1. If authorization rejects the `redirect_uri`, confirm the registration and
    the workspace's OAuth policy. A successful browser return to the app proves
@@ -78,7 +55,7 @@ compatibility surface: the narrow private-scheme callback activity receives
 the registered redirect instead. An HTTPS override retains the verified HTTPS
 intent filter and the legacy mobile-return-page private handoff.
 
-The default private-scheme callback carries `code`, `state`, optional `iss`,
+The private-scheme callback carries `code`, `state`, optional `iss`,
 or `error` unchanged. State is opaque to the transport, including base64-encoded
 JSON, and must exactly match the pending attempt. Unrelated query fields are
 ignored. Authorization and token requests use the same registered private
@@ -98,7 +75,7 @@ not consume a newer attempt. Credentials never travel through intent extras.
 
 For every authorization attempt the app creates an S256 PKCE verifier and a
 cryptographically random nonce. OAuth state is standard-base64 JSON containing
-`{"scheme":"ai.omnigent.android","nonce":"<random>"}`; form encoding converts
+`{"scheme":"io.github.mrstrenggeheim.triune.android","nonce":"<random>"}`; form encoding converts
 base64 padding and any reserved characters for the authorization query. The
 mobile-return page can use `scheme` for a legacy HTTPS redirect handoff. The
 app compares the complete returned state string so the nonce remains the CSRF
@@ -180,7 +157,7 @@ and requires the final page to have a nonempty `DBAUTH` cookie marked Secure and
 HttpOnly. Login-page landings, unsafe redirects, missing cookies, and unexpected
 HTTP responses fail before a WebView loads. A cached access token rejected with
 HTTP 401 is refreshed and retried once; other failures do not trigger that retry.
-The intended Omnigent path, query, fragment, and workspace hint survive the
+The intended Triune path, query, fragment, and workspace hint survive the
 exchange.
 
 Each credential scope maps to a stable AndroidX WebKit profile name. The WebView
@@ -218,7 +195,7 @@ A subsequent automatic recovery requires both a successfully ready page and a
 ## Local sign-out
 
 A successfully bootstrapped workspace exposes **Sign Out of Workspace** in the
-native recovery menu and `window.omnigentNative.signOut()` to the trusted main
+native recovery menu and `window.triuneNative.signOut()` to the trusted main
 frame. Other server types receive neither the JavaScript method nor a native
 sign-out callback.
 

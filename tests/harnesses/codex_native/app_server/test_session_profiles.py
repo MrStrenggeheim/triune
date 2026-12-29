@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Session profiles tests for Codex app server."""
 
 from __future__ import annotations
@@ -14,19 +15,19 @@ try:
     import tomllib
 except ImportError:  # pragma: no cover - Python < 3.11
     import tomli as tomllib  # type: ignore[no-redef]
-from omnigent.harnesses.codex_native.app_server import (
-    _FRAMEWORK_APPROVED_TOOLS,
-    _build_native_codex_app_server_argv,
-    framework_approved_tools,
-)
-from omnigent.inner.codex_executor import (
-    _provider_codex_config_overrides,
-)
 from tests.harnesses.codex_native.app_server._support import (
     _PLAIN_TOOL_APPROVALS,
     _disable_codex_startup_rpc,
     _set_codex_version,
     _test_app_server,
+)
+from triune.harnesses.codex_native.app_server import (
+    _FRAMEWORK_APPROVED_TOOLS,
+    _build_native_codex_app_server_argv,
+    framework_approved_tools,
+)
+from triune.inner.codex_executor import (
+    _provider_codex_config_overrides,
 )
 
 _ROUTED_TOOL_APPROVALS = {
@@ -68,7 +69,7 @@ def test_the_framework_tool_approvals_are_scoped_to_the_session_class() -> None:
 
 def _stub_model_catalog_probe(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """Replace the ``codex debug models`` probe and record its calls."""
-    from omnigent.inner import codex_executor
+    from triune.inner import codex_executor
 
     probes: list[str] = []
 
@@ -128,7 +129,7 @@ _SPAWN_MATCHER = r".*spawn_agent"
 
 def _mcp_tool_approvals(codex_home: Path) -> dict[str, Any]:
     parsed = tomllib.loads((codex_home / "config.toml").read_text(encoding="utf-8"))
-    return parsed["mcp_servers"]["omnigent"]["tools"]
+    return parsed["mcp_servers"]["triune"]["tools"]
 
 
 def _hook_matchers(codex_home: Path, event: str) -> list[str | None]:
@@ -167,7 +168,7 @@ async def test_a_smart_routing_codex_native_session_gains_the_spawn_apparatus(
     pinned Smart Routing session's spawns did not merely go unrouted, they
     stalled on an approval prompt nobody was watching.
     """
-    from omnigent.inner.codex_executor import (
+    from triune.inner.codex_executor import (
         CODEX_EXTENDED_CATALOG_ENV_VAR,
         CODEX_ROUTER_DIR_ENV_VAR,
         CODEX_ROUTER_SESSION_ID_ENV_VAR,
@@ -189,7 +190,7 @@ async def test_a_smart_routing_codex_native_session_gains_the_spawn_apparatus(
     assert (codex_home / "model_catalog.json").is_file()
     assert "model_catalog_json" in (codex_home / "config.toml").read_text(encoding="utf-8")
     assert _mcp_tool_approvals(codex_home) == _ROUTED_TOOL_APPROVALS
-    # Omnigent's policy hook stays first, then the spawn gate, then user hooks.
+    # Triune's policy hook stays first, then the spawn gate, then user hooks.
     assert _hook_matchers(codex_home, "PreToolUse") == [None, _SPAWN_MATCHER, None]
 
 
@@ -206,7 +207,7 @@ async def test_an_old_codex_degrades_a_routed_session_to_catalog_only(
     catalog (keyed off its own env var) stays. The gear still offers the
     subagent-routing row; the choice simply no-ops until codex is upgraded.
     """
-    from omnigent.inner.codex_executor import (
+    from triune.inner.codex_executor import (
         CODEX_EXTENDED_CATALOG_ENV_VAR,
         CODEX_ROUTER_DIR_ENV_VAR,
         CODEX_ROUTER_SESSION_ID_ENV_VAR,
@@ -235,7 +236,7 @@ async def test_native_codex_materializes_provider_auth_for_app_server_and_tui(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Native app-server and remote TUI argv contain no provider secret."""
-    from omnigent.harnesses.codex_native import app_server as codex_native_app_server
+    from triune.harnesses.codex_native import app_server as codex_native_app_server
 
     source_home = tmp_path / "source-codex-home"
     source_home.mkdir()
@@ -278,14 +279,14 @@ async def test_native_codex_materializes_provider_auth_for_app_server_and_tui(
     )
     assert all("sk-sentinel-do-not-use" not in arg for arg in app_server_argv)
     assert all("sk-sentinel-do-not-use" not in arg for arg in remote_argv)
-    assert 'model_provider="omnigent_provider"' in app_server_argv
-    assert 'model_provider="omnigent_provider"' in remote_argv
+    assert 'model_provider="triune_provider"' in app_server_argv
+    assert 'model_provider="triune_provider"' in remote_argv
     assert 'approval_policy="never"' in app_server_argv
     assert 'sandbox_mode="danger-full-access"' in app_server_argv
 
     config_path = codex_home / "config.toml"
     config = tomllib.loads(config_path.read_text(encoding="utf-8"))
-    provider = config["model_providers"]["omnigent_provider"]
+    provider = config["model_providers"]["triune_provider"]
     assert config["model_providers"]["existing"]["name"] == "Existing"
     assert provider["base_url"] == "https://provider.invalid/v1"
     assert provider["auth"]["args"] == [
@@ -299,7 +300,7 @@ async def test_native_codex_materializes_provider_auth_for_app_server_and_tui(
 
 def test_remote_codex_rejects_unmaterialized_provider_config() -> None:
     """Remote TUI construction fails closed on provider table overrides."""
-    from omnigent.harnesses.codex_native import app_server as codex_native_app_server
+    from triune.harnesses.codex_native import app_server as codex_native_app_server
 
     provider_override = _provider_codex_config_overrides(
         model=None,

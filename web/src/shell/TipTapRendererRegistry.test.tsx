@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { expect, it, vi } from "vitest";
 import { createContentComponent, type ReactRenderer } from "@tiptap/react";
 

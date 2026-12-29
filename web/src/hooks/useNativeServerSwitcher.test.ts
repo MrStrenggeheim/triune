@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { isSurfaceFrontmost, serverSwitcherHiddenForSurface } from "./useNativeServerSwitcher";
@@ -111,7 +112,7 @@ describe("isSurfaceFrontmost", () => {
 // as their only selection affordance, following the frontmost signal.
 describe("serverSwitcherHiddenForSurface", () => {
   function setIOSBridge(withServerPicker: boolean): void {
-    (window as unknown as Record<string, unknown>).omnigentNative = {
+    (window as unknown as Record<string, unknown>).triuneNative = {
       kind: "ios",
       setBadgeCount: () => {},
       notify: () => Promise.resolve(false),
@@ -127,7 +128,7 @@ describe("serverSwitcherHiddenForSurface", () => {
   }
 
   afterEach(() => {
-    delete (window as unknown as Record<string, unknown>).omnigentNative;
+    delete (window as unknown as Record<string, unknown>).triuneNative;
   });
 
   // TRIUNE-FULL-AUDIT-a855ae5866b90a

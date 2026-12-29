@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Integration test for the project emoji-icon flow (OMNI-3742). Drives the real
 // ProjectLandingIcon + useUpdateProjectConfig + projects API client end to end,
 // mocking only the network (@/lib/projectsApi) and the emoji-mart picker (its

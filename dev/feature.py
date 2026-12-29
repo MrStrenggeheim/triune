@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
+# Modified for Triune; inherited notices remain applicable.
 """Drive the feature-agent (dev/feature-agent) against a Linear feature ticket.
 
 Maintainer-only convenience wrapper. It creates a fresh ``feat/<ticket-key>``
 worktree off latest ``main``, confirms (the agent pushes and opens a PR), then
 runs the agent there with the ticket as its only input. The agent always builds
-on omnigent-ai/omnigent.
+on MrStrenggeheim/triune.
 
 Usage (from the repo root):
-  python dev/feature.py https://linear.app/omnigent/issue/OMNI-1234/slug
+  python dev/feature.py https://linear.app/example/issue/ENG-1234/slug
   python dev/feature.py <linear-url> --skip-push   # commit locally, no push/PR
   python dev/feature.py <linear-url> --yes         # skip the confirmation
 """
@@ -28,7 +29,7 @@ _AGENT_REL = "dev/feature-agent"
 
 
 def ticket_key(url: str) -> str:
-    """Return the lowercase ticket key (``omni-1234``) of a Linear issue URL.
+    """Return the lowercase ticket key (``eng-1234``) of a Linear issue URL.
 
     Raises ``ValueError`` when ``url`` is not a ``linear.app`` issue URL.
     """
@@ -56,7 +57,7 @@ def _parse_args() -> argparse.Namespace:
         description="Run dev/feature-agent against a Linear feature ticket, in a worktree.",
     )
     p.add_argument("feature_url", help="Linear feature ticket URL.")
-    p.add_argument("--server", default=None, help="Omnigent server URL to run against.")
+    p.add_argument("--server", default=None, help="Triune server URL to run against.")
     p.add_argument(
         "--skip-push",
         dest="skip_push",
@@ -77,7 +78,7 @@ def _parse_args() -> argparse.Namespace:
 def main() -> None:
     from dev.repro import _launch_env
     from dev.resolve import _die, _resolve_base_ref, _unique_branch
-    from omnigent.host.git_worktree import WorktreeError, create_worktree
+    from triune.host.git_worktree import WorktreeError, create_worktree
 
     args = _parse_args()
     agent_dir = _REPO_ROOT / _AGENT_REL
@@ -110,7 +111,7 @@ def main() -> None:
     worktree = Path(created.worktree_path)
 
     # Pass the agent by absolute path: the fresh worktree's base may predate it.
-    cmd = ["omnigent", "run", str(agent_dir), "-p", payload]
+    cmd = ["triune", "run", str(agent_dir), "-p", payload]
     if args.server is not None:
         cmd += ["--server", args.server]
     print(f"→ running: {shlex.join(cmd)}\n→ cwd:     {worktree}\n")
@@ -119,7 +120,7 @@ def main() -> None:
             cmd, cwd=str(worktree), env=_launch_env(args.feature_url), check=False
         ).returncode
     except OSError as exc:
-        print(f"error: could not run omnigent: {exc}", file=sys.stderr)
+        print(f"error: could not run triune: {exc}", file=sys.stderr)
         returncode = 1
     print(
         f"\n→ done (exit {returncode}). Branch {created.branch} in {worktree}\n"

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Headless recovery through the real SDK's HTTP and SSE parsing paths."""
 
 import json
@@ -5,9 +6,9 @@ from functools import partial
 
 import httpx
 import pytest
-from omnigent_client import OmnigentClient
+from triune_client import TriuneClient
 
-from omnigent.chat import _query_sessions_once
+from triune.chat import _query_sessions_once
 
 
 @pytest.mark.parametrize("completion_stream", [2, 3], ids=["probe", "later-turn"])
@@ -79,10 +80,10 @@ async def test_headless_recovers_final_text_when_completion_event_is_missed(
         raise AssertionError(f"Unexpected request: {request.method} {request.url}")
 
     monkeypatch.setattr(
-        "omnigent_client._client.httpx.AsyncClient",
+        "triune_client._client.httpx.AsyncClient",
         partial(httpx.AsyncClient, transport=httpx.MockTransport(handle)),
     )
-    async with OmnigentClient(base_url="http://127.0.0.1") as client:
+    async with TriuneClient(base_url="http://127.0.0.1") as client:
         result = await _query_sessions_once(
             client=client,
             agent_name="polly",

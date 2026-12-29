@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Browser e2e: forking a LONG session must not stall on the full transcript.
 
 Reported journey ("make forking in the server faster"): open a long-running
@@ -54,7 +55,7 @@ def _seed_long_history(session_id: str) -> None:
 
     :param session_id: Session to append to, e.g. ``"conv_abc123"``.
     """
-    from omnigent.entities import MessageData, NewConversationItem
+    from triune.entities import MessageData, NewConversationItem
 
     items = []
     for i in range(_N_ITEMS):

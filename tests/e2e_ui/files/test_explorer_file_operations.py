@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Explorer actions and replacement through the real SPA, server and runner."""
 
 from __future__ import annotations
@@ -381,7 +382,7 @@ def test_explorer_drop_into_collapsed_and_expanded_folders(
         _seed_file(base_url, session_id, path, f"Content of {path}\n")
     try:
         page.set_viewport_size({"width": 1440, "height": 1000})
-        page.add_init_script("localStorage.setItem('omnigent:file-explorer-visible', 'true')")
+        page.add_init_script("localStorage.setItem('triune:file-explorer-visible', 'true')")
         page.goto(f"{base_url}/c/{session_id}?view=explore")
         panel = page.get_by_role("complementary", name="Workspace")
         expect(_entry(panel, "source.txt")).to_be_visible(timeout=30_000)

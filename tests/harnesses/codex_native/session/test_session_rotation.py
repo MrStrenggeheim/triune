@@ -12,16 +12,16 @@ from typing import Any
 import httpx
 import pytest
 
-from omnigent.harnesses.codex_native import forwarder as codex_native_forwarder
-from omnigent.harnesses.codex_native.bridge import (
-    read_bridge_state,
-)
 from tests.harnesses.codex_native.session._support import (
     _agent_message_event,
     _elicitation_tracker,
     _FakeCodexAppServerClient,
     _started_event,
     _write_forwarder_bridge,
+)
+from triune.harnesses.codex_native import forwarder as codex_native_forwarder
+from triune.harnesses.codex_native.bridge import (
+    read_bridge_state,
 )
 
 
@@ -37,7 +37,7 @@ def _thread_started_event(thread_id: str) -> dict[str, Any]:
 
 def test_forwarder_ignores_thread_started_for_current_codex_thread(tmp_path: Path) -> None:
     """
-    A duplicate ``thread/started`` notification does not rotate Omnigent sessions.
+    A duplicate ``thread/started`` notification does not rotate Triune sessions.
 
     Codex can broadcast the current thread after the forwarder has
     already bound it. This fails if the rotation detector treats every
@@ -86,7 +86,7 @@ def test_forwarder_rotates_session_on_new_codex_thread_and_posts_to_new_session(
     tmp_path: Path,
 ) -> None:
     """
-    Native Codex thread switches create a replacement Omnigent session.
+    Native Codex thread switches create a replacement Triune session.
 
     This is the ``/clear`` regression shape: Codex keeps the terminal
     alive but starts a new app-server thread. The forwarder must move
@@ -103,10 +103,10 @@ def test_forwarder_rotates_session_on_new_codex_thread_and_posts_to_new_session(
 
     def handler(request: httpx.Request) -> httpx.Response:
         """
-        Serve Omnigent calls made during Codex session rotation.
+        Serve Triune calls made during Codex session rotation.
 
         :param request: HTTP request from the forwarder.
-        :returns: Fake Omnigent response.
+        :returns: Fake Triune response.
         """
         body = json.loads(request.content) if request.content else None
         requests.append((request.method, request.url.path, body))
@@ -119,9 +119,9 @@ def test_forwarder_rotates_session_on_new_codex_thread_and_posts_to_new_session(
                     "host_id": "host_one",
                     "runner_id": "runner_123",
                     "labels": {
-                        "omnigent.wrapper": "codex-native-ui",
-                        "omnigent.codex_native.bypass_sandbox": "1",
-                        "omnigent.codex_native.bridge_id": "bridge_shared",
+                        "triune.wrapper": "codex-native-ui",
+                        "triune.codex_native.bypass_sandbox": "1",
+                        "triune.codex_native.bridge_id": "bridge_shared",
                     },
                 },
             )
@@ -242,8 +242,8 @@ def test_forwarder_rotates_session_on_new_codex_thread_and_posts_to_new_session(
         {
             "agent_id": "ag_codex",
             "labels": {
-                "omnigent.wrapper": "codex-native-ui",
-                "omnigent.codex_native.bridge_id": "bridge_shared",
+                "triune.wrapper": "codex-native-ui",
+                "triune.codex_native.bridge_id": "bridge_shared",
             },
         },
     ) in requests
@@ -271,9 +271,9 @@ def test_forwarder_rotation_failure_preserves_old_target(
     """
     Failed Codex thread rotation leaves the old forwarding target usable.
 
-    If Omnigent rejects replacement-session creation, the forwarder logs the
+    If Triune rejects replacement-session creation, the forwarder logs the
     event-handler failure and continues. The old target must remain
-    intact; closing its coalescer before the Omnigent move succeeds would
+    intact; closing its coalescer before the Triune move succeeds would
     leave later old-thread streaming in a half-rotated state.
 
     :param monkeypatch: Pytest monkeypatch fixture.
@@ -285,7 +285,7 @@ def test_forwarder_rotation_failure_preserves_old_target(
         """
         Test coalescer that records lifecycle calls.
 
-        :param session_id: Omnigent session id represented by this fake,
+        :param session_id: Triune session id represented by this fake,
             e.g. ``"conv_old"``.
         """
 
@@ -293,7 +293,7 @@ def test_forwarder_rotation_failure_preserves_old_target(
             """
             Initialize the fake coalescer.
 
-            :param session_id: Omnigent session id represented by this fake,
+            :param session_id: Triune session id represented by this fake,
                 e.g. ``"conv_old"``.
             :returns: None.
             """
@@ -319,10 +319,10 @@ def test_forwarder_rotation_failure_preserves_old_target(
 
     async def fail_create_thread_replacement_session(**_kwargs: object) -> str:
         """
-        Simulate Omnigent rejecting the replacement-session operation.
+        Simulate Triune rejecting the replacement-session operation.
 
         :returns: Never returns successfully.
-        :raises RuntimeError: Always raised to model Omnigent failure.
+        :raises RuntimeError: Always raised to model Triune failure.
         """
         raise RuntimeError("replacement failed")
 

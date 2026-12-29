@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Unit tests for the terminal tool renderer module.
 
 Tests the public API surface extracted from ``_formatter.py`` into
@@ -17,8 +18,11 @@ import json
 import os
 
 import pytest
-from omnigent_client import NativeToolBlock, ToolExecution
-from omnigent_ui_sdk.terminal._tool_renderers import (
+from pydantic import ValidationError
+from rich.console import Console
+from rich.text import Text
+from triune_client import NativeToolBlock, ToolExecution
+from triune_ui_sdk.terminal._tool_renderers import (
     DEFAULT_TOOL_RENDERERS,
     FileReadResult,
     McpCallData,
@@ -34,9 +38,6 @@ from omnigent_ui_sdk.terminal._tool_renderers import (
     parse_tool_output,
     prettify_tool_output,
 )
-from pydantic import ValidationError
-from rich.console import Console
-from rich.text import Text
 
 # ── Helpers ────────────────────────────────────────────────────────────
 
@@ -829,8 +830,8 @@ def test_render_native_mcp_list_tools() -> None:
 )
 def test_formatter_uses_specialized_tool_renderer() -> None:
     """RichBlockFormatter dispatches to specialized renderers for known tools."""
-    from omnigent_client._blocks import ToolGroup
-    from omnigent_ui_sdk.terminal._formatter import RichBlockFormatter
+    from triune_client._blocks import ToolGroup
+    from triune_ui_sdk.terminal._formatter import RichBlockFormatter
 
     fmt = RichBlockFormatter(show_tool_output=True)
     output = json.dumps(
@@ -872,8 +873,8 @@ def test_formatter_uses_specialized_tool_renderer() -> None:
 )
 def test_formatter_result_block_preserves_arguments_for_edit_diff() -> None:
     """Result-only tool blocks still carry call arguments for diff rendering."""
-    from omnigent_client._blocks import ToolResultBlock
-    from omnigent_ui_sdk.terminal._formatter import RichBlockFormatter
+    from triune_client._blocks import ToolResultBlock
+    from triune_ui_sdk.terminal._formatter import RichBlockFormatter
 
     output = json.dumps({"path": "/tmp/f.py", "replacements": 1, "bytes_written": 20})
     block = ToolResultBlock(
@@ -899,8 +900,8 @@ def test_formatter_result_block_preserves_arguments_for_edit_diff() -> None:
 )
 def test_formatter_falls_back_for_unknown_tool() -> None:
     """Unknown tool names fall back to the generic panel."""
-    from omnigent_client._blocks import ToolGroup
-    from omnigent_ui_sdk.terminal._formatter import RichBlockFormatter
+    from triune_client._blocks import ToolGroup
+    from triune_ui_sdk.terminal._formatter import RichBlockFormatter
 
     fmt = RichBlockFormatter(show_tool_output=True)
     group = ToolGroup(
@@ -927,8 +928,8 @@ def test_formatter_falls_back_for_unknown_tool() -> None:
 )
 def test_formatter_custom_registry() -> None:
     """RichBlockFormatter accepts a custom tool_renderers registry."""
-    from omnigent_client._blocks import ToolGroup
-    from omnigent_ui_sdk.terminal._formatter import RichBlockFormatter
+    from triune_client._blocks import ToolGroup
+    from triune_ui_sdk.terminal._formatter import RichBlockFormatter
 
     custom = TerminalToolRendererRegistry()
 
@@ -965,8 +966,8 @@ def test_formatter_custom_registry() -> None:
 )
 def test_formatter_native_tool_specialized() -> None:
     """RichBlockFormatter dispatches native tool blocks to specialized renderers."""
-    from omnigent_client._blocks import NativeToolBlock
-    from omnigent_ui_sdk.terminal._formatter import RichBlockFormatter
+    from triune_client._blocks import NativeToolBlock
+    from triune_ui_sdk.terminal._formatter import RichBlockFormatter
 
     fmt = RichBlockFormatter()
     block = NativeToolBlock(

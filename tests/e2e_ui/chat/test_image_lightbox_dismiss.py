@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: the image lightbox closes on a click beside the image, but not on a pan.
 
 The preview used to be dismissible only by Escape or the "x": its stage fills
@@ -37,7 +38,7 @@ def _seed_image_turn(session_id: str) -> None:
 
     :param session_id: Session to append the turn to.
     """
-    from omnigent.entities import MessageData, NewConversationItem
+    from triune.entities import MessageData, NewConversationItem
 
     seed_committed_items(
         session_id,

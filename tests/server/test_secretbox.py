@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the AWS KMS-backed at-rest secret cipher.
 
 These use an in-memory fake KMS client (no AWS, no moto) to exercise
@@ -12,7 +13,7 @@ from typing import Any
 import pytest
 from botocore.exceptions import ClientError
 
-from omnigent.stores.credential_store.secret_cipher import (
+from triune.stores.credential_store.secret_cipher import (
     CREDENTIAL_KMS_KEY_ENV_VAR,
     KmsSecretCipher,
     build_secret_cipher,
@@ -54,7 +55,7 @@ class _FakeKmsClient:
 
 
 def _cipher() -> KmsSecretCipher:
-    return KmsSecretCipher("alias/omnigent-credentials", client=_FakeKmsClient())
+    return KmsSecretCipher("alias/triune-credentials", client=_FakeKmsClient())
 
 
 def test_encrypt_decrypt_roundtrip() -> None:

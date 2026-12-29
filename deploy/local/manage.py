@@ -1,7 +1,6 @@
 """Modified for Triune: build and stage this host's custom releases.
 
-The change register and operating instructions live in the shared KB:
-infrastructure/omnigent/custom-builds.md.
+See docs/custom-fork.md for release procedures.
 """
 
 from __future__ import annotations
@@ -23,7 +22,7 @@ from contextlib import closing
 from pathlib import Path
 
 SOURCE = Path(__file__).resolve().parents[2]
-INSTALL = Path.home() / "apps/omnigent"
+INSTALL = Path.home() / "apps/triune"
 RELEASES = INSTALL / "releases"
 LOCK = Path("/run/lock/stable-updates.lock")
 RUNTIME = SOURCE / "deploy/local/runtime.txt"
@@ -52,10 +51,7 @@ def read_release(path: Path) -> dict:
     if wheels.resolve().parent != path:
         raise ValueError("wheel directory escapes the release")
     names = {Path(filename).name.split("-")[0] for filename in manifest["artifacts"]}
-    if names not in (
-        {"triune", "omnigent_client", "omnigent_ui_sdk"},
-        {"omnigent", "omnigent_client", "omnigent_ui_sdk"},
-    ):
+    if names != {"triune", "triune_client", "triune_ui_sdk"} or len(manifest["artifacts"]) != 3:
         raise ValueError("release must contain all three application wheels")
     for filename, expected in manifest["artifacts"].items():
         artifact = path / filename
@@ -91,12 +87,12 @@ def preview_environment(state: Path) -> dict[str, str]:
         "HOME": str(state),
         "PATH": os.defpath,
         "TMPDIR": str(state),
-        "OMNIGENT_DATA_DIR": str(state),
-        "OMNIGENT_CONFIG_HOME": str(state),
-        "OMNIGENT_DATABASE_URI": f"sqlite:///{state / 'chat.db'}",
-        "OMNIGENT_AUTH_PROVIDER": "header",
-        "OMNIGENT_LOCAL_SINGLE_USER": "1",
-        "OMNIGENT_DISABLE_CATALOG_LOOKUP": "1",
+        "TRIUNE_DATA_DIR": str(state),
+        "TRIUNE_CONFIG_HOME": str(state),
+        "TRIUNE_DATABASE_URI": f"sqlite:///{state / 'chat.db'}",
+        "TRIUNE_AUTH_PROVIDER": "header",
+        "TRIUNE_LOCAL_SINGLE_USER": "1",
+        "TRIUNE_DISABLE_CATALOG_LOOKUP": "1",
     }
 
 
@@ -107,7 +103,7 @@ def verify_preview_commit(release: Path, commit: str, state: Path) -> None:
             "-I",
             "-B",
             "-c",
-            "from omnigent import _build_info; import sys; "
+            "from triune import _build_info; import sys; "
             "assert _build_info.COMMIT_SHA == sys.argv[1]",
             commit,
         ],
@@ -135,12 +131,12 @@ def rehearse(release_id: str) -> None:
     release = RELEASES / release_id
     if Path(release_id).name != release_id or release.is_symlink():
         raise ValueError("supply a release directory name")
-    with LOCK.open("rb") as lock, tempfile.TemporaryDirectory(prefix="omnigent-rehearse-") as tmp:
+    with LOCK.open("rb") as lock, tempfile.TemporaryDirectory(prefix="triune-rehearse-") as tmp:
         fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
         manifest = read_release(release)
         state = Path(tmp)
         verify_preview_commit(release, manifest["commit"], state)
-        source = Path.home() / ".omnigent/chat.db"
+        source = Path.home() / ".triune/chat.db"
         if not source.is_file():
             raise ValueError(f"Operator chat database is missing: {source}")
         snapshot = state / "chat.db"
@@ -161,8 +157,8 @@ def rehearse(release_id: str) -> None:
                 "-I",
                 "-B",
                 "-c",
-                "import os; from omnigent.db.utils import get_or_create_engine; "
-                "get_or_create_engine(os.environ['OMNIGENT_DATABASE_URI']).dispose()",
+                "import os; from triune.db.utils import get_or_create_engine; "
+                "get_or_create_engine(os.environ['TRIUNE_DATABASE_URI']).dispose()",
             ],
             env=preview_environment(state),
             cwd=state,
@@ -181,7 +177,7 @@ def preview(
     release: Path, expected_version: str, expected_commit: str, *, require_drain: bool = False
 ) -> None:
     """Boot the packaged server and verify it initializes a fresh chat database."""
-    with tempfile.TemporaryDirectory(prefix="omnigent-preview-") as directory:
+    with tempfile.TemporaryDirectory(prefix="triune-preview-") as directory:
         state = Path(directory)
         verify_preview_commit(release, expected_commit, state)
         with socket.socket() as listener:
@@ -190,7 +186,7 @@ def preview(
         with (release / "preview.log").open("w") as log:
             process = subprocess.Popen(
                 [
-                    str(release / "venv/bin/omnigent"),
+                    str(release / "venv/bin/triune"),
                     "server",
                     "--host",
                     "127.0.0.1",
@@ -269,7 +265,7 @@ import os
 import sys
 import sysconfig
 from pathlib import Path
-from omnigent.server.routes import _gzip_route
+from triune.server.routes import _gzip_route
 
 if not Path(_gzip_route.__file__).resolve().is_relative_to(Path(sysconfig.get_path("purelib"))):
     raise RuntimeError("gzip route loaded from outside the release environment")
@@ -358,8 +354,8 @@ def build() -> None:
         "--wheel",
         "--out-dir",
         str(wheels),
-        "omnigent-client",
-        "omnigent-ui-sdk",
+        "triune-client",
+        "triune-ui-sdk",
     )
     run("uv", "venv", "--python", "3.12", str(release / "venv"))
     run(
@@ -391,7 +387,7 @@ def build() -> None:
     }
     (release / "release.json").write_text(json.dumps(manifest, indent=2) + "\n")
     print(f"Built and previewed: {release}")
-    print(f"Stage with: omni-custom stage {release.name}")
+    print(f"Stage with: triune-custom stage {release.name}")
 
 
 def stage(release_id: str) -> None:
@@ -411,14 +407,14 @@ def stage_locked(release_id: str) -> None:
     temporary.unlink(missing_ok=True)
     temporary.symlink_to(target)
     temporary.replace(INSTALL / "pending")
-    print(f"Staged {release_id}; deploy with: sudo systemctl start omnigent-stable-update.service")
+    print(f"Staged {release_id}; deploy with: sudo systemctl start triune-stable-update.service")
 
 
 def main() -> None:
     """Expose build, stage, verification, and status without changing live code."""
     parser = argparse.ArgumentParser(
         description=__doc__,
-        epilog="After activation, use omni-custom publication-status, decline or publish --help.",
+        epilog="After activation use triune-custom publication-status, decline or publish --help.",
     )
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("build")

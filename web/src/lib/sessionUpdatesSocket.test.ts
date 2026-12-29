@@ -82,7 +82,7 @@ describe("sessionUpdatesSocket heartbeat watchdog", () => {
   // TRIUNE-FULL-AUDIT-f4cf222a895016
   it.skip("routes an OSS WebSocket by the same host key after reconnecting", async () => {
     vi.resetModules();
-    vi.stubEnv("VITE_OMNIGENT_HOST_ROUTING", "true");
+    vi.stubEnv("VITE_TRIUNE_HOST_ROUTING", "true");
     const { resolveModalHost, setSessionHost } = await import("./sessionHost");
     const { sessionUpdatesSocket: socket } = await import("./sessionUpdatesSocket");
     setSessionHost("sess_oss", "host_oss");
@@ -90,7 +90,7 @@ describe("sessionUpdatesSocket heartbeat watchdog", () => {
     try {
       socket.start();
       const first = latestWs();
-      expect(new URL(first.url).searchParams.get("omnigent_slice_key")).toBe("host_oss");
+      expect(new URL(first.url).searchParams.get("triune_slice_key")).toBe("host_oss");
       first.open();
       first.close();
       vi.advanceTimersByTime(RECONNECT_CEILING_MS);

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Native descendants evaluate the root's budget at their own policy gates."""
 
 from __future__ import annotations
@@ -9,16 +10,16 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from omnigent.runtime import _globals
-from omnigent.runtime.agent_cache import AgentCache
-from omnigent.server.app import create_app
-from omnigent.server.routes import sessions as sessions_routes
-from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
-from omnigent.stores.artifact_store.local import LocalArtifactStore
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
-from omnigent.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
-from omnigent.stores.policy_store.sqlalchemy_store import SqlAlchemyPolicyStore
 from tests.server.helpers import create_test_agent
+from triune.runtime import _globals
+from triune.runtime.agent_cache import AgentCache
+from triune.server.app import create_app
+from triune.server.routes import sessions as sessions_routes
+from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
+from triune.stores.artifact_store.local import LocalArtifactStore
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
+from triune.stores.policy_store.sqlalchemy_store import SqlAlchemyPolicyStore
 
 pytestmark = pytest.mark.asyncio
 
@@ -79,7 +80,7 @@ async def _create_budget_tree(
         json={
             "name": "session_cost_budget",
             "type": "python",
-            "handler": "omnigent.policies.builtins.cost.cost_budget",
+            "handler": "triune.policies.builtins.cost.cost_budget",
             "factory_params": params,
         },
     )
@@ -173,7 +174,7 @@ async def test_parent_tool_restriction_preserves_agent_scope(
                 "parent_read_only": {
                     "type": "function",
                     "function": {
-                        "path": "omnigent.policies.builtins.orchestration.read_only_os",
+                        "path": "triune.policies.builtins.orchestration.read_only_os",
                         "arguments": {"deny_reason": "Delegate writes to the worker."},
                     },
                 },

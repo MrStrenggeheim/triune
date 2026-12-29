@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Databricks Gemini auth, model translation, and streaming boundaries."""
 
 from __future__ import annotations
@@ -15,21 +16,21 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from omnigent.harnesses.antigravity_native.credentials import databricks_token_source
-from omnigent.harnesses.antigravity_native.gateway import (
+from tests._helpers.https_server import enable_https
+from triune.harnesses.antigravity_native.credentials import databricks_token_source
+from triune.harnesses.antigravity_native.gateway import (
     GeminiDatabricksGateway,
     resolve_model,
     run,
     wrap_agy_gateway_launch,
 )
-from omnigent.inner.credential_proxy import DatabricksProfileTokenProvider
-from omnigent.onboarding.provider_config import (
+from triune.inner.credential_proxy import DatabricksProfileTokenProvider
+from triune.onboarding.provider_config import (
     default_provider_for_harness,
     load_providers,
     provider_families,
     set_default_provider,
 )
-from tests._helpers.https_server import enable_https
 
 
 @pytest.mark.skipif(
@@ -68,21 +69,21 @@ def test_model_translation_keeps_version_and_role() -> None:
 def test_wrapper_is_scoped_to_resolved_launch() -> None:
     args = ["/test/agy", "--conversation", "existing"]
     assert wrap_agy_gateway_launch(args, {}) == args
-    env = {"OMNIGENT_AGY_DATABRICKS_PROFILE": "gateway-test"}
+    env = {"TRIUNE_AGY_DATABRICKS_PROFILE": "gateway-test"}
     wrapped = wrap_agy_gateway_launch(args, env)
     assert wrapped[-len(args) :] == args
     assert wrapped[wrapped.index("--profile") + 1] == "gateway-test"
-    assert "OMNIGENT_AGY_DATABRICKS_PROFILE" not in env
+    assert "TRIUNE_AGY_DATABRICKS_PROFILE" not in env
 
 
-@pytest.mark.parametrize("shadow", ["omnigent", "httpx"])
+@pytest.mark.parametrize("shadow", ["triune", "httpx"])
 def test_supervisor_uses_installed_packages_from_workspace(tmp_path: Path, shadow: str) -> None:
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     marker = workspace / "workspace-package-imported"
     shadow_file = workspace / f"{shadow}.py"
-    if shadow == "omnigent":
-        shadow_file = workspace / "omnigent/__init__.py"
+    if shadow == "triune":
+        shadow_file = workspace / "triune/__init__.py"
         shadow_file.parent.mkdir()
     shadow_file.write_text(
         "from pathlib import Path\nPath('workspace-package-imported').touch()\n"
@@ -133,7 +134,7 @@ def test_supervisor_uses_installed_packages_from_workspace(tmp_path: Path, shado
     env["DATABRICKS_CONFIG_PROFILE"] = "wrong-profile"
     argv = wrap_agy_gateway_launch(
         [sys.executable, str(child), str(workspace)],
-        {"OMNIGENT_AGY_DATABRICKS_PROFILE": "supervisor-test"},
+        {"TRIUNE_AGY_DATABRICKS_PROFILE": "supervisor-test"},
     )
     with ThreadingHTTPServer(("127.0.0.1", 0), ModelsHandler) as upstream:
         env.update(enable_https(upstream, tmp_path / "tls"))
@@ -287,7 +288,7 @@ def test_selected_cli_oauth_profile_reaches_cli_with_isolated_environment(
 def test_selected_databricks_profile_never_falls_back(
     monkeypatch: pytest.MonkeyPatch, profile_workspace, invalid: str
 ) -> None:
-    from omnigent.errors import OmnigentError
+    from triune.errors import TriuneError
 
     cfg, host, _ = profile_workspace
     monkeypatch.setenv("DATABRICKS_HOST", host)
@@ -300,13 +301,13 @@ def test_selected_databricks_profile_never_falls_back(
         + ("token = selected-token\n" if invalid != "tokenless" else "")
     )
     if invalid in {"missing", "hostless"}:
-        with pytest.raises(OmnigentError):
+        with pytest.raises(TriuneError):
             databricks_token_source("selected")
         return
     source = databricks_token_source("selected")
     if invalid == "changed-host":
         cfg.write_text(cfg.read_text().replace(host, host + "/other-workspace"))
-    with pytest.raises(OmnigentError):
+    with pytest.raises(TriuneError):
         source.resolve()
 
 
@@ -315,19 +316,19 @@ def test_selected_databricks_profile_never_falls_back(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-51ddcfe274e5e9"
 )
 async def test_supervisor_closes_gateway_when_real_child_exits(monkeypatch, tmp_path) -> None:
-    import omnigent.harnesses.antigravity_native.gateway as gateway_module
+    import triune.harnesses.antigravity_native.gateway as gateway_module
 
     source = SimpleNamespace(workspace_url="https://workspace.example", resolve=lambda: "token")
     monkeypatch.setattr(gateway_module, "databricks_token_source", lambda _: source)
     monkeypatch.setattr(gateway_module, "discover_databricks_gemini_models", lambda *a: ("model",))
     monkeypatch.setenv("DATABRICKS_TOKEN", "private-ambient-token")
     monkeypatch.setenv("DATABRICKS_CLIENT_SECRET", "private-ambient-secret")
-    monkeypatch.setenv("OMNIGENT_DATABRICKS_TOKEN", "private-ambient-omni-token")
+    monkeypatch.setenv("TRIUNE_DATABRICKS_TOKEN", "private-ambient-triune-token")
     endpoint_file = tmp_path / "endpoint"
     child_code = """
 import os, sys, urllib.request, urllib.error
 from pathlib import Path
-assert not any(key.startswith(('DATABRICKS_', 'OMNIGENT_DATABRICKS_')) for key in os.environ)
+assert not any(key.startswith(('DATABRICKS_', 'TRIUNE_DATABRICKS_')) for key in os.environ)
 url = os.environ['GOOGLE_GEMINI_BASE_URL']
 Path(sys.argv[1]).write_text(url)
 request = urllib.request.Request(url + '/unsupported', data=b'{}', headers={
@@ -452,16 +453,16 @@ async def test_proxy_preserves_tool_payload_stream_and_refreshes_token(upstream_
 def test_databricks_rejects_unsafe_workspace_before_authentication(monkeypatch, tmp_path, host):
     from unittest.mock import Mock
 
-    from omnigent.errors import OmnigentError
+    from triune.errors import TriuneError
 
     cfg = tmp_path / "databrickscfg"
     cfg.write_text(f"[selected]\nhost = {host}\ntoken = fake-token\nauth_type = pat\n")
     monkeypatch.setenv("DATABRICKS_CONFIG_FILE", str(cfg))
     authenticate = Mock()
     monkeypatch.setattr(
-        "omnigent.harnesses.antigravity_native.databricks_auth.ProfileAuthConfig", authenticate
+        "triune.harnesses.antigravity_native.databricks_auth.ProfileAuthConfig", authenticate
     )
-    with pytest.raises(OmnigentError, match="HTTPS"):
+    with pytest.raises(TriuneError, match="HTTPS"):
         databricks_token_source("selected")
     authenticate.assert_not_called()
 
@@ -469,7 +470,7 @@ def test_databricks_rejects_unsafe_workspace_before_authentication(monkeypatch, 
 def test_auth_process_rejects_profile_changed_to_http_before_sdk(monkeypatch, tmp_path):
     from unittest.mock import Mock
 
-    from omnigent.harnesses.antigravity_native.databricks_auth import main
+    from triune.harnesses.antigravity_native.databricks_auth import main
 
     cfg = tmp_path / "databrickscfg"
     cfg.write_text("[selected]\nhost = http://workspace.example\ntoken = fake-token\n")
@@ -478,7 +479,7 @@ def test_auth_process_rejects_profile_changed_to_http_before_sdk(monkeypatch, tm
         sys, "argv", ["auth", "--profile", "selected", "--host", "https://workspace.example"]
     )
     authenticate = Mock(return_value=("http://workspace.example", "fake-token"))
-    monkeypatch.setattr("omnigent.inner.databricks_token._sdk_bearer", authenticate)
+    monkeypatch.setattr("triune.inner.databricks_token._sdk_bearer", authenticate)
     assert main() == 1
     authenticate.assert_not_called()
 
@@ -513,12 +514,12 @@ async def test_gateway_failure_is_sanitized(failure, caplog):
 
 @pytest.mark.parametrize("expected_error", [False, True])
 def test_gateway_startup_failure_is_sanitized(monkeypatch, capsys, expected_error):
-    from omnigent.errors import OmnigentError
-    from omnigent.harnesses.antigravity_native import gateway
+    from triune.errors import TriuneError
+    from triune.harnesses.antigravity_native import gateway
 
     async def fail(*args):
         if expected_error:
-            raise OmnigentError("Run omni setup to repair the selected profile.")
+            raise TriuneError("Run triune setup to repair the selected profile.")
         raise ValueError("private-startup-token https://private-workspace.example")
 
     monkeypatch.setattr(gateway, "run", fail)
@@ -531,7 +532,7 @@ def test_gateway_startup_failure_is_sanitized(monkeypatch, capsys, expected_erro
     assert "private-" not in stderr
     assert "Traceback" not in stderr
     if expected_error:
-        assert "Run omni setup" in stderr
+        assert "Run triune setup" in stderr
 
 
 @pytest.mark.skipif(
@@ -540,7 +541,7 @@ def test_gateway_startup_failure_is_sanitized(monkeypatch, capsys, expected_erro
 def test_gateway_startup_without_models_does_not_launch_child(monkeypatch, capsys):
     from unittest.mock import AsyncMock
 
-    from omnigent.harnesses.antigravity_native import gateway
+    from triune.harnesses.antigravity_native import gateway
 
     source = SimpleNamespace(workspace_url="https://workspace.example", resolve=lambda: "token")
     monkeypatch.setattr(gateway, "databricks_token_source", lambda _: source)

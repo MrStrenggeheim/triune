@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Unit tests for the REPL's session-metadata refresh.
 
 ``_refresh_session_metadata`` re-fetches the session snapshot so an
@@ -18,12 +19,12 @@ is exercised — not a re-implementation of it.
 from __future__ import annotations
 
 import pytest
-from omnigent_client._errors import InvalidInputError
-from omnigent_client._sessions import Session as SessionSnapshot
-from omnigent_ui_sdk import RichBlockFormatter
 from rich.text import Text
+from triune_client._errors import InvalidInputError
+from triune_client._sessions import Session as SessionSnapshot
+from triune_ui_sdk import RichBlockFormatter
 
-from omnigent.repl._repl import _refresh_session_metadata, _SessionsChatReplAdapter
+from triune.repl._repl import _refresh_session_metadata, _SessionsChatReplAdapter
 
 
 class _SnapshotSessions:
@@ -50,7 +51,7 @@ class _SnapshotSessions:
 
 class _SnapshotClient:
     """
-    Omnigent client stub exposing only the ``sessions.get`` surface.
+    Triune client stub exposing only the ``sessions.get`` surface.
 
     :param snapshot: Snapshot served by ``sessions.get``.
     """
@@ -73,7 +74,7 @@ class _RaisingSessions:
 
 
 class _RaisingClient:
-    """Omnigent client stub whose ``sessions.get`` always fails."""
+    """Triune client stub whose ``sessions.get`` always fails."""
 
     def __init__(self) -> None:
         self.sessions = _RaisingSessions()
@@ -114,7 +115,7 @@ def _make_adapter(client: object, agent_name: str = "nessie") -> _SessionsChatRe
     """
     Build a real adapter attached to an existing session id.
 
-    :param client: Omnigent client (stub) handed to the adapter.
+    :param client: Triune client (stub) handed to the adapter.
     :param agent_name: Launch-time agent name, e.g. ``"nessie"``.
     :returns: Adapter with ``session_id`` pre-set (no HTTP issued).
     """
@@ -278,7 +279,7 @@ def test_both_triggers_spawn_metadata_refresh() -> None:
     import inspect
     import re
 
-    from omnigent.repl import _repl
+    from triune.repl import _repl
 
     src = inspect.getsource(_repl.run_repl)
     # The spawn helper must schedule the real refresh coroutine; without

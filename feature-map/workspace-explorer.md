@@ -1,4 +1,5 @@
 # Workspace Finder
+<!-- Modified for Triune. -->
 
 Users manage files in the active chat's workspace from the Files tree, filename search results and Changes list, using the same filesystem operations and permissions across desktop and mobile.
 Git supplies change status by default; explicit captured comparisons retain the originating chat.
@@ -72,7 +73,7 @@ Follow [Unified workspace](unified-workspace.md) for those entry points; older r
 
 ## Driving it with the repro environment
 
-Preconditions: follow the [verification skill](skills/verify-omnigent/SKILL.md), use a session with a writable filesystem and an online runner or host, and use only temporary test files.
+Preconditions: follow the [verification skill](skills/verify-triune/SKILL.md), use a session with a writable filesystem and an online runner or host, and use only temporary test files.
 
 - Select two answers that changed the same file, return to the older answer and reload its patch.
   Verify the original before and after text each time with `tests/e2e_ui/files/test_workbench_ownership.py::test_answer_changes_open_the_captured_turn`.

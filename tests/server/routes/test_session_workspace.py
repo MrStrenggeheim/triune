@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Workspace transitions reuse the existing authorized host/runner stack."""
 
 from __future__ import annotations
@@ -9,17 +10,6 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 
-from omnigent.errors import OmnigentError
-from omnigent.server.routes._sessions import helpers
-from omnigent.server.routes.session_workspace import create_session_workspace_router
-from omnigent.server.workspace_transition import (
-    WorkspaceTransitionService,
-    require_workspace_ready,
-)
-from omnigent.stores.workspace_transition_store import (
-    WorkspaceTransitionConflict,
-    WorkspaceTransitionStore,
-)
 from tests.server.routes.test_workbench_workspaces import (
     ALICE,
     BOB,
@@ -27,6 +17,17 @@ from tests.server.routes.test_workbench_workspaces import (
 )
 from tests.server.routes.test_workbench_workspaces import (
     workspace_stack as workspace_stack,
+)
+from triune.errors import TriuneError
+from triune.server.routes._sessions import helpers
+from triune.server.routes.session_workspace import create_session_workspace_router
+from triune.server.workspace_transition import (
+    WorkspaceTransitionService,
+    require_workspace_ready,
+)
+from triune.stores.workspace_transition_store import (
+    WorkspaceTransitionConflict,
+    WorkspaceTransitionStore,
 )
 
 
@@ -172,7 +173,7 @@ async def test_uncertain_stop_keeps_the_changed_binding_blocked_for_recovery(cha
     assert data["operation"]["blocked"] is True
     assert data["can_recover"] is True
     current = c.conversations.get_conversation(c.conv.id)
-    with pytest.raises(OmnigentError, match="Workspace change"):
+    with pytest.raises(TriuneError, match="Workspace change"):
         require_workspace_ready(current.id, current)
     c.stops.side_effect = None
     c.stops.return_value = True
@@ -207,7 +208,7 @@ async def test_server_admission_is_fenced_while_restart_is_pending(changing_chat
     try:
         await asyncio.wait_for(entered.wait(), timeout=5)
         current = c.conversations.get_conversation(c.conv.id)
-        with pytest.raises(OmnigentError, match="Workspace change"):
+        with pytest.raises(TriuneError, match="Workspace change"):
             require_workspace_ready(current.id, current)
         duplicate = await c.client.post(c.url, json=c.body)
         assert duplicate.json()["operation"]["blocked"] is True
@@ -285,7 +286,7 @@ async def test_context_is_not_changed_when_another_client_won_the_race(changing_
 async def test_legacy_write_requires_the_captured_root_after_a_switch(changing_chat):
     from fastapi import HTTPException
 
-    from omnigent.server.workspace_transition import require_workspace_write_context
+    from triune.server.workspace_transition import require_workspace_write_context
 
     c = changing_chat
     assert (await c.client.post(c.url, json=c.body)).status_code == 200

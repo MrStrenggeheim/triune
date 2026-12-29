@@ -1,4 +1,6 @@
+// Modified for Triune.
 import { mergeStartupInputReceipts, type RetainedInputReceipt } from "@/lib/startupInputReceipts";
+import { useCompanion } from "@/mobile/CompanionContext";
 import { projectPeerDeliveryIssues } from "@/lib/peerMessagePlacement";
 import { restoreStartupInputText } from "@/lib/quoteDraftDestinations";
 import {
@@ -23,7 +25,6 @@ import {
 } from "@/lib/transcriptReaderCheckpoint";
 import { markInputLifecycle } from "@/lib/inputDiagnostics";
 import { ContentSkeleton, OperationStatus } from "@/components/ui/loading";
-// Modified for Triune.
 import { useWorkbenchActions } from "@/workbench/WorkbenchContext";
 import { isForkItem } from "@/workbench/durableSubchat";
 import { useConversationChatStore } from "@/workbench/ScopedChatStore";
@@ -51,6 +52,7 @@ import {
   ClockIcon,
   CopyIcon,
   FileDiffIcon,
+  FlagIcon,
   ImageIcon,
   Link2Icon,
   SplitIcon,
@@ -1379,6 +1381,8 @@ function AssistantBubble({
     })),
   );
   const conversationId = useChatStore((s) => scopedConversationId ?? s.conversationId);
+  const companion = useCompanion();
+  const answer = companion && JSON.stringify([conversationId, bubble.stableId]);
   const rootSessionStatus = useChatStore((s) => (scopedConversationId ? "idle" : s.sessionStatus));
   const rootHasPendingElicitation = useChatStore((s) =>
     scopedConversationId ? false : hasPendingOwnElicitation(s.blocks, s.conversationId),
@@ -1463,6 +1467,16 @@ function AssistantBubble({
   );
 
   if (bubble.items.length === 0) return null;
+  if (companion && answer && companion.hidden.has(answer)) {
+    return (
+      <div className="flex items-center gap-3 text-ui text-muted-foreground">
+        Answer hidden
+        <Button variant="outline" onClick={() => companion.show(answer)}>
+          Show answer
+        </Button>
+      </div>
+    );
+  }
 
   const markdownText = collectBubbleMarkdown(bubble.items);
   const ts = formatBubbleTimestamp(bubble.createdAtS);
@@ -1558,7 +1572,7 @@ function AssistantBubble({
           <div
             className={cn(
               "flex items-center gap-3 py-1",
-              actionsPersistent
+              actionsPersistent || companion
                 ? "opacity-100"
                 : "opacity-40 transition-opacity md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100",
             )}
@@ -1621,6 +1635,15 @@ function AssistantBubble({
               >
                 {isLinkCopied ? <CheckIcon size={14} /> : <Link2Icon size={14} />}
               </MessageAction>
+              {companion && answer && (
+                <MessageAction
+                  tooltip="Report"
+                  size="icon-sm"
+                  onClick={() => companion.report(answer)}
+                >
+                  <FlagIcon size={14} />
+                </MessageAction>
+              )}
             </MessageActions>
             {ts && (
               <span

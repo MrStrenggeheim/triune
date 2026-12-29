@@ -11,9 +11,9 @@ from unittest.mock import Mock
 import pytest
 from click.testing import CliRunner
 
-from omnigent.cli import cli
-from omnigent.host.local_server import LocalServerInfo
-from omnigent.update_check import (
+from triune.cli import cli
+from triune.host.local_server import LocalServerInfo
+from triune.update_check import (
     TRIUNE_UPDATE_GUIDANCE,
     _build_nightly_upgrade_suggestion,
     _InstalledWheelInfo,
@@ -45,14 +45,14 @@ def test_manual_update_never_probes_installs_or_stops_sessions(
     """Even --force must leave the running installation and its sessions alone."""
     blocked = {}
     for target in (
-        "omnigent.update_check.fetch_latest_version",
-        "omnigent.update_check._latest_nightly_version",
-        "omnigent.update_check._remote_git_head",
-        "omnigent.update_check._probe_installed_distribution",
-        "omnigent.update_check._run_upgrade_command",
-        "omnigent.cli._drain_and_stop_local_server",
-        "omnigent.cli._wait_for_local_sessions_to_drain",
-        "omnigent.cli._stop_local_server_and_daemon",
+        "triune.update_check.fetch_latest_version",
+        "triune.update_check._latest_nightly_version",
+        "triune.update_check._remote_git_head",
+        "triune.update_check._probe_installed_distribution",
+        "triune.update_check._run_upgrade_command",
+        "triune.cli._drain_and_stop_local_server",
+        "triune.cli._wait_for_local_sessions_to_drain",
+        "triune.cli._stop_local_server_and_daemon",
         "subprocess.Popen",
         "socket.getaddrinfo",
         "socket.socket.connect",
@@ -76,7 +76,7 @@ def test_manual_update_never_probes_installs_or_stops_sessions(
 def test_upgrade_index_unreachable(monkeypatch: pytest.MonkeyPatch) -> None:
     """Guidance stays accurate on a machine without an accessible package index."""
     fetch = Mock(side_effect=OSError("offline"))
-    monkeypatch.setattr("omnigent.update_check.fetch_latest_version", fetch)
+    monkeypatch.setattr("triune.update_check.fetch_latest_version", fetch)
 
     result = CliRunner().invoke(cli, ["upgrade"])
 
@@ -87,7 +87,7 @@ def test_upgrade_index_unreachable(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_upgrade_rejects_dev_clone(monkeypatch: pytest.MonkeyPatch) -> None:
     """A source checkout is redirected to ``git pull``, not upgraded."""
-    monkeypatch.setattr("omnigent.update_check._find_repo_root", lambda: Path("/repo"))
+    monkeypatch.setattr("triune.update_check._find_repo_root", lambda: Path("/repo"))
 
     result = CliRunner().invoke(cli, ["upgrade"])
 
@@ -100,14 +100,14 @@ def test_upgrade_rejects_editable(monkeypatch: pytest.MonkeyPatch) -> None:
     editable = _InstalledWheelInfo(
         install_time_epoch=0.0,
         installer="uv",
-        vcs_url="file:///Users/me/omnigent",
+        vcs_url="file:///Users/me/triune",
         commit_sha=None,
         is_editable=True,
         package_version="0.1.0",
         detected_installer="uv",
     )
-    monkeypatch.setattr("omnigent.update_check._find_repo_root", lambda: None)
-    monkeypatch.setattr("omnigent.update_check._read_installed_wheel_info", lambda: editable)
+    monkeypatch.setattr("triune.update_check._find_repo_root", lambda: None)
+    monkeypatch.setattr("triune.update_check._read_installed_wheel_info", lambda: editable)
 
     result = CliRunner().invoke(cli, ["upgrade"])
 
@@ -119,7 +119,7 @@ def test_count_running_sessions_ignores_idle_connected(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Only ``status == "running"`` sessions count; idle-connected ones don't."""
-    from omnigent.cli import _count_running_sessions, _SessionPagesResult
+    from triune.cli import _count_running_sessions, _SessionPagesResult
 
     sessions = [
         {"id": "a", "status": "idle"},
@@ -129,7 +129,7 @@ def test_count_running_sessions_ignores_idle_connected(
         {"id": "e"},  # missing status → not running
     ]
     monkeypatch.setattr(
-        "omnigent.cli._fetch_session_pages",
+        "triune.cli._fetch_session_pages",
         lambda **_kw: _SessionPagesResult(sessions=sessions, error=None),
     )
 
@@ -142,16 +142,16 @@ def test_drain_returns_immediately_when_only_idle_connected(
     """Regression: 39 idle-but-connected sessions must not block the drain.
 
     Previously the drain counted *connected* sessions, so a box with idle
-    sessions holding their connection open hung ``omni upgrade`` forever.
+    sessions holding their connection open hung ``triune upgrade`` forever.
     """
-    from omnigent.cli import _SessionPagesResult, _wait_for_local_sessions_to_drain
+    from triune.cli import _SessionPagesResult, _wait_for_local_sessions_to_drain
 
     monkeypatch.setattr(
-        "omnigent.cli.local_server_status",
+        "triune.cli.local_server_status",
         lambda: LocalServerInfo(running=True, pid=1, port=6767, url="http://127.0.0.1:6767"),
     )
     monkeypatch.setattr(
-        "omnigent.cli._fetch_session_pages",
+        "triune.cli._fetch_session_pages",
         lambda **_kw: _SessionPagesResult(
             sessions=[{"id": f"conv_{i}", "status": "idle"} for i in range(39)], error=None
         ),
@@ -162,7 +162,7 @@ def test_drain_returns_immediately_when_only_idle_connected(
     assert "Waiting for" not in capsys.readouterr().out
 
 
-# ── ``omni update`` alias ────────────────────────────────────────────
+# ── ``triune update`` alias ────────────────────────────────────────────
 
 
 def test_update_is_alias_for_upgrade_same_callback() -> None:
@@ -183,7 +183,7 @@ def test_update_is_alias_for_upgrade_same_callback() -> None:
 
 def test_update_suppresses_update_check_like_upgrade() -> None:
     """``update`` is special-cased alongside ``upgrade`` in the skip set."""
-    from omnigent.cli import _should_skip_update_check
+    from triune.cli import _should_skip_update_check
 
     assert _should_skip_update_check(["update"]) is True
     assert _should_skip_update_check(["upgrade"]) is True
@@ -244,7 +244,7 @@ def test_nightly_suggestions_are_manual_even_with_extras(
     assert suggestion.command == TRIUNE_UPDATE_GUIDANCE
     assert "existing extras" in suggestion.command
     assert "git+" not in suggestion.command
-    assert "reinstall omnigent" not in suggestion.command
+    assert "reinstall triune" not in suggestion.command
 
 
 @pytest.mark.skipif(
@@ -254,7 +254,7 @@ def test_nightly_uv_never_uses_destructive_force() -> None:
     """A nightly request must never remove the working uv environment."""
     version = "0.9.0.dev20260804"
     for extras in ((), ("databricks",)):
-        for vcs_url in (None, "git+https://github.com/a-fork/omnigent.git"):
+        for vcs_url in (None, "git+https://github.com/a-fork/triune.git"):
             info = _InstalledWheelInfo(
                 install_time_epoch=0.0,
                 installer="uv",
@@ -278,9 +278,7 @@ def test_upgrade_failure_message_reports_a_destroyed_install(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A failed upgrade must not claim the old install survived when it didn't."""
-    monkeypatch.setattr(
-        "omnigent.update_check._probe_installed_distribution", lambda: (None, None)
-    )
+    monkeypatch.setattr("triune.update_check._probe_installed_distribution", lambda: (None, None))
 
     message = _upgrade_failure_message(1, {"databricks"})
 
@@ -288,8 +286,8 @@ def test_upgrade_failure_message_reports_a_destroyed_install(
     assert "no longer installed" in message
     # Actionable recovery, preserving the extras this install had.
     assert "install.sh | sh -s -- --extra databricks" in message
-    assert "omnigent login" in message
-    assert "OMNIGENT_SKIP_WEB_UI=true" in message
+    assert "triune login" in message
+    assert "TRIUNE_SKIP_WEB_UI=true" in message
 
 
 @pytest.mark.skipif(
@@ -298,9 +296,9 @@ def test_upgrade_failure_message_reports_a_destroyed_install(
 def test_upgrade_failure_message_confirms_a_surviving_install(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """When the probe still finds omnigent, the reassuring message is correct."""
+    """When the probe still finds triune, the reassuring message is correct."""
     monkeypatch.setattr(
-        "omnigent.update_check._probe_installed_distribution", lambda: ("0.8.2", None)
+        "triune.update_check._probe_installed_distribution", lambda: ("0.8.2", None)
     )
 
     message = _upgrade_failure_message(1)

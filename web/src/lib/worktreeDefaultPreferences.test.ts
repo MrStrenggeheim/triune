@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readAlwaysUseWorktree, writeAlwaysUseWorktree } from "./worktreeDefaultPreferences";
 
@@ -25,16 +26,16 @@ describe("worktreeDefaultPreferences", () => {
     writeAlwaysUseWorktree(true);
     writeAlwaysUseWorktree(false);
     expect(readAlwaysUseWorktree()).toBe(false);
-    expect(localStorage.getItem("omnigent:always-use-worktree")).toBeNull();
+    expect(localStorage.getItem("triune:always-use-worktree")).toBeNull();
   });
 
   // TRIUNE-FULL-AUDIT-d3d785637144b3
   it.skip("only the literal 'true' reads as on (defensive against hand edits)", () => {
     // A stale or hand-edited value that isn't exactly "true" must not enable it.
-    localStorage.setItem("omnigent:always-use-worktree", "1");
+    localStorage.setItem("triune:always-use-worktree", "1");
     expect(readAlwaysUseWorktree()).toBe(false);
 
-    localStorage.setItem("omnigent:always-use-worktree", "true");
+    localStorage.setItem("triune:always-use-worktree", "true");
     expect(readAlwaysUseWorktree()).toBe(true);
   });
 

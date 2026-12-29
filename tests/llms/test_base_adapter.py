@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for llms.adapters.base — ABC enforcement."""
 
 from collections.abc import AsyncIterator
@@ -5,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from omnigent.llms.adapters.base import BaseAdapter
+from triune.llms.adapters.base import BaseAdapter
 
 
 def test_cannot_instantiate_base_adapter() -> None:

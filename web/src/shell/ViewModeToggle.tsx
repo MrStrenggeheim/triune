@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { Loader2Icon, MessagesSquareIcon, TerminalIcon } from "lucide-react";
 import { commandAriaShortcut, useCommandShortcutKeys } from "@/components/KeyboardShortcut";
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control";

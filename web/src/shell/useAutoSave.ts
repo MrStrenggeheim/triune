@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Debounced auto-save for the markdown editor: a debounce timer plus
 // single-flight (never two writes at once) and trailing-save (edits during a
 // write get one follow-up) guards. Standalone so these timing invariants are

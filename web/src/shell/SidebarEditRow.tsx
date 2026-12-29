@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { CheckIcon, XIcon } from "lucide-react";
 import { HeaderActionButton } from "@/components/HeaderActionButton";

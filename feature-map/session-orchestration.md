@@ -1,4 +1,5 @@
 # Session orchestration
+<!-- Modified for Triune. -->
 
 An agent in a private session can send work to another session owned by the
 same user, then read its status/history. It can also create private top-level
@@ -56,7 +57,7 @@ without restarting the server. Ordinary native/child subagents are unchanged.
 ## Driving it with the repro environment
 
 Preconditions: use an isolated test server with the default-enabled feature and personal preference.
-Use `OMNIGENT_FEATURES=-session_orchestration` to exercise the administrator override.
+Use `TRIUNE_FEATURES=-session_orchestration` to exercise the administrator override.
 Own both sessions. Same-host creation requires a connected
 owned host/workspace. Managed creation requires a launch-capable provider in the
 server's sandbox configuration (for example, Modal or Daytona). Internal deployments
@@ -177,7 +178,7 @@ It must remain visible unless its native identity exactly identifies an already 
   **Retry delivery** requeues only the selected failed receipt for its original sender, as capacity permits. Stop closes retry for earlier failures.
   The failure retains its input identity outside the pending queue.
   Readers can include peer failures in the paginated startup receipts with `include_peer_failures=true`.
-  The snapshot label `omnigent.peer_failures_retained` stays true after the first retained failure.
+  The snapshot label `triune.peer_failures_retained` stays true after the first retained failure.
   Session Retry recovers the runner and its non-peer startup inputs.
   The recipient transcript and the authorized sender's outbox receive the updated receipt while their chats are open.
   When native submission may have succeeded, the receipt stays unconfirmed until the matching native input arrives.

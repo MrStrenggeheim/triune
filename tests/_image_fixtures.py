@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Shared tiny image fixtures for tool-result replay tests.
 
 Real Pillow-generated images, small enough to inline: used by both the
@@ -86,6 +87,6 @@ def mcp_call_output(*content_blocks: Any, is_error: bool = False) -> str:
     """
     from mcp.types import CallToolResult
 
-    from omnigent.tools.mcp import _format_call_result
+    from triune.tools.mcp import _format_call_result
 
     return _format_call_result(CallToolResult(content=list(content_blocks), isError=is_error))

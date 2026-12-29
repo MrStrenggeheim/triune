@@ -1,11 +1,11 @@
 // Modified for Triune.
 "use strict";
 
-/** Public macOS Managed Preferences key in the ai.omnigent.desktop domain. */
+/** Public macOS Managed Preferences key in the io.github.mrstrenggeheim.triune.desktop domain. */
 const SERVER_URLS_KEY = "serverUrls";
 
 /** Optional query parameter on a serverUrls entry naming that server. */
-const SERVER_NAME_PARAM = "omnigentServerName";
+const SERVER_NAME_PARAM = "triuneServerName";
 
 /**
  * Only an explicit true enables Databricks-internal features.

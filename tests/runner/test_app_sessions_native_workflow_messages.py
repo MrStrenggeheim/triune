@@ -17,13 +17,6 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from omnigent.entities.session_resources import SessionResourceView
-from omnigent.harnesses.claude_native import bridge as claude_native_bridge
-from omnigent.runner import create_runner_app
-from omnigent.runner.resource_registry import (
-    SessionResourceRegistry,
-)
-from omnigent.spec.types import AgentSpec, ExecutorSpec
 from tests.runner.conftest import (
     _BlockingHarnessClient,
     _build_lifecycle_app,
@@ -36,12 +29,19 @@ from tests.runner.conftest import (
     _sse,
 )
 from tests.runner.helpers import NullServerClient
+from triune.entities.session_resources import SessionResourceView
+from triune.harnesses.claude_native import bridge as claude_native_bridge
+from triune.runner import create_runner_app
+from triune.runner.resource_registry import (
+    SessionResourceRegistry,
+)
+from triune.spec.types import AgentSpec, ExecutorSpec
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("harness", ["claude-native", "codex-native"])
 async def test_native_input_identity_reaches_the_harness_request(harness: str) -> None:
-    from omnigent.runtime.harnesses._scaffold import MessageEvent
+    from triune.runtime.harnesses._scaffold import MessageEvent
 
     hc = _ScriptedHarnessClient(
         [
@@ -86,7 +86,7 @@ async def test_native_input_identity_reaches_the_harness_request(harness: str) -
 async def test_codex_child_wake_defers_before_enqueue_when_native_parent_is_busy(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from omnigent.harnesses.codex_native import bridge
+    from triune.harnesses.codex_native import bridge
 
     parent, wake_id = "a" * 32, "b" * 32
     gate = asyncio.Event()
@@ -137,9 +137,9 @@ async def test_codex_child_wake_defers_before_enqueue_when_native_parent_is_busy
     "evidence", ["exact", "other-turn", "human-text", "compacted", "different-result"]
 )
 async def test_native_child_wake_keeps_only_unproven_fallbacks(tmp_path, monkeypatch, evidence):
-    from omnigent.entities.communication import MessageCommunication
-    from omnigent.harnesses.codex_native import bridge
-    from omnigent.native.communication import matches_native_child_wake_echo, peer_model_content
+    from triune.entities.communication import MessageCommunication
+    from triune.harnesses.codex_native import bridge
+    from triune.native.communication import matches_native_child_wake_echo, peer_model_content
 
     parent, pid, cid, turn, stable = (
         uuid4().hex,
@@ -276,9 +276,9 @@ async def test_native_child_wake_keeps_only_unproven_fallbacks(tmp_path, monkeyp
     ],
 )
 def test_native_collaboration_result_requires_exact_spawn_turn_and_answer(tmp_path, case):
-    from omnigent.harnesses.codex_native.bridge import CodexNativeBridgeState
-    from omnigent.harnesses.codex_native.wake_content import wake_model_content
-    from omnigent.native.communication import NATIVE_CHILD_RESUME
+    from triune.harnesses.codex_native.bridge import CodexNativeBridgeState
+    from triune.harnesses.codex_native.wake_content import wake_model_content
+    from triune.native.communication import NATIVE_CHILD_RESUME
 
     parent, child, turn = (str(uuid4()) for _ in range(3))
     path = "/root/worker"
@@ -949,7 +949,7 @@ async def test_refused_steer_is_delivered_as_fresh_continuation_turn(peer, monke
     """
     from unittest.mock import AsyncMock
 
-    from omnigent.runner import session_message
+    from triune.runner import session_message
 
     authorize = AsyncMock(return_value=True)
     monkeypatch.setattr(session_message, "peer_delivery_allowed", authorize)
@@ -1160,7 +1160,7 @@ async def test_messages_reach_harness_in_submission_order() -> None:
     """Two messages must reach the harness in the order they were sent.
 
     Repro for the web→TUI / claude-native out-of-order symptom. In
-    ``post_session_events`` (omnigent/runner/app.py) the turn-vs-buffer
+    ``post_session_events`` (triune/runner/app.py) the turn-vs-buffer
     decision (the ``if conversation_id in _active_turns`` check at ~4237)
     runs *after* ``await _resolve_forwarded_message_content`` (~4230).
     A message with slow content resolution (e.g. a remote runner inlining
@@ -1482,7 +1482,7 @@ async def test_refused_codex_startup_effort_follows_the_server_rollback_contract
     rollback_on_refusal: bool,
 ) -> None:
     """An older server keeps a refused startup effort for the next turn; a newer one rolls back."""
-    from omnigent.harnesses.codex_native import bridge as codex_native_bridge
+    from triune.harnesses.codex_native import bridge as codex_native_bridge
 
     monkeypatch.setattr(
         claude_native_bridge, "post_tools_changed", lambda _bridge_dir, **kwargs: None
@@ -1760,7 +1760,7 @@ def _build_recovery_app(
     }
     if harness_name is not None:
         spec_kwargs["executor"] = ExecutorSpec(
-            type="omnigent",
+            type="triune",
             config={"harness": harness_name},
         )
     spec = AgentSpec(**spec_kwargs)
@@ -1877,9 +1877,9 @@ async def test_session_creation_does_not_replay_trailing_user_for_codex_native(
     Codex-native startup must not replay a trailing user item as recovery.
 
     Native transcripts are mirrored from Codex. If a Codex turn errors before
-    producing an assistant item, Omnigent history can end with the user prompt even
+    producing an assistant item, Triune history can end with the user prompt even
     though Codex already consumed it. Generic crash recovery would treat that
-    as an unanswered Omnigent turn and resend the same prompt when ``omnigent
+    as an unanswered Triune turn and resend the same prompt when ``triune
     codex`` reattaches.
 
     :param monkeypatch: Pytest monkeypatch fixture used to bypass real
@@ -1887,13 +1887,13 @@ async def test_session_creation_does_not_replay_trailing_user_for_codex_native(
     """
     import asyncio as _aio
 
-    from omnigent.runner import app as runner_app_mod
+    from triune.runner import app as runner_app_mod
 
     session_id = "c5bceafbef391eeff567c144d1d33f3f"
     runner_app_mod._session_histories_ref.pop(session_id, None)
 
     monkeypatch.setattr(
-        "omnigent.runner.native.orchestration._auto_create_codex_terminal",
+        "triune.runner.native.orchestration._auto_create_codex_terminal",
         _fake_auto_create_codex_terminal,
     )
 
@@ -1944,7 +1944,7 @@ async def test_catch_up_scan_skips_codex_native_history_entries(
     """
     import asyncio as _aio
 
-    from omnigent.runner import app as runner_app_mod
+    from triune.runner import app as runner_app_mod
 
     session_id = "97990a9c3b849bb4710a9fb1e9fdc6c8"
     saved_histories = dict(runner_app_mod._session_histories_ref)
@@ -1960,7 +1960,7 @@ async def test_catch_up_scan_skips_codex_native_history_entries(
         spec_version=1,
         name="catchup-codex-native",
         executor=ExecutorSpec(
-            type="omnigent",
+            type="triune",
             config={"harness": "codex-native"},
         ),
     )
@@ -1977,7 +1977,7 @@ async def test_catch_up_scan_skips_codex_native_history_entries(
         return spec
 
     monkeypatch.setattr(
-        "omnigent.runner.native.orchestration._auto_create_codex_terminal",
+        "triune.runner.native.orchestration._auto_create_codex_terminal",
         _fake_auto_create_codex_terminal,
     )
 
@@ -2014,7 +2014,7 @@ async def test_catch_up_scan_skips_codex_native_history_entries(
         runner_app_mod._session_histories_ref.update(saved_histories)
 
     assert server_client.get_calls == [], (
-        "Catch-up scan must skip Codex-native sessions before fetching Omnigent "
+        "Catch-up scan must skip Codex-native sessions before fetching Triune "
         "items. A GET here means reconnect recovery can observe mirrored "
         "native transcript items and replay them."
     )
@@ -2072,8 +2072,8 @@ async def test_session_creation_stays_idle_for_completed_conversation() -> None:
 @pytest.mark.asyncio
 async def test_session_creation_requires_explicit_recovery_for_pending_tool_call() -> None:
     """A missing tool result cannot prove it is safe to repeat the operation."""
-    from omnigent.runtime.framework_input import RECOVERY_INSTRUCTION
     from tests.runner.test_suppress_recovery_turn import _session_init_payload
+    from triune.runtime.framework_input import RECOVERY_INSTRUCTION
 
     history = [
         {
@@ -2733,7 +2733,7 @@ def _build_fwd_blocking_app(
     spec = AgentSpec(
         spec_version=1,
         name="t",
-        executor=ExecutorSpec(type="omnigent", config={"harness": "runner-test-default"}),
+        executor=ExecutorSpec(type="triune", config={"harness": "runner-test-default"}),
     )
     sse_frames = [
         _sse({"type": "response.created", "response": {"id": "resp_fwd"}}),
@@ -2769,7 +2769,7 @@ async def test_interrupt_forwards_to_harness_before_cancelling() -> None:
     """
     import asyncio as _aio
 
-    from omnigent.runner.app import _session_histories_ref
+    from triune.runner.app import _session_histories_ref
 
     gate = _aio.Event()  # stream blocks forever
     fwd_gate = _aio.Event()  # interrupt forward blocks until released

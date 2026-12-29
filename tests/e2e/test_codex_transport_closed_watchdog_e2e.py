@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Codex harness turns must fail promptly when the app-server closes stdout.
 
 The request-driven ``codex`` harness owns a ``codex app-server`` subprocess and
@@ -8,7 +9,7 @@ leaves the turn idle until the scaffold's idle watchdog (3600s by default).
 
 These tests drive the real ``CodexExecutor`` against a scripted app-server
 child that closes stdout mid-turn, mirroring the fake-``codex`` pattern of
-``tests/e2e/omnigent/test_codex_gateway_auth_error.py``. They fail by hanging
+``tests/e2e/triune/test_codex_gateway_auth_error.py``. They fail by hanging
 past ``_WAKE_BOUND_S`` on a build without EOF wake-up, and pass when the turn
 surfaces the loss promptly -- as an ``ExecutorError`` event or as the typed
 transport error raised for the harness scaffold to recover from.
@@ -23,9 +24,9 @@ from pathlib import Path
 
 import pytest
 
-from omnigent import errors as omnigent_errors
-from omnigent.inner.codex_executor import CodexExecutor
-from omnigent.inner.executor import ExecutorError, ExecutorEvent
+from triune import errors as triune_errors
+from triune.inner.codex_executor import CodexExecutor
+from triune.inner.executor import ExecutorError, ExecutorEvent
 
 # Bound well under the 3600s idle watchdog but far above a prompt EOF wake:
 # a build without EOF wake-up hangs indefinitely (times out here); a fixed
@@ -37,7 +38,7 @@ _WAKE_BOUND_S = 15.0
 def _is_transport_closed_error(exc: BaseException) -> bool:
     # Resolved lazily so this test still runs -- and fails by hanging, not by
     # an import error -- on builds that predate the typed transport error.
-    error_type = getattr(omnigent_errors, "HarnessTransportClosedError", None)
+    error_type = getattr(triune_errors, "HarnessTransportClosedError", None)
     return error_type is not None and isinstance(exc, error_type)
 
 

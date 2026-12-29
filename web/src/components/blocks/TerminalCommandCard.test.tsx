@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { TerminalCommandCard } from "./TerminalCommandCard";
@@ -118,7 +119,7 @@ describe("TerminalCommandCard", () => {
     expect(outputToggles.every((toggle) => toggle.getAttribute("aria-pressed") === "false")).toBe(
       true,
     );
-    expect(localStorage.getItem("omnigent:wrap:chat")).toBeNull();
+    expect(localStorage.getItem("triune:wrap:chat")).toBeNull();
     unmount();
     render(cards);
     fireEvent.click(screen.getByRole("button", { name: "output" }));

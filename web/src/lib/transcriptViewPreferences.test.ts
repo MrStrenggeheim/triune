@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { afterEach, describe, expect, it } from "vitest";
 import {
   normalizeTranscriptViewDefault,
@@ -6,7 +7,7 @@ import {
   writeTranscriptViewDefault,
 } from "./transcriptViewPreferences";
 
-const STORAGE_KEY = "omnigent:default-transcript-view";
+const STORAGE_KEY = "triune:default-transcript-view";
 
 afterEach(() => {
   localStorage.clear();

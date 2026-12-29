@@ -12,28 +12,28 @@ import httpx
 import pytest
 from fastapi import FastAPI, Request
 
-from omnigent.db.utils import generate_agent_id
-from omnigent.entities import Conversation, MessageData, NewConversationItem
-from omnigent.errors import ErrorCode, OmnigentError
-from omnigent.host.frames import HOST_CAPABILITIES, HostHelloFrame
-from omnigent.runner.transports.ws_tunnel.registry import TunnelRegistry
-from omnigent.server.auth import LEVEL_EDIT, LEVEL_OWNER, LEVEL_READ
-from omnigent.server.host_registry import HostConnection
-from omnigent.server.routes import sessions
-from omnigent.server.routes._sessions import helpers, orchestration
-from omnigent.server.routes.sessions import routes_events
-from omnigent.server.runner_session_init import RunnerSessionInitializer
-from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
-from omnigent.stores.conversation_store import (
+from tests.budgets import budget
+from tests.server.helpers import create_test_agent
+from triune.db.utils import generate_agent_id
+from triune.entities import Conversation, MessageData, NewConversationItem
+from triune.errors import ErrorCode, TriuneError
+from triune.host.frames import HOST_CAPABILITIES, HostHelloFrame
+from triune.runner.transports.ws_tunnel.registry import TunnelRegistry
+from triune.server.auth import LEVEL_EDIT, LEVEL_OWNER, LEVEL_READ
+from triune.server.host_registry import HostConnection
+from triune.server.routes import sessions
+from triune.server.routes._sessions import helpers, orchestration
+from triune.server.routes.sessions import routes_events
+from triune.server.runner_session_init import RunnerSessionInitializer
+from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
+from triune.stores.conversation_store import (
     PENDING_INPUT_RESPONSE_ID,
     SIDE_CHAT_LABEL_KEY,
     SIDE_CHAT_SOURCE_LABEL_KEY,
 )
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
-from omnigent.stores.host_store import HostStore
-from omnigent.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
-from tests.budgets import budget
-from tests.server.helpers import create_test_agent
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.stores.host_store import HostStore
+from triune.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
 
 _HOST_ID = "0f1e2d3c4b5a69788796a5b4c3d2e1f0"
 _OWNER = "alice@example.com"
@@ -364,7 +364,7 @@ async def test_side_chat_recovery_errors_reach_both_routes(
 
     monkeypatch.setattr(routes_events, "ensure_runner_connected", AsyncMock(side_effect=_ensure))
     monkeypatch.setattr(sessions, "_get_runner_client", AsyncMock(return_value=None))
-    recover = AsyncMock(side_effect=OmnigentError("recovery refused", code=code))
+    recover = AsyncMock(side_effect=TriuneError("recovery refused", code=code))
     monkeypatch.setattr(routes_events, "_recover_side_chat_runner_via_source", recover)
 
     message = {
@@ -413,7 +413,7 @@ async def test_resume_single_flight_is_shared_only_within_one_caller(
         started[user_id].set()
         await release[user_id].wait()
         if user_id == _OTHER:
-            raise OmnigentError(
+            raise TriuneError(
                 "No runner is available to recover this session.",
                 code=ErrorCode.RUNNER_UNAVAILABLE,
             )
@@ -457,7 +457,7 @@ async def test_resume_single_flight_is_shared_only_within_one_caller(
         release[_OWNER].set()
         assert (await owner)["recovery"] == "runner_relaunched"
         assert (await joiner)["recovery"] == "runner_relaunched"
-        with pytest.raises(OmnigentError) as raised:
+        with pytest.raises(TriuneError) as raised:
             await editor
         assert raised.value.code == ErrorCode.RUNNER_UNAVAILABLE
     finally:
@@ -542,7 +542,7 @@ async def test_restart_waits_for_host_before_requesting_one_continuation(
     after_registration: str,
 ) -> None:
     from deploy.local import session_restart
-    from omnigent import cli
+    from triune import cli
 
     store = SqlAlchemyConversationStore(db_uri)
     source, _ = _source_and_side_chat(store, db_uri)
@@ -592,7 +592,7 @@ async def test_restart_waits_for_host_before_requesting_one_continuation(
     monkeypatch.setattr(routes_events, "_ensure_runner_relay_ready", AsyncMock())
     initialize = AsyncMock(return_value=False)
     if after_registration == "ambiguous":
-        initialize.side_effect = OmnigentError("lost reply", code=ErrorCode.RUNNER_UNAVAILABLE)
+        initialize.side_effect = TriuneError("lost reply", code=ErrorCode.RUNNER_UNAVAILABLE)
     monkeypatch.setattr(routes_events, "_ensure_runner_session_initialized", initialize)
     monkeypatch.setattr(
         auth_app.state.runner_session_initializer,
@@ -856,7 +856,7 @@ async def test_retry_initializer_continuation_preserves_pending_work(
         monkeypatch.setattr(sessions, "_ensure_runner_relay_ready", AsyncMock())
         monkeypatch.setattr(routes_events, "_ensure_runner_relay_ready", AsyncMock())
         monkeypatch.setattr(
-            "omnigent.server.child_session_recovery.restore_active_children", AsyncMock()
+            "triune.server.child_session_recovery.restore_active_children", AsyncMock()
         )
         monkeypatch.setattr(
             routes_events,
@@ -995,7 +995,7 @@ async def test_side_chat_recovery_requires_ownership_of_source_runner(
         )
         assert client is runner_client
     else:
-        with pytest.raises(OmnigentError) as raised:
+        with pytest.raises(TriuneError) as raised:
             await _recover(
                 store, unbound, user_id=caller, permission_store=permissions, runner_router=router
             )
@@ -1019,7 +1019,7 @@ async def test_side_chat_recovery_redirects_when_source_host_is_on_another_repli
     ensure = AsyncMock()
     monkeypatch.setattr(orchestration, "ensure_runner_connected", ensure)
 
-    with pytest.raises(OmnigentError) as raised:
+    with pytest.raises(TriuneError) as raised:
         await _recover(store, side, runner_router=router)
 
     assert raised.value.code == ErrorCode.WRONG_REPLICA

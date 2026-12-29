@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: the Settings → Appearance theme picker sets the app theme and persists it.
 
 The theme control lives on the Settings page (``pages/SettingsPage.tsx``,

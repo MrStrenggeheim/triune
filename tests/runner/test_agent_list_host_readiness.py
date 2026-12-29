@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Agent discovery distinguishes catalog membership from host readiness."""
 
 import json
@@ -6,7 +7,7 @@ import os
 import httpx
 import pytest
 
-from omnigent.runner.tool_dispatch import execute_tool
+from triune.runner.tool_dispatch import execute_tool
 
 
 @pytest.mark.asyncio
@@ -58,7 +59,7 @@ async def test_agent_list_inherits_host_and_reports_availability(report: dict | 
 
 @pytest.fixture(autouse=True)
 def isolate_runner_identity(monkeypatch: pytest.MonkeyPatch) -> None:
-    from omnigent.runner.identity import RUNNER_SLICE_KEY_ENV_VAR
+    from triune.runner.identity import RUNNER_SLICE_KEY_ENV_VAR
 
     monkeypatch.delenv(RUNNER_SLICE_KEY_ENV_VAR, raising=False)
 
@@ -68,8 +69,8 @@ def isolate_runner_identity(monkeypatch: pytest.MonkeyPatch) -> None:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-659be90683f112"
 )
 async def test_runner_identity_skips_session_reads(monkeypatch: pytest.MonkeyPatch) -> None:
-    from omnigent.runner.identity import RUNNER_SLICE_KEY_ENV_VAR
-    from omnigent.runner.tool_dispatch import _agent_list_host_readiness
+    from triune.runner.identity import RUNNER_SLICE_KEY_ENV_VAR
+    from triune.runner.tool_dispatch import _agent_list_host_readiness
 
     monkeypatch.setenv(RUNNER_SLICE_KEY_ENV_VAR, "host_test")
     paths = []
@@ -90,7 +91,7 @@ async def test_runner_identity_skips_session_reads(monkeypatch: pytest.MonkeyPat
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1b1abbc21f859a"
 )
 async def test_legacy_walk_has_depth_limit() -> None:
-    from omnigent.runner.tool_dispatch import (
+    from triune.runner.tool_dispatch import (
         _AGENT_READINESS_MAX_DEPTH,
         _agent_list_host_readiness,
     )
@@ -115,7 +116,7 @@ async def test_legacy_walk_has_depth_limit() -> None:
 async def test_readiness_has_total_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
     import asyncio
 
-    from omnigent.runner import tool_dispatch
+    from triune.runner import tool_dispatch
 
     monkeypatch.setattr(tool_dispatch, "_AGENT_READINESS_TIMEOUT_S", 0.01)
     cancelled = asyncio.Event()
@@ -141,7 +142,7 @@ async def test_readiness_has_total_deadline(monkeypatch: pytest.MonkeyPatch) -> 
 async def test_discovery_reads_run_concurrently(monkeypatch: pytest.MonkeyPatch) -> None:
     import asyncio
 
-    from omnigent.runner.identity import RUNNER_SLICE_KEY_ENV_VAR
+    from triune.runner.identity import RUNNER_SLICE_KEY_ENV_VAR
 
     monkeypatch.setenv(RUNNER_SLICE_KEY_ENV_VAR, "host_test")
     arrived: set[str] = set()

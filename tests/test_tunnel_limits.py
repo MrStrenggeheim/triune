@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the shared tunnel budget and the launchers that must apply it.
 
 Scope note (#1116): these guard the shared constants, the tunnel-vs-app-level
@@ -9,7 +10,7 @@ that setting applies the same 30 s/90 s budget to every WebSocket route
 (session-updates, terminal-attach), which is deliberate: for an idle such socket
 the protocol PING/PONG is the only half-open detector, so the only effect is a
 slightly later half-open-socket reap (~120 s vs ~40 s), bounded and not a
-correctness change. See the comment on ``uvicorn.Config`` in ``omnigent/cli.py``.
+correctness change. See the comment on ``uvicorn.Config`` in ``triune/cli.py``.
 """
 
 from __future__ import annotations
@@ -23,8 +24,8 @@ import pytest
 import uvicorn
 import uvicorn.server
 
-from omnigent.server.graceful_shutdown import SERVER_GRACEFUL_SHUTDOWN_TIMEOUT_S
-from omnigent.util.tunnel_limits import (
+from triune.server.graceful_shutdown import SERVER_GRACEFUL_SHUTDOWN_TIMEOUT_S
+from triune.util.tunnel_limits import (
     RUNNER_TUNNEL_MAX_MESSAGE_BYTES,
     RUNNER_TUNNEL_SILENCE_TIMEOUT_S,
     TUNNEL_KEEPALIVE_PING_INTERVAL_S,
@@ -64,7 +65,7 @@ def test_keepalive_not_stricter_than_app_level_budget() -> None:
     deliberate app-level policy ever applies — the regression this guards. Checked
     against BOTH tunnels, which share the same budget.
     """
-    from omnigent.server.routes import host_tunnel, runner_tunnel
+    from triune.server.routes import host_tunnel, runner_tunnel
 
     for module in (runner_tunnel, host_tunnel):
         app_level_dead_after_s = module.PING_INTERVAL_S * module.PING_MISS_THRESHOLD
@@ -77,8 +78,8 @@ def test_keepalive_not_stricter_than_app_level_budget() -> None:
 
 
 def test_runner_server_silence_allows_pings_and_reconnect_within_grace() -> None:
-    from omnigent.runner.transports.ws_tunnel import serve
-    from omnigent.server.routes import runner_tunnel, sessions
+    from triune.runner.transports.ws_tunnel import serve
+    from triune.server.routes import runner_tunnel, sessions
 
     assert RUNNER_TUNNEL_SILENCE_TIMEOUT_S == 2 * runner_tunnel.PING_INTERVAL_S
     assert RUNNER_TUNNEL_SILENCE_TIMEOUT_S >= serve._STABLE_CONNECTION_DURATION_S
@@ -106,7 +107,7 @@ def test_uvicorn_tunnel_kwargs_name_real_uvicorn_options() -> None:
         "ws_ping_interval": TUNNEL_KEEPALIVE_PING_INTERVAL_S,
         "ws_ping_timeout": TUNNEL_KEEPALIVE_PING_TIMEOUT_S,
     }
-    config = uvicorn.Config("omnigent.server.app:create_app", factory=True, **kwargs)
+    config = uvicorn.Config("triune.server.app:create_app", factory=True, **kwargs)
     assert config.ws_max_size == RUNNER_TUNNEL_MAX_MESSAGE_BYTES
     assert config.ws_ping_interval == TUNNEL_KEEPALIVE_PING_INTERVAL_S
     assert config.ws_ping_timeout == TUNNEL_KEEPALIVE_PING_TIMEOUT_S
@@ -118,8 +119,8 @@ def test_deprecated_runner_path_reexports_the_same_objects() -> None:
     universe's launcher imports the pre-move path, so a shim that drifted (or a
     name added here and not there) would hand that deployment a stale budget.
     """
-    shim = importlib.import_module("omnigent.runner.transports.ws_tunnel.limits")
-    canonical = importlib.import_module("omnigent.util.tunnel_limits")
+    shim = importlib.import_module("triune.runner.transports.ws_tunnel.limits")
+    canonical = importlib.import_module("triune.util.tunnel_limits")
 
     for name in shim.__all__:
         assert getattr(shim, name) is getattr(canonical, name), name
@@ -142,7 +143,7 @@ def test_docker_entrypoint_hands_the_tunnel_budget_and_graceful_shutdown_to_uvic
 
     captured: dict[str, Any] = {}
     built = entrypoint._BuiltApp(app=object(), host="0.0.0.0", port=8000)  # type: ignore[arg-type]
-    resolved_config = SimpleNamespace(database_url="postgresql://stub/omnigent")
+    resolved_config = SimpleNamespace(database_url="postgresql://stub/triune")
     monkeypatch.setattr(entrypoint, "_resolve_config", lambda: resolved_config)
     monkeypatch.setattr(entrypoint, "run_migrations", lambda url: None)
     monkeypatch.setattr(entrypoint, "build_app", lambda cfg: built)
@@ -167,7 +168,7 @@ def test_docker_entrypoint_hands_the_tunnel_budget_and_graceful_shutdown_to_uvic
 
 
 def test_every_deploy_entrypoint_serves_through_the_shared_graceful_launcher() -> None:
-    """No in-repo launcher may serve the omnigent app on uvicorn's defaults.
+    """No in-repo launcher may serve the triune app on uvicorn's defaults.
 
     Both deploy entrypoints build their ``uvicorn.Config`` and run it behind
     ``if __name__ == "__main__"``, so this reads the call site rather than

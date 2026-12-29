@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Tests for the admin SharingPage (server-wide sharing-settings picker).
 //
 // Mock identity and sharing hooks to cover admin gating and disabled controls.

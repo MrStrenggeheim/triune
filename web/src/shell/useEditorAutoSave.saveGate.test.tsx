@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Saving through a reachable host can reconnect the runner. Only a workspace
 // whose runner and host are both unavailable should buffer edits.
 

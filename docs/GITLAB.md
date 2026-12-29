@@ -1,4 +1,5 @@
 # GitLab merge requests
+<!-- Modified for Triune. -->
 
 The session pull request panel shows GitLab merge requests using `glab` on the
 execution host. Sign in there before opening the panel:
@@ -50,7 +51,7 @@ An SSH remote maps to the discovered HTTPS authority for its hostname. Its SSH
 port does not become the API port. When two allowed authorities share a hostname,
 use an HTTPS remote to select the intended one.
 
-Existing `OMNIGENT_GIT_PROVIDER_GITLAB_HOSTS`, `GITLAB_HOST`, and `GLAB_HOST`
+Existing `TRIUNE_GIT_PROVIDER_GITLAB_HOSTS`, `GITLAB_HOST`, and `GLAB_HOST`
 overrides remain supported when explicit instance configuration is useful.
 
 ## Panel and tracking

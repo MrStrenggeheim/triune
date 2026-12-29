@@ -1,3 +1,4 @@
+# Modified for Triune.
 """The policy builder's per-session caches must not leak across workspaces.
 
 Conversation ids can collide across workspaces (imported sessions), so the
@@ -8,9 +9,9 @@ evaluated for another's session. See OMNI-7361.
 
 from __future__ import annotations
 
-from omnigent.db.db_models import workspace_scope
-from omnigent.runtime.policies import builder
-from omnigent.runtime.policies.builder import _resolve_session_owner_cached
+from triune.db.db_models import workspace_scope
+from triune.runtime.policies import builder
+from triune.runtime.policies.builder import _resolve_session_owner_cached
 
 
 class _FakeOwnerStore:

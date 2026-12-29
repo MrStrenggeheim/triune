@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Fixtures for the Agents-rail / sub-agent e2e UI journeys.
 
 Reuses the session-scoped ``live_server`` (and its runner) from the
@@ -57,8 +58,8 @@ class JokeSubagentsSession:
 def _joke_director_yaml(code_one: str, code_two: str) -> str:
     """Build the joke-director spec (parent + two comedian sub-agents).
 
-    Mirrors the omnigent-flavored inline ``type: agent`` shape parsed by
-    ``omnigent/inner/loader.py:_parse_tool`` (same as the Hitchhiker's
+    Mirrors the triune-flavored inline ``type: agent`` shape parsed by
+    ``triune/inner/loader.py:_parse_tool`` (same as the Hitchhiker's
     fixture in the parent conftest). The parent must dispatch to BOTH
     comedians and relay their jokes verbatim; each joke's nonce appears
     only in that comedian's prompt, so a nonce in the parent's reply
@@ -199,7 +200,7 @@ def joke_subagents_session(
     runner_id = str(_server_state["runner_id"])
 
     yaml_bytes = yaml_text.encode()
-    # Non-config.yaml arcname routes the bundle through the omnigent
+    # Non-config.yaml arcname routes the bundle through the triune
     # compat adapter, whose loader parses the inline `type: agent`
     # tools. The spec_version:1 parser does not accept this shorthand.
     bundle_bytes = bundle_files({f"{_JOKE_DIRECTOR_NAME}.yaml": yaml_bytes})

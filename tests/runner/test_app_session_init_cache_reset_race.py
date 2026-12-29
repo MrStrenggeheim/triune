@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Session init must not reinstate a spec entry retired by a concurrent reset.
 
 ``POST /v1/sessions`` resolves the agent spec early and memoizes it into the
@@ -27,16 +28,16 @@ from typing import Any
 
 import pytest
 
-from omnigent.runner import create_runner_app
-from omnigent.runner.app import get_session_agent_id
-from omnigent.runner.resource_registry import SessionResourceRegistry
-from omnigent.spec.types import AgentSpec, SkillSpec
 from tests.runner.conftest import (
     _FakeProcessManager,
     _runner_client,
     _ScriptedHarnessClient,
 )
 from tests.runner.helpers import NullServerClient
+from triune.runner import create_runner_app
+from triune.runner.app import get_session_agent_id
+from triune.runner.resource_registry import SessionResourceRegistry
+from triune.spec.types import AgentSpec, SkillSpec
 
 _SESSION_ID = "cacheinit_5f0f70bd0e9f4d92a51d8bd4a3a1c9d7"
 _AGENT_ID = "agentinit_1febd0be51c94b309a6f9f19c1f6f8aa"
@@ -507,7 +508,7 @@ async def test_session_init_fences_reset_during_legacy_context_load(
     server_client = _BlockingVersionServerClient(session_id, _AGENT_ID)
     # The version probe is module-memoized once it succeeds; force the miss so
     # the legacy context load genuinely awaits the (blocked) network probe.
-    monkeypatch.setattr("omnigent.runner.app._server_version", None)
+    monkeypatch.setattr("triune.runner.app._server_version", None)
 
     process_manager = _FakeProcessManager(_ScriptedHarnessClient([]))
     app = create_runner_app(

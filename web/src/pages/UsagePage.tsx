@@ -3,7 +3,7 @@ import { ContentSkeleton } from "@/components/ui/loading";
 import { TooltipButton } from "@/components/ui/tooltip";
 import { useMemo, useState } from "react";
 import { CalendarIcon, TriangleAlertIcon } from "lucide-react";
-import { useOmnigentAnalytics } from "@/lib/analytics";
+import { useTriuneAnalytics } from "@/lib/analytics";
 import { CostTimelineChart } from "@/components/usage/CostTimelineChart";
 import { UsageBreakdownCharts } from "@/components/usage/UsageBreakdownCharts";
 import { UsageSessionTable } from "@/components/usage/UsageSessionTable";
@@ -76,7 +76,7 @@ function filterSessions(
 
 export function UsagePage() {
   const { data, isLoading, isError, refetch } = useUsageReport();
-  const { trackClick } = useOmnigentAnalytics();
+  const { trackClick } = useTriuneAnalytics();
 
   const [rangeKey, setRangeKey] = useState<RangeKey>("30d");
   const [customStart, setCustomStart] = useState(() => daysAgoIso(30));

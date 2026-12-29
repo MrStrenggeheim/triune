@@ -1,3 +1,4 @@
+# Modified for Triune.
 """UI journey: a shared-with viewer leaves a session to clear their sidebar.
 
 Every other sidebar row action is owner-only, so "Leave session" is the one
@@ -44,7 +45,7 @@ from tests.e2e_ui.collaboration._multi_user_server import (
 
 # Read access is the minimum a grantee can hold, and leaving must work from it
 # — the route gates on read, not manage. Mirrors LEVEL_READ in
-# omnigent/server/auth.py.
+# triune/server/auth.py.
 _LEVEL_READ = 1
 
 _FILTER = '[data-testid="session-filter"]'

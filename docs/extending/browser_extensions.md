@@ -1,7 +1,8 @@
 # Browser extensions
+<!-- Modified for Triune. -->
 
 A V1 browser extension packages these files inside the Python import package
-that owns its `omnigent.extensions` entry point:
+that owns its `triune.extensions` entry point:
 
 ```text
 dist/extension.js
@@ -10,7 +11,7 @@ dist/extension.css
 ```
 
 The files must be self-contained. Bundle all dependencies, including
-`@omnigent/extension-sdk`; runtime imports, Node.js APIs, source maps, and
+`@triune/extension-sdk`; runtime imports, Node.js APIs, source maps, and
 additional assets are not supported. The SDK is currently a private workspace
 package for internal authors and is not published to npm.
 
@@ -33,7 +34,7 @@ timeouts, and disposal. Removing the iframe explicitly deactivates the SDK.
 ## SDK
 
 ```ts
-import { defineExtension } from "@omnigent/extension-sdk";
+import { defineExtension } from "@triune/extension-sdk";
 
 defineExtension({
   async activate(context) {
@@ -92,12 +93,12 @@ must provide a stable `serverIdentity`; storage reports `Unavailable` otherwise.
 
 ## Development override
 
-`OMNIGENT_EXTENSION_DEV_BUNDLES` is an operator-only JSON map from extension ID
+`TRIUNE_EXTENSION_DEV_BUNDLES` is an operator-only JSON map from extension ID
 to an existing absolute package root. It bypasses installed-package ownership,
 logs a startup warning, and is intended only for local rebuild loops:
 
 ```bash
-export OMNIGENT_EXTENSION_DEV_BUNDLES='{"publisher.extension":"/absolute/package/root"}'
+export TRIUNE_EXTENSION_DEV_BUNDLES='{"publisher.extension":"/absolute/package/root"}'
 ```
 
 The iframe document inherits any future parent CSP. Changes to the app-wide CSP

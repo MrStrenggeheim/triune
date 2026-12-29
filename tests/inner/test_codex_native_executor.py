@@ -17,9 +17,9 @@ import pytest
 from websockets.asyncio.server import ServerConnection, serve
 from websockets.exceptions import ConnectionClosedError, InvalidMessage
 
-import omnigent.inner.codex_native_executor as codex_native_executor
-from omnigent.harnesses.codex_native.app_server import CodexAppServerResponseError
-from omnigent.harnesses.codex_native.bridge import (
+import triune.inner.codex_native_executor as codex_native_executor
+from triune.harnesses.codex_native.app_server import CodexAppServerResponseError
+from triune.harnesses.codex_native.bridge import (
     CODEX_APP_SERVER_STOPPED,
     CodexNativeBridgeState,
     read_bridge_state,
@@ -29,15 +29,15 @@ from omnigent.harnesses.codex_native.bridge import (
     write_bridge_startup_timeout,
     write_bridge_state,
 )
-from omnigent.inner.codex_native_executor import CodexNativeExecutor
-from omnigent.inner.executor import (
+from triune.inner.codex_native_executor import CodexNativeExecutor
+from triune.inner.executor import (
     ExecutorConfig,
     ExecutorError,
     InjectionDeliveryAmbiguous,
     TurnComplete,
 )
-from omnigent.inner.native_attachments import attachment_cache_dir
-from omnigent.native.input_diagnostics import input_delivery_scope
+from triune.inner.native_attachments import attachment_cache_dir
+from triune.native.input_diagnostics import input_delivery_scope
 
 # A 1x1 transparent PNG, base64-encoded — a real decodable image small
 # enough to embed, used to prove image blocks are materialized to disk
@@ -63,7 +63,7 @@ class _FakeCodexNativeClient:
     :param ws_url: Loopback WebSocket URL, e.g.
         ``"ws://127.0.0.1:9876"``. ``None`` for unix transports.
     :param client_name: JSON-RPC client name, e.g.
-        ``"omnigent-codex-native"``.
+        ``"triune-codex-native"``.
     """
 
     requests: list[tuple[str, dict[str, Any]]] = []
@@ -75,7 +75,7 @@ class _FakeCodexNativeClient:
         socket_path: Path | None = None,
         *,
         ws_url: str | None = None,
-        client_name: str = "omnigent",
+        client_name: str = "triune",
     ) -> None:
         """
         Initialize one fake client connection.
@@ -216,7 +216,7 @@ def draining_client(monkeypatch: pytest.MonkeyPatch):
             return result
 
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server.CodexAppServerClient", _DrainingClient
+        "triune.harnesses.codex_native.app_server.CodexAppServerClient", _DrainingClient
     )
     return _DrainingClient
 
@@ -437,8 +437,8 @@ class _OneInjectionCtx:
 async def test_live_resubmission_with_lost_reply_is_consumed_not_resent(
     draining_client, tmp_path: Path
 ) -> None:
-    from omnigent.runtime.harnesses._executor_adapter import ExecutorAdapter
-    from omnigent.server.schemas import CreateResponseRequest, InjectionConsumedEvent
+    from triune.runtime.harnesses._executor_adapter import ExecutorAdapter
+    from triune.server.schemas import CreateResponseRequest, InjectionConsumedEvent
 
     _seed_bridge(tmp_path, active_turn_id="turn_compact")
     state = read_bridge_state(tmp_path)
@@ -836,7 +836,7 @@ def test_codex_delivery_records_input_and_accepted_native_turn(
             return reply
 
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server.CodexAppServerClient", _DeliveryReplyClient
+        "triune.harnesses.codex_native.app_server.CodexAppServerClient", _DeliveryReplyClient
     )
     _seed_bridge(tmp_path, active_turn_id=active_turn_id)
     caplog.set_level(logging.INFO, logger=codex_native_executor.__name__)
@@ -854,7 +854,7 @@ def test_codex_delivery_records_input_and_accepted_native_turn(
         for method, params in _FakeCodexNativeClient.requests
         if method in {"turn/start", "turn/steer"}
     ]
-    assert delivery["clientUserMessageId"] == "omnigent-input:" + identity["input_stable_id"]
+    assert delivery["clientUserMessageId"] == "triune-input:" + identity["input_stable_id"]
     [record] = [
         r
         for r in caplog.records
@@ -902,7 +902,7 @@ def test_web_started_codex_turn_returns_without_waiting_for_terminal_event(
     # Patch at the source so the executor's client_for_transport builds
     # the fake for either transport (ws:// or unix path).
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server.CodexAppServerClient",
+        "triune.harnesses.codex_native.app_server.CodexAppServerClient",
         _FakeCodexNativeClient,
     )
     write_bridge_state(
@@ -951,7 +951,7 @@ def test_goal_command_sets_goal_before_starting_objective_turn(
     _FakeCodexNativeClient.created = []
     _FakeCodexNativeClient.next_turn = 1
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server.CodexAppServerClient",
+        "triune.harnesses.codex_native.app_server.CodexAppServerClient",
         _FakeCodexNativeClient,
     )
     write_bridge_state(
@@ -998,7 +998,7 @@ def test_overlong_goal_command_fails_clearly_without_reaching_app_server(
     _FakeCodexNativeClient.created = []
     _FakeCodexNativeClient.next_turn = 1
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server.CodexAppServerClient",
+        "triune.harnesses.codex_native.app_server.CodexAppServerClient",
         _FakeCodexNativeClient,
     )
     write_bridge_state(
@@ -1036,7 +1036,7 @@ def test_goal_command_at_the_exact_codex_cap_is_sent(
     _FakeCodexNativeClient.created = []
     _FakeCodexNativeClient.next_turn = 1
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server.CodexAppServerClient",
+        "triune.harnesses.codex_native.app_server.CodexAppServerClient",
         _FakeCodexNativeClient,
     )
     write_bridge_state(
@@ -1073,7 +1073,7 @@ def test_system_prompt_does_not_override_collaboration_mode(
     _FakeCodexNativeClient.created = []
     _FakeCodexNativeClient.next_turn = 1
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server.CodexAppServerClient",
+        "triune.harnesses.codex_native.app_server.CodexAppServerClient",
         _FakeCodexNativeClient,
     )
     write_bridge_state(
@@ -1133,7 +1133,7 @@ def test_image_block_is_sent_as_local_image_not_inline_base64(
     _FakeCodexNativeClient.created = []
     _FakeCodexNativeClient.next_turn = 1
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server.CodexAppServerClient",
+        "triune.harnesses.codex_native.app_server.CodexAppServerClient",
         _FakeCodexNativeClient,
     )
     write_bridge_state(
@@ -1209,7 +1209,7 @@ def test_resize_notice_is_encoded_in_model_visible_image_path(
     _FakeCodexNativeClient.requests = []
     _FakeCodexNativeClient.next_turn = 1
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server.CodexAppServerClient",
+        "triune.harnesses.codex_native.app_server.CodexAppServerClient",
         _FakeCodexNativeClient,
     )
     _start_state(tmp_path)
@@ -1223,7 +1223,7 @@ def test_resize_notice_is_encoded_in_model_visible_image_path(
                     "content": [
                         {"type": "input_image", "image_url": _PNG_DATA_URI},
                         {
-                            "type": "_omnigent_framework_notice",
+                            "type": "_triune_framework_notice",
                             "source_metadata": {"width": 4600, "height": 3400},
                         },
                         {"type": "input_text", "text": "inspect this"},
@@ -1248,8 +1248,8 @@ def test_resize_notice_is_encoded_in_model_visible_image_path(
 
 
 def test_resize_paths_preserve_multiple_images_and_cached_originals(tmp_path: Path) -> None:
-    from omnigent.inner.codex_native_executor import _content_to_input_items
-    from omnigent.inner.native_attachments import framework_notice_block
+    from triune.inner.codex_native_executor import _content_to_input_items
+    from triune.inner.native_attachments import framework_notice_block
 
     content = []
     for image_bytes, dimensions in [
@@ -1297,7 +1297,7 @@ def test_input_file_text_is_inlined_as_a_text_item(
     _FakeCodexNativeClient.created = []
     _FakeCodexNativeClient.next_turn = 1
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server.CodexAppServerClient",
+        "triune.harnesses.codex_native.app_server.CodexAppServerClient",
         _FakeCodexNativeClient,
     )
     write_bridge_state(
@@ -1354,7 +1354,7 @@ def test_input_file_binary_is_materialized_and_referenced_by_path(
     _FakeCodexNativeClient.created = []
     _FakeCodexNativeClient.next_turn = 1
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server.CodexAppServerClient",
+        "triune.harnesses.codex_native.app_server.CodexAppServerClient",
         _FakeCodexNativeClient,
     )
     write_bridge_state(
@@ -1407,7 +1407,7 @@ def test_input_file_zip_is_materialized_outside_the_workspace(
     _FakeCodexNativeClient.created = []
     _FakeCodexNativeClient.next_turn = 1
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server.CodexAppServerClient",
+        "triune.harnesses.codex_native.app_server.CodexAppServerClient",
         _FakeCodexNativeClient,
     )
     workspace = tmp_path / "repo"
@@ -1453,7 +1453,7 @@ def test_zip_submitted_as_an_image_block_still_uses_a_file_reference(
     block carrying the authoritative filename. Taking the image branch would
     stage it in the bridge dir and hand codex a localImage it cannot open.
     """
-    from omnigent.inner.codex_native_executor import _content_to_input_items
+    from triune.inner.codex_native_executor import _content_to_input_items
 
     workspace = tmp_path / "repo"
     workspace.mkdir()
@@ -1487,7 +1487,7 @@ def test_recorded_filesystem_delivery_uses_a_file_reference(
     tmp_path: Path, block_type: str, data_key: str, mime: str, filename: str
 ) -> None:
     """A block the server delivers as a file reaches Codex by path, whatever its type."""
-    from omnigent.inner.codex_native_executor import _content_to_input_items
+    from triune.inner.codex_native_executor import _content_to_input_items
 
     payload = b"line one\nline two\n"
     block = {
@@ -1513,7 +1513,7 @@ def test_input_file_zip_is_materialized_without_workspace(
     _FakeCodexNativeClient.created = []
     _FakeCodexNativeClient.next_turn = 1
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server.CodexAppServerClient",
+        "triune.harnesses.codex_native.app_server.CodexAppServerClient",
         _FakeCodexNativeClient,
     )
     write_bridge_state(
@@ -1563,7 +1563,7 @@ async def test_executor_reaches_app_server_over_ws_transport(
     _FakeCodexNativeClient.requests = []
     _FakeCodexNativeClient.created = []
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server.CodexAppServerClient",
+        "triune.harnesses.codex_native.app_server.CodexAppServerClient",
         _FakeCodexNativeClient,
     )
     ws_url = "ws://127.0.0.1:9876"
@@ -1618,7 +1618,7 @@ def test_next_web_message_starts_new_codex_turn_after_forwarder_marks_idle(
     A later web message starts a fresh turn after Codex reports idle.
 
     The forwarder clears ``active_turn_id`` from bridge state on
-    ``turn/completed``. Once that happens, the next Omnigent dispatch must
+    ``turn/completed``. Once that happens, the next Triune dispatch must
     call ``turn/start`` rather than steering a completed turn.
     """
     _FakeCodexNativeClient.requests = []
@@ -1627,7 +1627,7 @@ def test_next_web_message_starts_new_codex_turn_after_forwarder_marks_idle(
     # Patch at the source so the executor's client_for_transport builds
     # the fake for either transport (ws:// or unix path).
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server.CodexAppServerClient",
+        "triune.harnesses.codex_native.app_server.CodexAppServerClient",
         _FakeCodexNativeClient,
     )
     write_bridge_state(
@@ -1686,7 +1686,7 @@ def test_stale_completed_turn_steer_retries_once_as_new_turn(
                 )
             reply = await super().request(method, params)
             if method == "turn/start" and ended_before_reply:
-                from omnigent.harnesses.codex_native import bridge
+                from triune.harnesses.codex_native import bridge
 
                 bridge.update_active_turn_id(tmp_path, "turn_1")
                 assert bridge.clear_active_turn_id_if_matches(tmp_path, "turn_1")
@@ -1696,7 +1696,7 @@ def test_stale_completed_turn_steer_retries_once_as_new_turn(
     _StaleSteerClient.created = []
     _StaleSteerClient.next_turn = 1
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server.CodexAppServerClient",
+        "triune.harnesses.codex_native.app_server.CodexAppServerClient",
         _StaleSteerClient,
     )
     _seed_bridge(tmp_path, active_turn_id="turn_completed")
@@ -1818,7 +1818,7 @@ def test_steer_does_not_retry_ambiguous_or_unrelated_errors(
     _FailingSteerClient.requests = []
     _FailingSteerClient.created = []
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server.CodexAppServerClient",
+        "triune.harnesses.codex_native.app_server.CodexAppServerClient",
         _FailingSteerClient,
     )
     _seed_bridge(tmp_path, active_turn_id="turn_maybe_active")
@@ -1874,7 +1874,7 @@ def test_steer_does_not_retry_ambiguous_or_unrelated_errors(
         )
         return
 
-    from omnigent.debug_logging import record_to_row
+    from triune.debug_logging import record_to_row
 
     [record] = [
         record
@@ -1915,7 +1915,7 @@ def test_stale_steer_recovery_preserves_and_steers_concurrent_new_turn(
             """Model turn B winning the bridge-state race during stale recovery."""
             type(self).requests.append((method, params))
             if method == "turn/steer" and params["expectedTurnId"] == "turn_a":
-                from omnigent.harnesses.codex_native.bridge import update_active_turn_id
+                from triune.harnesses.codex_native.bridge import update_active_turn_id
 
                 update_active_turn_id(tmp_path, "turn_b")
                 raise CodexAppServerResponseError(
@@ -1932,7 +1932,7 @@ def test_stale_steer_recovery_preserves_and_steers_concurrent_new_turn(
     _RacingSteerClient.requests = []
     _RacingSteerClient.created = []
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server.CodexAppServerClient",
+        "triune.harnesses.codex_native.app_server.CodexAppServerClient",
         _RacingSteerClient,
     )
     _seed_bridge(tmp_path, active_turn_id="turn_a")
@@ -1992,7 +1992,7 @@ def test_stale_active_turn_mismatch_steer_recovers_to_newer_turn(
             """Model turn B winning the race, reported via the mismatch message."""
             type(self).requests.append((method, params))
             if method == "turn/steer" and params["expectedTurnId"] == "turn_a":
-                from omnigent.harnesses.codex_native.bridge import update_active_turn_id
+                from triune.harnesses.codex_native.bridge import update_active_turn_id
 
                 update_active_turn_id(tmp_path, "turn_b")
                 raise CodexAppServerResponseError(
@@ -2008,7 +2008,7 @@ def test_stale_active_turn_mismatch_steer_recovers_to_newer_turn(
     _MismatchSteerClient.requests = []
     _MismatchSteerClient.created = []
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server.CodexAppServerClient",
+        "triune.harnesses.codex_native.app_server.CodexAppServerClient",
         _MismatchSteerClient,
     )
     _seed_bridge(tmp_path, active_turn_id="turn_a")
@@ -2092,7 +2092,7 @@ async def test_concurrent_steering_during_turn_start_is_not_dropped(
             return {"result": {}}
 
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server.CodexAppServerClient",
+        "triune.harnesses.codex_native.app_server.CodexAppServerClient",
         _BlockingStartCodexClient,
     )
     write_bridge_state(
@@ -2204,7 +2204,7 @@ def test_codex_speed_only_on_supported_new_turns(
             return await super().request(method, params)
 
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server.CodexAppServerClient", SpeedClient
+        "triune.harnesses.codex_native.app_server.CodexAppServerClient", SpeedClient
     )
     _start_state(tmp_path)
     home = tmp_path / "codex-home"
@@ -2224,7 +2224,7 @@ def test_codex_speed_only_on_supported_new_turns(
 
 
 def test_observed_speed_stays_with_its_thread(tmp_path: Path) -> None:
-    from omnigent.harnesses.codex_native import bridge
+    from triune.harnesses.codex_native import bridge
 
     _start_state(tmp_path)
     bridge.note_thread_service_tier(tmp_path, "thread_123", {"serviceTier": "priority"})
@@ -2296,7 +2296,7 @@ def test_web_model_pick_applied_via_thread_settings_update(
     """
     A web-picker model + reasoning effort apply via ``thread/settings/update``.
 
-    A model/effort change made in the Omnigent web UI reaches the runner
+    A model/effort change made in the Triune web UI reaches the runner
     as ``ExecutorConfig.model`` / ``extra["reasoning_effort"]``. Codex's
     ``turn/start`` takes no model/effort (input/context only), so the
     override must ride a ``thread/settings/update`` request — whose
@@ -2308,7 +2308,7 @@ def test_web_model_pick_applied_via_thread_settings_update(
     _FakeCodexNativeClient.created = []
     _FakeCodexNativeClient.next_turn = 1
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server.CodexAppServerClient",
+        "triune.harnesses.codex_native.app_server.CodexAppServerClient",
         _FakeCodexNativeClient,
     )
     _start_state(tmp_path)
@@ -2355,14 +2355,14 @@ def test_model_settings_update_mirrors_model_into_config_toml(
     ``config.toml`` — the file the forwarder's model mirror and the
     cost-gate hook treat as source of truth. Without the mirror write, the
     next ``turn/started`` re-reads the stale launch model and posts an
-    ``external_model_change`` back to Omnigent, silently reverting a routed
+    ``external_model_change`` back to Triune, silently reverting a routed
     or web-picked model to the spawn default.
     """
     _FakeCodexNativeClient.requests = []
     _FakeCodexNativeClient.created = []
     _FakeCodexNativeClient.next_turn = 1
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server.CodexAppServerClient",
+        "triune.harnesses.codex_native.app_server.CodexAppServerClient",
         _FakeCodexNativeClient,
     )
     _start_state(tmp_path)
@@ -2436,7 +2436,7 @@ def test_dispatch_uses_model_supported_effort(
     """Explicit and inherited efforts are checked before starting the next turn."""
     CatalogClient = _catalog_client(supported)
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server.CodexAppServerClient", CatalogClient
+        "triune.harnesses.codex_native.app_server.CodexAppServerClient", CatalogClient
     )
     _start_state(tmp_path)
     home = tmp_path / "codex-home"
@@ -2492,14 +2492,14 @@ def test_dispatch_validates_an_effort_whose_config_write_failed(
     tmp_path: Path,
 ) -> None:
     """Turn dispatch checks a recorded applied effort, not the stale config value."""
-    from omnigent.harnesses.codex_native.bridge import (
+    from triune.harnesses.codex_native.bridge import (
         read_unmirrored_codex_settings,
         write_unmirrored_codex_settings,
     )
 
     CatalogClient = _catalog_client(["low", "medium", "high", "xhigh"])
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server.CodexAppServerClient", CatalogClient
+        "triune.harnesses.codex_native.app_server.CodexAppServerClient", CatalogClient
     )
     _start_state(tmp_path)
     home = tmp_path / "codex-home"
@@ -2532,7 +2532,7 @@ def test_effort_only_settings_update_leaves_config_toml_model(
     _FakeCodexNativeClient.created = []
     _FakeCodexNativeClient.next_turn = 1
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server.CodexAppServerClient",
+        "triune.harnesses.codex_native.app_server.CodexAppServerClient",
         _FakeCodexNativeClient,
     )
     _start_state(tmp_path)
@@ -2560,14 +2560,14 @@ def test_effort_settings_update_mirrors_effort_into_config_toml(
     not ``config.toml`` — the file the forwarder's effort mirror treats as
     source of truth. Without the mirror write, a fresh forwarder state
     (thread resume / reconnect) re-reads the stale launch effort and posts an
-    ``external_reasoning_effort_change`` back to Omnigent, silently reverting
+    ``external_reasoning_effort_change`` back to Triune, silently reverting
     a web-composer effort pick to the spawn default.
     """
     _FakeCodexNativeClient.requests = []
     _FakeCodexNativeClient.created = []
     _FakeCodexNativeClient.next_turn = 1
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server.CodexAppServerClient",
+        "triune.harnesses.codex_native.app_server.CodexAppServerClient",
         _FakeCodexNativeClient,
     )
     _start_state(tmp_path)
@@ -2599,7 +2599,7 @@ def test_model_and_effort_settings_update_mirrors_both_into_config_toml(
     _FakeCodexNativeClient.created = []
     _FakeCodexNativeClient.next_turn = 1
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server.CodexAppServerClient",
+        "triune.harnesses.codex_native.app_server.CodexAppServerClient",
         _FakeCodexNativeClient,
     )
     _start_state(tmp_path)
@@ -2636,7 +2636,7 @@ def test_no_settings_update_when_overrides_unset(
     _FakeCodexNativeClient.created = []
     _FakeCodexNativeClient.next_turn = 1
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server.CodexAppServerClient",
+        "triune.harnesses.codex_native.app_server.CodexAppServerClient",
         _FakeCodexNativeClient,
     )
     _start_state(tmp_path)
@@ -2676,7 +2676,7 @@ def test_settings_update_drops_invalid_effort_keeps_model(
     _FakeCodexNativeClient.created = []
     _FakeCodexNativeClient.next_turn = 1
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server.CodexAppServerClient",
+        "triune.harnesses.codex_native.app_server.CodexAppServerClient",
         _FakeCodexNativeClient,
     )
     _start_state(tmp_path)
@@ -2842,7 +2842,7 @@ def test_run_turn_reports_unreachable_app_server_as_undelivered(
     _UnreachableClient.error = error
     _UnreachableClient.closes = 0
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server.CodexAppServerClient",
+        "triune.harnesses.codex_native.app_server.CodexAppServerClient",
         _UnreachableClient,
     )
     _start_state(tmp_path)
@@ -2860,7 +2860,7 @@ def test_run_turn_reports_unreachable_app_server_as_undelivered(
     assert _UnreachableClient.requests == []
     assert _UnreachableClient.closes == 1
 
-    from omnigent.debug_logging import record_to_row
+    from triune.debug_logging import record_to_row
 
     record = next(
         record
@@ -2885,16 +2885,16 @@ async def test_refused_connect_reaches_the_turn_error_as_an_undelivered_coded_fa
     coded, undelivered detail the server settles on, not a bare
     ``ConnectionRefusedError`` that leaves the sender's message queued.
     """
-    from omnigent.runtime.harnesses._executor_adapter import ExecutorAdapter, InnerExecutorError
-    from omnigent.runtime.harnesses._scaffold import TurnContext
-    from omnigent.server.schemas import CreateResponseRequest
+    from triune.runtime.harnesses._executor_adapter import ExecutorAdapter, InnerExecutorError
+    from triune.runtime.harnesses._scaffold import TurnContext
+    from triune.server.schemas import CreateResponseRequest
 
     _UnreachableClient.requests = []
     _UnreachableClient.created = []
     _UnreachableClient.error = ConnectionRefusedError(111, "Connect call failed ('127.0.0.1', 9)")
     _UnreachableClient.closes = 0
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server.CodexAppServerClient",
+        "triune.harnesses.codex_native.app_server.CodexAppServerClient",
         _UnreachableClient,
     )
     _start_state(tmp_path)
@@ -2942,7 +2942,7 @@ def test_run_turn_error_after_submit_is_not_marked_undelivered(
     _ResetAfterSubmitClient.requests = []
     _ResetAfterSubmitClient.created = []
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server.CodexAppServerClient",
+        "triune.harnesses.codex_native.app_server.CodexAppServerClient",
         _ResetAfterSubmitClient,
     )
     _start_state(tmp_path)
@@ -2968,7 +2968,7 @@ def test_run_turn_leaves_non_connection_connect_failures_unclassified(
     _UnreachableClient.error = RuntimeError("initialize rejected")
     _UnreachableClient.closes = 0
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server.CodexAppServerClient",
+        "triune.harnesses.codex_native.app_server.CodexAppServerClient",
         _UnreachableClient,
     )
     _start_state(tmp_path)
@@ -3006,7 +3006,7 @@ async def test_cancel_during_connect_closes_the_half_open_client(
     _HangingClient.closes = 0
     _HangingClient.started = asyncio.Event()
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server.CodexAppServerClient",
+        "triune.harnesses.codex_native.app_server.CodexAppServerClient",
         _HangingClient,
     )
     _start_state(tmp_path)
@@ -3054,7 +3054,7 @@ def test_run_turn_polls_bridge_state_at_fast_startup_interval(
     _FakeCodexNativeClient.created = []
     _FakeCodexNativeClient.next_turn = 1
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server.CodexAppServerClient",
+        "triune.harnesses.codex_native.app_server.CodexAppServerClient",
         _FakeCodexNativeClient,
     )
     sleep_delays: list[float] = []
@@ -3316,7 +3316,7 @@ async def test_late_marker_allows_state_after_legacy_deadline(
     _FakeCodexNativeClient.created = []
     _FakeCodexNativeClient.next_turn = 1
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server.CodexAppServerClient",
+        "triune.harnesses.codex_native.app_server.CodexAppServerClient",
         _FakeCodexNativeClient,
     )
     executor = CodexNativeExecutor(bridge_dir=tmp_path)
@@ -3356,7 +3356,7 @@ async def test_run_turn_honors_configured_command_wait_past_legacy_deadline(
     _FakeCodexNativeClient.created = []
     _FakeCodexNativeClient.next_turn = 1
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server.CodexAppServerClient",
+        "triune.harnesses.codex_native.app_server.CodexAppServerClient",
         _FakeCodexNativeClient,
     )
     write_bridge_startup_timeout(tmp_path, 120.0)
@@ -3418,13 +3418,13 @@ def test_turn_start_is_not_gated_on_pending_mcp_startup(
     full bound when a server hangs. The bounded ``asyncio.timeout`` fails
     this test if a gate sneaks back in.
     """
-    from omnigent.harnesses.codex_native.bridge import update_mcp_server_startup
+    from triune.harnesses.codex_native.bridge import update_mcp_server_startup
 
     _FakeCodexNativeClient.requests = []
     _FakeCodexNativeClient.created = []
     _FakeCodexNativeClient.next_turn = 1
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server.CodexAppServerClient",
+        "triune.harnesses.codex_native.app_server.CodexAppServerClient",
         _FakeCodexNativeClient,
     )
     _seed_bridge(tmp_path)
@@ -3465,7 +3465,7 @@ def test_turn_error_names_pending_mcp_servers(
     the startup itself; without the suffix the user sees a bare transport
     error and has no idea codex is still booting MCP servers.
     """
-    from omnigent.harnesses.codex_native.bridge import update_mcp_server_startup
+    from triune.harnesses.codex_native.bridge import update_mcp_server_startup
 
     class _FailingTurnClient(_FakeCodexNativeClient):
         """Fake client whose ``turn/start`` fails like a mid-boot app-server."""
@@ -3486,7 +3486,7 @@ def test_turn_error_names_pending_mcp_servers(
     _FailingTurnClient.created = []
     _FailingTurnClient.next_turn = 1
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server.CodexAppServerClient",
+        "triune.harnesses.codex_native.app_server.CodexAppServerClient",
         _FailingTurnClient,
     )
     _seed_bridge(tmp_path)
@@ -3498,7 +3498,7 @@ def test_turn_error_names_pending_mcp_servers(
     assert [type(event) for event in events] == [ExecutorError]
     assert "MCP startup still waiting on storage-console" in events[0].message
 
-    from omnigent.debug_logging import record_to_row
+    from triune.debug_logging import record_to_row
 
     records = [
         record
@@ -3528,13 +3528,13 @@ def test_interrupt_with_active_turn_and_pending_mcp_stops_both(
     asked to stop. The startup interrupt (empty turn id) is sent first and
     best-effort, then the recorded turn is interrupted.
     """
-    from omnigent.harnesses.codex_native.bridge import read_mcp_startup, update_mcp_server_startup
+    from triune.harnesses.codex_native.bridge import read_mcp_startup, update_mcp_server_startup
 
     _FakeCodexNativeClient.requests = []
     _FakeCodexNativeClient.created = []
     _FakeCodexNativeClient.next_turn = 1
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server.CodexAppServerClient",
+        "triune.harnesses.codex_native.app_server.CodexAppServerClient",
         _FakeCodexNativeClient,
     )
     _seed_bridge(tmp_path, active_turn_id="turn_active")
@@ -3564,13 +3564,13 @@ def test_interrupt_with_no_active_turn_cancels_mcp_startup(
     (unblocking the first-turn gate) and send Codex the TUI's startup
     interrupt: ``turn/interrupt`` with an empty turn id.
     """
-    from omnigent.harnesses.codex_native.bridge import read_mcp_startup, update_mcp_server_startup
+    from triune.harnesses.codex_native.bridge import read_mcp_startup, update_mcp_server_startup
 
     _FakeCodexNativeClient.requests = []
     _FakeCodexNativeClient.created = []
     _FakeCodexNativeClient.next_turn = 1
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server.CodexAppServerClient",
+        "triune.harnesses.codex_native.app_server.CodexAppServerClient",
         _FakeCodexNativeClient,
     )
     _seed_bridge(tmp_path, active_turn_id=None)
@@ -3600,7 +3600,7 @@ def test_interrupt_with_no_active_turn_and_no_pending_mcp_is_noop(
     _FakeCodexNativeClient.created = []
     _FakeCodexNativeClient.next_turn = 1
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server.CodexAppServerClient",
+        "triune.harnesses.codex_native.app_server.CodexAppServerClient",
         _FakeCodexNativeClient,
     )
     _seed_bridge(tmp_path, active_turn_id=None)
@@ -3645,7 +3645,7 @@ def test_interrupt_tolerates_stale_active_turn_error(
     _MismatchInterruptClient.created = []
     _MismatchInterruptClient.next_turn = 1
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server.CodexAppServerClient",
+        "triune.harnesses.codex_native.app_server.CodexAppServerClient",
         _MismatchInterruptClient,
     )
     _seed_bridge(tmp_path, active_turn_id="turn_gone")
@@ -3695,7 +3695,7 @@ def test_interrupt_reraises_unrelated_rejections(
     _RefusedInterruptClient.created = []
     _RefusedInterruptClient.next_turn = 1
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server.CodexAppServerClient",
+        "triune.harnesses.codex_native.app_server.CodexAppServerClient",
         _RefusedInterruptClient,
     )
     _seed_bridge(tmp_path, active_turn_id="turn_active")

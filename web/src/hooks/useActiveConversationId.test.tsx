@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { act, cleanup, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
@@ -7,7 +8,7 @@ import { useActiveConversationId } from "./useActiveConversationId";
 
 afterEach(cleanup);
 
-describe.each(["", "/embedded/omnigent"])("useActiveConversationId under %s", (basename) => {
+describe.each(["", "/embedded/triune"])("useActiveConversationId under %s", (basename) => {
   function wrapper(entry: string) {
     const routing = basenamedRouting(basename);
     return function Wrapper({ children }: { children: ReactNode }) {

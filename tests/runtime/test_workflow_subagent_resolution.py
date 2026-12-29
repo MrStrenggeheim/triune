@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Regression: web_fetch's ``__web_researcher`` must resolve on a bundle re-parse.
 
 ``WebFetchTool`` synthesizes the ``__web_researcher`` sub-agent spec in memory
@@ -26,15 +27,15 @@ import shutil
 
 import pytest
 
-from omnigent.runtime.workflow import _find_spec_by_name
-from omnigent.spec.types import (
+from triune.runtime.workflow import _find_spec_by_name
+from triune.spec.types import (
     AgentSpec,
     BuiltinToolConfig,
     ExecutorSpec,
     LLMConfig,
     ToolsConfig,
 )
-from omnigent.tools.builtins.web_fetch import RESEARCHER_NAME, build_researcher_spec
+from triune.tools.builtins.web_fetch import RESEARCHER_NAME, build_researcher_spec
 
 
 @pytest.fixture(autouse=True)
@@ -73,7 +74,7 @@ def _coordinator_parent(*, web_fetch: bool = True) -> AgentSpec:
         spec_version=1,
         name="concordia",
         llm=LLMConfig(model="openai/gpt-5.4"),
-        # A real bootable omnigent-executor coordinator carries a harness; the
+        # A real bootable triune-executor coordinator carries a harness; the
         # researcher inherits it so the reconstructed child is spawnable.
         executor=ExecutorSpec(max_iterations=40, config={"harness": "claude-sdk"}),
         tools=ToolsConfig(builtins=builtins),

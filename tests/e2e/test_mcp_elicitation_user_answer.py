@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E regression test: MCP elicitation delivers the user's
 selected answer to the MCP server, not the schema's first option.
 
@@ -243,15 +244,15 @@ def test_mcp_elicitation_delivers_user_selected_answer_not_schema_default(
         mock_llm_base_url=f"{mock_llm_server_url}/v1",
     )
 
-    from omnigent.runner.identity import OMNIGENT_INTERNAL_WS_ORIGIN
+    from triune.runner.identity import TRIUNE_INTERNAL_WS_ORIGIN
 
     resp = post_session_bundle(
-        http_client.post, "/v1/sessions", bundle, headers={"Origin": OMNIGENT_INTERNAL_WS_ORIGIN}
+        http_client.post, "/v1/sessions", bundle, headers={"Origin": TRIUNE_INTERNAL_WS_ORIGIN}
     )
     if resp.status_code not in (200, 201, 409):
         pytest.fail(f"Agent registration failed: {resp.status_code} {resp.text[:500]}")
 
-    # The tool name Omnigent uses in the function_call is
+    # The tool name Triune uses in the function_call is
     # "<config_key>__<tool_name>" where <config_key> is the key under
     # ``tools:`` in the YAML config (``"elicitation_mcp"`` above).
     # The FastMCP server's own name ("elicitation-enum-test") is NOT used

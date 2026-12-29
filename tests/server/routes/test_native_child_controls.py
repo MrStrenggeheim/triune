@@ -11,25 +11,25 @@ import httpx
 import pytest
 from starlette.datastructures import Headers
 
-from omnigent.errors import OmnigentError
-from omnigent.harnesses.codex_native import bridge
-from omnigent.native.communication import NATIVE_INPUT_CLIENT_ID_PREFIX
-from omnigent.runner import create_runner_app
-from omnigent.runner.native import child_controls
-from omnigent.runtime import pending_inputs
-from omnigent.server.auth import LEVEL_EDIT, LEVEL_READ
-from omnigent.server.routes import sessions
-from omnigent.server.routes._sessions import orchestration
-from omnigent.server.routes.sessions import routes_events
-from omnigent.server.schemas import SessionEventInput
-from omnigent.server.startup_inputs import StartupInputContext
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
-from omnigent.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
 from tests.runner.conftest import _runner_client
 from tests.runner.test_native_child_controls import _native_client
 from tests.server.helpers import create_test_agent
 from tests.server.integration.test_message_queue import message
 from tests.server.integration.test_sessions_attribution import _bind_runner
+from triune.errors import TriuneError
+from triune.harnesses.codex_native import bridge
+from triune.native.communication import NATIVE_INPUT_CLIENT_ID_PREFIX
+from triune.runner import create_runner_app
+from triune.runner.native import child_controls
+from triune.runtime import pending_inputs
+from triune.server.auth import LEVEL_EDIT, LEVEL_READ
+from triune.server.routes import sessions
+from triune.server.routes._sessions import orchestration
+from triune.server.routes.sessions import routes_events
+from triune.server.schemas import SessionEventInput
+from triune.server.startup_inputs import StartupInputContext
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
 
 
 @pytest.mark.parametrize(
@@ -64,10 +64,10 @@ async def test_browser_child_event_uses_native_parent_with_truthful_receipts(
         parent_conversation_id=parent.id,
         sub_agent_name="general-purpose",
         labels={
-            "omnigent.wrapper": "claude-code-native-ui-subagent"
+            "triune.wrapper": "claude-code-native-ui-subagent"
             if action == "claude"
             else "codex-native-ui-subagent",
-            "omnigent.codex_native.subagent_thread_id": "native-child",
+            "triune.codex_native.subagent_thread_id": "native-child",
         },
     )
     _bind_runner(db_uri, parent.id)
@@ -295,8 +295,8 @@ async def test_saved_child_reply_requires_exact_pending_input(app):
         kind="sub_agent",
         parent_conversation_id=parent.id,
         labels={
-            "omnigent.wrapper": "codex-native-ui-subagent",
-            "omnigent.codex_native.subagent_thread_id": "native-child",
+            "triune.wrapper": "codex-native-ui-subagent",
+            "triune.codex_native.subagent_thread_id": "native-child",
         },
     )
     event = SessionEventInput.model_validate(message("original")["event"])
@@ -320,9 +320,9 @@ async def test_saved_child_reply_requires_exact_pending_input(app):
         {"native_child_action": "steer"},
         {"response_id": "codex_previous"},
     ):
-        with pytest.raises(OmnigentError):
+        with pytest.raises(TriuneError):
             await forward(SessionEventInput(type="message", data={**event.data, **fields}))
-    with pytest.raises(OmnigentError):
+    with pytest.raises(TriuneError):
         await forward(event, "bob")
     assert store.get_item(child.id, item.id).status == "in_progress"
     await startup.cancel(child.id, "stop")
@@ -346,8 +346,8 @@ async def test_child_queue_rechecks_parent_edit_permission(
         parent_conversation_id=parent.id,
         agent_id=agent["id"],
         labels={
-            "omnigent.wrapper": "codex-native-ui-subagent",
-            "omnigent.codex_native.subagent_thread_id": "native-child",
+            "triune.wrapper": "codex-native-ui-subagent",
+            "triune.codex_native.subagent_thread_id": "native-child",
         },
     )
     permissions = SqlAlchemyPermissionStore(db_uri)
@@ -390,7 +390,7 @@ async def test_native_child_capabilities_require_read_and_actions_require_edit(
         kind="sub_agent",
         parent_conversation_id=parent.id,
         sub_agent_name="Explore",
-        labels={"omnigent.wrapper": "claude-code-native-ui-subagent"},
+        labels={"triune.wrapper": "claude-code-native-ui-subagent"},
     )
     permissions = SqlAlchemyPermissionStore(db_uri)
     reader = "native-reader@example.test"

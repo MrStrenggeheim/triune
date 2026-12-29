@@ -1,4 +1,5 @@
-"""Unit tests for the disk persistence helpers in ``omnigent.telemetry.installation_id``."""
+# Modified for Triune.
+"""Unit tests for the disk persistence helpers in ``triune.telemetry.installation_id``."""
 
 from __future__ import annotations
 
@@ -9,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-import omnigent.telemetry.installation_id as id_mod
+import triune.telemetry.installation_id as id_mod
 
 
 @pytest.fixture()

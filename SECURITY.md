@@ -1,7 +1,7 @@
 # Security Policy
+<!-- Modified for Triune. -->
 
-To report a security vulnerability, use
-[GitHub private security advisories](https://github.com/omnigent-ai/omnigent/security/advisories/new).
+Report Triune vulnerabilities privately to the maintainer through [GitHub private security advisories](https://github.com/MrStrenggeheim/triune/security/advisories/new) when enabled.
 
 Please do not open a public issue for security problems, and do not include live
 credentials, tokens, or customer data in any report.
@@ -19,13 +19,13 @@ Trivy statically scans supported dependency manifests and lockfiles, including
 or executing project dependencies. Development dependencies, all severities,
 and vulnerabilities without fixes are included. This is a dependency scan, not
 a scan of built container images or a replacement for the contributor security
-scan below. A separate `dev-tools` scan covers `dev/omnidev/Cargo.lock`, because
+scan below. A separate `dev-tools` scan covers `dev/triunedev/Cargo.lock`, because
 Trivy excludes root-level `dev/` directories from its filesystem traversal.
 
 The initial rollout is **report-only**: vulnerabilities do not fail the Trivy
 jobs, but scanner, report-generation, or upload errors do. A green check does
 not mean there are no CVEs. SARIF results are published to
-[Security > Code scanning](https://github.com/omnigent-ai/omnigent/security/code-scanning)
+[Security > Code scanning](https://github.com/MrStrenggeheim/triune/security/code-scanning)
 with stable categories `trivy-repository` and `trivy-dev-tools`. Source paths
 resolve against the scanned directory so development-tool alerts link to files
 under `dev/`. Uploading alerts does not itself configure a merge-blocking rule;

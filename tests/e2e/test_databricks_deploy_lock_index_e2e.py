@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Deploy locks isolate machine indexes while preserving explicit sources."""
 
 from __future__ import annotations
@@ -147,7 +148,7 @@ def test_generated_app_lock_preserves_explicit_sources(
     (src / local_wheel).write_bytes(_wheel_bytes("localpkg", (f"urlpkg @ {direct_url}",)))
     (src / "pyproject.toml").write_text(
         "[project]\n"
-        'name = "omnigent-databricks-app"\n'
+        'name = "triune-databricks-app"\n'
         'version = "0.0.0"\n'
         'requires-python = ">=3.12,<3.13"\n'
         "dependencies = [\n"

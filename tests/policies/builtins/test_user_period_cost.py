@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for user_period_cost_budget policy.
 
 Covers all period types (day, week, month, quarter, year).
@@ -9,8 +10,8 @@ import os
 
 import pytest
 
-from omnigent.policies.builtins.cost import user_period_cost_budget
-from omnigent.policies.schema import USER_PERIOD_ASK_APPROVED_STATE_KEY
+from triune.policies.builtins.cost import user_period_cost_budget
+from triune.policies.schema import USER_PERIOD_ASK_APPROVED_STATE_KEY
 
 
 def _event(

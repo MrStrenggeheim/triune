@@ -1,19 +1,20 @@
+# Modified for Triune.
 """Optional live end-to-end test for the Gensee managed-host lifecycle.
 
-The test targets an existing Omnigent server configured with the built-in
+The test targets an existing Triune server configured with the built-in
 Gensee provider. It creates one managed session without sending an LLM prompt,
 waits for the sandbox host and runner to connect, deletes that exact session,
 and verifies that the corresponding Gensee allocation is released.
 
 This test is opt-in because it provisions a billable external sandbox. The
 agent must use a harness available in the Gensee runtime image.
-``OMNIGENT_E2E_GENSEE_SERVER_TOKEN`` is optional for auth-disabled servers and
-is sent as an Omnigent server Bearer token when present.
+``TRIUNE_E2E_GENSEE_SERVER_TOKEN`` is optional for auth-disabled servers and
+is sent as a Triune server Bearer token when present.
 
-    OMNIGENT_E2E_GENSEE=1 \
-    OMNIGENT_E2E_GENSEE_SERVER_URL=https://omnigent.example.com \
-    OMNIGENT_E2E_GENSEE_AGENT_ID=ag_example \
-    OMNIGENT_E2E_GENSEE_SERVER_TOKEN=... \
+    TRIUNE_E2E_GENSEE=1 \
+    TRIUNE_E2E_GENSEE_SERVER_URL=https://triune.example.com \
+    TRIUNE_E2E_GENSEE_AGENT_ID=ag_example \
+    TRIUNE_E2E_GENSEE_SERVER_TOKEN=... \
     GENSEE_CONTROLLER_API_TOKEN=... \
     .venv/bin/python -m pytest tests/e2e/integrations/deploy/gensee/test_managed_lifecycle.py -v
 """
@@ -28,15 +29,15 @@ from urllib.parse import quote
 import httpx
 import pytest
 
-from omnigent.onboarding.sandboxes.gensee import (
+from triune.onboarding.sandboxes.gensee import (
     DEFAULT_WORKSPACE_ROOT,
     GenseeSandboxLauncher,
 )
 
 pytestmark = [
     pytest.mark.skipif(
-        os.environ.get("OMNIGENT_E2E_GENSEE") != "1",
-        reason="set OMNIGENT_E2E_GENSEE=1 to provision a live Gensee sandbox",
+        os.environ.get("TRIUNE_E2E_GENSEE") != "1",
+        reason="set TRIUNE_E2E_GENSEE=1 to provision a live Gensee sandbox",
     ),
     pytest.mark.timeout(1200),
 ]
@@ -49,12 +50,12 @@ _POLL_INTERVAL_S = 5.0
 def _required_env(name: str) -> str:
     value = os.environ.get(name, "").strip()
     if not value:
-        pytest.fail(f"{name} must be set when OMNIGENT_E2E_GENSEE=1")
+        pytest.fail(f"{name} must be set when TRIUNE_E2E_GENSEE=1")
     return value
 
 
 def _server_headers() -> dict[str, str]:
-    token = os.environ.get("OMNIGENT_E2E_GENSEE_SERVER_TOKEN", "").strip()
+    token = os.environ.get("TRIUNE_E2E_GENSEE_SERVER_TOKEN", "").strip()
     return {"Authorization": f"Bearer {token}"} if token else {}
 
 
@@ -64,7 +65,7 @@ def _assert_gensee_enabled(client: httpx.Client) -> None:
     info = response.json()
     providers = info.get("sandbox_providers") or []
     assert "gensee" in providers or info.get("sandbox_provider") == "gensee", (
-        "the target Omnigent server does not advertise Gensee as a managed sandbox provider"
+        "the target Triune server does not advertise Gensee as a managed sandbox provider"
     )
 
 
@@ -73,7 +74,7 @@ def _assert_agent_exists(client: httpx.Client, agent_id: str) -> None:
     response.raise_for_status()
     agents = response.json().get("data") or []
     assert any(agent.get("id") == agent_id for agent in agents), (
-        f"agent {agent_id!r} is not registered on the target Omnigent server"
+        f"agent {agent_id!r} is not registered on the target Triune server"
     )
 
 
@@ -104,7 +105,7 @@ def _sandbox_id_from_snapshot(snapshot: dict[str, object]) -> str:
     assert isinstance(workspace, str) and workspace, "ready session did not report its workspace"
     workspace_path = PurePosixPath(workspace)
     expected_root = PurePosixPath(
-        os.environ.get("OMNIGENT_E2E_GENSEE_WORKSPACE_ROOT", DEFAULT_WORKSPACE_ROOT)
+        os.environ.get("TRIUNE_E2E_GENSEE_WORKSPACE_ROOT", DEFAULT_WORKSPACE_ROOT)
     )
     assert workspace_path.parent == expected_root, (
         f"session workspace {workspace!r} is not directly beneath the expected "
@@ -128,8 +129,8 @@ def _wait_until_released(launcher: GenseeSandboxLauncher, sandbox_id: str) -> No
 
 def test_gensee_managed_session_lifecycle() -> None:
     """A managed session provisions, becomes ready, and releases its allocation."""
-    server_url = _required_env("OMNIGENT_E2E_GENSEE_SERVER_URL").rstrip("/")
-    agent_id = _required_env("OMNIGENT_E2E_GENSEE_AGENT_ID")
+    server_url = _required_env("TRIUNE_E2E_GENSEE_SERVER_URL").rstrip("/")
+    agent_id = _required_env("TRIUNE_E2E_GENSEE_AGENT_ID")
     _required_env("GENSEE_CONTROLLER_API_TOKEN")
 
     session_id: str | None = None

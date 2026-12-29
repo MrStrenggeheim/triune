@@ -8,8 +8,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from omnigent.harnesses.codex_native.app_server import CodexAppServerResponseError
-from omnigent.harnesses.codex_native.shell_controls import (
+from triune.harnesses.codex_native.app_server import CodexAppServerResponseError
+from triune.harnesses.codex_native.shell_controls import (
     CodexShellControls,
     NativeShellControlUnavailable,
 )

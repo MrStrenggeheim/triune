@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Regression guards for pi-native cross-family gateway misrouting.
 
 A pi-native session launched with a Claude-family model against a
@@ -9,7 +10,7 @@ only on its Anthropic surface, and no routing warning is surfaced.
 
 These tests pin the *resolution boundary* the runner calls at launch
 (:func:`resolve_pi_native_provider`), which is where all three reported
-defects live (``omnigent/harnesses/pi_native/credentials.py``). They encode
+defects live (``triune/harnesses/pi_native/credentials.py``). They encode
 the reported bug's suggested regression tests A/B/C and assert the
 **expected** (correct) behaviour, so they fail on the buggy build and pass
 once the fix lands:
@@ -33,7 +34,7 @@ import os
 
 import pytest
 
-from omnigent.harnesses.pi_native import credentials as creds
+from triune.harnesses.pi_native import credentials as creds
 
 # A Claude-family model id the gateway serves only on its Anthropic surface.
 _CLAUDE_MODEL = "claude-fable-5-1"
@@ -141,9 +142,9 @@ def test_unmanaged_provider_prefix_override_not_registered_verbatim() -> None:
 
     pi-native relocates ``PI_CODING_AGENT_DIR`` so a user's ``~/.pi/agent``
     providers are never read, and the managed-picker split only recognises
-    ``omnigent*`` prefixes. An override like
+    ``triune*`` prefixes. An override like
     ``rpw-fable/databricks-claude-fable-5-1`` is therefore registered as a
-    literal model id under provider ``omnigent`` - a slash-bearing id the
+    literal model id under provider ``triune`` - a slash-bearing id the
     gateway can't route, so the same 404. The rendered ``models.json`` must
     never contain a model id carrying an unmanaged ``provider/`` prefix.
     """

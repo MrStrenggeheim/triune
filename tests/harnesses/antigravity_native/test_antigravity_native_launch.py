@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the Antigravity (agy) launch-config module.
 
 No live agy calls are made — all external dependencies (shutil.which,
@@ -11,8 +12,8 @@ from pathlib import Path
 
 import pytest
 
-import omnigent.harnesses.antigravity_native.launch as _mod
-from omnigent.harnesses.antigravity_native.launch import (
+import triune.harnesses.antigravity_native.launch as _mod
+from triune.harnesses.antigravity_native.launch import (
     NativeAntigravityLaunch,
     agy_binary_path,
     build_agy_launch,
@@ -23,10 +24,10 @@ from omnigent.harnesses.antigravity_native.launch import (
 
 @pytest.fixture(autouse=True)
 def isolate_provider_config(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
     for key in ("GEMINI_API_KEY", "GOOGLE_GEMINI_BASE_URL"):
         monkeypatch.delenv(key, raising=False)
-        monkeypatch.delenv(f"OMNIGENT_{key}", raising=False)
+        monkeypatch.delenv(f"TRIUNE_{key}", raising=False)
 
 
 _SKIP_FLAG = "--dangerously-skip-permissions"
@@ -105,7 +106,7 @@ class TestResolveNativeAntigravityLaunch:
     ) -> None:
         """Return subscription mode when Gemini credential is detected."""
         monkeypatch.setattr(
-            "omnigent.harnesses.antigravity_native.launch.gemini_auth_has_credential",
+            "triune.harnesses.antigravity_native.launch.gemini_auth_has_credential",
             lambda: True,
         )
         result = resolve_native_antigravity_launch()
@@ -120,7 +121,7 @@ class TestResolveNativeAntigravityLaunch:
     ) -> None:
         """Return subscription mode even when no Gemini credential is found."""
         monkeypatch.setattr(
-            "omnigent.harnesses.antigravity_native.launch.gemini_auth_has_credential",
+            "triune.harnesses.antigravity_native.launch.gemini_auth_has_credential",
             lambda: False,
         )
         result = resolve_native_antigravity_launch()
@@ -133,7 +134,7 @@ class TestResolveNativeAntigravityLaunch:
     def test_passes_model_through(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Model kwarg is forwarded to NativeAntigravityLaunch."""
         monkeypatch.setattr(
-            "omnigent.harnesses.antigravity_native.launch.gemini_auth_has_credential",
+            "triune.harnesses.antigravity_native.launch.gemini_auth_has_credential",
             lambda: True,
         )
         result = resolve_native_antigravity_launch(model="gemini-2.5-pro")
@@ -145,7 +146,7 @@ class TestResolveNativeAntigravityLaunch:
     def test_model_none_by_default(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Model defaults to None when not provided."""
         monkeypatch.setattr(
-            "omnigent.harnesses.antigravity_native.launch.gemini_auth_has_credential",
+            "triune.harnesses.antigravity_native.launch.gemini_auth_has_credential",
             lambda: True,
         )
         result = resolve_native_antigravity_launch()
@@ -159,14 +160,12 @@ class TestResolveNativeAntigravityLaunch:
     ) -> None:
         """A warning naming both token paths is logged when no agy credential is found."""
         monkeypatch.setattr(
-            "omnigent.harnesses.antigravity_native.launch.gemini_auth_has_credential",
+            "triune.harnesses.antigravity_native.launch.gemini_auth_has_credential",
             lambda: False,
         )
         import logging
 
-        with caplog.at_level(
-            logging.WARNING, logger="omnigent.harnesses.antigravity_native.launch"
-        ):
+        with caplog.at_level(logging.WARNING, logger="triune.harnesses.antigravity_native.launch"):
             resolve_native_antigravity_launch()
         records = [r.message for r in caplog.records]
         assert any("agy credential" in m for m in records)
@@ -208,7 +207,7 @@ class TestBuildAgyLaunch:
         assert paths[0] != paths[1]
 
     def test_each_launch_has_a_fresh_csrf_token(self, fake_agy: str) -> None:
-        from omnigent.process_logging import redact_log_text
+        from triune.process_logging import redact_log_text
 
         tokens = []
         for resume in (False, True):

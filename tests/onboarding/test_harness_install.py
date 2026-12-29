@@ -1,5 +1,5 @@
 # Modified for Triune.
-"""Tests for :mod:`omnigent.onboarding.harness_install`."""
+"""Tests for :mod:`triune.onboarding.harness_install`."""
 
 from __future__ import annotations
 
@@ -12,9 +12,9 @@ from types import SimpleNamespace
 import pytest
 from packaging.version import Version
 
-import omnigent._platform as _platform
-from omnigent.onboarding import harness_install as hi
-from omnigent.onboarding.provider_config import ANTHROPIC_FAMILY, GEMINI_FAMILY, OPENAI_FAMILY
+import triune._platform as _platform
+from triune.onboarding import harness_install as hi
+from triune.onboarding.provider_config import ANTHROPIC_FAMILY, GEMINI_FAMILY, OPENAI_FAMILY
 
 
 def _npm_launcher(prefix: Path, binary: str, package: str) -> Path:
@@ -45,7 +45,7 @@ def _stub_cli_fallback_dirs(monkeypatch: pytest.MonkeyPatch) -> None:
     the stub explicitly.
     """
     monkeypatch.setattr(_platform, "_cli_fallback_dirs", lambda: ())
-    monkeypatch.delenv("OMNIGENT_PI_PATH", raising=False)
+    monkeypatch.delenv("TRIUNE_PI_PATH", raising=False)
     monkeypatch.delenv("HARNESS_PI_PATH", raising=False)
 
     def _stub_version_run(argv: list[str], **k: object) -> subprocess.CompletedProcess[str]:
@@ -660,7 +660,7 @@ def test_required_cli_for_cli_backed_harness(harness: str, binary: str) -> None:
 )
 def test_setup_hint_for_native_cursor_points_at_vendor_installer(harness: str) -> None:
     """Native Cursor's "not configured" hint names the curl installer + login,
-    never ``omni setup`` — which only configures the SDK ``cursor`` harness
+    never ``triune setup`` — which only configures the SDK ``cursor`` harness
     (``cursor-sdk`` + ``CURSOR_API_KEY``) and never installs ``cursor-agent``.
 
     A regression to the generic hint sends a native-Cursor user down a dead end
@@ -670,7 +670,7 @@ def test_setup_hint_for_native_cursor_points_at_vendor_installer(harness: str) -
     assert "cursor-agent" in hint
     assert "cursor.com/install" in hint
     assert "cursor-agent login" in hint
-    assert "omni setup" not in hint
+    assert "triune setup" not in hint
 
 
 @pytest.mark.parametrize("harness", ["kiro-native", "native-kiro"])
@@ -682,21 +682,21 @@ def test_setup_hint_for_native_kiro_points_at_vendor_installer(harness: str) -> 
     hint = hi.harness_setup_hint(harness)
     assert "kiro-cli" in hint
     assert "cli.kiro.dev/install" in hint
-    assert "omni setup" not in hint
+    assert "triune setup" not in hint
 
 
 @pytest.mark.parametrize("harness", ["codex", "pi", "claude-sdk", None])
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-83f8bc2c32800c"
 )
-def test_setup_hint_defaults_to_omnigent_setup(harness: str | None) -> None:
-    """Harnesses whose CLI ``omni setup`` installs (npm CLIs) — and the
-    SDK / unknown / ``None`` cases — route to the ``omni setup`` hint.
+def test_setup_hint_defaults_to_triune_setup(harness: str | None) -> None:
+    """Harnesses whose CLI ``triune setup`` installs (npm CLIs) — and the
+    SDK / unknown / ``None`` cases — route to the ``triune setup`` hint.
 
     ``claude-native`` is absent: it names Anthropic's installer instead.
     """
     hint = hi.harness_setup_hint(harness)
-    assert "omni setup" in hint
+    assert "triune setup" in hint
 
 
 @pytest.mark.parametrize("harness", ["cursor", "claude-sdk", "openai-agents"])
@@ -1287,7 +1287,7 @@ def test_harness_login_skips_when_already_logged_in(monkeypatch: pytest.MonkeyPa
     """
     monkeypatch.setattr(hi.shutil, "which", lambda name: f"/usr/bin/{name}")
     monkeypatch.setattr(
-        "omnigent.onboarding.harness_install.harness_cli_logged_in", lambda key: True
+        "triune.onboarding.harness_install.harness_cli_logged_in", lambda key: True
     )
 
     def _explode(*a: object, **k: object) -> None:
@@ -1324,7 +1324,7 @@ def test_harness_login_runs_cli_login_then_verifies(
     calls: list[list[str]] = []
     state = {"logged_in": False}
     monkeypatch.setattr(
-        "omnigent.onboarding.harness_install.harness_cli_logged_in",
+        "triune.onboarding.harness_install.harness_cli_logged_in",
         lambda k: state["logged_in"],
     )
 
@@ -1380,7 +1380,7 @@ def test_harness_login_wires_dev_tty_when_stdin_not_a_tty(
     monkeypatch.setattr(hi.sys.stdin, "isatty", lambda: False)
     state = {"logged_in": False}
     monkeypatch.setattr(
-        "omnigent.onboarding.harness_install.harness_cli_logged_in",
+        "triune.onboarding.harness_install.harness_cli_logged_in",
         lambda k: state["logged_in"],
     )
 
@@ -1417,7 +1417,7 @@ def test_harness_login_falls_back_when_dev_tty_unavailable(
     monkeypatch.setattr(hi.sys.stdin, "isatty", lambda: False)
     state = {"logged_in": False}
     monkeypatch.setattr(
-        "omnigent.onboarding.harness_install.harness_cli_logged_in",
+        "triune.onboarding.harness_install.harness_cli_logged_in",
         lambda k: state["logged_in"],
     )
 
@@ -1450,9 +1450,7 @@ def test_harness_login_false_when_login_not_completed(monkeypatch: pytest.Monkey
     user bails out of (or fails) the OAuth flow.
     """
     monkeypatch.setattr(hi.shutil, "which", lambda name: f"/usr/bin/{name}")
-    monkeypatch.setattr(
-        "omnigent.onboarding.harness_install.harness_cli_logged_in", lambda k: False
-    )
+    monkeypatch.setattr("triune.onboarding.harness_install.harness_cli_logged_in", lambda k: False)
     monkeypatch.setattr(
         hi.subprocess,
         "run",
@@ -1507,7 +1505,7 @@ def test_harness_logout_runs_cli_logout_then_verifies(
     calls: list[list[str]] = []
     state = {"logged_in": True}
     monkeypatch.setattr(
-        "omnigent.onboarding.harness_install.harness_cli_logged_in",
+        "triune.onboarding.harness_install.harness_cli_logged_in",
         lambda k: state["logged_in"],
     )
 
@@ -1766,7 +1764,7 @@ def test_ui_setup_steps_do_not_install_native_clis_for_sdk_harnesses() -> None:
 
 
 def test_builtin_setup_covers_all_cli_harnesses_without_expanding_key_access():
-    from omnigent.harness_plugins import harness_setup_steps_by_spelling
+    from triune.harness_plugins import harness_setup_steps_by_spelling
 
     catalog = harness_setup_steps_by_spelling()
     for harness in (
@@ -1811,7 +1809,7 @@ def test_builtin_setup_covers_all_cli_harnesses_without_expanding_key_access():
 def test_managed_cli_verifies_selected_user_launcher(
     tmp_path, monkeypatch, harness, binary, update
 ):
-    from omnigent.onboarding import managed_cli
+    from triune.onboarding import managed_cli
 
     launcher = tmp_path / ".local" / "bin" / binary
     launcher.parent.mkdir(parents=True)
@@ -1819,7 +1817,7 @@ def test_managed_cli_verifies_selected_user_launcher(
         launcher.touch(mode=0o755)
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("PATH", str(launcher.parent))
-    monkeypatch.setattr("omnigent.config.load_global_config", dict)
+    monkeypatch.setattr("triune.config.load_global_config", dict)
     monkeypatch.setattr(managed_cli, "supports_managed_cli", lambda name: name == binary)
     calls = []
 
@@ -1843,7 +1841,7 @@ def test_managed_cli_verifies_selected_user_launcher(
     "problem", ["unsupported", "missing", "shadow", "override", "arguments", "custom", "sdk"]
 )
 def test_managed_cli_refuses_unsafe_target_before_install(tmp_path, monkeypatch, problem):
-    from omnigent.onboarding import managed_cli
+    from triune.onboarding import managed_cli
 
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("PATH", str(tmp_path))
@@ -1851,10 +1849,10 @@ def test_managed_cli_refuses_unsafe_target_before_install(tmp_path, monkeypatch,
     if problem == "shadow":
         (tmp_path / "cursor-agent").touch(mode=0o755)
     elif problem == "override":
-        monkeypatch.setenv("OMNIGENT_CURSOR_PATH", str(tmp_path / "missing-wrapper"))
+        monkeypatch.setenv("TRIUNE_CURSOR_PATH", str(tmp_path / "missing-wrapper"))
     elif problem == "arguments":
         config = {"harness": {"cursor-native": {"args": ["--profile", "other"]}}}
-    monkeypatch.setattr("omnigent.config.load_global_config", lambda: config)
+    monkeypatch.setattr("triune.config.load_global_config", lambda: config)
     monkeypatch.setattr(managed_cli, "supports_managed_cli", lambda _: problem != "unsupported")
     monkeypatch.setattr(
         managed_cli, "install_managed_cli", lambda *a, **k: pytest.fail("unexpected installer")
@@ -1866,13 +1864,13 @@ def test_managed_cli_refuses_unsafe_target_before_install(tmp_path, monkeypatch,
 
 @pytest.mark.parametrize("problem", ["wrong", "shadow", "not-executable", "old", "unparseable"])
 def test_managed_cli_rejects_bad_publication(tmp_path, monkeypatch, problem):
-    from omnigent.onboarding import managed_cli
+    from triune.onboarding import managed_cli
 
     launcher = tmp_path / ".local" / "bin" / "kiro-cli"
     launcher.parent.mkdir(parents=True)
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("PATH", os.pathsep.join([str(tmp_path), str(launcher.parent)]))
-    monkeypatch.setattr("omnigent.config.load_global_config", dict)
+    monkeypatch.setattr("triune.config.load_global_config", dict)
     monkeypatch.setattr(managed_cli, "supports_managed_cli", lambda _: True)
 
     def install(name, *, update):
@@ -1914,13 +1912,13 @@ def test_kiro_status_uses_private_identity_probe(
 
 @pytest.mark.parametrize("modern,signed_in", [(False, False), (True, False), (True, True)])
 def test_antigravity_login_and_status(tmp_path, monkeypatch, modern, signed_in):
-    from omnigent.onboarding import gemini_auth
+    from triune.onboarding import gemini_auth
 
     binary = tmp_path / "agy"
     binary.touch(mode=0o755)
     monkeypatch.setenv("PATH", str(tmp_path))
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
-    monkeypatch.setattr("omnigent.config.load_global_config", dict)
+    monkeypatch.setattr("triune.config.load_global_config", dict)
     monkeypatch.setattr(gemini_auth, "GEMINI_OAUTH_CRED_PATHS", ())
     calls = []
 
@@ -1954,8 +1952,8 @@ def test_antigravity_login_and_status(tmp_path, monkeypatch, modern, signed_in):
 
 @pytest.mark.parametrize("slug", ["claude", "codex", "hermes", "kimi", "grok", "kiro"])
 def test_login_rejects_custom_launcher_before_running_it(monkeypatch, slug):
-    monkeypatch.setattr("omnigent.config.load_global_config", dict)
-    monkeypatch.setenv(f"OMNIGENT_{slug.upper()}_PATH", "/bin/sh")
+    monkeypatch.setattr("triune.config.load_global_config", dict)
+    monkeypatch.setenv(f"TRIUNE_{slug.upper()}_PATH", "/bin/sh")
     monkeypatch.setattr(hi, "resolve_cli_binary", lambda name: f"/bin/{name}")
     with pytest.raises(ValueError, match="Custom launcher"):
         hi.ui_login_binary(slug)
@@ -2138,7 +2136,7 @@ def test_the_codex_launch_floor_accepts_the_ci_pinned_cli(
 
     A too-low codex makes ``harness_is_configured`` false, and the host then
     refuses EVERY codex launch — plain sessions included — with a misleading
-    "run omni setup". Smart Routing's spawn hook wants 0.145.0, but that is
+    "run triune setup". Smart Routing's spawn hook wants 0.145.0, but that is
     enforced where the hook is registered, so an older CLI loses only the
     spawn gate.
     """

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Modified for Triune; inherited notices remain applicable.
 """Dry-run prototype for issue-prioritization-v2 scoring.
 
 Reads a snapshot of all open issues and produces a BEFORE (current priority
@@ -10,9 +11,9 @@ severity is graded by the triage classifier LLM (which reads full issue
 content). Regex is used only so the dry-run is reproducible and inspectable.
 
 Usage:
-    # refresh the snapshot (external org -> ghx from gh-profiles)
-    GH_HOST=github.com ghx api --paginate \
-      "repos/omnigent-ai/omnigent/issues?state=all&per_page=100" > /tmp/all_issues_raw.json
+    # Export an issue snapshot from the current repository.
+    gh api --paginate --slurp \
+      "repos/{owner}/{repo}/issues?state=all&per_page=100" | jq 'add' > /tmp/all_issues_raw.json
     python3 designs/prioritization/score_prototype.py /tmp/all_issues_raw.json
     # priority-LABEL backfill preview (current vs regraded bucket, no scores):
     python3 designs/prioritization/score_prototype.py /tmp/all_issues_raw.json --regrade
@@ -355,14 +356,14 @@ def print_markdown(opn, limit=200):
         arrow = f"+{delta}" if delta > 0 else str(delta)
         title = i["title"].replace("|", "\\|")[:70]
         num = i["number"]
-        link = f"[#{num}](https://github.com/omnigent-ai/omnigent/issues/{num})"
+        issue = f"`#{num}`"
         derived = priority_from_score(i).replace("-critical", "").replace("-high", "")
         derived = derived.replace("-medium", "").replace("-low", "")
         now = current_prio(i).replace("-critical", "").replace("-high", "")
         now = now.replace("-medium", "").replace("-low", "")
         moved = " ⚑" if now != derived and now != "none" else ""
         print(
-            f"| {n + 1} | {sc:.0f} | {sn} | {now} | {derived}{moved} | {arrow} | {link} {title} |"
+            f"| {n + 1} | {sc:.0f} | {sn} | {now} | {derived}{moved} | {arrow} | {issue} {title} |"
         )
 
 

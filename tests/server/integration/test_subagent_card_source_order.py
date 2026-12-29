@@ -2,10 +2,10 @@
 # Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
 """Card source order comes from exact child items, independent of capture time."""
 
-from omnigent.entities.conversation import MessageData, NewConversationItem
-from omnigent.entities.report_finality import replace_report_snapshot
-from omnigent.server.subagent_activity import _refresh_task_input, _turn_report
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.entities.conversation import MessageData, NewConversationItem
+from triune.entities.report_finality import replace_report_snapshot
+from triune.server.subagent_activity import _refresh_task_input, _turn_report
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 
 
 def test_exact_child_positions_populate_instruction_and_atomic_report(db_uri):

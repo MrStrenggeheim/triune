@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Manual DuckDuckGo golden-fixture refresh — NOT a test.
 
 Run this by hand to re-capture ``ddg_html_<YYYY-MM>.html`` when the live drift
@@ -28,7 +29,7 @@ import sys
 
 import httpx
 
-from omnigent.tools.builtins.web_search_duckduckgo import (
+from triune.tools.builtins.web_search_duckduckgo import (
     _DDG_HTML_URL,
     _HEADERS,
     _parse_results,

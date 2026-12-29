@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Exercise native engine diagnostics through the real Codex process and exporter.
 
 Model endpoints are loopback-only; no credentials or external model call are
@@ -35,15 +36,15 @@ import os
 import sys
 from pathlib import Path
 
-from omnigent.harnesses.codex_native.app_server import CodexNativeAppServer
-from omnigent.harnesses.codex_native.stderr_diagnostics import codex_app_server_diagnostic_env
-from omnigent.process_logging import configure_process_logging
+from triune.harnesses.codex_native.app_server import CodexNativeAppServer
+from triune.harnesses.codex_native.stderr_diagnostics import codex_app_server_diagnostic_env
+from triune.process_logging import configure_process_logging
 
 root = Path(sys.argv[1])
 codex = sys.argv[2]
-enabled = os.environ['OMNIGENT_HARNESS_STDERR_ENABLED'] == '1'
-base_url = os.environ.get('OMNIGENT_DIAGNOSTIC_TEST_BASE_URL', 'http://127.0.0.1:1')
-http_probe = 'OMNIGENT_DIAGNOSTIC_TEST_BASE_URL' in os.environ
+enabled = os.environ['TRIUNE_HARNESS_STDERR_ENABLED'] == '1'
+base_url = os.environ.get('TRIUNE_DIAGNOSTIC_TEST_BASE_URL', 'http://127.0.0.1:1')
+http_probe = 'TRIUNE_DIAGNOSTIC_TEST_BASE_URL' in os.environ
 
 def send(batch):
     with (root / 'rows.jsonl').open('a') as stream:
@@ -114,7 +115,7 @@ async def main():
 
     try:
         await request('initialize', {
-            'clientInfo': {'name': 'omnigent-diagnostics-e2e', 'version': '1'},
+            'clientInfo': {'name': 'triune-diagnostics-e2e', 'version': '1'},
             'capabilities': {'experimentalApi': True},
         })
         proc.stdin.write(b'{"method":"initialized","params":{}}\n')
@@ -168,7 +169,7 @@ asyncio.run(main())
 
 
 def _installed_codex() -> str:
-    codex = shutil.which(os.environ.get("OMNIGENT_CODEX_PATH", "codex"))
+    codex = shutil.which(os.environ.get("TRIUNE_CODEX_PATH", "codex"))
     if codex is None:
         pytest.skip("installed Codex CLI required for native diagnostics e2e")
     return codex
@@ -189,9 +190,9 @@ async def _start_runner(
         env={
             "PATH": os.environ.get("PATH", os.defpath),
             "PYTHONPATH": str(Path(__file__).resolve().parents[2]),
-            "OMNIGENT_HARNESS_STDERR_ENABLED": "1" if enabled else "0",
+            "TRIUNE_HARNESS_STDERR_ENABLED": "1" if enabled else "0",
             **(
-                {"OMNIGENT_DIAGNOSTIC_TEST_BASE_URL": provider_base_url}
+                {"TRIUNE_DIAGNOSTIC_TEST_BASE_URL": provider_base_url}
                 if provider_base_url is not None
                 else {}
             ),

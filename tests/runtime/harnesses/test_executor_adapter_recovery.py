@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Turn-context recovery tests for :class:`ExecutorAdapter`."""
 
 from __future__ import annotations
@@ -10,8 +11,8 @@ from typing import Any
 
 import pytest
 
-from omnigent.errors import ElicitationDeclinedError
-from omnigent.inner.executor import (
+from triune.errors import ElicitationDeclinedError
+from triune.inner.executor import (
     Executor,
     ExecutorConfig,
     ExecutorError,
@@ -22,15 +23,15 @@ from omnigent.inner.executor import (
     TurnCancelled,
     TurnComplete,
 )
-from omnigent.native.input_diagnostics import current_input_attributes
-from omnigent.runtime.harnesses._executor_adapter import (
+from triune.native.input_diagnostics import current_input_attributes
+from triune.runtime.harnesses._executor_adapter import (
     _ORPHAN_RESYNC_THRESHOLD,
     ExecutorAdapter,
 )
-from omnigent.runtime.harnesses._scaffold import ToolResultEvent, TurnContext
-from omnigent.server.schemas import CreateResponseRequest
+from triune.runtime.harnesses._scaffold import ToolResultEvent, TurnContext
+from triune.server.schemas import CreateResponseRequest
 
-_ADAPTER_LOGGER = "omnigent.runtime.harnesses._executor_adapter"
+_ADAPTER_LOGGER = "triune.runtime.harnesses._executor_adapter"
 
 
 class _FakeExecutor(Executor):
@@ -388,7 +389,7 @@ async def test_watchdog_resync_is_idempotent() -> None:
 
 
 async def test_wedge_retry_waits_for_executor_close(monkeypatch: pytest.MonkeyPatch) -> None:
-    from omnigent.runtime.harnesses import _scaffold
+    from triune.runtime.harnesses import _scaffold
 
     monkeypatch.setattr(_scaffold, "_TURN_IDLE_TIMEOUT_S", 0.05)
     monkeypatch.setattr(_scaffold, "_TURN_ABSOLUTE_TIMEOUT_S", 10)
@@ -440,7 +441,7 @@ async def test_wedge_retry_waits_for_executor_close(monkeypatch: pytest.MonkeyPa
 async def test_cleanup_cannot_enable_unsafe_retry(
     monkeypatch: pytest.MonkeyPatch, failure: str
 ) -> None:
-    from omnigent.runtime.harnesses import _executor_adapter, _scaffold
+    from triune.runtime.harnesses import _executor_adapter, _scaffold
 
     monkeypatch.setattr(_scaffold, "_TURN_IDLE_TIMEOUT_S", 0.1)
     monkeypatch.setattr(
@@ -746,12 +747,12 @@ async def test_orphan_host_tool_callback_forces_immediate_resync(
 
 
 async def test_orphan_host_tool_mcp_prefixed_form_also_resyncs() -> None:
-    """Gap 2: the ``mcp__omnigent__sys_os_*`` wire form is recognized too."""
+    """Gap 2: the ``mcp__triune__sys_os_*`` wire form is recognized too."""
     executor = _FakeExecutor()
     adapter = ExecutorAdapter(executor_factory=lambda: executor)
     adapter._ensure_executor()
 
-    result = await adapter._stable_tool_executor("mcp__omnigent__sys_os_read", {"path": "/x"})
+    result = await adapter._stable_tool_executor("mcp__triune__sys_os_read", {"path": "/x"})
 
     assert result["code"] == "runner_turn_context_desync"
     assert adapter._executor is None
@@ -819,7 +820,7 @@ async def test_host_tool_fast_resync_disabled_reproduces_pileup(
     consecutive-threshold gate, so a single one does NOT self-heal and the
     counter climbs unbounded without self-heal.
     """
-    import omnigent.runtime.harnesses._executor_adapter as _adapter_mod
+    import triune.runtime.harnesses._executor_adapter as _adapter_mod
 
     monkeypatch.setattr(_adapter_mod, "_is_host_tool", lambda _name: False)
 
@@ -863,7 +864,7 @@ async def test_safe_interrupt_reaps_even_when_interrupt_hangs(
     terminate/kill, so a starved reap would orphan the child. Budgets are shrunk
     so the test doesn't wait the production slice.
     """
-    import omnigent.runtime.harnesses._executor_adapter as _adapter_mod
+    import triune.runtime.harnesses._executor_adapter as _adapter_mod
 
     monkeypatch.setattr(_adapter_mod, "_INTERRUPT_SLICE_S", 0.05)
     monkeypatch.setattr(_adapter_mod, "INTERRUPT_TIMEOUT_S", 0.2)
@@ -935,7 +936,7 @@ async def test_safe_interrupt_hang_is_not_an_error(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """An interrupt slice that expires with nothing answering stays a warning."""
-    import omnigent.runtime.harnesses._executor_adapter as _adapter_mod
+    import triune.runtime.harnesses._executor_adapter as _adapter_mod
 
     monkeypatch.setattr(_adapter_mod, "_INTERRUPT_SLICE_S", 0.05)
     monkeypatch.setattr(_adapter_mod, "INTERRUPT_TIMEOUT_S", 0.2)

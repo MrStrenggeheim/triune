@@ -9,8 +9,8 @@ import pytest
 from rich.cells import cell_len
 from rich.console import Console
 
-from omnigent.inner import wordmark
-from omnigent.inner.mascots import MASCOT_ART_COLOR, MASCOT_ART_LINES
+from triune.inner import wordmark
+from triune.inner.mascots import MASCOT_ART_COLOR, MASCOT_ART_LINES
 
 
 @pytest.mark.skipif(
@@ -36,11 +36,11 @@ def test_wordmark_uses_brand_color() -> None:
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d42e401640775b"
 )
-def test_every_letter_in_omnigent_has_a_glyph() -> None:
+def test_every_letter_in_triune_has_a_glyph() -> None:
     """The current wordmark uses symbol art and the old glyphs remain available."""
 
     assert wordmark._build_wordmark("triune") == wordmark.WORDMARK_LINES
-    for char in "omnigent":
+    for char in "triune":
         assert char in wordmark._GLYPHS
     # The art is symbol-only — no letters or digits leak into the rows.
     assert all(not any(c.isalnum() for c in line) for line in wordmark.WORDMARK_LINES)

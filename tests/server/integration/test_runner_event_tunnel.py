@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Runner event ingestion across a real server tunnel and a lost ACK."""
 
 from __future__ import annotations
@@ -10,11 +11,13 @@ import pytest
 from asgiref.testing import ApplicationCommunicator
 from fastapi import FastAPI
 
-from omnigent.runner.transports.ws_tunnel.event_delivery import (
+from tests.budgets import budget
+from tests.server.helpers import create_test_agent
+from triune.runner.transports.ws_tunnel.event_delivery import (
     RunnerEventDispatcher,
     TunnelEventClient,
 )
-from omnigent.runner.transports.ws_tunnel.frames import (
+from triune.runner.transports.ws_tunnel.frames import (
     EVENT_INGEST_CAPABILITY,
     EventAckFrame,
     EventReadyFrame,
@@ -22,9 +25,7 @@ from omnigent.runner.transports.ws_tunnel.frames import (
     decode_frame,
     encode_frame,
 )
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
-from tests.budgets import budget
-from tests.server.helpers import create_test_agent
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 
 _RUNNER_ID = "runner-event-ingress"
 _ITEM = {

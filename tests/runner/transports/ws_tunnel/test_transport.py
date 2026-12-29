@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Unit tests for the WSTunnelTransport httpx transport adapter.
 
 Tests handle_async_request, _TunneledByteStream iteration and aclose,
@@ -12,14 +13,14 @@ import os
 import httpx
 import pytest
 
-from omnigent.runner.transports.ws_tunnel.frames import (
+from triune.runner.transports.ws_tunnel.frames import (
     HelloFrame,
     ResponseBodyFrame,
     ResponseEndFrame,
     ResponseHeadFrame,
 )
-from omnigent.runner.transports.ws_tunnel.registry import TunnelRegistry
-from omnigent.runner.transports.ws_tunnel.transport import (
+from triune.runner.transports.ws_tunnel.registry import TunnelRegistry
+from triune.runner.transports.ws_tunnel.transport import (
     WSTunnelTransport,
     _TunneledByteStream,
 )

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Static guards on how a routed model reaches a live TUI.
 
 Every check here is a source-level invariant, not a behavior: the behavior is
@@ -9,7 +10,7 @@ model to X **and saved as your default for new sessions**" and rewrites the
 ``model`` key in the person's own ``~/.claude/settings.json`` — an accepted
 trade-off, since the alternative (driving the interactive picker over tmux)
 cost ~530 lines of fragile screen-scraping automation. What still has to hold
-is that Omnigent itself never writes that file, and that the switch path polls
+is that Triune itself never writes that file, and that the switch path polls
 the TUI rather than guessing at its render latency.
 """
 
@@ -20,7 +21,7 @@ from pathlib import Path
 
 import pytest
 
-_OMNIGENT = Path(__file__).resolve().parent.parent / "omnigent"
+_TRIUNE = Path(__file__).resolve().parent.parent / "triune"
 
 #: Functions on the claude model-switch path. A fixed sleep in any of them is
 #: the row-100 defect: the "Switch model?" dialog took 1.861 s to render on a
@@ -35,17 +36,17 @@ _SWITCH_PATH_FUNCTIONS = (
 
 def _tree(relative: str) -> ast.Module:
     """
-    Parse one module under ``omnigent/``.
+    Parse one module under ``triune/``.
 
     :param relative: Path relative to the package root, e.g. ``"runner/app.py"``.
     :returns: The parsed module.
     """
-    return ast.parse((_OMNIGENT / relative).read_text(encoding="utf-8"))
+    return ast.parse((_TRIUNE / relative).read_text(encoding="utf-8"))
 
 
 def test_the_users_claude_settings_file_is_only_ever_read() -> None:
     """
-    Guard #18: omnigent reads the user's settings file and never writes it.
+    Guard #18: triune reads the user's settings file and never writes it.
 
     Claude Code rewriting its own ``model`` key on ``/model <id>`` is the
     accepted trade-off. A write from *our* side is not: it would clobber hook
@@ -79,7 +80,7 @@ def test_the_model_switch_path_polls_and_never_sleeps_a_fixed_interval(name: str
     A sleep on a literal is a guess about how long a TUI takes to render, which
     is what row 100 disproved.
     """
-    from omnigent.harnesses.claude_native import bridge as claude_native_bridge
+    from triune.harnesses.claude_native import bridge as claude_native_bridge
 
     tree = _tree("harnesses/claude_native/bridge.py")
     functions = {

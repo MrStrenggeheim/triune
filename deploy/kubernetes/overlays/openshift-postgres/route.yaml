@@ -1,14 +1,15 @@
+# Modified for Triune.
 apiVersion: route.openshift.io/v1
 kind: Route
 metadata:
-  name: omnigent
+  name: triune
   labels:
-    app: omnigent
+    app: triune
 spec:
-  host: omnigent.apps.example.com
+  host: triune.apps.example.com
   to:
     kind: Service
-    name: omnigent
+    name: triune
     weight: 100
   port:
     targetPort: http

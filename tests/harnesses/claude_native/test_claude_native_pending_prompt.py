@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Decision prompts survive unrelated native message and settings delivery."""
 
 from __future__ import annotations
@@ -7,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.harnesses.claude_native import bridge
+from triune.harnesses.claude_native import bridge
 
 # The clear sent to a one-row input box: two Ctrl+K, then two Ctrl+U (CSI-u).
 _CLEAR_ONE_ROW_COMPOSER = "\x1b[107;5u" * 2 + "\x1b[117;5u" * 2

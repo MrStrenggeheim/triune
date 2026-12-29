@@ -29,16 +29,16 @@ import httpx
 import pytest
 import yaml
 
-from omnigent.entities import Conversation
-from omnigent.entities.conversation import MessageData, NewConversationItem
-from omnigent.runtime import session_stream
-from omnigent.server.routes import sessions as sessions_module
-from omnigent.server.routes.sessions import routes_events as routes_events_module
-from omnigent.stores.conversation_store.sqlalchemy_store import (
+from tests.server.helpers import build_agent_bundle, create_test_agent
+from triune.entities import Conversation
+from triune.entities.conversation import MessageData, NewConversationItem
+from triune.runtime import session_stream
+from triune.server.routes import sessions as sessions_module
+from triune.server.routes.sessions import routes_events as routes_events_module
+from triune.stores.conversation_store.sqlalchemy_store import (
     SqlAlchemyConversationStore,
 )
-from omnigent.util.session_lifecycle import CLOSED_LABEL_KEY, CLOSED_LABEL_VALUE
-from tests.server.helpers import build_agent_bundle, create_test_agent
+from triune.util.session_lifecycle import CLOSED_LABEL_KEY, CLOSED_LABEL_VALUE
 
 pytestmark = pytest.mark.asyncio
 
@@ -52,7 +52,7 @@ def _clean_pending_elicitations_index() -> Any:
     this index. Without a reset, an entry recorded by one test would
     inflate another's count (the ``== 0`` assertions would break).
     """
-    from omnigent.runtime import pending_elicitations
+    from triune.runtime import pending_elicitations
 
     pending_elicitations.reset_for_tests()
     yield
@@ -95,7 +95,7 @@ def _seed_child(
     """
     Create a child sub-agent conversation.
 
-    Mirrors what :func:`omnigent.tools.builtins.spawn._spawn_one` does,
+    Mirrors what :func:`triune.tools.builtins.spawn._spawn_one` does,
     minus the workflow start and SSE publish.
     No dispatch or lifecycle status is seeded.
 
@@ -310,7 +310,7 @@ async def test_child_sessions_surfaces_pending_elicitation_count(
     :param client: The test HTTP client.
     :param db_uri: Per-test SQLite database URI.
     """
-    from omnigent.runtime import pending_elicitations
+    from triune.runtime import pending_elicitations
 
     session = await _create_parent_session(client)
     conv_store = SqlAlchemyConversationStore(db_uri)
@@ -354,7 +354,7 @@ async def test_parent_session_snapshot_replays_child_pending_elicitation(
     :param client: The test HTTP client.
     :param db_uri: Per-test SQLite database URI.
     """
-    from omnigent.runtime import pending_elicitations
+    from triune.runtime import pending_elicitations
 
     session = await _create_parent_session(client, agent_name="snapshot-child-pending")
     conv_store = SqlAlchemyConversationStore(db_uri)
@@ -393,7 +393,7 @@ async def test_late_ancestor_mirror_keeps_child_current_elicitation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A mirror that ran late on its thread must not revert or revive the parent card."""
-    from omnigent.runtime import pending_elicitations
+    from triune.runtime import pending_elicitations
 
     session = await _create_parent_session(client, agent_name="late-ancestor-mirror")
     conv_store = SqlAlchemyConversationStore(db_uri)
@@ -708,7 +708,7 @@ async def test_child_sessions_busy_reflects_relay_status_cache(
     :param cached_status: Status value to inject into the cache.
     :param expected_busy: Expected ``busy`` field value in the summary.
     """
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.server.routes import sessions as sessions_module
 
     session = await _create_parent_session(client)
     conv_store = SqlAlchemyConversationStore(db_uri)
@@ -759,7 +759,7 @@ async def test_child_sessions_current_task_status_reflects_relay_status_cache(
     :param cached_status: Status value to inject into the cache.
     :param expected_task_status: Expected ``current_task_status`` in the summary.
     """
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.server.routes import sessions as sessions_module
 
     session = await _create_parent_session(client)
     conv_store = SqlAlchemyConversationStore(db_uri)
@@ -819,8 +819,8 @@ async def test_child_status_edge_fans_out_to_parent_stream(
     :param client: The test HTTP client.
     :param db_uri: Per-test SQLite database URI.
     """
-    from omnigent.runtime import session_stream
     from tests.server.helpers import start_session_stream_collector
+    from triune.runtime import session_stream
 
     session = await _create_parent_session(client)
     conv_store = SqlAlchemyConversationStore(db_uri)
@@ -1138,7 +1138,7 @@ async def test_closed_child_session_display_is_sanitized_and_read_only(
 
     Legacy closed rows only have a ``:closed:<id>`` title suffix. The
     API must strip that suffix from display fields, synthesize the
-    ``omnigent.closed=true`` label for clients, and reject new user
+    ``triune.closed=true`` label for clients, and reject new user
     messages sent directly to the child session.
 
     :param client: The test HTTP client.
@@ -1212,7 +1212,7 @@ async def test_child_sessions_per_child_fields_isolated_across_fanout(
     :param monkeypatch: Pytest monkeypatch fixture used to reject the
         old per-child item-listing path.
     """
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.server.routes import sessions as sessions_module
 
     session = await _create_parent_session(client)
     conv_store = SqlAlchemyConversationStore(db_uri)
@@ -1432,7 +1432,7 @@ async def test_native_subagent_session_stamps_terminal_ui_labels(
     """
     A sub-agent whose spec uses a native terminal harness gets the
     terminal-first wrapper labels at create time, so the web UI renders
-    the Chat/Terminal pill (gated on ``omnigent.ui == "terminal"``).
+    the Chat/Terminal pill (gated on ``triune.ui == "terminal"``).
 
     Without the stamping, the child row's labels are empty and the pill
     never shows for nessie-style native implementer sub-agents.
@@ -1453,8 +1453,8 @@ async def test_native_subagent_session_stamps_terminal_ui_labels(
     )
     assert resp.status_code == 201, resp.text
     labels = resp.json()["labels"]
-    assert labels.get("omnigent.wrapper") == expected_wrapper
-    assert labels.get("omnigent.ui") == "terminal"
+    assert labels.get("triune.wrapper") == expected_wrapper
+    assert labels.get("triune.ui") == "terminal"
 
 
 @pytest.mark.parametrize(
@@ -1665,7 +1665,7 @@ async def test_native_subagent_message_uses_native_terminal_forward(
 
     A ``sys_session_send`` call creates a child session and then posts a
     user message to that child. If the child sub-agent uses
-    ``claude-native`` or ``codex-native``, Omnigent must forward the prompt to
+    ``claude-native`` or ``codex-native``, Triune must forward the prompt to
     the runner's native terminal event shape and must not persist its
     own AP-side copy; the native transcript forwarder is the single
     writer for conversation items.
@@ -1697,13 +1697,13 @@ async def test_native_subagent_message_uses_native_terminal_forward(
     )
     assert child_resp.status_code == 201, child_resp.text
     child = child_resp.json()
-    assert child["labels"].get("omnigent.wrapper") == expected_wrapper
+    assert child["labels"].get("triune.wrapper") == expected_wrapper
 
     forwarded: list[dict[str, Any]] = []
 
     def _handler(request: httpx.Request) -> httpx.Response:
         """
-        Capture the event Omnigent forwards to the fake runner.
+        Capture the event Triune forwards to the fake runner.
 
         :param request: HTTP request sent to the fake runner.
         :returns: Accepted response.
@@ -1762,7 +1762,7 @@ async def test_native_subagent_message_uses_native_terminal_forward(
     assert re.fullmatch(r"[0-9a-f]{32}", forwarded_event["delivery_attempt_id"])
     assert isinstance(forwarded_event["input_enqueued_at_ms"], int)
     assert forwarded_event["input_enqueued_at_ms"] > 0
-    from omnigent.runtime import get_agent_store
+    from triune.runtime import get_agent_store
 
     parent_agent = get_agent_store().get(parent["agent_id"])
     assert parent_agent is not None
@@ -1825,8 +1825,8 @@ async def test_non_native_subagent_session_has_no_terminal_ui_labels(
     )
     assert resp.status_code == 201, resp.text
     labels = resp.json()["labels"]
-    assert "omnigent.wrapper" not in labels
-    assert "omnigent.ui" not in labels
+    assert "triune.wrapper" not in labels
+    assert "triune.ui" not in labels
 
 
 # ── Multipart (bundled) child creates ────────────────────
@@ -1901,7 +1901,7 @@ async def test_multipart_child_derives_native_bypass_args_from_uploaded_spec(
     parent = await _create_parent_session(client, agent_name=f"bundle-yolo-parent-{harness}")
     child_bundle = build_agent_bundle(
         name=f"bundle-yolo-child-{harness}",
-        executor={"type": "omnigent", "config": {"harness": harness, **config}},
+        executor={"type": "triune", "config": {"harness": harness, **config}},
         include_llm=False,
     )
 
@@ -2212,8 +2212,8 @@ async def test_side_chat_message_after_runner_loss(
     conv_store.set_labels(
         child["id"],
         {
-            "omnigent.wrapper": "codex-native-ui-subagent",
-            "omnigent.codex_native.agent_nickname": "Side chat",
+            "triune.wrapper": "codex-native-ui-subagent",
+            "triune.codex_native.agent_nickname": "Side chat",
         },
     )
     conv_store.replace_runner_id(child["id"], "runner_side")
@@ -2285,8 +2285,8 @@ async def test_side_chat_retry_after_runner_loss(
     conv_store.set_labels(
         child["id"],
         {
-            "omnigent.wrapper": "codex-native-ui-subagent",
-            "omnigent.codex_native.agent_nickname": "Side chat",
+            "triune.wrapper": "codex-native-ui-subagent",
+            "triune.codex_native.agent_nickname": "Side chat",
         },
     )
     conv_store.replace_runner_id(child["id"], "runner_side")

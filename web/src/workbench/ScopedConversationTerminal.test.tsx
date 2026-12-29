@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
@@ -7,7 +8,7 @@ import { ScopedConversationTerminal } from "./ScopedConversationTerminal";
 
 vi.mock("@/hooks/useSession", () => ({
   useSession: (id: string) => ({
-    session: { id, labels: id === "native" ? { "omnigent.ui": "terminal" } : {} },
+    session: { id, labels: id === "native" ? { "triune.ui": "terminal" } : {} },
   }),
 }));
 vi.mock("@/hooks/useTerminals", () => ({

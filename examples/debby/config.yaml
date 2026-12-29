@@ -34,7 +34,7 @@ description: >-
 # workspace — resolving that provider's default Claude model (the bundled
 # catalog default is claude-opus-4-8).
 executor:
-  type: omnigent
+  type: triune
   config:
     harness: claude-sdk
     # A pinned brain also pins the family her heads are routed within, which
@@ -139,7 +139,7 @@ guardrails:
       type: function
       on: [tool_call]
       function:
-        path: omnigent.inner.nessie.policies.blast_radius
+        path: triune.inner.nessie.policies.blast_radius
         arguments:
           gate_pushes: false
 

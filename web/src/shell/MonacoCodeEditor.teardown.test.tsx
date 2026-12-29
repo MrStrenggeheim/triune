@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Regression guard for the save-after-teardown state leak in MonacoCodeEditor
 // (the handleSave mountedRef guard).
 //

@@ -1,9 +1,10 @@
+# Modified for Triune.
 """Tests for runtime data models and API-layer models."""
 
 import pytest
 from pydantic import ValidationError
 
-from omnigent.entities import (
+from triune.entities import (
     NON_CONTENT_ITEM_TYPES,
     Conversation,
     ConversationItem,

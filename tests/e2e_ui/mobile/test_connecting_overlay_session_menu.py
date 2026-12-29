@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: the terminal "Connecting…" overlay must not bury the session menu.
 
 The iOS shell renders this same SPA in a WebView, so a phone-sized
@@ -112,7 +113,7 @@ def test_connecting_overlay_keeps_session_menu_usable(
     base_url, session_id = seeded_session
     httpx.patch(
         f"{base_url}/v1/sessions/{session_id}",
-        json={"labels": {"omnigent.ui": "terminal"}},
+        json={"labels": {"triune.ui": "terminal"}},
         timeout=10.0,
     ).raise_for_status()
 

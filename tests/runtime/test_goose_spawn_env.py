@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Unit tests for the goose-native spawn-env builder."""
 
 from __future__ import annotations
@@ -6,7 +7,7 @@ import os
 
 import pytest
 
-from omnigent.harnesses.goose_native.bridge import BRIDGE_DIR_ENV_VAR, build_goose_native_spawn_env
+from triune.harnesses.goose_native.bridge import BRIDGE_DIR_ENV_VAR, build_goose_native_spawn_env
 
 
 @pytest.mark.skipif(

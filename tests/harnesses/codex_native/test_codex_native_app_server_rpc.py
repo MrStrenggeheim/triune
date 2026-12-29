@@ -1,3 +1,4 @@
+# Modified for Triune.
 """RPC lifecycle regressions for the native Codex app-server client."""
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ import pytest
 from websockets.asyncio.client import ClientConnection
 from websockets.asyncio.server import ServerConnection, serve
 
-from omnigent.harnesses.codex_native.app_server import CodexAppServerClient
+from triune.harnesses.codex_native.app_server import CodexAppServerClient
 
 
 @pytest.mark.parametrize("outcome", ["normal", "abrupt", "malformed", "reply_then_close"])

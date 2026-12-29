@@ -1,3 +1,4 @@
+# Modified for Triune.
 """``sys_call_async`` and ``execute_tool`` honour the agent spec's granted tool surface."""
 
 from __future__ import annotations
@@ -10,8 +11,8 @@ from unittest.mock import Mock
 
 import pytest
 
-from omnigent.runner import tool_dispatch
-from omnigent.spec.types import AgentSpec, ExecutorSpec
+from triune.runner import tool_dispatch
+from triune.spec.types import AgentSpec, ExecutorSpec
 
 pytestmark = pytest.mark.asyncio
 
@@ -181,7 +182,7 @@ async def test_native_harness_spec_keeps_relayed_sys_os_tools(
     monkeypatch.setattr(tool_dispatch, "_execute_os_env_tool", _fake_os_env)
     spec = AgentSpec(
         spec_version=1,
-        executor=ExecutorSpec(type="omnigent", config={"harness": "claude-native"}),
+        executor=ExecutorSpec(type="triune", config={"harness": "claude-native"}),
     )
 
     out = await tool_dispatch.execute_tool(
@@ -229,7 +230,7 @@ async def test_native_override_on_non_native_spec_keeps_relayed_sys_os_tools(
     spec = AgentSpec(
         spec_version=1,
         async_enabled=True,
-        executor=ExecutorSpec(type="omnigent", config={"harness": "claude-sdk"}),
+        executor=ExecutorSpec(type="triune", config={"harness": "claude-sdk"}),
     )
 
     direct = await tool_dispatch.execute_tool(
@@ -272,7 +273,7 @@ async def test_sdk_override_on_native_spec_refuses_sys_os_tools(
     spec = AgentSpec(
         spec_version=1,
         async_enabled=True,
-        executor=ExecutorSpec(type="omnigent", config={"harness": "claude-native"}),
+        executor=ExecutorSpec(type="triune", config={"harness": "claude-native"}),
     )
 
     direct = json.loads(
@@ -307,8 +308,8 @@ async def test_surface_probe_does_not_fork_the_working_tree(
     os_env_option: str,
 ) -> None:
     """Metadata probes never construct an environment, even for fork/scratch specs."""
-    from omnigent.inner import os_env as os_env_mod
-    from omnigent.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
+    from triune.inner import os_env as os_env_mod
+    from triune.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
 
     create_env = Mock(side_effect=AssertionError("metadata must not construct an OS environment"))
     monkeypatch.setattr(os_env_mod, "create_os_environment", create_env)

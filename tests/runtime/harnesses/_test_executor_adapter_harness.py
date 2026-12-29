@@ -1,3 +1,4 @@
+# Modified for Triune.
 """
 Fixture harness for executor-adapter tests.
 
@@ -29,7 +30,7 @@ from collections.abc import AsyncIterator, Callable
 
 from fastapi import FastAPI
 
-from omnigent.inner.executor import (
+from triune.inner.executor import (
     Executor,
     ExecutorConfig,
     ExecutorError,
@@ -44,8 +45,8 @@ from omnigent.inner.executor import (
     TurnComplete,
     TurnRetry,
 )
-from omnigent.inner.model_auth import ProviderAuthRequired
-from omnigent.runtime.harnesses._executor_adapter import ExecutorAdapter
+from triune.inner.model_auth import ProviderAuthRequired
+from triune.runtime.harnesses._executor_adapter import ExecutorAdapter
 
 _SCRIPT_ENV_VAR = "MOCK_EXECUTOR_SCRIPT"
 _CAPTURE_PATH_ENV_VAR = "MOCK_EXECUTOR_CAPTURE_PATH"

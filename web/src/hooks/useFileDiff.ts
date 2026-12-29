@@ -1,3 +1,4 @@
+// Modified for Triune.
 // TanStack Query hook for the filesystem file-diff endpoint:
 // `GET /v1/sessions/{sessionId}/resources/environments/{environmentId}/diff/{path}`.
 //

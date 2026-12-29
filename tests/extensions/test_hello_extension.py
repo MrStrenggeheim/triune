@@ -1,3 +1,4 @@
+# Modified for Triune.
 from __future__ import annotations
 
 import importlib.util
@@ -10,24 +11,24 @@ import pytest
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from omnigent.errors import OmnigentError
-from omnigent.extensions import (
+from triune.errors import TriuneError
+from triune.extensions import (
     ExtensionManifest,
     ExtensionPluginState,
     check_extension_package,
 )
-from omnigent.extensions.assets import ASSET_SCRIPT, ExtensionAssetError
-from omnigent.server.routes.extension_assets import create_extension_assets_router
-from omnigent.server.routes.extensions import create_extensions_router
+from triune.extensions.assets import ASSET_SCRIPT, ExtensionAssetError
+from triune.server.routes.extension_assets import create_extension_assets_router
+from triune.server.routes.extensions import create_extensions_router
 
 _REPO_ROOT = Path(__file__).parents[2]
 _EXAMPLE_ROOT = _REPO_ROOT / "examples" / "extensions" / "hello-page"
-_PACKAGE_ROOT = _EXAMPLE_ROOT / "src" / "omnigent_hello_extension"
+_PACKAGE_ROOT = _EXAMPLE_ROOT / "src" / "triune_hello_extension"
 
 
 def _load_manifest() -> ExtensionManifest:
     spec = importlib.util.spec_from_file_location(
-        "omnigent_hello_extension.plugin",
+        "triune_hello_extension.plugin",
         _PACKAGE_ROOT / "plugin.py",
     )
     assert spec and spec.loader
@@ -56,12 +57,12 @@ async def test_reference_extension_package_reaches_catalog_and_asset_route() -> 
         project_root=_EXAMPLE_ROOT,
     )
     assert bundle is not None
-    assert b"omnigent-extension" in bundle.assets[ASSET_SCRIPT].content
+    assert b"triune-extension" in bundle.assets[ASSET_SCRIPT].content
 
     app = FastAPI()
 
-    @app.exception_handler(OmnigentError)
-    async def handle_error(_request: Request, exc: OmnigentError) -> JSONResponse:
+    @app.exception_handler(TriuneError)
+    async def handle_error(_request: Request, exc: TriuneError) -> JSONResponse:
         return JSONResponse(status_code=exc.http_status, content={"error": exc.message})
 
     state = ExtensionPluginState(manifests=(manifest,))

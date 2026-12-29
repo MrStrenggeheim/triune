@@ -1,3 +1,4 @@
+# Modified for Triune.
 r"""E2E: AskUserQuestion renders as a web form (mock, no real Claude Code).
 
 A background thread POSTs directly to the server's
@@ -227,13 +228,13 @@ def test_answered_question_survives_a_reload(
     Seeds the settled turn straight into the store rather than replaying a
     gated turn — a refresh reads history, so history is the whole input.
     """
-    from omnigent.entities import (
+    from tests.e2e_ui.conftest import seed_committed_items
+    from triune.entities import (
         FunctionCallData,
         FunctionCallOutputData,
         MessageData,
         NewConversationItem,
     )
-    from tests.e2e_ui.conftest import seed_committed_items
 
     base_url, session_id = seeded_session
     question = "Which option do you prefer?"

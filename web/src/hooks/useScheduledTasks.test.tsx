@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Tests for the scheduled-tasks React-Query hooks: the list query shape and the
 // invalidate-on-success contract of the create / update / delete mutations.
 // The API client is mocked so we assert on hook wiring, not HTTP.

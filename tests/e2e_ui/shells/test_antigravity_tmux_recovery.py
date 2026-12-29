@@ -1,12 +1,13 @@
+# Modified for Triune.
 """Browser journey through the server, runner, tmux, and real Antigravity.
 
 Run without credentials using a local mock Gemini server::
 
-    OMNIGENT_E2E_ANTIGRAVITY=mock uv run --no-sync pytest \
+    TRIUNE_E2E_ANTIGRAVITY=mock uv run --no-sync pytest \
         tests/e2e_ui/shells/test_antigravity_tmux_recovery.py -v \
         --video=on --output=/tmp/antigravity-e2e
 
-Use ``OMNIGENT_E2E_ANTIGRAVITY=1`` for a live model with ``GEMINI_API_KEY`` or
+Use ``TRIUNE_E2E_ANTIGRAVITY=1`` for a live model with ``GEMINI_API_KEY`` or
 an existing ``agy`` login. Both modes inject tmux probe failures.
 """
 
@@ -36,23 +37,23 @@ import psutil
 import pytest
 from playwright.sync_api import Page, expect
 
-from omnigent._wrapper_labels import (
+from tests.e2e_ui.conftest import _find_free_port
+from tests.e2e_ui.shells.test_terminal_direct_attach import _BLOCK_LOOPBACK_DIALS
+from triune._wrapper_labels import (
     ANTIGRAVITY_NATIVE_WRAPPER_VALUE,
     UI_MODE_LABEL_KEY,
     UI_MODE_TERMINAL_VALUE,
     WRAPPER_LABEL_KEY,
 )
-from omnigent.harnesses.antigravity_native.bridge import bridge_dir_for_bridge_id, read_tmux_info
-from omnigent.harnesses.antigravity_native.main import _materialize_antigravity_agent_spec
-from omnigent.onboarding.gemini_auth import gemini_auth_has_credential
-from omnigent.runner.identity import token_bound_runner_id
-from tests.e2e_ui.conftest import _find_free_port
-from tests.e2e_ui.shells.test_terminal_direct_attach import _BLOCK_LOOPBACK_DIALS
+from triune.harnesses.antigravity_native.bridge import bridge_dir_for_bridge_id, read_tmux_info
+from triune.harnesses.antigravity_native.main import _materialize_antigravity_agent_spec
+from triune.onboarding.gemini_auth import gemini_auth_has_credential
+from triune.runner.identity import token_bound_runner_id
 
 pytestmark = [
     pytest.mark.skipif(
-        os.environ.get("OMNIGENT_E2E_ANTIGRAVITY") not in {"1", "mock"},
-        reason="set OMNIGENT_E2E_ANTIGRAVITY=mock (no credentials) or 1 (live model)",
+        os.environ.get("TRIUNE_E2E_ANTIGRAVITY") not in {"1", "mock"},
+        reason="set TRIUNE_E2E_ANTIGRAVITY=mock (no credentials) or 1 (live model)",
     ),
     pytest.mark.timeout(600),
 ]
@@ -65,7 +66,7 @@ def antigravity_model(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, built_spa: None
 ) -> Iterator[list[str] | None]:
     """Build with the caller's HOME before isolating agy credentials."""
-    if os.environ.get("OMNIGENT_E2E_ANTIGRAVITY") != "mock":
+    if os.environ.get("TRIUNE_E2E_ANTIGRAVITY") != "mock":
         assert gemini_auth_has_credential(), "set GEMINI_API_KEY or sign in with `agy`, then rerun"
         yield None
         return
@@ -116,8 +117,8 @@ def antigravity_model(
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setattr(
-        "omnigent.harnesses.antigravity_native.bridge._BRIDGE_ROOT",
-        home / ".omnigent" / "antigravity-native",
+        "triune.harnesses.antigravity_native.bridge._BRIDGE_ROOT",
+        home / ".triune" / "antigravity-native",
     )
     monkeypatch.setenv("GEMINI_API_KEY", "mock-gemini-key")
     with ThreadingHTTPServer(("127.0.0.1", 0), GeminiHandler) as server:
@@ -241,10 +242,10 @@ def _antigravity_stack(directory: Path) -> Iterator[AntigravitySession]:
     env = {
         **os.environ,
         "PYTHONPATH": str(_ROOT),
-        "OMNIGENT_CONFIG_HOME": str(directory / "config"),
+        "TRIUNE_CONFIG_HOME": str(directory / "config"),
     }
     for key in list(env):
-        if key.startswith(("OMNIGENT_RUNNER_", "HARNESS_ANTIGRAVITY_NATIVE_")):
+        if key.startswith(("TRIUNE_RUNNER_", "HARNESS_ANTIGRAVITY_NATIVE_")):
             del env[key]
     session: AntigravitySession | None = None
     with contextlib.ExitStack() as stack:
@@ -273,7 +274,7 @@ def _antigravity_stack(directory: Path) -> Iterator[AntigravitySession]:
             [
                 sys.executable,
                 "-m",
-                "omnigent",
+                "triune",
                 "server",
                 "--host",
                 "127.0.0.1",
@@ -284,17 +285,17 @@ def _antigravity_stack(directory: Path) -> Iterator[AntigravitySession]:
                 "--artifact-location",
                 str(directory / "artifacts"),
             ],
-            {**env, "OMNIGENT_RUNNER_TUNNEL_TOKEN": binding_token},
+            {**env, "TRIUNE_RUNNER_TUNNEL_TOKEN": binding_token},
             server_log,
         )
         runner = spawn(
-            [sys.executable, "-m", "omnigent.runner._entry"],
+            [sys.executable, "-m", "triune.runner._entry"],
             {
                 **env,
                 "PATH": f"{shim_dir}{os.pathsep}{os.environ['PATH']}",
-                "OMNIGENT_RUNNER_ID": runner_id,
-                "OMNIGENT_RUNNER_TUNNEL_BINDING_TOKEN": binding_token,
-                "OMNIGENT_RUNNER_PARENT_PID": str(os.getpid()),
+                "TRIUNE_RUNNER_ID": runner_id,
+                "TRIUNE_RUNNER_TUNNEL_BINDING_TOKEN": binding_token,
+                "TRIUNE_RUNNER_PARENT_PID": str(os.getpid()),
                 "RUNNER_SERVER_URL": base_url,
             },
             runner_log,

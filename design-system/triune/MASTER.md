@@ -1,4 +1,5 @@
 # Triune workspace design system
+<!-- Modified for Triune. -->
 
 [Holz project records](../../.holz/records/) are the canonical design system for Triune.
 Use `holz context "<task or component>"` to find applicable records and `holz get <record-id>` to read the full text, scope and exceptions.

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """The PR observer records Azure DevOps pull requests through the real provider registry.
 
 The observer, both built-in providers, and the session registry are real. The fakes are the
@@ -16,14 +17,14 @@ from typing import Any
 
 import pytest
 
-from omnigent.git_providers import reset_for_tests
-from omnigent.runner import azure_devops_client
-from omnigent.runner.azure_devops_client import AzureToken
-from omnigent.runner.git_providers import azure_devops as azure_devops_facet
-from omnigent.runner.git_providers.azure_devops import AzureDevOpsPullRequests
-from omnigent.runner.pr_observer import extract_prs, observe_tool_completion
-from omnigent.runner.session_prs import PullRequestRef, SessionPrRegistry
 from tests.runner.azure_devops_fixtures import RecordingTransport
+from triune.git_providers import reset_for_tests
+from triune.runner import azure_devops_client
+from triune.runner.azure_devops_client import AzureToken
+from triune.runner.git_providers import azure_devops as azure_devops_facet
+from triune.runner.git_providers.azure_devops import AzureDevOpsPullRequests
+from triune.runner.pr_observer import extract_prs, observe_tool_completion
+from triune.runner.session_prs import PullRequestRef, SessionPrRegistry
 
 pytest_plugins = ["tests.runner.azure_devops_fixtures"]
 
@@ -143,13 +144,13 @@ def offline(
     """
     monkeypatch.setattr(metadata, "entry_points", lambda **_: ())
     for name in (
-        "OMNIGENT_GIT_PROVIDER_GITHUB_HOSTS",
-        "OMNIGENT_GIT_PROVIDER_AZURE_DEVOPS_HOSTS",
+        "TRIUNE_GIT_PROVIDER_GITHUB_HOSTS",
+        "TRIUNE_GIT_PROVIDER_AZURE_DEVOPS_HOSTS",
         "GH_HOST",
     ):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("GH_CONFIG_DIR", str(tmp_path / "gh"))
-    monkeypatch.setenv("OMNIGENT_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("TRIUNE_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setattr(azure_devops_client, "resolve_token", lambda: TOKEN)
     monkeypatch.setattr(azure_devops_client, "_find_az", lambda: None)
     monkeypatch.setattr(

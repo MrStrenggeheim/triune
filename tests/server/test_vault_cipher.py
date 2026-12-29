@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Verify the ``SecretCipher`` PORT works for BOTH AWS KMS and Vault Transit.
 
 One behavioral contract, parametrized over two backends:
@@ -17,14 +18,14 @@ from typing import Any
 import pytest
 from botocore.exceptions import ClientError
 
-from omnigent.stores.credential_store.secret_cipher import (
+from triune.stores.credential_store.secret_cipher import (
     CREDENTIAL_CIPHER_ENV_VAR,
     CREDENTIAL_KMS_KEY_ENV_VAR,
     KmsSecretCipher,
     SecretCipher,
     build_secret_cipher,
 )
-from omnigent.stores.credential_store.vault_cipher import (
+from triune.stores.credential_store.vault_cipher import (
     CREDENTIAL_VAULT_KEY_ENV_VAR,
     VaultSecretCipher,
 )
@@ -34,7 +35,7 @@ CTX_BOB = {"workspace_id": "0", "user_id": "bob", "provider": "github", "account
 
 VAULT_ADDR = os.environ.get("VAULT_ADDR", "http://127.0.0.1:8200")
 VAULT_TOKEN = os.environ.get("VAULT_TOKEN", "devroot")
-VAULT_KEY = os.environ.get("OMNIGENT_CREDENTIAL_VAULT_KEY", "omnigent-cred")
+VAULT_KEY = os.environ.get("TRIUNE_CREDENTIAL_VAULT_KEY", "triune-cred")
 
 
 class _FakeKmsClient:
@@ -62,7 +63,7 @@ class _FakeKmsClient:
 
 
 def _make_kms() -> SecretCipher:
-    return KmsSecretCipher("alias/omnigent-credentials", client=_FakeKmsClient())
+    return KmsSecretCipher("alias/triune-credentials", client=_FakeKmsClient())
 
 
 def _make_vault() -> SecretCipher:
@@ -123,7 +124,7 @@ def test_vault_key_repoint_propagates() -> None:
     """A store-wide key repoint must RAISE, not soft-fail to None.
 
     The ciphertext carries its encrypting key's name, so decrypting under a
-    different configured key (``OMNIGENT_CREDENTIAL_VAULT_KEY`` repointed — whether
+    different configured key (``TRIUNE_CREDENTIAL_VAULT_KEY`` repointed — whether
     or not the new key exists) is detected as store-wide and raises *before* Transit
     is called, so it never masks as a per-user reconnect (which would re-encrypt
     under the wrong key). This is the repointed-existing-key case a substring-only
@@ -160,7 +161,7 @@ def _clear_backend_env(mp: pytest.MonkeyPatch) -> None:
 def test_explicit_selector_picks_backend(monkeypatch: pytest.MonkeyPatch) -> None:
     _clear_backend_env(monkeypatch)
     monkeypatch.setenv(CREDENTIAL_CIPHER_ENV_VAR, "vault")
-    monkeypatch.setenv(CREDENTIAL_VAULT_KEY_ENV_VAR, "omnigent-cred")
+    monkeypatch.setenv(CREDENTIAL_VAULT_KEY_ENV_VAR, "triune-cred")
     assert isinstance(build_secret_cipher(), VaultSecretCipher)
 
 
@@ -181,7 +182,7 @@ def test_unknown_selector_raises(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_autodetect_single_then_ambiguous(monkeypatch: pytest.MonkeyPatch) -> None:
     _clear_backend_env(monkeypatch)
     assert build_secret_cipher() is None  # none configured → disabled
-    monkeypatch.setenv(CREDENTIAL_VAULT_KEY_ENV_VAR, "omnigent-cred")
+    monkeypatch.setenv(CREDENTIAL_VAULT_KEY_ENV_VAR, "triune-cred")
     assert isinstance(build_secret_cipher(), VaultSecretCipher)  # single → that one
     monkeypatch.setenv(CREDENTIAL_KMS_KEY_ENV_VAR, "alias/x")
     with pytest.raises(ValueError):  # both + no selector → ambiguous, no silent precedence

@@ -1,3 +1,4 @@
+# Modified for Triune.
 # When the OpenShell gateway uses a Kubernetes compute driver (or
 # kubernetes-sigs/agent-sandbox as the backend), it needs permissions to
 # manage sandbox pods. This ClusterRole grants the minimal set; bind it
@@ -11,7 +12,7 @@ kind: ClusterRole
 metadata:
   name: openshell-sandbox-manager
   labels:
-    app: omnigent
+    app: triune
 rules:
   - apiGroups: [""]
     resources: ["pods", "pods/exec", "pods/log"]

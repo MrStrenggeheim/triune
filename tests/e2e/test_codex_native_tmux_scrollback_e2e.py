@@ -1,7 +1,8 @@
-"""E2E regression: a native attach to an Omnigent-managed tmux terminal must be
+# Modified for Triune.
+"""E2E regression: a native attach to a Triune-managed tmux terminal must be
 able to reach the formatted scrollback above the viewport.
 
-The reported journey: run ``omnigent codex`` from a native terminal, produce
+The reported journey: run ``triune codex`` from a native terminal, produce
 more conversation output than fits the viewport, then scroll up with the mouse
 wheel or press Page Up. Nothing moved — the view stayed pinned at the bottom and
 earlier formatted output was unreachable, even though tmux's history buffer
@@ -29,8 +30,8 @@ configuration and the attach command are the production ones):
 1. Launch a managed terminal through the production ``TerminalRegistry`` (the
    same path the codex-native runner uses), with a pane command that emits far
    more lines than the 80x24 viewport.
-2. Attach a real client PTY with the exact command ``omnigent codex`` execs in
-   ``omnigent.harnesses.codex_native.main._attach_direct_tmux``:
+2. Attach a real client PTY with the exact command ``triune codex`` execs in
+   ``triune.harnesses.codex_native.main._attach_direct_tmux``:
    ``tmux -S <socket> -f /dev/null attach -t main`` (with ``TMUX`` stripped).
 3. Deliver the user's scroll gestures through the attached client: Page Up,
    then SGR mouse wheel-up.
@@ -57,8 +58,8 @@ from pathlib import Path
 import pexpect
 import pytest
 
-from omnigent.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec, TerminalEnvSpec
-from omnigent.terminals import TerminalRegistry
+from triune.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec, TerminalEnvSpec
+from triune.terminals import TerminalRegistry
 
 pytestmark = pytest.mark.skipif(shutil.which("tmux") is None, reason="requires tmux on PATH")
 
@@ -155,7 +156,7 @@ def _await_filled_history(socket_path: str) -> int:
 def _attach_native_client(socket_path: str) -> pexpect.spawn:
     """Attach a real client PTY with the production native attach command.
 
-    Mirrors ``omnigent.harnesses.codex_native.main._attach_direct_tmux``: ``tmux -S <sock>
+    Mirrors ``triune.harnesses.codex_native.main._attach_direct_tmux``: ``tmux -S <sock>
     -f /dev/null attach -t main`` with ``TMUX`` stripped so an outer user tmux
     does not nest. ``TERM`` is forced because a bare CI shell may carry
     ``TERM=dumb``, which tmux refuses to attach to.

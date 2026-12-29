@@ -1,3 +1,4 @@
+# Modified for Triune.
 """pi-native: a Claude-family model on an openai-only gateway silently 404s.
 
 The journey
@@ -6,13 +7,13 @@ A user configures a ``kind: gateway`` provider (``default: [pi]``) that
 exposes ONLY an ``openai`` family (``wire_api: chat``, the gateway's OpenAI
 base URL) whose default model is a Claude-family id (``claude-fable-5-1`` -- a
 model the gateway serves only on its *Anthropic* surface). They launch a
-pi-native session (``omnigent pi``) and send a turn. Every turn fails with
+pi-native session (``triune pi``) and send a turn. Every turn fails with
 ``404 status code (no body)``, because pi-native renders a managed
 ``models.json`` with ``api: openai-completions`` and POSTs the Claude model id
 to the gateway's ``/chat/completions`` endpoint.
 
-Three defects, all in ``omnigent/harnesses/pi_native/credentials.py`` (the
-report cites the pre-relocation path ``omnigent/pi_native_credentials.py``):
+Three defects, all in ``triune/harnesses/pi_native/credentials.py`` (the
+report cites the pre-relocation path ``triune/pi_native_credentials.py``):
 
 * **A -- silent cross-family fallthrough.** ``_inline_family_order`` tries the
   model's own family first (``claude`` -> ``anthropic``) but, when that family
@@ -22,9 +23,9 @@ report cites the pre-relocation path ``omnigent/pi_native_credentials.py``):
   for Databricks-primary configs, so a gateway provider gets *no warning*.
 * **B -- unmanaged ``provider/`` prefix registered verbatim.**
   ``_split_pi_native_model_selection`` only splits ``provider/model`` when the
-  prefix is a managed id (``omnigent*``). An override like
+  prefix is a managed id (``triune*``). An override like
   ``rpw-fable/databricks-claude-fable-5-1`` is registered verbatim as a literal
-  model id under provider ``omnigent`` -- same 404.
+  model id under provider ``triune`` -- same 404.
 * **C -- latent prefix-stripping.** ``_inline_family_pi_provider`` hardcodes
   ``KEY_KIND`` in its ``normalize_model_for_provider`` call, so an override of
   ``databricks-claude-fable-5-1`` renders as ``claude-fable-5-1`` -- wrong for a
@@ -35,7 +36,7 @@ The fail -> pass contract
 -------------------------
 The runner surfaces ``credential_warning`` only as an *advisory* banner and
 still launches pi with the ``openai-completions`` ``models.json``
-(``omnigent/runner/native/orchestration.py``), so a warn-only fix still 404s
+(``triune/runner/native/orchestration.py``), so a warn-only fix still 404s
 against the gateway. The assertions therefore key on the *silent* misroute --
 ``openai-completions`` **and** no routing warning -- exactly the report's
 requested regression tests A/B/C. Each test fails on the current build and
@@ -44,9 +45,9 @@ passes after either a reroute fix or a warn/refuse fix.
 The launch-render tests (B/C) render ``models.json`` through the exact runner
 launch path (``resolve_pi_native_provider`` -> ``pi_native_provider_launch``);
 the web-picker ``model_override`` delivery that carries those overrides is not
-reachable through the plain ``omnigent pi`` CLI, so they are pinned at the
+reachable through the plain ``triune pi`` CLI, so they are pinned at the
 runner's launch-render boundary. The live journey test drives the real
-``omnigent pi`` CLI end to end and observes the 404 against a fake gateway.
+``triune pi`` CLI end to end and observes the 404 against a fake gateway.
 
 Usage::
 
@@ -73,14 +74,14 @@ from pathlib import Path
 import httpx
 import pytest
 
-from omnigent.harnesses.pi_native.credentials import (
+from tests.e2e._harness_probes import cli_unavailable_reason
+from tests.e2e.helpers import POLL_INTERVAL_S
+from triune.harnesses.pi_native.credentials import (
     pi_native_provider_launch,
     resolve_pi_native_provider,
 )
-from omnigent.harnesses.pi_native.main import pi_bridge_dir_for_session
-from omnigent.testing.process_reaper import reap_leaked_omnigent_processes
-from tests.e2e._harness_probes import cli_unavailable_reason
-from tests.e2e.helpers import POLL_INTERVAL_S
+from triune.harnesses.pi_native.main import pi_bridge_dir_for_session
+from triune.testing.process_reaper import reap_leaked_triune_processes
 
 # tests/e2e/<this file> -> parents[2] is the worktree root; threaded onto the
 # CLI + runner subprocess PYTHONPATH so they import THIS worktree's code.
@@ -89,21 +90,21 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 # A Claude-family model the gateway serves only on its Anthropic surface.
 _CLAUDE_MODEL = "claude-fable-5-1"
 
-# Wide PTY so the CLI's "Omnigent: <url>/c/<id>" line and pi's status bar (which
+# Wide PTY so the CLI's "Triune: <url>/c/<id>" line and pi's status bar (which
 # echoes the resolved model) are not wrapped/truncated.
 _PTY_ROWS = 50
 _PTY_COLS = 220
 
-# Env vars that, leaked from this (possibly omnigent-hosted) process into the pi
+# Env vars that, leaked from this (possibly triune-hosted) process into the pi
 # subprocess, would misroute the runner or shadow the harness's own auth/route.
 _STALE_ENV_VARS = (
     "DATABRICKS_TOKEN",
     "ANTHROPIC_API_KEY",
     "OPENAI_API_KEY",
-    "OMNIGENT_RUNNER_ID",
-    "OMNIGENT_RUNNER_TUNNEL_BINDING_TOKEN",
+    "TRIUNE_RUNNER_ID",
+    "TRIUNE_RUNNER_TUNNEL_BINDING_TOKEN",
     "RUNNER_SERVER_URL",
-    "OMNIGENT_RUNNER_WORKSPACE",
+    "TRIUNE_RUNNER_WORKSPACE",
     "TMUX",
     "HTTP_PROXY",
     "HTTPS_PROXY",
@@ -111,7 +112,7 @@ _STALE_ENV_VARS = (
     "https_proxy",
 )
 
-# pi prints "Omnigent: <url>/c/<id>"; its id is a bare 32-hex. Keep the claude/
+# pi prints "Triune: <url>/c/<id>"; its id is a bare 32-hex. Keep the claude/
 # codex "conv_<hex>" form too so the matcher is harness-agnostic.
 _CONV_ID_RE = re.compile(r"/c/(conv_[0-9a-f]+|[0-9a-f]{32})")
 
@@ -171,7 +172,7 @@ def _config_yaml(*, base_url: str) -> str:
 def _render_runner_models_json(*, model: str, with_anthropic: bool) -> tuple[dict, object]:
     """Render the per-session ``models.json`` exactly as the runner does.
 
-    Mirrors ``omnigent/runner/native/orchestration.py``:
+    Mirrors ``triune/runner/native/orchestration.py``:
     ``resolve_pi_native_provider(model=...)`` then
     ``pi_native_provider_launch(<agent_dir>, provider, selection=model)``.
 
@@ -308,7 +309,7 @@ def test_facet_b_unmanaged_provider_prefix_not_registered_verbatim() -> None:
     registered verbatim as a literal model id.
 
     Report's regression test B: the web model picker emits
-    ``<provider>/<model>`` values qualified by the omnigent provider name
+    ``<provider>/<model>`` values qualified by the triune provider name
     (here ``corp-gateway``); assert the rendered ``models.json`` never
     contains a model id carrying that ``provider/`` prefix. Fails on the
     buggy build (the id is registered verbatim, a slash id no endpoint
@@ -359,7 +360,7 @@ def test_facet_c_gateway_anthropic_family_keeps_databricks_prefix() -> None:
 
 
 # --------------------------------------------------------------------------- #
-# Facet A -- full live CLI journey (omnigent pi -> 404)                        #
+# Facet A -- full live CLI journey (triune pi -> 404)                        #
 # --------------------------------------------------------------------------- #
 def _match_conv(output: str) -> str | None:
     """Return the conversation id from CLI output, or ``None``."""
@@ -403,10 +404,10 @@ def _is_credential_warning(item: dict) -> bool:
 )
 @pytest.mark.timeout(_JOURNEY_TIMEOUT_S + 120)
 def test_facet_a_live_pi_cli_gateway_claude_404_journey(fake_gateway: str, tmp_path: Path) -> None:
-    """Drive the real ``omnigent pi`` CLI journey and observe the silent 404.
+    """Drive the real ``triune pi`` CLI journey and observe the silent 404.
 
     Journey: configure an openai-only ``kind: gateway`` provider whose default
-    model is ``claude-fable-5-1`` -> ``omnigent pi`` (auto-spawns a local server
+    model is ``claude-fable-5-1`` -> ``triune pi`` (auto-spawns a local server
     + runner + the real Pi TUI) -> send a turn -> the runner-rendered
     ``models.json`` wires ``api: openai-completions`` and the turn is POSTed to
     the gateway's ``/chat/completions`` surface, which 404s.
@@ -417,33 +418,33 @@ def test_facet_a_live_pi_cli_gateway_claude_404_journey(fake_gateway: str, tmp_p
     ``pi_credentials_unresolved`` banner is surfaced to the session).
     """
     home = tmp_path / "home"
-    config_home = home / ".omnigent"
+    config_home = home / ".triune"
     config_home.mkdir(parents=True)
     (config_home / "config.yaml").write_text(_config_yaml(base_url=fake_gateway), encoding="utf-8")
 
     env = dict(os.environ)
     for stale in _STALE_ENV_VARS:
         env.pop(stale, None)
-    env.pop("OMNIGENT_DATABASE_URI", None)
+    env.pop("TRIUNE_DATABASE_URI", None)
     env["HOME"] = str(home)
-    env["OMNIGENT_CONFIG_HOME"] = str(config_home)
-    env["OMNIGENT_DATA_DIR"] = str(config_home)
+    env["TRIUNE_CONFIG_HOME"] = str(config_home)
+    env["TRIUNE_DATA_DIR"] = str(config_home)
     env["PYTHONPATH"] = f"{_REPO_ROOT}{os.pathsep}{env.get('PYTHONPATH', '')}"
     env["TERM"] = "xterm-256color"
     env["LINES"] = str(_PTY_ROWS)
     env["COLUMNS"] = str(_PTY_COLS)
-    env["OMNIGENT_NO_UPDATE_CHECK"] = "1"
-    env["OMNIGENT_SKIP_ONBOARD"] = "1"
+    env["TRIUNE_NO_UPDATE_CHECK"] = "1"
+    env["TRIUNE_SKIP_ONBOARD"] = "1"
     env["NO_PROXY"] = "127.0.0.1,localhost"
     env["no_proxy"] = "127.0.0.1,localhost"
 
-    omnigent = Path(sys.executable).parent / "omnigent"
-    assert omnigent.is_file(), f"omnigent console script not found at {omnigent}"
+    triune = Path(sys.executable).parent / "triune"
+    assert triune.is_file(), f"triune console script not found at {triune}"
 
     pid, fd = pty.fork()
     if pid == 0:
         try:
-            os.execve(str(omnigent), [str(omnigent), "pi", "--server", ""], env)
+            os.execve(str(triune), [str(triune), "pi", "--server", ""], env)
         except OSError:
             os._exit(127)
 
@@ -475,7 +476,7 @@ def test_facet_a_live_pi_cli_gateway_claude_404_journey(fake_gateway: str, tmp_p
     threading.Thread(target=_drain, name=f"pi-pty-drain-{pid}", daemon=True).start()
 
     try:
-        # 1. The CLI prints "Omnigent: <url>/c/<conv>" once the session exists.
+        # 1. The CLI prints "Triune: <url>/c/<conv>" once the session exists.
         conv = str(
             _wait_for(
                 lambda: _match_conv(_output()), timeout=160, what="conversation id", tail=_output
@@ -562,7 +563,7 @@ def test_facet_a_live_pi_cli_gateway_claude_404_journey(fake_gateway: str, tmp_p
                 os.waitpid(pid, 0)
             with contextlib.suppress(OSError):
                 os.close(fd)
-            _, survivors = reap_leaked_omnigent_processes(config_home)
+            _, survivors = reap_leaked_triune_processes(config_home)
             if survivors and (error := sys.exception()) is not None:
                 error.add_note(f"test processes survived cleanup: {survivors}")
 

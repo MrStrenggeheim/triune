@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the runner-owned Pi bridge bearer refresh."""
 
 from __future__ import annotations
@@ -10,17 +11,17 @@ from types import SimpleNamespace
 
 import pytest
 
-from omnigent import cli_auth
-from omnigent.harnesses.pi_native import auth_refresh
-from omnigent.runner import _entry as runner_entry
 from tests._helpers.polling import poll_until_async
+from triune import cli_auth
+from triune.harnesses.pi_native import auth_refresh
+from triune.runner import _entry as runner_entry
 
-_URL = "https://example.cloud.databricks.com/api/2.0/omnigent"
+_URL = "https://example.cloud.databricks.com/api/2.0/triune"
 
 
 def _config(bridge_dir: Path) -> Path:
     path = bridge_dir / "config.json"
-    headers = {"Authorization": "Bearer stale", "X-Omnigent-Runner-Tunnel-Token": "keep"}
+    headers = {"Authorization": "Bearer stale", "X-Triune-Runner-Tunnel-Token": "keep"}
     path.write_text(json.dumps({"authHeaders": headers}))
     return path
 
@@ -65,7 +66,7 @@ async def test_refresh_retries_failures_and_keeps_launch_headers(
     finally:
         await _cancel(task)
 
-    assert json.loads(path.read_text())["authHeaders"]["X-Omnigent-Runner-Tunnel-Token"] == "keep"
+    assert json.loads(path.read_text())["authHeaders"]["X-Triune-Runner-Tunnel-Token"] == "keep"
     assert calls == [{"url": _URL, "_allow_initial_token": False}] * 4
     assert [r.getMessage() for r in caplog.records] == [
         "Pi bridge auth refresh failed (RuntimeError)"
@@ -79,8 +80,8 @@ async def test_default_interval_renews_cached_token_before_expiry(
     """The runner's real OIDC factory must renew before the bridge bearer lapses."""
     path = _config(tmp_path)
     now = 0.0
-    monkeypatch.delenv("OMNIGENT_PROXY_BEARER_FILE", raising=False)
-    monkeypatch.delenv("OMNIGENT_RUNNER_DELEGATED_AUTH", raising=False)
+    monkeypatch.delenv("TRIUNE_PROXY_BEARER_FILE", raising=False)
+    monkeypatch.delenv("TRIUNE_RUNNER_DELEGATED_AUTH", raising=False)
     monkeypatch.setattr(cli_auth, "_token_file_path", lambda: tmp_path / "tokens.json")
     monkeypatch.setattr(cli_auth, "time", SimpleNamespace(time=lambda: now))
     cli_auth.store_token(_URL, "stale", "test@example.com", expires_at=150)

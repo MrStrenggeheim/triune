@@ -12,7 +12,7 @@ description: >-
 # configured (`triune setup`). Booting this agent needs an OpenAI provider; if
 # none is configured, Scribe finalizes without the cross-check.
 executor:
-  type: omnigent
+  type: triune
   config:
     harness: codex
 
@@ -32,7 +32,7 @@ guardrails:
       type: function
       on: [tool_call]
       function:
-        path: omnigent.inner.nessie.policies.blast_radius
+        path: triune.inner.nessie.policies.blast_radius
         arguments:
           gate_pushes: false
 

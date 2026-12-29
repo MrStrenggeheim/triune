@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E journey test: terminal-driven development workflow (mock LLM).
 
 Exercises the realistic developer workflow where an agent uses
@@ -298,10 +299,10 @@ def test_terminal_persists_across_turns(
     """Terminal state (tmux session) persists between agent turns.
 
     Turn 1: Create a file via terminal
-    (``echo "test content" > /tmp/omni_test_<sid>.txt``).
+    (``echo "test content" > /tmp/triune_test_<sid>.txt``).
 
     Turn 2: Read the file via terminal
-    (``cat /tmp/omni_test_<sid>.txt``).
+    (``cat /tmp/triune_test_<sid>.txt``).
 
     The second turn's tool output must contain ``test content``,
     proving the tmux session (and its filesystem side effects)
@@ -342,7 +343,7 @@ def test_terminal_persists_across_turns(
         runner_id=live_runner_id,
     )
 
-    test_file = f"/tmp/omni_test_{session_id[:8]}.txt"
+    test_file = f"/tmp/triune_test_{session_id[:8]}.txt"
 
     # ── Turn 1: create the file ───────────────────────────────
     # Mock: launch -> send echo "test content" > file -> read -> reply.

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Compaction must keep both halves of every protected tool exchange."""
 
 from __future__ import annotations
@@ -7,11 +8,11 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from omnigent.entities import ConversationItem, parse_item_data
-from omnigent.llms.types import MessageOutput, OutputText, Response
-from omnigent.runtime.compaction import compact
-from omnigent.runtime.prompt import history_to_input_items
-from omnigent.spec.types import CompactionConfig
+from triune.entities import ConversationItem, parse_item_data
+from triune.llms.types import MessageOutput, OutputText, Response
+from triune.runtime.compaction import compact
+from triune.runtime.prompt import history_to_input_items
+from triune.spec.types import CompactionConfig
 
 
 def _item(kind: str, item_id: str, **data: object) -> ConversationItem:

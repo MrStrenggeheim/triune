@@ -1,4 +1,5 @@
-"""Tests for omnigent.inner.egress.ca — CA generation and bundle creation."""
+# Modified for Triune.
+"""Tests for triune.inner.egress.ca — CA generation and bundle creation."""
 
 from __future__ import annotations
 
@@ -13,8 +14,8 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
 
-from omnigent.inner.egress import ca as ca_module
-from omnigent.inner.egress.ca import ensure_ca, ensure_ca_bundle
+from triune.inner.egress import ca as ca_module
+from triune.inner.egress.ca import ensure_ca, ensure_ca_bundle
 
 
 @pytest.mark.skipif(

@@ -1,4 +1,5 @@
-"""Tests for omnigent.tools.builtins.load_skill."""
+# Modified for Triune.
+"""Tests for triune.tools.builtins.load_skill."""
 
 from __future__ import annotations
 
@@ -7,9 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.spec.types import SkillSpec
-from omnigent.tools.base import ToolContext
-from omnigent.tools.builtins import LoadSkillTool
+from triune.spec.types import SkillSpec
+from triune.tools.base import ToolContext
+from triune.tools.builtins import LoadSkillTool
 
 
 @pytest.fixture()
@@ -183,7 +184,7 @@ def test_load_skill_schema_lists_skill_names(
 
 def test_list_skill_resources_includes_root_level_files(tmp_path: Path) -> None:
     """Auxiliary docs beside SKILL.md are readable resources."""
-    from omnigent.tools.builtins.load_skill import list_skill_resources
+    from triune.tools.builtins.load_skill import list_skill_resources
 
     skill_dir = tmp_path / "codebase-design"
     skill_dir.mkdir()
@@ -202,7 +203,7 @@ def test_list_skill_resources_includes_root_level_files(tmp_path: Path) -> None:
 
 def test_list_skill_resources_excludes_skill_md_and_dotfiles(tmp_path: Path) -> None:
     """SKILL.md is the skill itself, and dotfiles are not content."""
-    from omnigent.tools.builtins.load_skill import list_skill_resources
+    from triune.tools.builtins.load_skill import list_skill_resources
 
     skill_dir = tmp_path / "example"
     skill_dir.mkdir()
@@ -220,7 +221,7 @@ def test_list_skill_resources_excludes_skill_md_and_dotfiles(tmp_path: Path) -> 
 
 def test_list_skill_resources_lists_root_files_before_subdirs(tmp_path: Path) -> None:
     """Root files come first; subdir entries keep their relative paths."""
-    from omnigent.tools.builtins.load_skill import list_skill_resources
+    from triune.tools.builtins.load_skill import list_skill_resources
 
     skill_dir = tmp_path / "example"
     (skill_dir / "references").mkdir(parents=True)
@@ -247,7 +248,7 @@ def _spec(name: str, content: str = "body") -> SkillSpec:
 
 def test_find_skill_by_name_exact_match_wins() -> None:
     """An exact name match is returned even when an alias also matches."""
-    from omnigent.tools.builtins.load_skill import find_skill_by_name
+    from triune.tools.builtins.load_skill import find_skill_by_name
 
     exact = _spec("myplugin:review", "namespaced body")
     bare = _spec("review", "bare body")
@@ -270,7 +271,7 @@ def test_find_skill_by_name_namespaced_falls_back_to_bare(tmp_path: Path) -> Non
     it came from that plugin — the name a claude-family surface shows for a
     plugin skill must work on a codex session that exposes only the bare name.
     """
-    from omnigent.tools.builtins.load_skill import find_skill_by_name
+    from triune.tools.builtins.load_skill import find_skill_by_name
 
     bare = _plugin_skill(tmp_path, "myplugin", "brand-review")
     assert find_skill_by_name([bare], "myplugin:brand-review") is bare
@@ -282,7 +283,7 @@ def test_find_skill_by_name_wrong_plugin_namespace_does_not_hijack(tmp_path: Pat
     different plugin (or to no plugin at all) — the alias fallback requires
     matching provenance, so an unrelated namespace cannot hijack the skill.
     """
-    from omnigent.tools.builtins.load_skill import find_skill_by_name
+    from triune.tools.builtins.load_skill import find_skill_by_name
 
     plugin_a = _plugin_skill(tmp_path, "plugina", "deploy")
     assert find_skill_by_name([plugin_a], "pluginb:deploy") is None
@@ -300,7 +301,7 @@ def test_find_skill_by_name_plugin_named_path_component_is_not_provenance(
     not plugin-derived: provenance requires the full plugin-cache layout
     ``cache/<marketplace>/<plugin>/<version>/skills/<skill>``.
     """
-    from omnigent.tools.builtins.load_skill import find_skill_by_name
+    from triune.tools.builtins.load_skill import find_skill_by_name
 
     skill_dir = tmp_path / "home" / "myplugin" / "workspace" / "skills" / "deploy"
     skill_dir.mkdir(parents=True)
@@ -313,7 +314,7 @@ def test_find_skill_by_name_plugin_named_path_component_is_not_provenance(
 
 def test_find_skill_by_name_bare_falls_back_to_unique_namespaced() -> None:
     """A bare name resolves to the sole plugin exposing that skill."""
-    from omnigent.tools.builtins.load_skill import find_skill_by_name
+    from triune.tools.builtins.load_skill import find_skill_by_name
 
     namespaced = _spec("myplugin:brand-review")
     assert find_skill_by_name([namespaced], "brand-review") is namespaced
@@ -321,7 +322,7 @@ def test_find_skill_by_name_bare_falls_back_to_unique_namespaced() -> None:
 
 def test_find_skill_by_name_ambiguous_bare_alias_stays_unresolved() -> None:
     """Two plugins exposing the same bare skill name: don't guess."""
-    from omnigent.tools.builtins.load_skill import find_skill_by_name
+    from triune.tools.builtins.load_skill import find_skill_by_name
 
     a = _spec("plugina:brand-review")
     b = _spec("pluginb:brand-review")
@@ -335,7 +336,7 @@ def _labelled(name: str, label: str) -> SkillSpec:
 
 def test_find_skill_by_name_accepts_unique_frontmatter_label() -> None:
     """An older server's frontmatter name resolves to the directory-named skill."""
-    from omnigent.tools.builtins.load_skill import find_skill_by_name
+    from triune.tools.builtins.load_skill import find_skill_by_name
 
     review = _labelled("review", "code-review")
     plugin = _labelled("myplugin:audit", "security-audit")
@@ -345,7 +346,7 @@ def test_find_skill_by_name_accepts_unique_frontmatter_label() -> None:
 
 def test_find_skill_by_name_exact_name_beats_frontmatter_label() -> None:
     """A skill actually named the requested command wins over another's label."""
-    from omnigent.tools.builtins.load_skill import find_skill_by_name
+    from triune.tools.builtins.load_skill import find_skill_by_name
 
     exact = _spec("code-review")
     labelled = _labelled("review", "code-review")
@@ -354,7 +355,7 @@ def test_find_skill_by_name_exact_name_beats_frontmatter_label() -> None:
 
 def test_find_skill_by_name_ambiguous_frontmatter_label_stays_unresolved() -> None:
     """Two skills sharing a frontmatter label: don't guess."""
-    from omnigent.tools.builtins.load_skill import find_skill_by_name
+    from triune.tools.builtins.load_skill import find_skill_by_name
 
     a = _labelled("review", "code-review")
     b = _labelled("review-v2", "code-review")
@@ -363,7 +364,7 @@ def test_find_skill_by_name_ambiguous_frontmatter_label_stays_unresolved() -> No
 
 def test_find_skill_by_name_label_and_namespace_aliases_are_ambiguous(tmp_path: Path) -> None:
     """A label alias colliding with a plugin-namespace alias resolves neither."""
-    from omnigent.tools.builtins.load_skill import find_skill_by_name
+    from triune.tools.builtins.load_skill import find_skill_by_name
 
     labelled = _labelled("review", "code-review")
     assert find_skill_by_name([labelled, _spec("plugina:code-review")], "code-review") is None
@@ -376,7 +377,7 @@ def test_find_skill_by_name_same_skill_matching_both_aliases_resolves(tmp_path: 
     """Ambiguity means several skills match, not one skill matching two ways."""
     from dataclasses import replace
 
-    from omnigent.tools.builtins.load_skill import find_skill_by_name
+    from triune.tools.builtins.load_skill import find_skill_by_name
 
     skill = replace(_plugin_skill(tmp_path, "toolkit", "lint"), display_name="toolkit:lint")
     assert find_skill_by_name([skill], "toolkit:lint") is skill
@@ -384,7 +385,7 @@ def test_find_skill_by_name_same_skill_matching_both_aliases_resolves(tmp_path: 
 
 def test_find_skill_by_name_unknown_names_return_none() -> None:
     """Unknown bare and namespaced names still miss."""
-    from omnigent.tools.builtins.load_skill import find_skill_by_name
+    from triune.tools.builtins.load_skill import find_skill_by_name
 
     skills = [_spec("brand-review"), _spec("myplugin:other")]
     assert find_skill_by_name(skills, "nonexistent") is None

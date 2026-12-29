@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Evidence retained when terminal probes fail and cleanup removes the socket."""
 
 from __future__ import annotations
@@ -16,10 +17,10 @@ from types import SimpleNamespace
 
 import pytest
 
-import omnigent.inner.terminal as terminal_mod
-from omnigent.debug_logging import record_to_row
-from omnigent.inner.terminal import TerminalInstance
-from omnigent.process_logging import RedactingLogFormatter
+import triune.inner.terminal as terminal_mod
+from triune.debug_logging import record_to_row
+from triune.inner.terminal import TerminalInstance
+from triune.process_logging import RedactingLogFormatter
 
 
 async def _run_watcher(instance: TerminalInstance, threaded: bool, on_exit) -> None:

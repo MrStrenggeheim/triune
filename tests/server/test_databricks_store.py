@@ -1,9 +1,10 @@
+# Modified for Triune.
 """Tests for the Databricks connection store façade."""
 
 from __future__ import annotations
 
-from omnigent.connections.databricks import DatabricksConnectionStore
-from omnigent.server.databricks_app import DatabricksTokenSet
+from triune.connections.databricks import DatabricksConnectionStore
+from triune.server.databricks_app import DatabricksTokenSet
 
 
 class SecretBox:  # test double for the KMS SecretCipher: key- and context-bound

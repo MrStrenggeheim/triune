@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for session and default policy loading in :func:`build_policy_engine`.
 
 Verifies that enabled session policies stored via the CRUD API are
@@ -15,10 +16,10 @@ import os
 
 import pytest
 
-from omnigent.entities import Policy as StoredPolicy
-from omnigent.errors import ErrorCode, OmnigentError
-from omnigent.policies.function import FunctionPolicy
-from omnigent.runtime.policies.builder import (
+from triune.entities import Policy as StoredPolicy
+from triune.errors import ErrorCode, TriuneError
+from triune.policies.function import FunctionPolicy
+from triune.runtime.policies.builder import (
     _DEFAULT_POLICY_SPECS_CACHE,
     _SESSION_POLICY_SPECS_CACHE,
     _load_default_policy_specs,
@@ -28,16 +29,16 @@ from omnigent.runtime.policies.builder import (
     invalidate_default_policy_specs_cache,
     invalidate_session_policy_specs_cache,
 )
-from omnigent.spec.types import (
+from triune.spec.types import (
     AgentSpec,
     FunctionPolicySpec,
     FunctionRef,
     GuardrailsSpec,
 )
-from omnigent.stores.conversation_store.sqlalchemy_store import (
+from triune.stores.conversation_store.sqlalchemy_store import (
     SqlAlchemyConversationStore,
 )
-from omnigent.stores.policy_store.sqlalchemy_store import SqlAlchemyPolicyStore
+from triune.stores.policy_store.sqlalchemy_store import SqlAlchemyPolicyStore
 
 # ── _stored_policy_to_spec ──────────────────────────────────────────────────
 
@@ -111,7 +112,7 @@ def test_stored_url_policy_raises() -> None:
         type="url",
         handler="https://example.com/eval",
     )
-    with pytest.raises(OmnigentError) as excinfo:
+    with pytest.raises(TriuneError) as excinfo:
         _stored_policy_to_spec(stored)
     assert excinfo.value.code == ErrorCode.INVALID_INPUT
     assert "url" in str(excinfo.value)
@@ -247,7 +248,7 @@ def test_load_session_policy_specs_rejects_enabled_url(db_uri: str) -> None:
         enabled=True,
     )
 
-    with pytest.raises(OmnigentError) as excinfo:
+    with pytest.raises(TriuneError) as excinfo:
         _load_session_policy_specs(conv.id, store)
     assert excinfo.value.code == ErrorCode.INVALID_INPUT
 
@@ -550,7 +551,7 @@ def test_subagent_same_name_different_params_keeps_root_policy(db_uri: str) -> N
 
     :param db_uri: Per-test SQLite URI.
     """
-    handler = "omnigent.policies.builtins.safety.max_tool_calls_per_session"
+    handler = "triune.policies.builtins.safety.max_tool_calls_per_session"
 
     conv_store = SqlAlchemyConversationStore(db_uri)
     root_conv = conv_store.create_conversation()

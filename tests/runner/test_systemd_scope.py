@@ -6,9 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.host.connect import HostProcess
-from omnigent.host.identity import HostIdentity
-from omnigent.runner.systemd_scope import (
+from triune.host.connect import HostProcess
+from triune.host.identity import HostIdentity
+from triune.runner.systemd_scope import (
     EXPECTED_SCOPE_ENV_VAR,
     MEMORY_MAX_ENV_VAR,
     SLICE_ENV_VAR,

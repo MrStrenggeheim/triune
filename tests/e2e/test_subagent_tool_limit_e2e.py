@@ -1,3 +1,4 @@
+# Modified for Triune.
 """
 E2E reproduction for the sub-agent ``max_tool_calls_per_session`` limit bug.
 
@@ -39,7 +40,7 @@ import yaml
 
 from tests._helpers.operator_agents import post_operator_session
 from tests.e2e.conftest import (
-    OMNIGENT_INTERNAL_WS_ORIGIN,
+    TRIUNE_INTERNAL_WS_ORIGIN,
     configure_mock_llm,
     create_runner_bound_session,
     poll_session_until_terminal,
@@ -130,7 +131,7 @@ def _register_limit_bundle(
         bundle = buf.getvalue()
 
     resp = post_operator_session(
-        client.post, "/v1/sessions", bundle, headers={"Origin": OMNIGENT_INTERNAL_WS_ORIGIN}
+        client.post, "/v1/sessions", bundle, headers={"Origin": TRIUNE_INTERNAL_WS_ORIGIN}
     )
     if resp.status_code not in (200, 201, 409):
         raise RuntimeError(f"bundle register failed: {resp.status_code} {resp.text[:500]}")

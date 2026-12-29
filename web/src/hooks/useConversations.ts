@@ -310,7 +310,7 @@ export interface Conversation {
   parent_session_id?: string | null;
   /**
    * First-class project this session is filed under (`projects.id`), or
-   * `null`/absent when unfiled. Distinct from the legacy `omni_project`
+   * `null`/absent when unfiled. Distinct from the legacy `triune_project`
    * label in `labels`; the sidebar groups a folder's members by EITHER this
    * id OR the label during the dual-read transition.
    */
@@ -1872,7 +1872,7 @@ export interface PinnedConversationsResult {
   /**
    * False when the server ignored the `pinned` query param — i.e. a
    * pre-upgrade server that predates server-side pins. Such a server returns
-   * an ordinary (unfiltered) session page whose rows carry no `omnigent.pinned`
+   * an ordinary (unfiltered) session page whose rows carry no `triune.pinned`
    * label. The sidebar reads this to keep the one-time localStorage→server pin
    * migration inert until the server can actually store pins, so a
    * UI-before-server upgrade can't wipe local pins.
@@ -1882,7 +1882,7 @@ export interface PinnedConversationsResult {
 }
 
 /**
- * Fetch every pinned session (the `omnigent.pinned` label) via
+ * Fetch every pinned session (the `triune.pinned` label) via
  * `GET /v1/sessions?pinned=true`, independent of the sidebar's paginated
  * window. Pins now live on the server (a session label) so they follow the
  * user across devices; this query is the source of truth for which sessions
@@ -1892,7 +1892,7 @@ export interface PinnedConversationsResult {
  * A pre-upgrade server doesn't know the `pinned` param and silently ignores
  * it (FastAPI drops unknown query params), returning an ordinary session page.
  * We defend against that by keeping only rows that actually carry the
- * `omnigent.pinned` label and reporting `filterHonored: false` whenever the
+ * `triune.pinned` label and reporting `filterHonored: false` whenever the
  * server handed back rows that aren't pinned — the signal the sidebar uses to
  * skip the destructive localStorage migration against an old server.
  */
@@ -2160,7 +2160,7 @@ function patchPinnedCaches(
 }
 
 /**
- * Pin / unpin a session via `PATCH /v1/sessions/{id}` (the `omnigent.pinned`
+ * Pin / unpin a session via `PATCH /v1/sessions/{id}` (the `triune.pinned`
  * label). Overlays only the `labels` field onto cached rows and patches the
  * pinned-list query directly (adding the row on pin, removing it on unpin)
  * rather than invalidating it. `GET /v1/sessions?pinned=true` is served from a
@@ -2180,8 +2180,8 @@ function patchPinnedCaches(
  *
  * Old-server fallback: when the server can't store pins (`filterHonored` is
  * false — a pre-upgrade server that ignores `?pinned=true`), a PATCH would
- * persist a bare `omnigent.pinned` key that the upgraded server discards on
- * read (it only surfaces the caller's per-user `omnigent.pinned.<user>` key),
+ * persist a bare `triune.pinned` key that the upgraded server discards on
+ * read (it only surfaces the caller's per-user `triune.pinned.<user>` key),
  * so the pin would silently vanish on the server upgrade. Instead we write the
  * pin to localStorage — the same store the pre-upgrade UI used — so it survives
  * and later migrates through `useMigrateLocalPinsToServer` like any other
@@ -2467,7 +2467,7 @@ export function useArchiveProject() {
  * options from only the archived list's loaded first page would miss
  * archived-only projects whose sessions sit on later pages. So page through the
  * whole archived set (a larger page size keeps the request count low) and
- * collect the distinct `omni_project` labels present on archived rows.
+ * collect the distinct `triune_project` labels present on archived rows.
  *
  * Exported for direct unit testing.
  */
@@ -2570,7 +2570,7 @@ export async function resolveOrCreateProjectId(name: string): Promise<string> {
  * a label-only folder); `""` clears membership. Exported for the new-session
  * flow, which files a freshly created session under the picked project name.
  *
- * The legacy `omni_project` label is cleared in the same PATCH: during the
+ * The legacy `triune_project` label is cleared in the same PATCH: during the
  * dual-read transition the sidebar groups a folder by `project_id` OR that
  * label, so leaving a stale label would keep the session in its old
  * label-folder (and make it match two folders at once). First-class
@@ -2598,7 +2598,7 @@ export async function moveConversationToProject(
  * Move a session to a project (or remove it from all projects when `project=""`).
  *
  * Optimistic: the sidebar derives folder grouping from each row's `project_id`
- * (or legacy `omni_project` label), so `onMutate` overlays the new membership
+ * (or legacy `triune_project` label), so `onMutate` overlays the new membership
  * onto every cached copy of the row and it regroups on the next frame — rather
  * than after the PATCH + list refetches round-trip, which parked the row in
  * its old section for the whole request (multi-second against a slow server).
@@ -2907,12 +2907,12 @@ export function useProjectSessions(
 }
 
 /** Archive a session AND detach it from its project (clear project_id + the
- * legacy omni_project label) in a single PATCH — used by "Delete project". */
+ * legacy triune_project label) in a single PATCH — used by "Delete project". */
 async function archiveAndUnfileConversation(id: string): Promise<Conversation> {
   const res = await authenticatedFetch(`/v1/sessions/${encodeURIComponent(id)}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
-    // project_id="" clears first-class membership; the empty omni_project label
+    // project_id="" clears first-class membership; the empty triune_project label
     // value removes the legacy label row, so the session is fully detached.
     body: JSON.stringify({ archived: true, project_id: "", labels: { [PROJECT_LABEL_KEY]: "" } }),
   });
@@ -2923,7 +2923,7 @@ async function archiveAndUnfileConversation(id: string): Promise<Conversation> {
 /**
  * Delete a project: archive AND unfile every member session, then delete the
  * first-class `projects` row (when the folder has one). Sessions are never
- * deleted — they are detached (project_id + omni_project label cleared) and
+ * deleted — they are detached (project_id + triune_project label cleared) and
  * archived, so they leave the sidebar but keep their history. Accepts the
  * folder's `{ id, name }`: `name` drives the member sweep (dual-read
  * `?project=`), `id` deletes the container (skipped for a label-only folder,
@@ -2998,7 +2998,7 @@ export function useCreateProject() {
  *
  * Either way, the folder's members are swept via the dual-read
  * `?project=<oldName>` and re-filed onto the target `project_id` with their
- * legacy `omni_project` label cleared. That keeps the rename coherent across
+ * legacy `triune_project` label cleared. That keeps the rename coherent across
  * both membership representations during the transition: a first-class row's
  * members that were still matched by the legacy label don't get stranded in an
  * `oldName` folder, and nothing ends up matching two folders at once.
@@ -3026,7 +3026,7 @@ export function useRenameProject() {
       }
       // Reconcile the folder's members either way. During the dual-read
       // transition a member can still sit in the oldName folder via the legacy
-      // omni_project label; re-file each onto project_id and clear that label so
+      // triune_project label; re-file each onto project_id and clear that label so
       // the rename is coherent for both membership representations and nothing
       // is left behind in an oldName folder.
       const memberIds = await fetchAllProjectSessionIds(oldName);

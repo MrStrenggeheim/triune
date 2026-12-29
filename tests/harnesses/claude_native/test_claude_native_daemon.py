@@ -21,12 +21,12 @@ import click
 import httpx
 import pytest
 
-from omnigent.harnesses.claude_native import bridge as claude_native_bridge
-from omnigent.harnesses.claude_native import main as claude_native
-from omnigent.harnesses.claude_native.bridge import BRIDGE_ID_LABEL_KEY
-from omnigent.harnesses.codex_native import main as codex_native
-from omnigent.host import daemon_launch
-from omnigent.native import native_terminal
+from triune.harnesses.claude_native import bridge as claude_native_bridge
+from triune.harnesses.claude_native import main as claude_native
+from triune.harnesses.claude_native.bridge import BRIDGE_ID_LABEL_KEY
+from triune.harnesses.codex_native import main as codex_native
+from triune.host import daemon_launch
+from triune.native import native_terminal
 
 pytestmark = pytest.mark.asyncio
 
@@ -193,7 +193,7 @@ async def test_create_claude_session_persists_terminal_launch_args() -> None:
     The daemon-flow create persists pass-through args and omits the
     bridge-id label.
 
-    ``omnigent claude --server X <flags>`` must carry the flags to a
+    ``triune claude --server X <flags>`` must carry the flags to a
     daemon-spawned runner: they're written to the session's
     ``terminal_launch_args`` at create so the runner applies them when it
     auto-launches the terminal. The bridge-id label is omitted
@@ -284,15 +284,15 @@ def _install_daemon_seam_mocks(
         to.
     :returns: None.
     """
-    monkeypatch.setattr("omnigent.chat._remote_headers", lambda server_url=None, **k: {})
-    monkeypatch.setattr("omnigent.chat._server_auth", lambda server_url=None, **k: None)
-    monkeypatch.setattr("omnigent.chat._bundle_agent", lambda path: b"bundle")
+    monkeypatch.setattr("triune.chat._remote_headers", lambda server_url=None, **k: {})
+    monkeypatch.setattr("triune.chat._server_auth", lambda server_url=None, **k: None)
+    monkeypatch.setattr("triune.chat._bundle_agent", lambda path: b"bundle")
     monkeypatch.setattr(
-        "omnigent.cli._ensure_host_daemon",
+        "triune.cli._ensure_host_daemon",
         lambda url: ensured.append(url),
     )
     monkeypatch.setattr(
-        "omnigent.host.identity.load_or_create_host_identity",
+        "triune.host.identity.load_or_create_host_identity",
         lambda *a, **k: SimpleNamespace(host_id="host_1", name="h"),
     )
     monkeypatch.setattr(
@@ -366,7 +366,7 @@ def test_run_with_remote_server_routes_through_daemon(
         return httpx.Response(202, json={})
 
     monkeypatch.setattr(
-        "omnigent.cli_auth.open_server_client",
+        "triune.cli_auth.open_server_client",
         lambda base_url, **kwargs: httpx.AsyncClient(
             base_url=base_url, transport=httpx.MockTransport(handle_message), **kwargs
         ),
@@ -439,7 +439,7 @@ def test_run_with_remote_server_unsent_prompt_stops_before_attach(
         raise httpx.ConnectError("connection refused", request=request)
 
     monkeypatch.setattr(
-        "omnigent.cli_auth.open_server_client",
+        "triune.cli_auth.open_server_client",
         lambda base_url, **kwargs: httpx.AsyncClient(
             base_url=base_url, transport=httpx.MockTransport(refuse), **kwargs
         ),
@@ -511,7 +511,7 @@ def test_run_with_remote_server_detach_prints_resume_hint(
     # Exact resume command: server + session only — a --profile part
     # here would tell the user to run a flag that no longer exists.
     assert (
-        "Resume with: omnigent claude --server https://example.com --resume conv_existing"
+        "Resume with: triune claude --server https://example.com --resume conv_existing"
     ) in err
 
 

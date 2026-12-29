@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the builtin agents discovery route (``GET /v1/agents``).
 
 The app fixture does not trigger the lifespan event that seeds
@@ -10,8 +11,8 @@ from __future__ import annotations
 import httpx
 import pytest_asyncio
 
-from omnigent.db.utils import builtin_agent_id, generate_agent_id
-from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
+from triune.db.utils import builtin_agent_id, generate_agent_id
+from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
 
 
 @pytest_asyncio.fixture()

@@ -5,11 +5,11 @@ import os
 
 import pytest
 
-from omnigent.errors import OmnigentError
-from omnigent.runner.tool_dispatch import build_native_relay_tool_schemas
-from omnigent.runtime.claude_questions import CLAUDE_QUESTION_TOOL, ClaudeQuestions
-from omnigent.server.claude_questions import _claude_question_event, _question_answer
-from omnigent.server.schemas import ElicitationResult
+from triune.errors import TriuneError
+from triune.runner.tool_dispatch import build_native_relay_tool_schemas
+from triune.runtime.claude_questions import CLAUDE_QUESTION_TOOL, ClaudeQuestions
+from triune.server.claude_questions import _claude_question_event, _question_answer
+from triune.server.schemas import ElicitationResult
 
 
 def test_claude_async_question_carries_choice_previews_and_multiple_answers():
@@ -40,7 +40,7 @@ def test_claude_async_question_carries_choice_previews_and_multiple_answers():
         {"question": "Which changes should ship?", "answer": ["One", "Two"]},
         {"question": "When?", "answer": "Now"},
     ]
-    with pytest.raises(OmnigentError, match="Multi-select"):
+    with pytest.raises(TriuneError, match="Multi-select"):
         _question_answer(event, ElicitationResult(action="accept", content={"question_0": "One"}))
 
 

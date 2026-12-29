@@ -1,3 +1,4 @@
+// Modified for Triune.
 import {
   QueryClient,
   QueryClientProvider,
@@ -487,7 +488,7 @@ it.each([true, false])(
 );
 
 it("gates Created ordering and separates its pagination from Updated caches", async () => {
-  localStorage.setItem("omnigent:sidebar-view", JSON.stringify({ ordering: "created" }));
+  localStorage.setItem("triune:sidebar-view", JSON.stringify({ ordering: "created" }));
   view = "all";
   const { result, rerender } = renderHook(useSidebarData, { wrapper });
   await waitFor(() => expect(result.current.shared.isSuccess).toBe(true));
@@ -523,7 +524,7 @@ it("gates Created ordering and separates its pagination from Updated caches", as
     result.current.updateView({ ordering: "updated" });
   });
   expect(result.current.sortBy).toBe("updated_at");
-  expect(JSON.parse(localStorage.getItem("omnigent:sidebar-view")!).ordering).toBe("updated");
+  expect(JSON.parse(localStorage.getItem("triune:sidebar-view")!).ordering).toBe("updated");
 });
 
 it("clears destination sort snapshots while folders, pins and Archived reload", async () => {

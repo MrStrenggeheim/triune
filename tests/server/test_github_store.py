@@ -1,9 +1,10 @@
+# Modified for Triune.
 """Tests for the GitHub connection store (encrypted at rest)."""
 
 from __future__ import annotations
 
-from omnigent.connections.github import GithubConnectionStore
-from omnigent.server.github_app import GitHubTokenSet
+from triune.connections.github import GithubConnectionStore
+from triune.server.github_app import GitHubTokenSet
 
 
 class SecretBox:  # test double for the KMS SecretCipher: key- and context-bound

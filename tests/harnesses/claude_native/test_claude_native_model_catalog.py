@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Claude picker availability and discovery compatibility with older CLIs."""
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from omnigent.harnesses.claude_native import main as claude_native
+from triune.harnesses.claude_native import main as claude_native
 
 
 @pytest.mark.parametrize("helper", [None, "", "printf test-token"])
@@ -21,7 +22,7 @@ def test_model_probe_uses_configured_auth_helper(
     for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"):
         monkeypatch.setenv(name, "ambient-credential")
     monkeypatch.setattr(
-        "omnigent.claude_launcher.resolve_claude_launch", lambda command, args: (command, args)
+        "triune.claude_launcher.resolve_claude_launch", lambda command, args: (command, args)
     )
     config = (
         claude_native.ClaudeNativeUcodeConfig(
@@ -195,7 +196,7 @@ async def test_catalog_uses_cli_managed_picker_for_every_launch_config(
     )
     # Managed-file rows alone cannot describe the CLI's availability decisions.
     monkeypatch.setattr(
-        "omnigent.onboarding.ambient.claude_managed_model_picker",
+        "triune.onboarding.ambient.claude_managed_model_picker",
         lambda: (("fable", "Fable"), ("gateway-opus", "Opus")),
     )
     config = (
@@ -220,7 +221,7 @@ async def test_catalog_falls_back_for_older_claude(
         help_text="Available: `opus`, default, or a full model ID.",
     )
     monkeypatch.setattr(
-        "omnigent.onboarding.ambient.claude_managed_model_picker",
+        "triune.onboarding.ambient.claude_managed_model_picker",
         lambda: (("fable", "Fable"),),
     )
     assert await claude_native.claude_model_catalog(None) == [
@@ -278,7 +279,7 @@ async def test_default_only_structured_picker_keeps_its_enabled_default(
 async def test_disabled_only_refresh_replaces_the_cached_catalog(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setenv("OMNIGENT_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_DATA_DIR", str(tmp_path))
     monkeypatch.setattr(claude_native, "claude_catalog_fingerprint", lambda _: "test-picker")
     model = {"value": "opus", "resolvedModel": "claude-opus-5", "displayName": "Opus 5"}
     _stub_picker(monkeypatch, [model])

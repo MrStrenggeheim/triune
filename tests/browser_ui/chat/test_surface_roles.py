@@ -246,8 +246,8 @@ def test_parent_relative_chat_and_chrome_surfaces(
         "contrast": 70,
     }
     storage = {
-        "omnigent:ui-theme-palette": json.dumps(palette),
-        "omnigent:custom-theme": json.dumps(custom),
+        "triune:ui-theme-palette": json.dumps(palette),
+        "triune:custom-theme": json.dumps(custom),
         "web-theme": mode,
     }
     # Seed the durable draft for the fixture's standalone local identity before boot.
@@ -260,7 +260,7 @@ def test_parent_relative_chat_and_chrome_surfaces(
         """({storage, drafts}) => new Promise((resolve, reject) => {
             for (const [key, value] of Object.entries(storage))
                 localStorage.setItem(key, value);
-            const open = indexedDB.open('omnigent-message-queues', 1);
+            const open = indexedDB.open('triune-message-queues', 1);
             open.onupgradeneeded = () => open.result.createObjectStore('queues');
             open.onerror = () => reject(open.error);
             open.onsuccess = () => {

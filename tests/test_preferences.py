@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Preference intent and scope boundaries, without transport or native adapters."""
 
 import os
@@ -5,7 +6,7 @@ from dataclasses import replace
 
 import pytest
 
-from omnigent.preferences import (
+from triune.preferences import (
     PluginIdentity,
     PreferenceContext,
     PreferenceIdentity,

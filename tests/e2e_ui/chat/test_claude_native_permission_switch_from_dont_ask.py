@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: the composer switches a real claude-native session's permission mode.
 
 One session is launched with ``--permission-mode dontAsk``, so Claude Code renders
@@ -210,7 +211,7 @@ def test_shift_tab_cycles_permission_mode_from_composer(
     composer = page.get_by_placeholder(_COMPOSER_PLACEHOLDER)
     composer.click()
     composer.press_sequentially("draft survives the mode switch")
-    if os.environ.get("OMNIGENT_E2E_RECORD_DIR"):
+    if os.environ.get("TRIUNE_E2E_RECORD_DIR"):
         # Show the starting mode in the recording before the first press.
         page.wait_for_timeout(1_500)
 

@@ -2,4 +2,4 @@
 provider: github
 owner: MrStrenggeheim
 repo: triune
-updaterCacheDirName: omnigent-desktop-electron-updater-dev
+updaterCacheDirName: triune-desktop-electron-updater-dev

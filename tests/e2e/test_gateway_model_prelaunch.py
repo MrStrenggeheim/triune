@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Gateway preview -> managed provision -> real Codex's first model request."""
 
 from __future__ import annotations
@@ -14,11 +15,11 @@ import httpx
 import pytest
 
 from dev.repro_env.runtime import write_model_config
-from omnigent.models.codex_model_vocabulary import comparable_model_id
 from tests._helpers.native_session import create_native_session
 from tests._helpers.server_runner import server_runner
 from tests.e2e._gateway_preview_server import MODEL
 from tests.e2e.conftest import get_mock_requests, set_fallback_mock_llm
+from triune.models.codex_model_vocabulary import comparable_model_id
 
 _SYSTEM_CODEX_CONFIG = Path("/etc/codex/managed_config.toml")
 _PASSTHROUGH_ENV = frozenset({"PATH", "LANG", "LC_ALL", "TMPDIR", "SSL_CERT_FILE", "SSL_CERT_DIR"})
@@ -93,11 +94,11 @@ def test_gateway_choice_reaches_managed_codex_first_turn(
         set_fallback_mock_llm(mock_url, key=model, text=answer)
     base_env = {key: value for key, value in os.environ.items() if key in _PASSTHROUGH_ENV}
     env = {
-        "OMNIGENT_CONFIG_HOME": str(config),
+        "TRIUNE_CONFIG_HOME": str(config),
         "CODEX_HOME": str(source),
-        "OMNIGENT_CODEX_NATIVE_STATE_DIR": str(tmp_path / "codex-state"),
-        "OMNIGENT_E2E_GATEWAY_ROOT": str(tmp_path),
-        "OMNIGENT_RUNNER_TUNNEL_TOKEN": None,
+        "TRIUNE_CODEX_NATIVE_STATE_DIR": str(tmp_path / "codex-state"),
+        "TRIUNE_E2E_GATEWAY_ROOT": str(tmp_path),
+        "TRIUNE_RUNNER_TUNNEL_TOKEN": None,
         "OPENAI_API_KEY": "mock-key",
         "OPENAI_BASE_URL": f"{mock_url}/v1",
     }
@@ -113,7 +114,7 @@ def test_gateway_choice_reaches_managed_codex_first_turn(
             base_url=stack.base_url,
             trust_env=False,
             timeout=60,
-            headers={"x-omnigent-background-session-titles": "off"},
+            headers={"x-triune-background-session-titles": "off"},
             event_hooks={"response": [_check_response]},
         ) as client,
     ):

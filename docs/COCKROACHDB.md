@@ -1,4 +1,5 @@
 # CockroachDB
+<!-- Modified for Triune. -->
 
 Triune supports CockroachDB through its SQLAlchemy dialect. Install the
 optional dependencies before configuring a CRDB connection:
@@ -7,7 +8,7 @@ optional dependencies before configuring a CRDB connection:
 uv sync --locked --extra cockroachdb
 ```
 
-Run this from a [Triune source checkout](custom-fork.md#run-it); the inherited Python package is still named `omnigent`.
+Run this from a [Triune source checkout](custom-fork.md#run-it).
 
 Use either URI form. Triune normalizes the short form to psycopg 3:
 
@@ -60,12 +61,12 @@ Server databases default to 200 pooled connections, 20 overflow connections,
 and a 10-second pool wait, matching the server's worker concurrency. These
 global settings override the defaults for PostgreSQL, MySQL, and CRDB:
 
-- `OMNIGENT_DB_POOL_SIZE`
-- `OMNIGENT_DB_MAX_OVERFLOW`
-- `OMNIGENT_DB_POOL_TIMEOUT`
+- `TRIUNE_DB_POOL_SIZE`
+- `TRIUNE_DB_MAX_OVERFLOW`
+- `TRIUNE_DB_POOL_TIMEOUT`
 
-Blank values use the defaults. `OMNIGENT_DB_POOL_SIZE=0` removes the base-pool
-limit, `OMNIGENT_DB_MAX_OVERFLOW=-1` permits unlimited overflow, and the pool
+Blank values use the defaults. `TRIUNE_DB_POOL_SIZE=0` removes the base-pool
+limit, `TRIUNE_DB_MAX_OVERFLOW=-1` permits unlimited overflow, and the pool
 timeout accepts non-negative fractional seconds.
 
 ## Persistent local matrix

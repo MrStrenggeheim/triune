@@ -2,11 +2,10 @@
 "use strict";
 
 /**
- * In-app Omnigent CLI installation (macOS).
+ * In-app Triune CLI installation (macOS).
  *
- * Runs the repo's bundled `install_oss.sh --non-interactive`, which resolves to
- * `uv tool install --force --python 3.12 omnigent` and drops the `omnigent` /
- * `omni` binaries in ~/.local/bin. Streams the installer's live output so the
+ * Runs the bundled installer without optional Databricks dependencies to install `triune`
+ * in ~/.local/bin. Streams the installer's live output so the
  * setup page can show it in a terminal pane like the local server flow.
  *
  * `install_oss.sh --non-interactive` *declines* its own uv-bootstrap prompt and
@@ -186,7 +185,7 @@ async function ensureUv(deps = {}) {
 
 /**
  * A copy of `env` with uv's well-known install dirs prepended to PATH, so a
- * just-installed uv (and the omnigent binaries it later drops) resolve for the
+ * just-installed uv (and the triune binaries it later drops) resolve for the
  * rest of this run even if the app's launch PATH omitted them.
  *
  * @param {NodeJS.ProcessEnv} env
@@ -221,7 +220,7 @@ function commandExists(name, env = process.env) {
 }
 
 /**
- * Install the Omnigent CLI. Ensures uv, then runs the bundled installer,
+ * Install the Triune CLI. Ensures uv, then runs the bundled installer,
  * streaming output. Never rejects — resolves `{ ok, error? }`. macOS only; a
  * non-darwin platform resolves an actionable error.
  *
@@ -257,7 +256,7 @@ async function installCli(deps = {}) {
   if (!uv.ok) return uv;
 
   onOutput("Installing the Triune CLI…\n");
-  const run = await runStreaming("sh", [scriptArg, "--non-interactive"], {
+  const run = await runStreaming("sh", [scriptArg, "--non-interactive", "--no-databricks"], {
     spawn: deps.spawn,
     onOutput,
     // Run under the (possibly PATH-augmented) env ensureUv resolved, so a

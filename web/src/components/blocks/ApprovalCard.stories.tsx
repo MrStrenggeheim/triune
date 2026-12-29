@@ -1,4 +1,6 @@
+// Modified for Triune.
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { expect, within } from "storybook/test";
 import { ApprovalCard } from "./ApprovalCard";
 
 const meta = {
@@ -65,7 +67,7 @@ export const CodexCommand: Story = {
     contentPreview: "",
     codexCommand: {
       command: "pnpm --filter web run type-check",
-      cwd: "/workspace/omnigent",
+      cwd: "/workspace/triune",
       reason: "Verify the new component stories compile.",
       execPolicyAmendment: ["pnpm", "--filter", "web"],
     },
@@ -107,6 +109,13 @@ export const SubmittedAnswers: Story = {
         coverage: ["Light theme", "Component states"],
       },
     },
+  },
+  play: async ({ canvasElement }) => {
+    await document.fonts.ready;
+    const category = within(canvasElement).getByText("Renderer");
+    const preview = canvasElement.querySelector<HTMLElement>(".question-preview")!;
+    expect(category.scrollWidth).toBeLessThanOrEqual(category.clientWidth);
+    expect(preview.clientWidth).toBeGreaterThan(category.clientWidth);
   },
 };
 

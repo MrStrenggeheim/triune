@@ -99,12 +99,12 @@ def test_send_at_tail_and_above(
     chat.seed_transcript(12)
     page.set_viewport_size(viewport)
     page.emulate_media(reduced_motion="reduce" if surface == "reduced" else "no-preference")
-    page.add_init_script("localStorage.setItem('omnigent:always-steer', 'true')")
+    page.add_init_script("localStorage.setItem('triune:always-steer', 'true')")
     if surface == "side":
         child.update_session(
             labels={
-                "omnigent.side_chat": "1",
-                "omnigent.side_chat.source_id": parent.session_id,
+                "triune.side_chat": "1",
+                "triune.side_chat.source_id": parent.session_id,
             }
         )
         peer = message_item("peer", "user", "Open the side chat", response_id="peer-turn")

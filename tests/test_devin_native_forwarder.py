@@ -1,4 +1,5 @@
-"""Tests for mirroring Devin's hook stream into an Omnigent conversation.
+# Modified for Triune.
+"""Tests for mirroring Devin's hook stream into a Triune conversation.
 
 The payloads below are verbatim captures from devin 3000.10.21 (a single
 ``echo`` turn), so the mapping is asserted against the vendor's real wire shape
@@ -16,12 +17,12 @@ from typing import Any
 import httpx
 import pytest
 
-from omnigent.harnesses.devin_native.bridge import (
+from triune.harnesses.devin_native.bridge import (
     hooks_size,
     iter_hook_events,
     record_hook_event,
 )
-from omnigent.harnesses.devin_native.forwarder import (
+from triune.harnesses.devin_native.forwarder import (
     _ForwardState,
     _handle_event,
     _post_failure_is_permanent,
@@ -186,7 +187,7 @@ async def _drive(
 
 
 @pytest.mark.asyncio
-async def test_full_turn_maps_to_omnigent_items(tmp_path: Path) -> None:
+async def test_full_turn_maps_to_triune_items(tmp_path: Path) -> None:
     client = _FakeClient()
     await _drive(client, [_SESSION_START, _USER_PROMPT, _PRE_TOOL, _POST_TOOL, _STOP], tmp_path)
 
@@ -249,8 +250,8 @@ async def test_every_item_carries_the_prompt_id_as_turn_id(tmp_path: Path) -> No
 async def test_fork_history_is_stripped_from_the_mirrored_user_turn(tmp_path: Path) -> None:
     # A forked clone's first message carries the prior conversation as context for
     # Devin, but it is not something the user typed — mirroring it back would
-    # duplicate the copied history in the Omnigent timeline.
-    from omnigent.harnesses.devin_native.bridge import wrap_fork_preamble
+    # duplicate the copied history in the Triune timeline.
+    from triune.harnesses.devin_native.bridge import wrap_fork_preamble
 
     client = _FakeClient()
     wrapped = wrap_fork_preamble("You: earlier\n\nAssistant: sure", "now do the thing")
@@ -267,7 +268,7 @@ async def test_an_unterminated_fork_block_still_strips(tmp_path: Path) -> None:
     client = _FakeClient()
     await _drive(
         client,
-        [dict(_USER_PROMPT, prompt="<omnigent_fork_history>\nYou: earlier")],
+        [dict(_USER_PROMPT, prompt="<triune_fork_history>\nYou: earlier")],
         tmp_path,
     )
     assert client.items("message") == []
@@ -279,7 +280,7 @@ async def test_a_policy_blocked_prompt_is_not_mirrored(tmp_path: Path) -> None:
     # show a turn that never happened and leave the session "running" until the
     # next prompt closed it.
     client = _FakeClient()
-    blocked = dict(_USER_PROMPT, omnigent_policy_blocked=True)
+    blocked = dict(_USER_PROMPT, triune_policy_blocked=True)
     await _drive(client, [blocked], tmp_path)
     assert client.items("message") == []
     assert client.events("external_session_status") == []
@@ -289,7 +290,7 @@ async def test_a_policy_blocked_prompt_is_not_mirrored(tmp_path: Path) -> None:
 async def test_a_blocked_prompt_still_closes_a_previous_turn(tmp_path: Path) -> None:
     # The prompt was submitted, so any turn still open really is over.
     client = _FakeClient()
-    blocked = dict(_USER_PROMPT, prompt_id="second", omnigent_policy_blocked=True)
+    blocked = dict(_USER_PROMPT, prompt_id="second", triune_policy_blocked=True)
     await _drive(client, [_USER_PROMPT, _PRE_TOOL, blocked], tmp_path)
     statuses = [event["status"] for event in client.events("external_session_status")]
     assert statuses == ["running", "idle"]
@@ -297,7 +298,7 @@ async def test_a_blocked_prompt_still_closes_a_previous_turn(tmp_path: Path) -> 
 
 @pytest.mark.asyncio
 async def test_turn_opens_running_and_closes_idle(tmp_path: Path) -> None:
-    # Devin's executor returns right after injecting, so the Omnigent turn is over
+    # Devin's executor returns right after injecting, so the Triune turn is over
     # immediately and the web sees no streaming state. These hook-driven edges are
     # what keep the session "busy" for the whole turn, so a follow-up can queue
     # instead of always steering.
@@ -360,7 +361,7 @@ async def test_reasoning_and_usage_come_from_the_atif_export(tmp_path: Path) -> 
     # required). Posting only `content` 400s the /events POST and kills the
     # forwarder mid-turn — no text mirrored, no sub-agent child. Validate the exact
     # payload the way the server's post_event does so that regression fails here.
-    from omnigent.entities.conversation import ReasoningData, parse_item_data
+    from triune.entities.conversation import ReasoningData, parse_item_data
 
     assert isinstance(
         parse_item_data("reasoning", {"type": "reasoning", **reasoning}), ReasoningData
@@ -484,9 +485,9 @@ class TestPoisonEventSkip:
                 )
             handled.append(name)
 
-        monkeypatch.setattr("omnigent.harnesses.devin_native.forwarder._handle_event", _handle)
+        monkeypatch.setattr("triune.harnesses.devin_native.forwarder._handle_event", _handle)
         monkeypatch.setattr(
-            "omnigent.harnesses.devin_native.forwarder.open_server_client",
+            "triune.harnesses.devin_native.forwarder.open_server_client",
             lambda *a, **k: _null_async_context(_FakeClient()),
             raising=False,
         )
@@ -522,9 +523,9 @@ class TestPoisonEventSkip:
             if kwargs["payload"].get("hook_event_name") == "UserPromptSubmit":
                 raise failure
 
-        monkeypatch.setattr("omnigent.harnesses.devin_native.forwarder._handle_event", _handle)
+        monkeypatch.setattr("triune.harnesses.devin_native.forwarder._handle_event", _handle)
         monkeypatch.setattr(
-            "omnigent.harnesses.devin_native.forwarder.open_server_client",
+            "triune.harnesses.devin_native.forwarder.open_server_client",
             lambda *a, **k: _null_async_context(_FakeClient()),
             raising=False,
         )
@@ -695,7 +696,7 @@ async def test_completed_subagent_is_mirrored_as_a_child(
 ) -> None:
     # Point the forwarder's session-store read at the captured fixture instead of
     # a live Devin DB, so the mirror runs end-to-end deterministically.
-    import omnigent.harnesses.devin_native.forwarder as fwd
+    import triune.harnesses.devin_native.forwarder as fwd
 
     monkeypatch.setattr(fwd, "devin_sessions_db_path", lambda _env: tmp_path / "sessions.db")
     monkeypatch.setattr(fwd, "load_message_nodes", lambda _db, _sid: _SUBAGENT_FIXTURE)
@@ -760,7 +761,7 @@ async def test_a_partial_subagent_mirror_resumes_instead_of_duplicating(
     stable once its completion notification is in, so the retry continues from the
     item that failed rather than replaying the child from the top.
     """
-    import omnigent.harnesses.devin_native.forwarder as fwd
+    import triune.harnesses.devin_native.forwarder as fwd
 
     monkeypatch.setattr(fwd, "devin_sessions_db_path", lambda _env: tmp_path / "sessions.db")
     monkeypatch.setattr(fwd, "load_message_nodes", lambda _db, _sid: _SUBAGENT_FIXTURE)
@@ -823,7 +824,7 @@ async def test_subagent_not_mirrored_until_completion(
 ) -> None:
     # A spawn whose completion notification is absent from the store must not be
     # mirrored yet — the transcript may still be growing.
-    import omnigent.harnesses.devin_native.forwarder as fwd
+    import triune.harnesses.devin_native.forwarder as fwd
 
     monkeypatch.setattr(fwd, "devin_sessions_db_path", lambda _env: tmp_path / "sessions.db")
     monkeypatch.setattr(fwd, "load_message_nodes", lambda _db, _sid: [])

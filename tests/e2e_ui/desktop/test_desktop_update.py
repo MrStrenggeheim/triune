@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: the desktop auto-update Settings surface.
 
 Desktop update *notifications* are shell-owned (a native corner overlay the
@@ -12,11 +13,11 @@ What remains in the server-rendered SPA is the Settings -> Updates section
 (``web/src/pages/SettingsPage.tsx``), which still reads/writes update
 preferences (mode, auto-install) and triggers a check over the bridge. The e2e_ui
 harness runs the SPA in a plain Chromium browser, not Electron, so we inject a
-scriptable ``window.omnigentDesktop`` stub -- including a full ``updates`` bridge
+scriptable ``window.triuneDesktop`` stub -- including a full ``updates`` bridge
 -- via ``add_init_script`` *before any app script runs* to exercise that surface.
 The stub records every bridge call and captures the live ``onStatus`` subscriber
 so the test can stream update-lifecycle statuses from Python
-(``window.__omniUpdate.emit(...)``), modelling the main process without a real
+(``window.__triuneUpdate.emit(...)``), modelling the main process without a real
 electron-updater server.
 
 No LLM turn is involved; the assertions are DOM- and bridge-call-based.
@@ -33,9 +34,9 @@ from playwright.sync_api import Page, expect
 # no-ops (badge/notify) so unrelated native calls don't throw under the stub;
 # the ``updates`` object is the auto-update bridge Settings drives.
 #
-# Every bridge call is recorded on ``window.__omniUpdate.calls`` and the live
+# Every bridge call is recorded on ``window.__triuneUpdate.calls`` and the live
 # ``onStatus`` subscriber is captured so the test can push new statuses via
-# ``window.__omniUpdate.emit(...)`` -- modelling the main process streaming
+# ``window.__triuneUpdate.emit(...)`` -- modelling the main process streaming
 # update lifecycle events without a real update server. ``getStatus`` seeds the
 # initial state each test passes in.
 _UPDATE_SHELL_INIT_SCRIPT = """
@@ -48,7 +49,7 @@ _UPDATE_SHELL_INIT_SCRIPT = """
     current: %s,
     config: %s,
   };
-  window.__omniUpdate = {
+  window.__triuneUpdate = {
     calls: state.calls,
     emit: (next) => { state.current = next; if (state.onStatus) state.onStatus(next); },
     emitOverlayHeight: (height) => {
@@ -75,7 +76,7 @@ _UPDATE_SHELL_INIT_SCRIPT = """
       return () => { state.onOverlayHeight = null; };
     },
   };
-  window.omnigentDesktop = {
+  window.triuneDesktop = {
     kind: "electron",
     setBadgeCount: function () {},
     notify: function () { return Promise.resolve(false); },
@@ -107,7 +108,7 @@ def _install_update_stub(page: Page, initial_status: str, config: str = _DEFAULT
 
 def _bridge_calls(page: Page) -> list[str]:
     """The ordered list of update-bridge method calls recorded by the stub."""
-    return page.evaluate("() => window.__omniUpdate.calls")
+    return page.evaluate("() => window.__triuneUpdate.calls")
 
 
 def test_settings_updates_section_check_and_mode(
@@ -135,5 +136,5 @@ def test_settings_updates_section_check_and_mode(
 
     # Triggering a check calls the bridge.
     check_button.click()
-    page.wait_for_function("() => window.__omniUpdate.calls.includes('check')")
+    page.wait_for_function("() => window.__triuneUpdate.calls.includes('check')")
     assert "check" in _bridge_calls(page)

@@ -38,9 +38,9 @@ describe("folderStatuses", () => {
       change("src/.hidden.ts", "created"),
       change("src/gone.ts", "deleted"),
       change("src-other/new.ts", "created"),
-      change("src/.omnigent-trash/file", "created"),
-      change("src/.omnigent-transfers/file", "modified"),
-      change("src/.omnigent-upload-123", "created"),
+      change("src/.triune-trash/file", "created"),
+      change("src/.triune-transfers/file", "modified"),
+      change("src/.triune-upload-123", "created"),
     ]);
     expect(statuses.get("src")).toEqual({
       counts: { modified: 1, created: 1, deleted: 1 },

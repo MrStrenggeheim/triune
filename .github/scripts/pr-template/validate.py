@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Modified for Triune.
 """Validate that a PR description follows the repository template.
 
 The GitHub workflow passes the PR body in PR_BODY. The script is also
@@ -13,9 +14,7 @@ import re
 import sys
 from pathlib import Path
 
-# Share the Markdown-section + changelog parsing with the release-time harvester
-# (.github/scripts/changelog/generate.py) so the gate and the harvester can
-# never disagree on what the "## Changelog" section means.
+# Load the PR template parser relative to this script.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _md import changelog_description
 from _md import checked_labels as _checked_labels

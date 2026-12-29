@@ -1,5 +1,5 @@
 {
-  "name": "@omnigent/example-hello-extension",
+  "name": "@triune/example-hello-extension",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -8,7 +8,7 @@
     "type-check": "tsc --noEmit"
   },
   "dependencies": {
-    "@omnigent/extension-sdk": "workspace:*"
+    "@triune/extension-sdk": "workspace:*"
   },
   "devDependencies": {
     "typescript": "~6.0.2",

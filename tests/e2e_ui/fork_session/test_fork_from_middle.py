@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Browser e2e: forking from the MIDDLE of a conversation truncates history.
 
 The "Fork from here" per-message action passes that response's id as
@@ -10,7 +11,7 @@ clone — and asserts truncation two independent ways:
    NOT the post-fork (dropped) one — the DOM proves the server copied a
    truncated item list, not the whole conversation.
 2. Asking the clone "what did I ask you" surfaces only the kept code word.
-   The SDK harness replays the copied Omnigent transcript as context, so a
+   The SDK harness replays the copied Triune transcript as context, so a
    reply that recalls the dropped word would mean the truncation point was
    ignored and the full history leaked into the fork.
 

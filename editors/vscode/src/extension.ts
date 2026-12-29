@@ -7,7 +7,7 @@
  *  - A minimal Sessions/home tree view (so the activity-bar icon renders) whose
  *    welcome content offers an "Open Triune" button
  *  - EditorPanelController: the single editor-beside iframe surface
- *  - The omnigent.open command
+ *  - The triune.open command
  */
 import * as vscode from "vscode";
 import { discoverLocalServer, DEFAULT_HEALTH_TIMEOUT_MS } from "./discovery";
@@ -17,7 +17,7 @@ import { EditorPanelController } from "./panel/EditorPanelController";
 import { registerOpenPanel } from "./commands/openPanel";
 
 /** Id of the minimal activity-bar view (declared in package.json contributes.views). */
-const HOME_VIEW_ID = "omnigent.home";
+const HOME_VIEW_ID = "triune.home";
 
 let output: vscode.OutputChannel | undefined;
 let controller: EditorPanelController | undefined;
@@ -39,7 +39,7 @@ class HomeTreeProvider implements vscode.TreeDataProvider<never> {
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
   output = vscode.window.createOutputChannel("Triune");
   context.subscriptions.push(output);
-  output.appendLine("[omnigent] activating");
+  output.appendLine("[triune] activating");
 
   // ── Single editor-beside iframe surface ───────────────────────────────────
   controller = new EditorPanelController(context.extensionUri, output);
@@ -49,7 +49,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.window.registerTreeDataProvider(HOME_VIEW_ID, new HomeTreeProvider()),
   );
 
-  // ── omnigent.open command ──────────────────────────────────────────────────
+  // ── triune.open command ──────────────────────────────────────────────────
   registerOpenPanel(context, controller);
 
   // ── Resolve the local server at activation ────────────────────────────────
@@ -66,25 +66,25 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       const target = resolution.target;
       controller.setResolved(target);
       output.appendLine(
-        `[omnigent] target: ${target.baseUrl} (hostType=${target.hostType}, source=${target.source})`,
+        `[triune] target: ${target.baseUrl} (hostType=${target.hostType}, source=${target.source})`,
       );
     } else {
       output.appendLine(
-        `[omnigent] no local server (${resolution.reason}); start \`triune server\` or set omnigent.serverUrl to a localhost URL`,
+        `[triune] no local server (${resolution.reason}); start \`triune server\` or set triune.serverUrl to a localhost URL`,
       );
     }
   } catch (err) {
     output.appendLine(
-      `[omnigent] init error: ${err instanceof Error ? err.message : String(err)}`,
+      `[triune] init error: ${err instanceof Error ? err.message : String(err)}`,
     );
   }
 
-  output.appendLine("[omnigent] ready");
+  output.appendLine("[triune] ready");
 }
 
 export function deactivate(): void {
   controller?.dispose();
   controller = undefined;
-  output?.appendLine("[omnigent] deactivating");
+  output?.appendLine("[triune] deactivating");
   output = undefined;
 }

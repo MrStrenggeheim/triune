@@ -1,3 +1,4 @@
+// Modified for Triune.
 /** Default hook stubs and data builders for Sidebar component tests. */
 import { vi } from "vitest";
 import type { Conversation, useConversations } from "@/hooks/useConversations";

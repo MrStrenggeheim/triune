@@ -1,12 +1,13 @@
+# Modified for Triune.
 """Daytona egress relay must keep the base path of a prefixed ``UPSTREAM_URL``.
 
 The Cloudflare Worker in ``deploy/daytona`` reverse-proxies every request a
 Daytona sandbox makes (host dial-back HTTP + tunnel upgrades) to the real
-Omnigent server. Deployments that mount the server under a URL prefix
-(e.g. ``https://example.com/omnigent``) deploy the relay with
-``UPSTREAM_URL=https://example.com/omnigent``. A transparent relay must
+Triune server. Deployments that mount the server under a URL prefix
+(e.g. ``https://example.com/triune``) deploy the relay with
+``UPSTREAM_URL=https://example.com/triune``. A transparent relay must
 forward an incoming path *under* that prefix (relay ``/health`` -> upstream
-``/omnigent/health``); dropping the prefix 404s every dial-back request, so a
+``/triune/health``); dropping the prefix 404s every dial-back request, so a
 managed host can never come online.
 
 Runs the real Worker module under Node's web-standard runtime — the same
@@ -37,7 +38,7 @@ from tests._helpers.live_server import find_free_port
 REPO_ROOT = Path(__file__).resolve().parents[2]
 WORKER_PATH = REPO_ROOT / "deploy" / "daytona" / "src" / "index.js"
 
-BASE_PATH = "/omnigent"
+BASE_PATH = "/triune"
 
 # Minimal Node host for the Worker module: adapts each incoming HTTP request
 # to a web-standard Request and serves worker.fetch(request, env) — the same
@@ -94,7 +95,7 @@ def _wait_port(port: int, timeout_s: float = 30.0) -> None:
 
 
 class _PrefixMountedUpstream:
-    """Upstream standing in for an Omnigent server mounted under BASE_PATH.
+    """Upstream standing in for a Triune server mounted under BASE_PATH.
 
     Answers 200 for any path under the prefix and 404 otherwise, recording
     every request target it receives so the test can see exactly which path
@@ -171,9 +172,9 @@ def test_relay_preserves_upstream_base_path(
 ) -> None:
     """Requests through the relay must land under the configured base path.
 
-    With ``UPSTREAM_URL=http://…/omnigent``, the sandbox host's dial-back to
+    With ``UPSTREAM_URL=http://…/triune``, the sandbox host's dial-back to
     the relay's ``/health`` (and every tunnel/API path) must reach the
-    deployment as ``/omnigent/<path>`` — today the prefix is dropped, the
+    deployment as ``/triune/<path>`` — today the prefix is dropped, the
     upstream 404s every request, and the managed host never comes online.
     """
     relay_url, upstream = relay_with_prefixed_upstream
@@ -277,9 +278,9 @@ def _running_relay(tmp_path: Path, upstream_base: str) -> Iterator[tuple[str, _R
         # No base path: the mapping must stay exactly as before (no double slash).
         ("", "/health", "/health"),
         # Trailing slash on the base path must not produce a double slash.
-        ("/omnigent/", "/health", "/omnigent/health"),
+        ("/triune/", "/health", "/triune/health"),
         # A root request lands under the prefix, not at the deployment root.
-        ("/omnigent", "/", "/omnigent/"),
+        ("/triune", "/", "/triune/"),
         # Multi-segment base path, deep path, and query all survive the hop.
         ("/a/b", "/v1/hosts/h-1/tunnel?token=t-1", "/a/b/v1/hosts/h-1/tunnel?token=t-1"),
     ],

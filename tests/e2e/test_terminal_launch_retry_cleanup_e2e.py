@@ -1,3 +1,4 @@
+# Modified for Triune.
 """The runner's resource facade can retry a failed launch without orphaned panes."""
 
 from __future__ import annotations
@@ -10,10 +11,10 @@ from typing import Any
 
 import pytest
 
-from omnigent.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec, TerminalEnvSpec
-from omnigent.inner.terminal import TerminalCreateResult, TerminalInstance
-from omnigent.runner.resource_registry import SessionResourceRegistry
-from omnigent.terminals import TerminalRegistry, registry
+from triune.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec, TerminalEnvSpec
+from triune.inner.terminal import TerminalCreateResult, TerminalInstance
+from triune.runner.resource_registry import SessionResourceRegistry
+from triune.terminals import TerminalRegistry, registry
 
 
 @pytest.mark.asyncio

@@ -19,11 +19,12 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from omnigent.entities import DEFAULT_ENVIRONMENT_ID
-from omnigent.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec, TerminalEnvSpec
-from omnigent.inner.os_env import EditEntry, OpResult, OSEnvironment
-from omnigent.inner.terminal import TerminalInstance
-from omnigent.runner.resource_registry import (
+from tests.runner.helpers import make_test_terminal_instance
+from triune.entities import DEFAULT_ENVIRONMENT_ID
+from triune.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec, TerminalEnvSpec
+from triune.inner.os_env import EditEntry, OpResult, OSEnvironment
+from triune.inner.terminal import TerminalInstance
+from triune.runner.resource_registry import (
     _TERMINAL_EXIT_OUTPUT_MAX_CHARS,
     _TERMINAL_EXIT_OUTPUT_MAX_LINES,
     CLAUDE_NATIVE_TERMINAL_ROLE,
@@ -37,8 +38,7 @@ from omnigent.runner.resource_registry import (
     _terminal_exit_diagnostics,
     trim_terminal_output,
 )
-from omnigent.terminals import TerminalRegistry
-from tests.runner.helpers import make_test_terminal_instance
+from triune.terminals import TerminalRegistry
 
 
 @pytest.mark.skipif(shutil.which("tmux") is None, reason="tmux not installed")
@@ -61,9 +61,9 @@ async def test_claude_program_status_real_launch_and_fallback(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, protocol: str, sandbox_type: str
 ) -> None:
     """Exercise startup negotiation, raw PTY transport, status arbitration and cleanup."""
-    monkeypatch.delenv("OMNIGENT_FEATURES", raising=False)
+    monkeypatch.delenv("TRIUNE_FEATURES", raising=False)
     if protocol == "disabled":
-        monkeypatch.setenv("OMNIGENT_FEATURES", "-claude_osc_status")
+        monkeypatch.setenv("TRIUNE_FEATURES", "-claude_osc_status")
     config = tmp_path / "claude-config"
     sessions = config / "sessions"
     sessions.mkdir(parents=True)
@@ -234,15 +234,15 @@ async def test_program_status_respects_flag_and_claude_role(
     features: str | None,
     expected: str | None,
 ) -> None:
-    monkeypatch.delenv("OMNIGENT_FEATURES", raising=False)
+    monkeypatch.delenv("TRIUNE_FEATURES", raising=False)
     if features is not None:
-        monkeypatch.setenv("OMNIGENT_FEATURES", features)
-    monkeypatch.setenv("OMNIGENT_CLAUDE_OSC_STATUS", "1")
+        monkeypatch.setenv("TRIUNE_FEATURES", features)
+    monkeypatch.setenv("TRIUNE_CLAUDE_OSC_STATUS", "1")
     terminals = TerminalRegistry()
     registry = SessionResourceRegistry(terminal_registry=terminals)
     # Like server release flags, the runner keeps one startup snapshot.
     monkeypatch.setenv(
-        "OMNIGENT_FEATURES", "-claude_osc_status" if expected else "claude_osc_status"
+        "TRIUNE_FEATURES", "-claude_osc_status" if expected else "claude_osc_status"
     )
     seen = []
 
@@ -489,7 +489,7 @@ async def test_terminal_resource_role_is_private_and_cleared_on_close(
     assert "command" not in view.metadata
     assert "args" not in view.metadata
 
-    with caplog.at_level(logging.INFO, logger="omnigent.runner.resource_registry"):
+    with caplog.at_level(logging.INFO, logger="triune.runner.resource_registry"):
         closed = await registry.close_terminal("conv_codex", view.id)
 
     assert closed is True
@@ -512,7 +512,7 @@ async def test_terminal_resource_role_moves_on_transfer(
     """
     Private terminal role markers follow terminal transfer.
 
-    Native Codex can rotate ownership between Omnigent sessions. If the role stays
+    Native Codex can rotate ownership between Triune sessions. If the role stays
     on the old session id, a warm reattach to the new session would look like
     a generic terminal and be replaced incorrectly.
 
@@ -632,7 +632,7 @@ async def test_auxiliary_terminal_exit_publishes_resource_exit_only(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     """Auxiliary terminal exit is reported with auxiliary lifecycle metadata."""
-    caplog.set_level(logging.INFO, logger="omnigent.runner.resource_registry")
+    caplog.set_level(logging.INFO, logger="triune.runner.resource_registry")
     terminal_registry = TerminalRegistry()
     registry = SessionResourceRegistry(terminal_registry=terminal_registry)
     instance = make_test_terminal_instance("sidecar", "s1", tmp_path)
@@ -706,7 +706,7 @@ async def test_auxiliary_codex_exit_persists_redacted_final_screen(
     ``terminal_exit_observed`` debug event is the only durable path to the final
     screen; it must carry a credential-redacted excerpt.
     """
-    caplog.set_level(logging.INFO, logger="omnigent.runner.resource_registry")
+    caplog.set_level(logging.INFO, logger="triune.runner.resource_registry")
     terminal_registry = TerminalRegistry()
     registry = SessionResourceRegistry(terminal_registry=terminal_registry)
     instance = make_test_terminal_instance("codex", "main", tmp_path)
@@ -902,9 +902,7 @@ async def _observe_native_with_real_poller(
     status_file = config_dir / "sessions" / "123.json"
     status_file.parent.mkdir(parents=True)
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config_dir))
-    monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "bridges"
-    )
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "bridges")
     terminal_registry = TerminalRegistry()
     registry = SessionResourceRegistry(terminal_registry=terminal_registry)
     instance = make_test_terminal_instance("claude", "main", tmp_path)
@@ -1227,7 +1225,7 @@ async def test_required_terminal_exit_while_idle_is_clean_shutdown(
     terminal_registry = TerminalRegistry()
     registry = SessionResourceRegistry(terminal_registry=terminal_registry)
     instance = make_test_terminal_instance("claude", "main", tmp_path)
-    caplog.set_level(logging.INFO, logger="omnigent.runner.resource_registry")
+    caplog.set_level(logging.INFO, logger="triune.runner.resource_registry")
     terminal_registry._by_conversation.setdefault("conv_idle", {})[("claude", "main")] = instance
     exits: list[TerminalExitEvent] = []
     exit_published = asyncio.Event()
@@ -1283,7 +1281,7 @@ async def test_required_terminal_exit_while_running_is_failure(
     terminal_registry = TerminalRegistry()
     registry = SessionResourceRegistry(terminal_registry=terminal_registry)
     instance = make_test_terminal_instance("claude", "main", tmp_path)
-    caplog.set_level(logging.INFO, logger="omnigent.runner.resource_registry")
+    caplog.set_level(logging.INFO, logger="triune.runner.resource_registry")
     terminal_registry._by_conversation.setdefault("conv_run", {})[("claude", "main")] = instance
     exits: list[TerminalExitEvent] = []
     exit_published = asyncio.Event()
@@ -1592,7 +1590,7 @@ def test_resolve_environment_creates_primary_lazily(
     tmp_path: Path,
 ) -> None:
     """resolve_environment lazily creates the primary OSEnvironment."""
-    os.environ["OMNIGENT_RUNNER_OS_ENV_ROOT"] = str(tmp_path)
+    os.environ["TRIUNE_RUNNER_OS_ENV_ROOT"] = str(tmp_path)
     try:
         reg = SessionResourceRegistry()
         assert not reg.has_primary_env("conv_1")
@@ -1605,7 +1603,7 @@ def test_resolve_environment_creates_primary_lazily(
         env2 = reg.resolve_environment("conv_1", DEFAULT_ENVIRONMENT_ID, agent_spec)
         assert env2 is env
     finally:
-        os.environ.pop("OMNIGENT_RUNNER_OS_ENV_ROOT", None)
+        os.environ.pop("TRIUNE_RUNNER_OS_ENV_ROOT", None)
 
 
 @pytest.mark.skipif(
@@ -1632,10 +1630,10 @@ def test_resolve_environment_default_pins_none_sandbox_when_no_agent_spec(
     :returns: None.
     """
     monkeypatch.setattr(
-        "omnigent.inner.sandbox.shutil.which",
+        "triune.inner.sandbox.shutil.which",
         lambda name: "/usr/bin/bwrap",
     )
-    monkeypatch.setenv("OMNIGENT_RUNNER_OS_ENV_ROOT", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_RUNNER_OS_ENV_ROOT", str(tmp_path))
 
     reg = SessionResourceRegistry()
 
@@ -1654,7 +1652,7 @@ def test_resolve_environment_uses_agent_spec_os_env(
     tmp_path: Path,
 ) -> None:
     """resolve_environment uses agent_spec.os_env when available."""
-    os.environ["OMNIGENT_RUNNER_OS_ENV_ROOT"] = str(tmp_path)
+    os.environ["TRIUNE_RUNNER_OS_ENV_ROOT"] = str(tmp_path)
     try:
         reg = SessionResourceRegistry()
 
@@ -1674,7 +1672,7 @@ def test_resolve_environment_uses_agent_spec_os_env(
         assert env is not None
         assert str(env.cwd).endswith("custom-cwd")
     finally:
-        os.environ.pop("OMNIGENT_RUNNER_OS_ENV_ROOT", None)
+        os.environ.pop("TRIUNE_RUNNER_OS_ENV_ROOT", None)
 
 
 @pytest.mark.skipif(
@@ -1720,7 +1718,7 @@ async def test_cleanup_session_closes_primary_env(
     tmp_path: Path,
 ) -> None:
     """cleanup_session closes the primary env and cleans terminals."""
-    os.environ["OMNIGENT_RUNNER_OS_ENV_ROOT"] = str(tmp_path)
+    os.environ["TRIUNE_RUNNER_OS_ENV_ROOT"] = str(tmp_path)
     try:
         reg = SessionResourceRegistry()
         reg.resolve_environment(
@@ -1733,7 +1731,7 @@ async def test_cleanup_session_closes_primary_env(
         await reg.cleanup_session("conv_1")
         assert not reg.has_primary_env("conv_1")
     finally:
-        os.environ.pop("OMNIGENT_RUNNER_OS_ENV_ROOT", None)
+        os.environ.pop("TRIUNE_RUNNER_OS_ENV_ROOT", None)
 
 
 @pytest.mark.asyncio
@@ -1811,9 +1809,9 @@ async def test_cleanup_endpoint_returns_confirmation(
     """DELETE /v1/sessions/{id}/resources returns cleanup confirmation."""
     import httpx
 
-    from omnigent.runner import create_runner_app
+    from triune.runner import create_runner_app
 
-    os.environ["OMNIGENT_RUNNER_OS_ENV_ROOT"] = str(tmp_path)
+    os.environ["TRIUNE_RUNNER_OS_ENV_ROOT"] = str(tmp_path)
     try:
         reg = SessionResourceRegistry()
         reg.resolve_environment(
@@ -1841,7 +1839,7 @@ async def test_cleanup_endpoint_returns_confirmation(
         assert body["cleaned"] is True
         assert not reg.has_primary_env("conv_cleanup")
     finally:
-        os.environ.pop("OMNIGENT_RUNNER_OS_ENV_ROOT", None)
+        os.environ.pop("TRIUNE_RUNNER_OS_ENV_ROOT", None)
 
 
 @pytest.mark.asyncio
@@ -1852,8 +1850,8 @@ async def test_cleanup_idempotent_for_unknown_session() -> None:
     """DELETE /v1/sessions/{id}/resources is safe for unknown sessions."""
     import httpx
 
-    from omnigent.runner import create_runner_app
     from tests.runner.helpers import NullServerClient
+    from triune.runner import create_runner_app
 
     reg = SessionResourceRegistry()
     app = create_runner_app(
@@ -1969,7 +1967,7 @@ def test_compute_default_env_root_runner_workspace_overrides_relative_cwd(
     cwd (``"."``), the runner workspace wins.
 
     This is the common case for CLI-launched sessions: the user's
-    terminal cwd flows through ``OMNIGENT_RUNNER_WORKSPACE`` and
+    terminal cwd flows through ``TRIUNE_RUNNER_WORKSPACE`` and
     the agent's relative cwd resolves against it.
     """
     workspace = tmp_path / "user-project"
@@ -2227,7 +2225,7 @@ def test_sanitize_session_id_keeps_traversal_out_of_the_workspace_path(
     The unit test above pins the component; this pins the property callers
     actually depend on — that the joined path stays under the root.
     """
-    monkeypatch.setenv("OMNIGENT_RUNNER_OS_ENV_ROOT", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_RUNNER_OS_ENV_ROOT", str(tmp_path))
 
     resolved = Path(_session_workspace("../../../../etc")).resolve()
 
@@ -2255,7 +2253,7 @@ async def test_cleanup_session_preserves_live_native_bridge_dir(
     :param monkeypatch: Pytest monkeypatch fixture.
     :returns: None.
     """
-    import omnigent.harnesses.claude_native.bridge as claude_bridge
+    import triune.harnesses.claude_native.bridge as claude_bridge
 
     monkeypatch.setattr(claude_bridge, "_BRIDGE_ROOT", tmp_path / "claude-native")
     monkeypatch.setattr(claude_bridge, "_TRUSTED_PARENT", tmp_path)
@@ -2285,8 +2283,8 @@ async def test_claude_native_logs_input_ready_once_from_existing_snapshot(
     caplog: pytest.LogCaptureFixture,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("OMNIGENT_RUNNER_PRIMARY_SESSION_ID", "parent")
-    caplog.set_level(logging.INFO, logger="omnigent.runner.resource_registry")
+    monkeypatch.setenv("TRIUNE_RUNNER_PRIMARY_SESSION_ID", "parent")
+    caplog.set_level(logging.INFO, logger="triune.runner.resource_registry")
     callbacks, _, pollers, registry = await _observe_native_with_fake_poller(tmp_path, "child")
     instance = registry.terminal_registry.get("child", "claude", "main")
     assert instance is not None
@@ -2294,7 +2292,7 @@ async def test_claude_native_logs_input_ready_once_from_existing_snapshot(
     assert callable(on_tick)
     with monkeypatch.context() as patch:
         patch.setattr(
-            "omnigent.harnesses.claude_native.bridge.claude_pane_text_ready",
+            "triune.harnesses.claude_native.bridge.claude_pane_text_ready",
             Mock(side_effect=RuntimeError("readiness observation failed")),
         )
         watcher_continues = instance._fire_watch_callback(on_tick, "tick")
@@ -2369,9 +2367,9 @@ async def test_pi_native_logs_input_ready_once_extension_marks_it(
     tmp_path: Path,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    from omnigent.harnesses.pi_native import bridge as pi_bridge
+    from triune.harnesses.pi_native import bridge as pi_bridge
 
-    caplog.set_level(logging.INFO, logger="omnigent.runner.resource_registry")
+    caplog.set_level(logging.INFO, logger="triune.runner.resource_registry")
     bridge_dir = tmp_path / "pi-bridge"
     bridge_dir.mkdir()
     # A marker from the previous Pi process must not survive the relaunch.
@@ -2413,9 +2411,9 @@ async def test_codex_native_logs_input_ready_once_thread_is_bound_to_session(
     tmp_path: Path,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    from omnigent.harnesses.codex_native import bridge as codex_bridge
+    from triune.harnesses.codex_native import bridge as codex_bridge
 
-    caplog.set_level(logging.INFO, logger="omnigent.runner.resource_registry")
+    caplog.set_level(logging.INFO, logger="triune.runner.resource_registry")
     bridge_dir = tmp_path / "codex-bridge"
     bridge_dir.mkdir()
     codex_home = codex_bridge.codex_home_for_bridge_dir(bridge_dir)
@@ -2462,7 +2460,7 @@ async def test_claude_native_acknowledges_billing_notice_after_input_was_ready(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import omnigent.harnesses.claude_native.bridge as claude_bridge
+    import triune.harnesses.claude_native.bridge as claude_bridge
 
     callbacks, _, pollers, registry = await _observe_native_with_fake_poller(tmp_path, "child")
     instance = registry.terminal_registry.get("child", "claude", "main")
@@ -2506,7 +2504,7 @@ async def test_claude_native_billing_acknowledgement_uses_original_launch_bridge
     monkeypatch: pytest.MonkeyPatch,
     transfer: bool,
 ) -> None:
-    import omnigent.harnesses.claude_native.bridge as claude_bridge
+    import triune.harnesses.claude_native.bridge as claude_bridge
 
     callbacks, _, _, registry = await _observe_native_with_fake_poller(tmp_path, "source")
     instance = registry.terminal_registry.get("source", "claude", "main")
@@ -2552,7 +2550,7 @@ async def test_claude_native_ignores_other_panes_without_attempting_acknowledgem
     monkeypatch: pytest.MonkeyPatch,
     pane: str,
 ) -> None:
-    import omnigent.harnesses.claude_native.bridge as claude_bridge
+    import triune.harnesses.claude_native.bridge as claude_bridge
 
     callbacks, _, _, registry = await _observe_native_with_fake_poller(tmp_path, "child")
     instance = registry.terminal_registry.get("child", "claude", "main")
@@ -2577,7 +2575,7 @@ async def test_claude_native_billing_acknowledgement_error_preserves_watcher(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    import omnigent.harnesses.claude_native.bridge as claude_bridge
+    import triune.harnesses.claude_native.bridge as claude_bridge
 
     callbacks, _, pollers, registry = await _observe_native_with_fake_poller(tmp_path, "child")
     instance = registry.terminal_registry.get("child", "claude", "main")
@@ -2586,7 +2584,7 @@ async def test_claude_native_billing_acknowledgement_error_preserves_watcher(
     assert callable(on_tick)
     acknowledge = Mock(side_effect=RuntimeError("capture unavailable"))
     monkeypatch.setattr(claude_bridge, "acknowledge_auto_mode_billing_notice", acknowledge)
-    caplog.set_level(logging.DEBUG, logger="omnigent.runner.resource_registry")
+    caplog.set_level(logging.DEBUG, logger="triune.runner.resource_registry")
 
     instance._remember_pane_snapshot(_AUTO_MODE_BILLING_NOTICE_PANE)
     assert instance._fire_watch_callback(on_tick, "tick")
@@ -2609,7 +2607,7 @@ async def test_non_claude_terminal_never_acknowledges_billing_notice(
     monkeypatch: pytest.MonkeyPatch,
     role: str | None,
 ) -> None:
-    import omnigent.harnesses.claude_native.bridge as claude_bridge
+    import triune.harnesses.claude_native.bridge as claude_bridge
 
     terminal_registry = TerminalRegistry()
     registry = SessionResourceRegistry(terminal_registry=terminal_registry)

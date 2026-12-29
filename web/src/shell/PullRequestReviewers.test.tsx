@@ -1,3 +1,4 @@
+// Modified for Triune.
 // PullRequestReviewers against the real reviewer hooks, with fetch stubbed: an edit
 // shows as in progress until the host answers, settles to the reviewers it reports, and
 // a refused edit rolls back with the host's message.

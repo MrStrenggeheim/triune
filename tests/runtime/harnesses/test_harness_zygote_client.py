@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the runner-side harness zygote client.
 
 Drive a REAL zygote subprocess as the fork server (via the host-side
@@ -17,12 +18,12 @@ import socket
 
 import pytest
 
-from omnigent.host.runner_zygote import ZygoteManager
-from omnigent.runner._zygote import (
+from triune.host.runner_zygote import ZygoteManager
+from triune.runner._zygote import (
     _ZYGOTE_TEST_CHILD_EXIT_ENV_VAR,
     ZYGOTE_HARNESS_FD_ENV_VAR,
 )
-from omnigent.runtime.harnesses._harness_zygote_client import (
+from triune.runtime.harnesses._harness_zygote_client import (
     HarnessZygoteClient,
     ZygoteHarnessProc,
     ZygoteHarnessUnavailable,
@@ -72,7 +73,7 @@ def _harness_env(exit_code: int, log_path) -> dict[str, str]:
     return {
         "PATH": os.environ.get("PATH", ""),
         _ZYGOTE_TEST_CHILD_EXIT_ENV_VAR: str(exit_code),
-        "OMNIGENT_PROCESS_LOG_FILE": str(log_path),
+        "TRIUNE_PROCESS_LOG_FILE": str(log_path),
     }
 
 
@@ -128,8 +129,8 @@ async def test_wait_timeout_preserves_exit_polling(zygote: ZygoteManager, tmp_pa
         ["--harness", "x"],
         {
             "PATH": os.environ.get("PATH", ""),
-            "OMNIGENT_RUNNER_ZYGOTE_TEST_CHILD_SLEEP": "30",
-            "OMNIGENT_PROCESS_LOG_FILE": str(tmp_path / "h.log"),
+            "TRIUNE_RUNNER_ZYGOTE_TEST_CHILD_SLEEP": "30",
+            "TRIUNE_PROCESS_LOG_FILE": str(tmp_path / "h.log"),
         },
     )
     try:
@@ -152,8 +153,8 @@ async def test_cancelling_one_waiter_preserves_other_waiters(
         ["--harness", "x"],
         {
             "PATH": os.environ.get("PATH", ""),
-            "OMNIGENT_RUNNER_ZYGOTE_TEST_CHILD_SLEEP": "30",
-            "OMNIGENT_PROCESS_LOG_FILE": str(tmp_path / "h.log"),
+            "TRIUNE_RUNNER_ZYGOTE_TEST_CHILD_SLEEP": "30",
+            "TRIUNE_PROCESS_LOG_FILE": str(tmp_path / "h.log"),
         },
     )
     cancelled_waiter = asyncio.create_task(proc.wait())
@@ -203,14 +204,14 @@ async def test_wait_surfaces_failure_when_zygote_dies_and_harness_gone(
     :param zygote: The started zygote fixture.
     :param tmp_path: Temp dir for the harness log.
     """
-    from omnigent.runtime.harnesses._harness_zygote_client import _ZYGOTE_LOST_EXIT_CODE
+    from triune.runtime.harnesses._harness_zygote_client import _ZYGOTE_LOST_EXIT_CODE
 
     client = _client_on(zygote)
     # A harness that stays alive so we control when it dies.
     env = {
         "PATH": os.environ.get("PATH", ""),
-        "OMNIGENT_RUNNER_ZYGOTE_TEST_CHILD_SLEEP": "30",
-        "OMNIGENT_PROCESS_LOG_FILE": str(tmp_path / "h.log"),
+        "TRIUNE_RUNNER_ZYGOTE_TEST_CHILD_SLEEP": "30",
+        "TRIUNE_PROCESS_LOG_FILE": str(tmp_path / "h.log"),
     }
     proc = await client.fork_harness(["--harness", "x"], env)
 

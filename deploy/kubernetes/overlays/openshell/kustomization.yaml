@@ -1,7 +1,8 @@
+# Modified for Triune.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
-namespace: omnigent
+namespace: triune
 
 resources:
   - ../../base
@@ -11,12 +12,7 @@ resources:
   - sandbox-clusterrole.yaml
   - sandbox-clusterrolebinding.yaml
 
-# Use the server image variant that includes the openshell SDK extra
-# (built by CI with OMNIGENT_EXTRAS=openshell).
-images:
-  - name: ghcr.io/omnigent-ai/omnigent-server
-    newName: ghcr.io/omnigent-ai/omnigent-server-openshell
-
+# Set the server image in deployment-patch.yaml and the host image in server-config.yaml.
 patches:
   - path: configmap-patch.yaml
   - path: secret-patch.yaml

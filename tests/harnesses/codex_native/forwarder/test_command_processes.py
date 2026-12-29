@@ -11,12 +11,12 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.harnesses.codex_native import forwarder as fwd
-from omnigent.harnesses.codex_native.command_processes import CodexCommandProcesses
-from omnigent.terminals.history import MAX_OUTPUT_BYTES
 from tests._helpers.polling import poll_until_async
 from tests.harnesses.codex_native.forwarder._support import _RecordingClient
 from tests.harnesses.codex_native.session._support import _write_forwarder_bridge
+from triune.harnesses.codex_native import forwarder as fwd
+from triune.harnesses.codex_native.command_processes import CodexCommandProcesses
+from triune.terminals.history import MAX_OUTPUT_BYTES
 
 
 @pytest.mark.asyncio

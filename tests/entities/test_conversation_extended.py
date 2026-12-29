@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Extended tests for conversation entity types not covered by existing tests.
 
 Covers: ErrorData, CompactionData, NativeToolData, ResourceEventData,
@@ -13,7 +14,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from omnigent.entities.conversation import (
+from triune.entities.conversation import (
     ITEM_TYPE_TO_DATA_CLS,
     NON_CONTENT_ITEM_TYPES,
     CompactionData,

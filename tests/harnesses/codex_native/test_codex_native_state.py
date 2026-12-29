@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the codex-native client-side launch-state store."""
 
 from __future__ import annotations
@@ -9,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.harnesses.codex_native.state import (
+from triune.harnesses.codex_native.state import (
     read_launch_state,
     write_launch_state,
 )
@@ -30,7 +31,7 @@ def test_write_and_read_launch_state_round_trips(
     :returns: None.
     """
     state_root = tmp_path / "state"
-    monkeypatch.setenv("OMNIGENT_CODEX_NATIVE_STATE_DIR", str(state_root))
+    monkeypatch.setenv("TRIUNE_CODEX_NATIVE_STATE_DIR", str(state_root))
 
     write_launch_state("conv_abc", "/repo")
 
@@ -51,7 +52,7 @@ def test_launch_state_path_hashes_conversation_id(
     :returns: None.
     """
     state_root = tmp_path / "state"
-    monkeypatch.setenv("OMNIGENT_CODEX_NATIVE_STATE_DIR", str(state_root))
+    monkeypatch.setenv("TRIUNE_CODEX_NATIVE_STATE_DIR", str(state_root))
     conversation_id = "../../../etc/passwd"
     digest = hashlib.sha256(conversation_id.encode("utf-8")).hexdigest()[:32]
 
@@ -74,12 +75,12 @@ def test_conflicting_launch_state_write_keeps_original(
     :param caplog: Pytest log capture fixture.
     :returns: None.
     """
-    monkeypatch.setenv("OMNIGENT_CODEX_NATIVE_STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.setenv("TRIUNE_CODEX_NATIVE_STATE_DIR", str(tmp_path / "state"))
     # Defensive: sibling CLI/logging tests can leave the package
     # logger with propagation disabled in this xdist worker. The
-    # warning is emitted by ``omnigent.harnesses.codex_native.state`` and
+    # warning is emitted by ``triune.harnesses.codex_native.state`` and
     # caplog's handler is attached at root.
-    logging.getLogger("omnigent").propagate = True
+    logging.getLogger("triune").propagate = True
     write_launch_state("conv_abc", "/original")
 
     with caplog.at_level(logging.WARNING):
@@ -106,7 +107,7 @@ def test_missing_or_malformed_launch_state_returns_none(
     :returns: None.
     """
     state_root = tmp_path / "state"
-    monkeypatch.setenv("OMNIGENT_CODEX_NATIVE_STATE_DIR", str(state_root))
+    monkeypatch.setenv("TRIUNE_CODEX_NATIVE_STATE_DIR", str(state_root))
     digest = hashlib.sha256(b"conv_bad").hexdigest()[:32]
     state_dir = state_root / digest
     state_dir.mkdir(parents=True)
@@ -130,7 +131,7 @@ def test_empty_working_directory_rejected(
     :param tmp_path: Temporary directory for isolated state.
     :returns: None.
     """
-    monkeypatch.setenv("OMNIGENT_CODEX_NATIVE_STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.setenv("TRIUNE_CODEX_NATIVE_STATE_DIR", str(tmp_path / "state"))
 
     with pytest.raises(ValueError, match="working_directory"):
         write_launch_state("conv_abc", "")
@@ -150,7 +151,7 @@ def test_relative_working_directory_rejected(
     :param tmp_path: Temporary directory for isolated state.
     :returns: None.
     """
-    monkeypatch.setenv("OMNIGENT_CODEX_NATIVE_STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.setenv("TRIUNE_CODEX_NATIVE_STATE_DIR", str(tmp_path / "state"))
 
     with pytest.raises(ValueError, match="absolute path"):
         write_launch_state("conv_abc", "relative/repo")

@@ -1,16 +1,43 @@
 # Triune modifications
 
-Triune is an independently maintained agent workspace based on Omnigent.
-This record and the retained Git history identify inherited material and our changes.
+Triune is an independently maintained agent workspace.
+The [source attribution](NOTICE), this record and the retained Git history identify the inherited material and our changes.
 
 | Source boundary | Reference |
 | --- | --- |
-| Upstream base | Omnigent `v0.20.0`, https://github.com/omnigent-ai/omnigent |
+| Upstream base | [Project identified in NOTICE](NOTICE), version `v0.20.0` |
 | Imported custom baseline | `4646d0bbd9492eed3bff0e95d39f8ac85d1b1eb8` |
 | New product repository | https://github.com/MrStrenggeheim/triune, branch `main` |
 
 The baseline includes the custom dockable workspace, independent resource views, Explorer, search, attachments, terminals, notifications and workspace controls.
 Those previously Apache-licensed features retain their original permissions.
+
+## Triune 0.2.0 candidate
+
+- Replace earlier console, package, configuration, protocol and storage identifiers with Triune names.
+- Document the [operator cutover](docs/managed-updater-migration.md) required for existing installations.
+- Use separate Triune store identities, broker sign-in with matching redirect URIs and keep the original iOS credit in [NOTICE](NOTICE).
+- Remove the upstream duplicate-PR workflow derived from MLflow and the old disk-image artwork containing an HP color profile.
+- Prepare an opt-in companion disclosure, a private publisher reporting path and a synthetic review workspace.
+- Retire inherited deployment workflows, internal setup options and screenshots that referenced the previous product.
+- Check product names, native identifiers and store metadata in the shared commit and push hooks.
+- Keep submitted question labels readable and separate the landing-page credit from the phone import action.
+- Apply response policies when a runner starts a child session and when a text segment finishes.
+
+### Distribution notices
+
+Triune changed inherited source, documentation, build settings and artwork.
+Keep the original [NOTICE](NOTICE), [license terms](LICENSE), [additional component notices](LICENSES/Bundled-notices.txt) and [file change record](LICENSES/Triune-changes.txt) with the distribution.
+Review the notices for dependencies included in each build separately.
+Vite writes the dependency names, versions and license text it finds to `legal/Web-dependencies.md` in the workspace, desktop setup and update overlay builds.
+Check packages with missing text and separately shipped fonts or other assets against their original distributions.
+
+Run `python3 scripts/attribution.py` from the repository root with the baseline history available.
+The check compares inherited content across moves and flags missing or late change notices.
+Use `--propose` to review the path report and header patch under `artifacts/distribution-086/attribution/`.
+Use `--refresh-manifest` to regenerate the companion record for files that cannot safely carry a header.
+Review those paths individually before redistribution, including generated files and binary assets.
+Use `--check-package DIR` to compare the unpacked legal directory or flat app resources against the checked-in notices.
 
 ## Triune 0.1.11
 
@@ -88,7 +115,7 @@ Those previously Apache-licensed features retain their original permissions.
 
 - Rebrand application, onboarding, CLI and current documentation as Triune.
 - Preserve the approved three tilted strokes mark, accent palette and shared UI components.
-- Add the primary `triune` command while preserving legacy command aliases, Python imports, environment variables and saved state compatibility.
+- Introduced `triune` alongside earlier identifiers in the initial branding release.
 - Install the backend and both SDKs from the Triune repository at the same ref.
 - Keep the upstream Apache license and notices, and apply PolyForm Noncommercial 1.0.0 to new own material with required Triune attribution.
 - Route live workspace-file references to the File Editor with configurable pane reuse, captured-original downloads and compact comment controls.

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Visual-regression snapshot of a mocked chat conversation ("/c/{id}").
 
 A committed baseline of the chat surface for a fixed, fully-mocked transcript:
@@ -6,33 +7,26 @@ and fenced code) rendered as message bubbles, with the composer below. Same gate
 renderer, and update flow as the empty-landing snapshot -- see ``README.md``.
 
 Determinism strategy -- the chat page is a pure function of the committed bundle
-plus ``page.route`` stubs for every call the bind path makes (the exact load
-order is: open the per-session SSE stream, then fetch the slim session + the
-items page; see ``web/src/store/chatStore.ts``):
+plus fixed responses for the slim session, transcript and Workbench controls.
+The updates socket stays open and idle while the client loads the transcript over HTTP.
 
-* ``GET /v1/sessions/{id}/stream`` is answered with the server's ``[DONE]``
-  sentinel -- a *clean* close the store does NOT reconnect on -- so no live event
-  ever mutates the view (a bare close would read as a transport drop and respawn
-  the stream, churning the capture).
 * ``GET /v1/sessions/{id}/items`` returns the fixed transcript. The server orders
   items newest-first and the client reverses to chronological, so the assistant
   reply precedes the user turn in the stub.
 * the slim session reports ``status: "idle"`` and ``/health`` reports the runner
   online, so neither the "Working…" shimmer nor an offline/connecting indicator
   appears.
-* the session *list* is stubbed empty (exactly like the landing): an empty sidebar
-  means an empty ``/v1/sessions/updates`` watch-set, so the real (empty) updates
-  socket pushes nothing and no relative "x min ago" row timestamp can drift the
-  capture. The captured value is the conversation surface, not the sidebar list.
+* The empty sidebar keeps relative session timestamps out of the capture.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import re
 
 import pytest
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Page, WebSocketRoute, expect
 
 _SESSION_ID = "conv_e2e"
 _AGENT_ID = "ag_claude_e2e"
@@ -48,11 +42,12 @@ _FILESYSTEM_RE = re.compile(r"/v1/hosts/[^/]+/filesystem")
 # slim session GET but not `/items`, `/stream`, `/agent`, etc.
 _SESSION_DETAIL_RE = re.compile(rf"/v1/sessions/{_SESSION_ID}(\?.*)?$")
 _ITEMS_RE = re.compile(rf"/v1/sessions/{_SESSION_ID}/items")
-_STREAM_RE = re.compile(rf"/v1/sessions/{_SESSION_ID}/stream")
 _AGENT_RE = re.compile(rf"/v1/sessions/{_SESSION_ID}/agent")
 # Side-rail chrome (agents-rail badge, terminals, environments). Stubbed empty so
 # the real server's 404 for this (server-unknown) session can't leak an error.
-_SUBRESOURCE_RE = re.compile(rf"/v1/sessions/{_SESSION_ID}/(child_sessions|resources)")
+_SUBRESOURCE_RE = re.compile(
+    rf"/v1/sessions/{_SESSION_ID}/(branch-lineage|child_sessions|resources|runtime-notices)"
+)
 _HEALTH_RE = re.compile(r"/health(\?.*)?$")
 
 _AGENTS_BODY = {
@@ -108,6 +103,7 @@ _ITEMS_BODY = {
             "response_id": "resp_1",
             "type": "message",
             "role": "user",
+            "user_authored": True,
             "status": "completed",
             "content": [{"type": "input_text", "text": _USER_TEXT}],
         },
@@ -117,7 +113,7 @@ _ITEMS_BODY = {
     "has_more": False,
 }
 # Claude-native launch catalog, mirroring the model-picker e2e. The
-# ``omnigent.wrapper`` label below is what makes the composer render the config
+# ``triune.wrapper`` label below is what makes the composer render the config
 # gear (modelPickerKind="claude") + its read-only model/effort label, so the
 # baseline actually captures that surface. ``llm_model`` binds Sonnet 5 as the
 # resolved model so the label reads a friendly name.
@@ -139,7 +135,7 @@ _SESSION_BODY = {
     "created_at": 1704067200,
     "updated_at": 1704067200,
     # claude-native wrapper: drives the composer gear + model/effort label.
-    "labels": {"omnigent.wrapper": "claude-code-native-ui"},
+    "labels": {"triune.wrapper": "claude-code-native-ui"},
     "harness": "claude",
     "llm_model": "system.ai.claude-sonnet-5",
     "model_options": _MODEL_OPTIONS,
@@ -155,10 +151,6 @@ _AGENT_BODY = {
     "terminals": [],
 }
 _HEALTH_BODY = {"sessions": {_SESSION_ID: {"runner_online": True, "host_online": True}}}
-
-# A clean server close: the [DONE] sentinel ends the stream pump without a
-# reconnect (a bare close would read as a transport drop and respawn it).
-_DONE_SSE = "data: [DONE]\n\n"
 
 _BUBBLE = '[data-testid="message-bubble"]'
 # Shiki loads lazily, so the fenced block paints raw first and re-renders with
@@ -184,7 +176,7 @@ def test_chat_conversation_matches_baseline(
 
     :param snapshot_page: page pinned to a fixed viewport + light palette (see
         the suite ``conftest.py``).
-    :param live_server: Base URL of the spawned ``omnigent server`` serving the
+    :param live_server: Base URL of the spawned ``triune server`` serving the
         built SPA. Every data call the chat bind makes is stubbed below, so no
         real session / LLM is involved.
     :param fulfill_json: 200-JSON route helper (suite ``conftest.py``).
@@ -195,19 +187,41 @@ def test_chat_conversation_matches_baseline(
     """
     page = snapshot_page
 
+    # Closing the stream during bootstrap cancels the outstanding items read.
+    subscriptions: list[str] = []
+
+    def updates(socket: WebSocketRoute) -> None:
+        def receive(raw: str | bytes) -> None:
+            command = json.loads(raw)
+            if command["type"] == "subscribe":
+                subscriptions.append(command["session_id"])
+
+        socket.on_message(receive)
+        socket.send(json.dumps({"type": "capabilities", "transcript_stream": 1}))
+
+    page.route_web_socket("**/v1/sessions/updates*", updates)
     page.route("**/v1/agents", lambda r: fulfill_json(r, _AGENTS_BODY))
     page.route("**/v1/hosts", lambda r: fulfill_json(r, _HOSTS_BODY))
+    page.route("**/v1/skills?*", lambda r: fulfill_json(r, {"skills": []}))
+    page.route("**/v1/hosts/*/mcp-servers*", lambda r: fulfill_json(r, {"mcp_servers": []}))
     page.route(_FILESYSTEM_RE, lambda r: fulfill_json(r, _EMPTY_LIST_BODY))
     page.route(_SESSIONS_LIST_RE, lambda r: fulfill_json(r, _EMPTY_LIST_BODY))
     page.route(_ITEMS_RE, lambda r: fulfill_json(r, _ITEMS_BODY))
     page.route(_AGENT_RE, lambda r: fulfill_json(r, _AGENT_BODY))
     page.route(_SUBRESOURCE_RE, lambda r: fulfill_json(r, _EMPTY_LIST_BODY))
+    session = f"**/v1/sessions/{_SESSION_ID}"
+    page.route(
+        f"{session}/queued-messages", lambda r: fulfill_json(r, {"data": [], "recovered": []})
+    )
+    page.route(f"{session}/vault-requests", lambda r: fulfill_json(r, {"requests": []}))
+    page.route(f"{session}/read-state", lambda r: r.fulfill(status=204))
+    # This chat uses session resources and has no separate Workbench workspace.
+    page.route(
+        "**/v1/workbench-workspaces/resolve",
+        lambda r: r.fulfill(status=403, json={"detail": "Session resources only"}),
+    )
     page.route(_SESSION_DETAIL_RE, lambda r: fulfill_json(r, _SESSION_BODY))
     page.route(_HEALTH_RE, lambda r: fulfill_json(r, _HEALTH_BODY))
-    page.route(
-        _STREAM_RE,
-        lambda r: r.fulfill(status=200, content_type="text/event-stream", body=_DONE_SSE),
-    )
 
     page.goto(f"{live_server}/c/{_SESSION_ID}")
 
@@ -217,6 +231,7 @@ def test_chat_conversation_matches_baseline(
     expect(page.locator(f'{_BUBBLE}[data-role="assistant"]')).to_be_visible(timeout=30_000)
     # No live turn is in flight, so the working shimmer must be absent.
     expect(page.locator('[data-testid="working-indicator"]')).to_have_count(0)
+    assert _SESSION_ID in subscriptions
     # The claude-native wrapper labels drive the composer config gear + its
     # read-only model/effort label; wait for both so the capture includes them
     # (they hydrate from the same session snapshot the bubbles above wait on).

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E guard: the environment shell proxy must be owner-only.
 
 Sharing a session at ``edit`` lets a collaborator send messages and touch
@@ -37,7 +38,7 @@ from tests.e2e.conftest import (
     reset_mock_llm,
 )
 
-# Mirrored from omnigent/server/auth.py rather than imported, so a
+# Mirrored from triune/server/auth.py rather than imported, so a
 # server-side renumbering trips these tests instead of tracking silently.
 _LEVEL_READ = 1
 _LEVEL_EDIT = 2

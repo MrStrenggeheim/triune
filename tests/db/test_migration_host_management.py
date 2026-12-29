@@ -8,9 +8,9 @@ import pytest
 import sqlalchemy as sa
 from alembic import command
 
-from omnigent.db.db_models import CompressedText, SqlHost
-from omnigent.db.utils import _build_alembic_config, get_or_create_engine, now_epoch
-from omnigent.stores.host_store import HostRegistrationRemovedError, HostStore, host_is_live
+from triune.db.db_models import CompressedText, SqlHost
+from triune.db.utils import _build_alembic_config, get_or_create_engine, now_epoch
+from triune.stores.host_store import HostRegistrationRemovedError, HostStore, host_is_live
 
 _PREVIOUS_REVISION = "fc1a2b3c4d5e"
 

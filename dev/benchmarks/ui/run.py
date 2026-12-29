@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Benchmark the built OSS UI with real keyboard input and Chromium rendering.
 
     uv run --no-sync dev/benchmarks/ui/run.py --output-dir artifacts/ui-benchmark
@@ -37,16 +38,16 @@ from playwright.async_api import (
     expect,
 )
 
-from dev.benchmarks.omnigent.compare import (
+from dev.benchmarks.triune.compare import (
     build_markdown,
     compare_reports,
 )
-from dev.benchmarks.omnigent.environment import BenchEnvironment
-from dev.benchmarks.omnigent.measure import RunResult, aggregate
-from dev.benchmarks.omnigent.schema import build_report, git_sha
+from dev.benchmarks.triune.environment import BenchEnvironment
+from dev.benchmarks.triune.measure import RunResult, aggregate
+from dev.benchmarks.triune.schema import build_report, git_sha
 
 _ROOT = Path(__file__).resolve().parents[3]
-_DIST = _ROOT / "omnigent/server/static/web-ui"
+_DIST = _ROOT / "triune/server/static/web-ui"
 _PROBE = Path(__file__).with_name("probe.js").read_text()
 _MODES = ("browser", "mac_css")
 _METRICS = ("session_open", "key_to_frame", "style_layout")
@@ -90,9 +91,9 @@ class UIEnvironment(BenchEnvironment):
     def child_env(self) -> dict[str, str]:
         return {
             **super().child_env(),
-            "OMNIGENT_WEB_UI_DIST": str(self.dist),
-            "OMNIGENT_DATA_DIR": str(self._tmp / "data"),
-            "OMNIGENT_CONFIG_HOME": str(self._tmp / "config"),
+            "TRIUNE_WEB_UI_DIST": str(self.dist),
+            "TRIUNE_DATA_DIR": str(self._tmp / "data"),
+            "TRIUNE_CONFIG_HOME": str(self._tmp / "config"),
         }
 
 
@@ -156,10 +157,10 @@ async def measure_typing(page: Page, cdp: CDPSession, count: int) -> dict[str, A
     started = time.perf_counter()
     for index in range(count):
         character = _TEXT[index % len(_TEXT)]
-        await composer.evaluate("el => window.omnigentTypingBenchmark.arm(el)")
+        await composer.evaluate("el => window.triuneTypingBenchmark.arm(el)")
         before = await _metrics(cdp)
         await page.keyboard.press("Space" if character == " " else character)
-        sample = await page.evaluate("() => window.omnigentTypingBenchmark.read()")
+        sample = await page.evaluate("() => window.triuneTypingBenchmark.read()")
         after = await _metrics(cdp)
         expected += character
         if sample["value"] != expected:

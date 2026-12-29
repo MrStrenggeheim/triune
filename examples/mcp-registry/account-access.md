@@ -27,8 +27,8 @@ OAuth-only providers need a configured OAuth client.
 ## Set up an operator-managed service
 
 1. Define the upstream, allowed users and tools on the server.
-2. Set `OMNIGENT_MCP_OAUTH_STATE_SECRET` to a separate random secret of at least 32 characters.
-3. Configure the service in the YAML file named by `OMNIGENT_MCP_REGISTRY`.
+2. Set `TRIUNE_MCP_OAUTH_STATE_SECRET` to a separate random secret of at least 32 characters.
+3. Configure the service in the YAML file named by `TRIUNE_MCP_REGISTRY`.
 4. Register the exact public callback URL with the provider and restart the server.
 
 For [Google Slides](https://developers.google.com/workspace/slides/api/guides/configure-mcp-server), use a web OAuth client for an AI-powered agent.

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Self-tests for the reusable browser-only chat backend."""
 
 from __future__ import annotations

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """The handshake owns its receive task and preserves received frames and cancellation."""
 
 import asyncio
@@ -6,7 +7,7 @@ import logging
 import pytest
 from starlette.websockets import WebSocketDisconnect
 
-from omnigent.server import tunnel_handshake
+from triune.server import tunnel_handshake
 
 
 class _Socket:

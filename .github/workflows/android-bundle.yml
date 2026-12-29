@@ -1,3 +1,4 @@
+# Modified for Triune.
 name: Android Bundle
 
 # Builds an unsigned release AAB in CI and uploads it as a workflow artifact.
@@ -8,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       version-code:
-        description: "versionCode (must be higher than the last uploaded to Play; starts at 3)"
+        description: "Positive Play version code, higher than every previous upload for this package"
         required: true
         type: string
       version-name:
@@ -23,6 +24,7 @@ on:
     paths:
       - ".github/workflows/android-bundle.yml"
       - "web/android/**"
+      - "web/platform-assets/mobile-site.json"
 
 permissions:
   contents: read
@@ -58,11 +60,19 @@ jobs:
         with:
           cache-read-only: false
 
-      - name: Run unit tests and build release AAB
+      - name: Run unit tests, release lint and build the unsigned bundle
+        env:
+          BUILD_CODE: ${{ inputs.version-code }}
+          BUILD_VERSION: ${{ inputs.version-name }}
+          BUILD_NOTE: ${{ inputs.version-note }}
         run: |
-          ./gradlew testDebugUnitTest bundleRelease --no-daemon --console=plain \
-            "-PversionCode=${{ inputs.version-code }}" \
-            "-PversionName=${{ inputs.version-name }}"
+          set -euo pipefail
+          [[ -z "$BUILD_CODE" || "$BUILD_CODE" =~ ^[1-9][0-9]{0,9}$ ]]
+          [[ -z "$BUILD_CODE" || "$BUILD_CODE" -le 2100000000 ]]
+          [[ -z "$BUILD_VERSION" || "$BUILD_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$BUILD_NOTE" =~ ^[A-Za-z0-9_-]{0,32}$ ]]
+          ./gradlew testDebugUnitTest lintRelease bundleRelease --no-daemon --console=plain \
+            "-PversionCode=$BUILD_CODE" "-PversionName=$BUILD_VERSION"
 
       - name: Upload unit test reports
         if: always()
@@ -78,12 +88,16 @@ jobs:
         run: |
           AAB=app/build/outputs/bundle/release/app-release.aab
           test -f "$AAB" || { echo "::error::AAB not found at $AAB"; exit 1; }
+          unpacked=$(mktemp -d)
+          unzip -q "$AAB" 'base/assets/legal/*' 'base/assets/mobile-site.json' -d "$unpacked"
+          cmp ../platform-assets/mobile-site.json "$unpacked/base/assets/mobile-site.json"
+          (cd ../.. && python3 scripts/attribution.py --check-package "$unpacked/base/assets/legal")
           echo "AAB size: $(du -h "$AAB" | cut -f1)"
 
       - name: Upload artifact
         if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: omnigent-android-aab${{ inputs.version-note && format('-{0}', inputs.version-note) || '' }}
+          name: triune-android-aab${{ inputs.version-note && format('-{0}', inputs.version-note) || '' }}
           path: web/android/app/build/outputs/bundle/release/app-release.aab
           retention-days: 30

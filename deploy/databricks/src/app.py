@@ -1,6 +1,7 @@
-"""Databricks Apps entry point for omnigent.
+# Modified for Triune.
+"""Databricks Apps entry point for triune.
 
-Starts omnigent with Lakebase (managed PostgreSQL) as the
+Starts triune with Lakebase (managed PostgreSQL) as the
 database and UC Volumes as the artifact store.
 """
 
@@ -17,12 +18,12 @@ from pathlib import Path as _Path
 from web_ui_archive import extract_web_ui_archive as _extract_web_ui_archive
 
 logging.basicConfig(level=logging.INFO, stream=sys.stderr, force=True)
-logger = logging.getLogger("omnigent-app")
+logger = logging.getLogger("triune-app")
 
 # ── Web UI location ────────────────────────────────────────
 #
 # The deploy ships the SPA outside the wheel as one archive beside this entry
-# point. Extract it before importing omnigent.server.app, which binds the
+# point. Extract it before importing triune.server.app, which binds the
 # static-file directory at module import time. A loose directory is supported
 # for compatibility with deployments made by the earlier packaging scheme.
 
@@ -36,14 +37,14 @@ def _prepare_web_ui() -> None:
     archive = here / "web-ui.tar.gz"
     loose = here / "web-ui"
     if loose.is_dir() and not archive.is_file():
-        os.environ.setdefault("OMNIGENT_WEB_UI_DIST", str(loose))
+        os.environ.setdefault("TRIUNE_WEB_UI_DIST", str(loose))
         logger.info("Web UI: serving legacy loose assets from %s", loose)
         return
     if not archive.is_file():
         logger.info("Web UI: no archive at %s; using packaged assets", archive)
         return
 
-    extracted = _Path(_tempfile.mkdtemp(prefix="omnigent-web-ui-"))
+    extracted = _Path(_tempfile.mkdtemp(prefix="triune-web-ui-"))
     try:
         _extract_web_ui_archive(archive, extracted)
     except (OSError, ValueError, _tarfile.TarError) as exc:
@@ -51,7 +52,7 @@ def _prepare_web_ui() -> None:
         logger.warning("Web UI: failed to extract %s: %s; using packaged assets", archive, exc)
         return
 
-    os.environ.setdefault("OMNIGENT_WEB_UI_DIST", str(extracted))
+    os.environ.setdefault("TRIUNE_WEB_UI_DIST", str(extracted))
     logger.info("Web UI: serving extracted assets from %s", extracted)
 
 
@@ -158,21 +159,21 @@ try:
         cparams["password"] = _get_cached_token(LAKEBASE_ENDPOINT)
         cparams["sslmode"] = PGSSLMODE
 
-    # ── Start omnigent ─────────────────────────────────────
+    # ── Start triune ─────────────────────────────────────
 
     import tempfile
 
     import uvicorn
 
-    from omnigent.runtime import init as init_runtime
-    from omnigent.runtime import telemetry
-    from omnigent.runtime.agent_cache import AgentCache
-    from omnigent.runtime.caps import RuntimeCaps
-    from omnigent.server.app import create_app
-    from omnigent.server.auth import create_auth_provider, warn_if_single_user_exposed
-    from omnigent.server.managed_hosts import parse_sandbox_config
-    from omnigent.server.server_config import load_server_config
-    from omnigent.util.tunnel_limits import uvicorn_tunnel_kwargs
+    from triune.runtime import init as init_runtime
+    from triune.runtime import telemetry
+    from triune.runtime.agent_cache import AgentCache
+    from triune.runtime.caps import RuntimeCaps
+    from triune.server.app import create_app
+    from triune.server.auth import create_auth_provider, warn_if_single_user_exposed
+    from triune.server.managed_hosts import parse_sandbox_config
+    from triune.server.server_config import load_server_config
+    from triune.util.tunnel_limits import uvicorn_tunnel_kwargs
 
     # OTel: the Databricks Apps platform auto-injects
     # OTEL_EXPORTER_OTLP_ENDPOINT when `telemetry_export_destinations`
@@ -180,26 +181,26 @@ try:
     # OTLP to the platform collector, which writes to the configured
     # UC tables. No-op if neither OTEL nor MLflow env vars are set.
     telemetry.init()
-    from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
-    from omnigent.stores.artifact_store.databricks_volumes import (
+    from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
+    from triune.stores.artifact_store.databricks_volumes import (
         DatabricksVolumesArtifactStore,
     )
-    from omnigent.stores.comment_store.sqlalchemy_store import (
+    from triune.stores.comment_store.sqlalchemy_store import (
         SqlAlchemyCommentStore,
     )
-    from omnigent.stores.conversation_store.sqlalchemy_store import (
+    from triune.stores.conversation_store.sqlalchemy_store import (
         SqlAlchemyConversationStore,
     )
-    from omnigent.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
-    from omnigent.stores.host_store import HostStore
-    from omnigent.stores.permission_store.sqlalchemy_store import (
+    from triune.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
+    from triune.stores.host_store import HostStore
+    from triune.stores.permission_store.sqlalchemy_store import (
         SqlAlchemyPermissionStore,
     )
-    from omnigent.stores.policy_store.sqlalchemy_store import SqlAlchemyPolicyStore
-    from omnigent.stores.project_store.sqlalchemy_store import (
+    from triune.stores.policy_store.sqlalchemy_store import SqlAlchemyPolicyStore
+    from triune.stores.project_store.sqlalchemy_store import (
         SqlAlchemyProjectStore,
     )
-    from omnigent.stores.scheduled_task_store.sqlalchemy_store import (
+    from triune.stores.scheduled_task_store.sqlalchemy_store import (
         SqlAlchemyScheduledTaskStore,
     )
 
@@ -223,7 +224,7 @@ try:
     # with linear backoff so a cold start self-heals; a genuinely broken
     # DB still fails after the attempts are exhausted. Both knobs are
     # env-overridable (defaults: 8 attempts, 3s×attempt, ~84s budget).
-    from omnigent.db.utils import run_migrations_with_retry
+    from triune.db.utils import run_migrations_with_retry
 
     run_migrations_with_retry(
         DB_URI,
@@ -259,9 +260,9 @@ try:
     # every request, so we run in header mode. Header is the
     # framework default, but pin it explicitly so the hosted product
     # keeps its existing behavior regardless of any ambient
-    # OMNIGENT_AUTH_ENABLED in the deploy env (an explicit
+    # TRIUNE_AUTH_ENABLED in the deploy env (an explicit
     # provider always wins over the enable switch).
-    os.environ.setdefault("OMNIGENT_AUTH_PROVIDER", "header")
+    os.environ.setdefault("TRIUNE_AUTH_PROVIDER", "header")
 
     # A single-user marker here would serve un-proxied requests as "local".
     _exposure = warn_if_single_user_exposed("0.0.0.0")
@@ -271,7 +272,7 @@ try:
     auth_provider = create_auth_provider()
 
     # Managed sandbox hosts (host_type="managed" sessions): parse the server
-    # config's ``sandbox:`` section like ``omnigent server`` does, so a typo
+    # config's ``sandbox:`` section like ``triune server`` does, so a typo
     # stops startup here instead of 502-ing the first managed session.
     try:
         sandbox_config = parse_sandbox_config(load_server_config().get("sandbox"))
@@ -283,22 +284,22 @@ try:
 
     # Databricks account connection: per-user OAuth tokens, which the
     # `databricks` sandbox provider needs to run each sandbox as its owner.
-    from omnigent.server.databricks_app import DatabricksConfig
+    from triune.server.databricks_app import DatabricksConfig
 
     databricks_config = DatabricksConfig.from_env()
     databricks_store = None
     if databricks_config is not None:
-        from omnigent.stores.credential_store import build_secret_cipher
+        from triune.stores.credential_store import build_secret_cipher
 
         dbx_cipher = build_secret_cipher()
         if dbx_cipher is None:
             logger.error(
                 "Databricks account connection is configured but disabled: set the "
-                "credential store's key (OMNIGENT_CREDENTIAL_KMS_KEY_ID or "
-                "OMNIGENT_CREDENTIAL_VAULT_KEY) to enable it."
+                "credential store's key (TRIUNE_CREDENTIAL_KMS_KEY_ID or "
+                "TRIUNE_CREDENTIAL_VAULT_KEY) to enable it."
             )
         else:
-            from omnigent.connections.databricks import DatabricksConnectionStore
+            from triune.connections.databricks import DatabricksConnectionStore
 
             databricks_store = DatabricksConnectionStore(DB_URI, dbx_cipher)
 
@@ -321,9 +322,9 @@ try:
     )
 
     if __name__ == "__main__":
-        from omnigent.server.graceful_shutdown import SERVER_GRACEFUL_SHUTDOWN_TIMEOUT_S, serve
+        from triune.server.graceful_shutdown import SERVER_GRACEFUL_SHUTDOWN_TIMEOUT_S, serve
 
-        logger.info("Starting omnigent on 0.0.0.0:%d", PORT)
+        logger.info("Starting triune on 0.0.0.0:%d", PORT)
         config = uvicorn.Config(
             app,
             host="0.0.0.0",
@@ -334,13 +335,13 @@ try:
             **uvicorn_tunnel_kwargs(),
             # Bound the graceful wait and drain SSE streams so a held session
             # stream can't keep the app alive until the platform SIGKILLs it.
-            # Matches `omnigent server`.
+            # Matches `triune server`.
             timeout_graceful_shutdown=SERVER_GRACEFUL_SHUTDOWN_TIMEOUT_S,
         )
         serve(config)
 
 except Exception:  # noqa: BLE001 — startup catch-all; we want every failure logged
-    logger.error("FATAL: omnigent failed to start:\n%s", traceback.format_exc())
+    logger.error("FATAL: triune failed to start:\n%s", traceback.format_exc())
     # Keep the process alive briefly so logs can be captured
     import time
 

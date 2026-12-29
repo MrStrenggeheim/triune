@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Preload for the return-to-server banner (electron/return-banner/index.html)
 // — a tiny, bundled, trusted page, but it gets the same contextIsolation
 // treatment as everything else: a narrow contextBridge API, never raw
@@ -8,13 +9,13 @@
 
 const { contextBridge, ipcRenderer } = require("electron");
 
-contextBridge.exposeInMainWorld("omnigentReturnBanner", {
+contextBridge.exposeInMainWorld("triuneReturnBanner", {
   /** Navigate the parent window back to the remembered server URL. */
   goBack: () => {
-    ipcRenderer.send("omnigent:return-banner-go-back");
+    ipcRenderer.send("triune:return-banner-go-back");
   },
   /** Hide the banner without navigating. */
   dismiss: () => {
-    ipcRenderer.send("omnigent:return-banner-dismiss");
+    ipcRenderer.send("triune:return-banner-dismiss");
   },
 });

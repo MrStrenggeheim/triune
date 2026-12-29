@@ -4,7 +4,7 @@
     "module": "ESNext",
     "moduleResolution": "Bundler",
     "paths": {
-      "@omnigent/extension-sdk": ["../../../../sdks/web-extension/src/index.ts"]
+      "@triune/extension-sdk": ["../../../../sdks/web-extension/src/index.ts"]
     },
     "lib": ["ES2022", "DOM"],
     "strict": true,

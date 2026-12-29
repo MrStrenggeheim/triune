@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: the Files rail path/action header and browse controls.
 
 The desktop Workspace rail renders ``FilesPanel`` in its ``frameless``

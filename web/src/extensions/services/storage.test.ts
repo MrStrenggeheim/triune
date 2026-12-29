@@ -1,3 +1,4 @@
+// Modified for Triune.
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -31,12 +32,12 @@ describe("ExtensionStorageWriteLimiter", () => {
 
 describe("ExtensionUserStorage", () => {
   it("stores JSON values without touching core localStorage", async () => {
-    localStorage.setItem("omnigent:theme", "dark");
+    localStorage.setItem("triune:theme", "dark");
     const storage = new ExtensionUserStorage("server-a", "user-a", "acme.one");
 
     await storage.set("layout.v1", { x: 1, y: 2 });
     expect(await storage.get("layout.v1")).toEqual({ x: 1, y: 2 });
-    expect(localStorage.getItem("omnigent:theme")).toBe("dark");
+    expect(localStorage.getItem("triune:theme")).toBe("dark");
 
     await storage.delete("layout.v1");
     expect(await storage.get("layout.v1")).toBeNull();
@@ -76,8 +77,8 @@ describe("ExtensionUserStorage", () => {
     expect(error).toMatchObject({ code: "QuotaExceeded" });
     await expect(storage.get("value-0")).resolves.toBe("x".repeat(32_000));
     await expect(storage.get("overflow")).resolves.toBeNull();
-    localStorage.setItem("omnigent:after-extension-quota", "still-works");
-    expect(localStorage.getItem("omnigent:after-extension-quota")).toBe("still-works");
+    localStorage.setItem("triune:after-extension-quota", "still-works");
+    expect(localStorage.getItem("triune:after-extension-quota")).toBe("still-works");
   });
 
   // TRIUNE-FULL-AUDIT-4f14d42ea24ab7

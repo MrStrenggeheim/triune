@@ -1,3 +1,4 @@
+# Modified for Triune.
 from __future__ import annotations
 
 import importlib.util
@@ -310,7 +311,10 @@ def test_ui_change_with_demo_passes() -> None:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e2b355d49e1564"
 )
 def test_changelog_free_text_line_is_valid() -> None:
-    body = _valid_body(changelog="`--watch` reruns an agent when files change")
+    entry = "`--watch` reruns an agent when files change"
+    changelog = f"<!-- template guidance -->\n\n{entry}\n\nMore detail"
+    assert module.changelog_description(changelog) == entry
+    body = _valid_body(changelog=changelog)
     result = module.validate_pr_body(body)
     assert result.ok, result.errors
 
@@ -334,11 +338,12 @@ def test_changelog_placeholder_left_in_is_allowed_for_non_breaking() -> None:
     assert result.ok, result.errors
 
 
+@pytest.mark.parametrize("changelog", [None, "skip", "n/a", "N/A", "na", "none", "-"])
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ac0bd7174c88ad"
 )
-def test_breaking_change_requires_a_description() -> None:
-    body = _valid_body(type_checkboxes=_BREAKING_TYPE, changelog=None)
+def test_breaking_change_requires_a_description(changelog: str | None) -> None:
+    body = _valid_body(type_checkboxes=_BREAKING_TYPE, changelog=changelog)
     result = module.validate_pr_body(body)
     assert not result.ok
     assert any(error.startswith("A Breaking change must describe") for error in result.errors)

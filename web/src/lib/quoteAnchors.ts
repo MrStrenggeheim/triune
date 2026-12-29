@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
 import { getBasePath } from "./basePath";
-import { getOmnigentServerIdentity } from "./host";
+import { getTriuneServerIdentity } from "./host";
 import { getCurrentUserId } from "./identity";
 import { readComposerDraft, type StoredReplyDraft } from "./replyDraft";
 import { readResourceViewState, writeResourceViewState } from "./resourceViewStorage";
@@ -23,7 +23,7 @@ export function rememberQuoteAnchors(
   text: string,
   replyDraft?: StoredReplyDraft,
 ) {
-  if (!conversationId || !replyDraft || !getCurrentUserId() || !getOmnigentServerIdentity()) return;
+  if (!conversationId || !replyDraft || !getCurrentUserId() || !getTriuneServerIdentity()) return;
   const draft = readComposerDraft({ text, replyDraft })?.replyDraft;
   if (!draft || !savedId(stableId)) return;
   const ids: (string | null)[] = [];
@@ -43,7 +43,7 @@ export function quoteAnchor(
   quoteIndex: number,
 ): string | undefined {
   if (!Number.isInteger(quoteIndex) || quoteIndex < 0 || quoteIndex >= MAX_QUOTES) return;
-  if (!conversationId || !getCurrentUserId() || !getOmnigentServerIdentity()) return;
+  if (!conversationId || !getCurrentUserId() || !getTriuneServerIdentity()) return;
   for (const ownerId of ownerIds) {
     if (!savedId(ownerId)) continue;
     const ids = readResourceViewState<unknown>(key(conversationId, ownerId));

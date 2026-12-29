@@ -5,14 +5,14 @@ import json
 
 import pytest
 
-from omnigent.harnesses.replay_budget import (
+from triune.harnesses.replay_budget import (
     ReplayBudgetExceeded,
     budget_history,
     budget_messages,
     budget_text,
 )
-from omnigent.harnesses.resume_text import render_history
-from omnigent.util.json_types import JsonObject
+from triune.harnesses.resume_text import render_history
+from triune.util.json_types import JsonObject
 
 
 def _call(number: int, length: int) -> JsonObject:

@@ -1,8 +1,9 @@
+# Modified for Triune.
 """E2E: an imported Codex inline ``input_image`` must not blank the conversation.
 
 Codex rollout files can carry a user image block as
 ``{"type": "input_image", "image_url": "data:...", "detail": "auto"}`` — no
-``file_id``. The importer (`omnigent/session_import/local.py::_codex_message_data`)
+``file_id``. The importer (`triune/session_import/local.py::_codex_message_data`)
 preserves that block verbatim, but ``UserBubble`` in ``web/src/pages/ChatPage.tsx``
 unconditionally evaluates ``img.file_id.startsWith("pending:")``, so one such
 block throws ``TypeError: Cannot read properties of undefined (reading
@@ -10,7 +11,7 @@ block throws ``TypeError: Cannot read properties of undefined (reading
 
 This drives the REAL user journey end to end: it writes a genuine Codex rollout
 JSONL under a private ``CODEX_HOME``, imports it with the real
-``omnigent import --harness codex`` CLI against the live server, then opens the
+``triune import --harness codex`` CLI against the live server, then opens the
 imported conversation in the web UI and asserts the transcript renders — the
 user's text, the assistant's reply, and no uncaught ``file_id`` TypeError.
 """
@@ -83,21 +84,21 @@ def _write_codex_rollout(codex_home: Path) -> None:
 
 
 def _import_codex_session(live_server: str, codex_home: Path, config_home: Path) -> str:
-    """Run the real ``omnigent import`` CLI and return the new session id."""
+    """Run the real ``triune import`` CLI and return the new session id."""
     env = {
         **os.environ,
         "CODEX_HOME": str(codex_home),
         # Isolate the CLI's config so it can't pick up an ambient server or
         # auth material from the invoking environment.
-        "OMNIGENT_CONFIG_HOME": str(config_home),
-        # Import omnigent from this worktree, not a stale site-packages copy.
+        "TRIUNE_CONFIG_HOME": str(config_home),
+        # Import triune from this worktree, not a stale site-packages copy.
         "PYTHONPATH": f"{_REPO_ROOT}{os.pathsep}{os.environ.get('PYTHONPATH', '')}",
     }
     result = subprocess.run(
         [
             sys.executable,
             "-m",
-            "omnigent",
+            "triune",
             "import",
             "--harness",
             "codex",

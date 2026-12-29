@@ -1,3 +1,4 @@
+// Modified for Triune.
 import {
   createContext,
   type ReactNode,
@@ -14,7 +15,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { FolderSearchIcon } from "lucide-react";
 
 const SPLIT_MIN_WIDTH = 720;
-const VISIBILITY_KEY = "omnigent:file-explorer-visible";
+const VISIBILITY_KEY = "triune:file-explorer-visible";
 const ExplorerVisibility = createContext<{
   open: boolean;
   toggle: () => void;

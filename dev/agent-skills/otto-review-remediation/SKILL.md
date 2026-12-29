@@ -2,6 +2,7 @@
 name: otto-review-remediation
 description: Handle trusted reviewers' change requests on Otto PRs.
 ---
+<!-- Modified for Triune. -->
 
 # Review-remediation mode
 
@@ -27,8 +28,7 @@ review ids, and the final pushed head (step 8).
    explain the blocker and continue independent authorized work. Do not dismiss
    or silently override human reviews.
 4. Complete the shared impact assessment for the full PR, including your
-   remediation edits, and run its focused checks. Commit as the agent's bot
-   identity (Resolve: `omni-resolve-agent[bot]`), and push directly to the
+   remediation edits, and run its focused checks. Commit with the workflow’s configured identity and push directly to the
    existing PR branch using the workflow-provided push command. For a
    contributor fork, use only that fixed-target command; never inspect or export
    its credential source.
@@ -44,7 +44,7 @@ review ids, and the final pushed head (step 8).
    review, or merge.
 7. Skip the agent's other entry phases (Resolve: reproduction handoff recovery,
    fail-before proof, recording generation, candidate-fix discovery, new-PR
-   creation, UI-preview setup) unless already required by the PR. The trusted
+   creation) unless already required by the PR. The trusted
    workflow publishes idempotent remediation start and completion comments on
    both the GitHub PR and its attached Linear issue; preserve the attached issue
    in `bug_url` so those comments stay linked.

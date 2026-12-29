@@ -1,3 +1,4 @@
+# Modified for Triune.
 # Group weekly version updates by ecosystem. Keep cross-pinned MLflow
 # packages in their own group and leave security update routing unchanged.
 #
@@ -100,10 +101,10 @@ updates:
         applies-to: version-updates
         patterns: ["*"]
 
-  # ── Rust: the omnidev tool and the codex-parity test sidecar ─────────────
+  # ── Rust: the triunedev tool and the codex-parity test sidecar ─────────────
   - package-ecosystem: cargo
     directories:
-      - "/dev/omnidev"
+      - "/dev/triunedev"
       - "/tests/codex_parity/sidecar"
     schedule:
       interval: weekly

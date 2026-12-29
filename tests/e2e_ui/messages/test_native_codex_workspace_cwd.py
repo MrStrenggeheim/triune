@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: runner-owned Codex sessions must honor the selected workspace.
 
 A runner-owned ``codex-native`` session created with a specific ``workspace``
@@ -44,7 +45,7 @@ from tests.e2e_ui.conftest import (
     _bind_session_runner,
     _ensure_runner_online,
     _server_state,
-    _temp_omnigent_mock_config,
+    _temp_triune_mock_config,
     configure_mock_llm,
     reset_mock_llm,
     set_fallback_mock_llm,
@@ -137,7 +138,7 @@ def codex_workspace_session(
     respawned = _ensure_runner_online(live_server, tmp_path_factory)
     runner_id = str(_server_state["runner_id"])
     workspace = tmp_path_factory.mktemp("codex_selected_workspace").resolve()
-    with _temp_omnigent_mock_config(mock_llm_server_url, "codex"):
+    with _temp_triune_mock_config(mock_llm_server_url, "codex"):
         session_id = _create_codex_session_with_workspace(live_server, runner_id, workspace)
         try:
             yield (live_server, session_id, workspace)

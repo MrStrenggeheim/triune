@@ -1,3 +1,4 @@
+# Modified for Triune.
 name: Setup harness CLI action tests
 
 on:
@@ -45,7 +46,7 @@ jobs:
           CACHE_PATH: ${{ steps.seed.outputs.cache-path }}
         run: |
           case "$CACHE_PATH" in
-            "$RUNNER_TEMP"/omnigent-harness-cache/*) rm -rf -- "$CACHE_PATH" ;;
+            "$RUNNER_TEMP"/triune-harness-cache/*) rm -rf -- "$CACHE_PATH" ;;
             *) echo "Refusing to remove unexpected cache path: $CACHE_PATH" >&2; exit 1 ;;
           esac
       - name: Restore harness download cache

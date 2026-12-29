@@ -6,7 +6,7 @@ import * as Slot from "radix-ui/slot";
 import { cn } from "@/lib/utils";
 import { Link } from "@/lib/routing";
 import { Spinner } from "@/components/ui/spinner";
-import { useOmnigentAnalytics } from "@/lib/analytics";
+import { useTriuneAnalytics } from "@/lib/analytics";
 import { buttonLabel, ButtonTooltip, type TooltipShortcut } from "@/components/ui/tooltip";
 import { CONTROL_FOCUS_CLASS } from "@/lib/designContract";
 import "./button.css";
@@ -242,7 +242,7 @@ const Button = React.forwardRef<
   ref,
 ) {
   const Comp = asChild ? Slot.Root : "button";
-  const { trackClick } = useOmnigentAnalytics();
+  const { trackClick } = useTriuneAnalytics();
   const handleClick = componentId
     ? (e: React.MouseEvent<HTMLButtonElement>) => {
         trackClick(componentId, "button");

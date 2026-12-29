@@ -48,12 +48,6 @@ mlflow-skinny = "2026-09-05T00:00:00Z"
 mlflow-tracing = "2026-09-05T00:00:00Z"
 nimble-python = "2026-07-29T00:00:00Z"
 
-[manifest]
-members = [
-    "omnigent-issue-prioritization",
-    "triune",
-]
-
 [[package]]
 name = "absl-py"
 version = "2.4.0"
@@ -3230,8 +3224,8 @@ wheels = [
 ]
 
 [[package]]
-name = "omnigent-client"
-version = "0.1.11"
+name = "triune-client"
+version = "0.2.0"
 source = { editable = "sdks/python-client" }
 dependencies = [
     { name = "httpx" },
@@ -3247,35 +3241,8 @@ requires-dist = [
 ]
 
 [[package]]
-name = "omnigent-issue-prioritization"
-version = "0.2.1"
-source = { editable = ".github/triage_v2" }
-dependencies = [
-    { name = "databricks-sdk" },
-    { name = "pyjwt", extra = ["crypto"] },
-]
-
-[package.dev-dependencies]
-dev = [
-    { name = "pytest" },
-    { name = "ruff" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "databricks-sdk", specifier = ">=0.56.0,<1" },
-    { name = "pyjwt", extras = ["crypto"], specifier = ">=2.8,<3" },
-]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "pytest", specifier = ">=8" },
-    { name = "ruff", specifier = ">=0.12" },
-]
-
-[[package]]
-name = "omnigent-slack"
-version = "0.1.11"
+name = "triune-slack"
+version = "0.2.0"
 source = { editable = "integrations/slack" }
 dependencies = [
     { name = "aiohttp" },
@@ -3299,11 +3266,11 @@ requires-dist = [
 ]
 
 [[package]]
-name = "omnigent-ui-sdk"
-version = "0.1.11"
+name = "triune-ui-sdk"
+version = "0.2.0"
 source = { editable = "sdks/ui" }
 dependencies = [
-    { name = "omnigent-client" },
+    { name = "triune-client" },
     { name = "prompt-toolkit" },
     { name = "pyyaml" },
     { name = "rich" },
@@ -3311,7 +3278,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "omnigent-client", specifier = "==0.1.11" },
+    { name = "triune-client", specifier = "==0.2.0" },
     { name = "prompt-toolkit", specifier = ">=3" },
     { name = "pyyaml", specifier = ">=6.0,<7" },
     { name = "rich", specifier = ">=13" },
@@ -5762,7 +5729,7 @@ wheels = [
 
 [[package]]
 name = "triune"
-version = "0.1.11"
+version = "0.2.0"
 source = { editable = "." }
 default-groups = []
 dependencies = [
@@ -5782,8 +5749,8 @@ dependencies = [
     { name = "json5" },
     { name = "keyring" },
     { name = "mcp" },
-    { name = "omnigent-client" },
-    { name = "omnigent-ui-sdk" },
+    { name = "triune-client" },
+    { name = "triune-ui-sdk" },
     { name = "openai" },
     { name = "openai-agents" },
     { name = "opentelemetry-api" },
@@ -5906,7 +5873,7 @@ s3 = [
     { name = "botocore" },
 ]
 slack = [
-    { name = "omnigent-slack" },
+    { name = "triune-slack" },
 ]
 tracing = [
     { name = "opentelemetry-exporter-otlp-proto-grpc" },
@@ -6024,9 +5991,9 @@ requires-dist = [
     { name = "modal", marker = "extra == 'modal'", specifier = ">=1.0,<2" },
     { name = "nimble-python", marker = "extra == 'nimble'", specifier = ">=1.2.0,<2" },
     { name = "numpy", marker = "extra == 'dictation'", specifier = ">=1.24,<3" },
-    { name = "omnigent-client", editable = "sdks/python-client" },
-    { name = "omnigent-slack", marker = "extra == 'slack'", editable = "integrations/slack" },
-    { name = "omnigent-ui-sdk", editable = "sdks/ui" },
+    { name = "triune-client", editable = "sdks/python-client" },
+    { name = "triune-slack", marker = "extra == 'slack'", editable = "integrations/slack" },
+    { name = "triune-ui-sdk", editable = "sdks/ui" },
     { name = "openai", specifier = ">=1.0,<2.45" },
     { name = "openai-agents", specifier = ">=0.0.17" },
     { name = "openai-agents", marker = "extra == 'agents-sdk'", specifier = ">=0.1,<1" },

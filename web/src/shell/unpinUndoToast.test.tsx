@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Tests for the post-unpin Undo toast. Contract: the pill appears only once the
 // unpin write lands, Undo re-pins at the session's previous pin value (its old
 // Pinned slot) unless it was pinned again meanwhile, and a newer unpin replaces

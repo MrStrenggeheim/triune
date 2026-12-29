@@ -3,7 +3,7 @@
 
 Drives the full loop the unit tests can't: mic capture (Chromium's fake
 media device) → AudioWorklet 16 kHz PCM frames → ``WS /v1/dictation/stream``
-→ the server's fake engine (``OMNIGENT_DICTATION_ENGINE=fake``, set by the
+→ the server's fake engine (``TRIUNE_DICTATION_ENGINE=fake``, set by the
 ``live_server`` fixture) → transcript events → live text in the composer
 textarea. The fake engine reveals one word of its script per 100 ms of
 audio received, so a second of fake-mic streaming produces the full
@@ -16,8 +16,8 @@ deny a request must receive zero starts.
 A failure here means one of:
 
 - ``/v1/info`` stopped advertising ``dictation_available`` (capability
-  plumbing in ``omnigent/server/app.py`` or ``web/src/lib/capabilities.ts``).
-- The WebSocket route broke (``omnigent/server/routes/dictation.py``).
+  plumbing in ``triune/server/app.py`` or ``web/src/lib/capabilities.ts``).
+- The WebSocket route broke (``triune/server/routes/dictation.py``).
 - The capture pipeline broke (``web/src/lib/dictation.ts`` worklet/socket).
 - The composer stopped applying interim/final updates, or stopped inserting
   them at the caret (``ComposerMicButton.tsx`` / ``useDictationInsert.ts`` /
@@ -32,7 +32,7 @@ from typing import Any
 import pytest
 from playwright.sync_api import Browser, BrowserContext, Page, expect
 
-from omnigent.server.dictation import FAKE_SCRIPT as _FAKE_SCRIPT
+from triune.server.dictation import FAKE_SCRIPT as _FAKE_SCRIPT
 
 # The capability probe caches per page load; the worklet chunks audio at
 # 100 ms; CI machines are slow — a generous ceiling keeps this deflaked.

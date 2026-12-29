@@ -1,10 +1,11 @@
+// Modified for Triune.
 // Claude Code's permission modes. Two vocabularies: every mode
 // `--permission-mode` accepts when starting a session, and the subset a
 // running session can be switched to (see the SWITCHABLE list below).
 
 import { nativeCodingAgentForHarness, WRAPPER_LABEL_KEY } from "@/lib/nativeCodingAgents";
 
-const CLAUDE_NATIVE_PERMISSION_MODE_LABEL_KEY = "omnigent.claude_native.permission_mode";
+const CLAUDE_NATIVE_PERMISSION_MODE_LABEL_KEY = "triune.claude_native.permission_mode";
 const CLAUDE_NATIVE_WRAPPER = nativeCodingAgentForHarness("claude-native")?.wrapperLabel;
 
 /** Whether a session runs the claude-native wrapper. Fails closed. */

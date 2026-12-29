@@ -50,8 +50,8 @@ def test_agent_notices_flip_below_native_top_bar(
     # without moving the app header, so only a safe-area-aware popup flips.
     page.evaluate("""() => {
       const root = document.documentElement.style;
-      root.setProperty('--omnigent-native-top-bar', '350px');
-      root.setProperty('--omnigent-top-bar-visible', '1');
+      root.setProperty('--triune-native-top-bar', '350px');
+      root.setProperty('--triune-top-bar-visible', '1');
     }""")
     expect(popup).to_have_attribute("data-side", "bottom")
     bounds = popup.bounding_box()

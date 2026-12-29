@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: adjacent assistant text messages remain visually separated.
 
 Native forwarders can persist multiple assistant message items under the same

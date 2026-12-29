@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Modified for Triune; inherited notices remain applicable.
 """Drive the repro-agent (dev/repro-agent) against a bug, in an isolated worktree.
 
 Maintainer-only convenience wrapper — it lives under ``dev/`` (not shipped in the
@@ -10,7 +11,7 @@ What it does:
   2. Creates an isolated git worktree off this repo (branch ``repro/<slug>``,
      a sibling ``<repo>-worktrees/repro-<slug>`` dir), so the authored test lands
      on its own branch with a clean diff and never dirties your checkout.
-  3. Runs ``omnigent run dev/repro-agent`` FROM that worktree (so the worktree is
+  3. Runs ``triune run dev/repro-agent`` FROM that worktree (so the worktree is
      the agent's workspace), passing the bug as the ``-p`` input contract and
      forwarding ``--server`` when you give one.
   4. Prints the worktree path + branch at the end so you (or the fix step) can
@@ -19,11 +20,11 @@ What it does:
 
 Usage (from the repo root):
   python dev/repro.py                     # prompts for the bug URL
-  python dev/repro.py https://github.com/omnigent-ai/omnigent/issues/1234
-  python dev/repro.py OMNI-1234 --server http://localhost:6767
+  python dev/repro.py https://github.com/MrStrenggeheim/triune/issues/1234
+  python dev/repro.py ENG-1234 --server http://localhost:6767
   python dev/repro.py <bug_url> --public  # share the session public-read at start
 
-Reproducing runs against whatever server ``omnigent run`` uses (the local server
+Reproducing runs against whatever server ``triune run`` uses (the local server
 it spins up by default, or the one you pass with ``--server``).
 """
 
@@ -49,12 +50,12 @@ def _die(msg: str) -> NoReturn:
 
 
 def _launch_env(bug_url: str) -> dict[str, str]:
-    """Build the child env for ``omnigent run``, forwarding the Linear key.
+    """Build the child env for ``triune run``, forwarding the Linear key.
 
     Reading a Linear ticket needs ``DATABRICKS_LINEAR_API_KEY`` to reach the
     agent's shell. Under ``--server`` the daemon→runner hop strips everything
     not in its allowlist, and the ``DATABRICKS_`` prefix survives only the
-    CLI→daemon hop — so we also name the key in ``OMNIGENT_RUNNER_ENV_PASSTHROUGH``
+    CLI→daemon hop — so we also name the key in ``TRIUNE_RUNNER_ENV_PASSTHROUGH``
     (itself allowlisted), which tells the runner env-build to forward it the rest
     of the way. Maintainers usually export the plain ``LINEAR_API_KEY`` locally,
     so mirror that into the ``DATABRICKS_`` name when only the plain one is set.
@@ -75,10 +76,10 @@ def _launch_env(bug_url: str) -> dict[str, str]:
             file=sys.stderr,
         )
         return env
-    names = [n for n in env.get("OMNIGENT_RUNNER_ENV_PASSTHROUGH", "").split(",") if n.strip()]
+    names = [n for n in env.get("TRIUNE_RUNNER_ENV_PASSTHROUGH", "").split(",") if n.strip()]
     if "DATABRICKS_LINEAR_API_KEY" not in names:
         names.append("DATABRICKS_LINEAR_API_KEY")
-    env["OMNIGENT_RUNNER_ENV_PASSTHROUGH"] = ",".join(names)
+    env["TRIUNE_RUNNER_ENV_PASSTHROUGH"] = ",".join(names)
     return env
 
 
@@ -86,7 +87,7 @@ def _slug_from_bug_url(bug_url: str) -> str:
     """Derive a branch-safe slug from a bug URL or bare id.
 
     GitHub issue → the issue number (``3987``); Linear ticket → the lowercased
-    key (``omni-1234``); a bare ``OMNI-1234`` / ``#3987`` argument is accepted
+    key (``eng-1234``); a bare ``ENG-1234`` / ``#3987`` argument is accepted
     too. Anything else falls back to ``bug`` (the caller adds a unique suffix).
     """
     m = re.search(r"/issues/(\d+)", bug_url)
@@ -95,7 +96,7 @@ def _slug_from_bug_url(bug_url: str) -> str:
     m = re.search(r"/issue/([A-Za-z]+-\d+)", bug_url)
     if m:
         return m.group(1).lower()
-    # Bare forms: "OMNI-1234", "#3987", "3987".
+    # Bare forms: "ENG-1234", "#3987", "3987".
     m = re.fullmatch(r"#?(\d+)", bug_url.strip())
     if m:
         return m.group(1)
@@ -137,13 +138,13 @@ def _parse_args() -> argparse.Namespace:
         "bug_url",
         nargs="?",
         help="Bug report link (GitHub issue or Linear ticket URL), or a bare "
-        "id like OMNI-1234 / 3987. Prompted for if omitted.",
+        "id like ENG-1234 / 3987. Prompted for if omitted.",
     )
     p.add_argument(
         "--server",
         default=None,
-        help="Omnigent server URL to reproduce against. Omit to use the local "
-        "server omnigent run spins up.",
+        help="Triune server URL to reproduce against. Omit to use the local "
+        "server triune run spins up.",
     )
     p.add_argument(
         "--public",
@@ -163,7 +164,7 @@ def main() -> None:
     if not (agent_dir / "config.yaml").is_file():
         _die(
             f"{_AGENT_REL}/config.yaml not found under {_REPO_ROOT}. "
-            "Run this from an omnigent-ai/omnigent source checkout."
+            "Run this from a MrStrenggeheim/triune source checkout."
         )
 
     bug_url = args.bug_url or input("Bug URL (GitHub issue or Linear ticket): ").strip()
@@ -184,7 +185,7 @@ def main() -> None:
     # runs from a linked worktree (a feature branch), would miss the very commit
     # that adds dev/repro-agent. Pinning the base to our own HEAD makes the new
     # worktree a faithful copy of what we're running from.
-    from omnigent.host.git_worktree import WorktreeError, create_worktree
+    from triune.host.git_worktree import WorktreeError, create_worktree
 
     head = subprocess.run(
         ["git", "-C", str(_REPO_ROOT), "rev-parse", "HEAD"],
@@ -206,7 +207,7 @@ def main() -> None:
     # Run the agent FROM the worktree so the worktree is its workspace (local
     # mode uses the runner's cwd as the workspace). Use the source agent path
     # so local preparation does not dirty the reproduction branch.
-    cmd = ["omnigent", "run", str(agent_dir), "-p", prompt]
+    cmd = ["triune", "run", str(agent_dir), "-p", prompt]
     if args.server is not None:
         cmd += ["--server", args.server]
 
@@ -228,7 +229,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    # Ensure the omnigent package (this checkout) is importable when run as a
+    # Ensure the triune package (this checkout) is importable when run as a
     # plain script from the repo root.
     sys.path.insert(0, str(_REPO_ROOT))
     main()

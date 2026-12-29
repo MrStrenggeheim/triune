@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for OIDC auth route helper functions.
 
 The OIDC routes themselves require an external IdP, so we test the
@@ -12,9 +13,9 @@ from pathlib import Path
 import httpx
 import pytest
 
-from omnigent.server.admin_list import AdminList
-from omnigent.server.auth import UnifiedAuthProvider
-from omnigent.server.routes.auth import (
+from triune.server.admin_list import AdminList
+from triune.server.auth import UnifiedAuthProvider
+from triune.server.routes.auth import (
     _GITHUB_EMAILS_ENDPOINT,
     _claim_is_verified_true,
     _CliTicket,

@@ -1,4 +1,5 @@
 # Otto closure feedback
+<!-- Modified for Triune. -->
 
 When a human closes an unmerged Otto PR, the existing closure/reopen notice
 asks the closing maintainer for a one-line reason if the PR discussion does

@@ -268,7 +268,7 @@ it.skip("keeps hidden assistant bubbles and resources at zero commits for an unr
 // TRIUNE-FULL-AUDIT-0cce536996d6c3
 it.skip("uses the shared chat display fallback instead of a generic label or internal identity", () => {
   sessionDisplay.title = null;
-  sessionDisplay.labels = { "omnigent.wrapper": "codex-native-ui" };
+  sessionDisplay.labels = { "triune.wrapper": "codex-native-ui" };
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>

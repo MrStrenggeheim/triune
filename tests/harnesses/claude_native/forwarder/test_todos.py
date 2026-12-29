@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Todos tests for Claude-native forwarding."""
 
 from __future__ import annotations
@@ -9,16 +10,16 @@ from typing import Any
 
 import pytest
 
-from omnigent.harnesses.claude_native.bridge import (
-    record_hook_event,
-)
-from omnigent.harnesses.claude_native.forwarder import (
-    forward_claude_transcript_to_session,
-)
 from tests.harnesses.claude_native.forwarder._support import (
     _get_recorded_request,
     _RecordingHTTPServer,
     _start_recording_server,
+)
+from triune.harnesses.claude_native.bridge import (
+    record_hook_event,
+)
+from triune.harnesses.claude_native.forwarder import (
+    forward_claude_transcript_to_session,
 )
 
 # ── Native task state accumulation ───────────────────────────────────────────

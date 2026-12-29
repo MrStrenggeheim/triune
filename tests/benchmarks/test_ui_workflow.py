@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Exercise workflow detection, baseline selection, and benchmark command modes."""
 
 from __future__ import annotations
@@ -37,10 +38,10 @@ def test_candidate_execution_waits_for_security_gate() -> None:
         ([], False, "false"),
         ([{"filename": "web/src/index.css"}], False, "true"),
         ([{"filename": "tests/browser_ui/test_ui_benchmark.py"}], False, "true"),
-        ([{"filename": "omnigent/server/app.py"}], False, "true"),
-        ([{"filename": "omnigent/stores/file_store/sqlalchemy_store.py"}], False, "true"),
-        ([{"filename": "omnigent/db/__init__.py"}], False, "true"),
-        ([{"filename": "omnigent/cli_auth.py"}], False, "true"),
+        ([{"filename": "triune/server/app.py"}], False, "true"),
+        ([{"filename": "triune/stores/file_store/sqlalchemy_store.py"}], False, "true"),
+        ([{"filename": "triune/db/__init__.py"}], False, "true"),
+        ([{"filename": "triune/cli_auth.py"}], False, "true"),
         ([{"filename": "tests/_helpers/compat.py"}], False, "true"),
         ([{"filename": "uv.lock"}], False, "true"),
         (

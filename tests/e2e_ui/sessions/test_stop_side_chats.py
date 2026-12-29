@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Hosted side chats share the live parent's real runner and stop with it."""
 
 from __future__ import annotations
@@ -12,11 +13,11 @@ import pytest
 import yaml
 from playwright.sync_api import Page, expect
 
-from omnigent.runner.identity import OMNIGENT_INTERNAL_WS_ORIGIN
 from tests._helpers.server_runner import server_runner
 from tests._helpers.session import bundle_files, post_session_bundle
 from tests.e2e_ui.chat.test_side_chat_entrypoints import _items, _send_parent, _start_side_chat
 from tests.e2e_ui.conftest import configure_mock_llm, reset_mock_llm, set_fallback_mock_llm
+from triune.runner.identity import TRIUNE_INTERNAL_WS_ORIGIN
 
 _REPO = Path(__file__).resolve().parents[3]
 
@@ -41,7 +42,7 @@ def test_stop_session_stops_hosted_side_chats(
     entrypoint: str,
 ) -> None:
     """Close one chat, stop the parent, then restart it through a fresh chat."""
-    if os.environ.get("OMNIGENT_REPRO_SERVER_URL"):
+    if os.environ.get("TRIUNE_REPRO_SERVER_URL"):
         pytest.fail("This test owns its host and runners; run it outside verify-env run.")
     base_env = {
         key: value
@@ -50,9 +51,9 @@ def test_stop_session_stops_hosted_side_chats(
     }
     env = {
         "PYTHONPATH": str(_REPO),
-        "OMNIGENT_CONFIG_HOME": str(tmp_path / "config"),
-        "OMNIGENT_SKIP_ONBOARD": "1",
-        "OMNIGENT_NO_UPDATE_CHECK": "1",
+        "TRIUNE_CONFIG_HOME": str(tmp_path / "config"),
+        "TRIUNE_SKIP_ONBOARD": "1",
+        "TRIUNE_NO_UPDATE_CHECK": "1",
     }
     spec = {
         "name": "hosted-side-chat",
@@ -77,9 +78,9 @@ def test_stop_session_stops_hosted_side_chats(
             base_env=base_env,
             server_env={
                 **env,
-                "OMNIGENT_RUNNER_TUNNEL_TOKEN": None,
-                "OMNIGENT_WEB_UI_DIST": os.environ.get("OMNIGENT_WEB_UI_DIST")
-                or str(_REPO / "omnigent/server/static/web-ui"),
+                "TRIUNE_RUNNER_TUNNEL_TOKEN": None,
+                "TRIUNE_WEB_UI_DIST": os.environ.get("TRIUNE_WEB_UI_DIST")
+                or str(_REPO / "triune/server/static/web-ui"),
             },
             poll_interval=0.2,
         ) as stack,
@@ -88,8 +89,8 @@ def test_stop_session_stops_hosted_side_chats(
             timeout=60,
             trust_env=False,
             headers={
-                "Origin": OMNIGENT_INTERNAL_WS_ORIGIN,
-                "x-omnigent-background-session-titles": "off",
+                "Origin": TRIUNE_INTERNAL_WS_ORIGIN,
+                "x-triune-background-session-titles": "off",
             },
         ) as client,
     ):

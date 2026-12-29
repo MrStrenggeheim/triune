@@ -1,3 +1,4 @@
+# Modified for Triune.
 """End-to-end repro: host reconnect has no backoff on Windows DNS failure.
 
 When the host daemon's tunnel connect fails with the Windows resolver
@@ -12,7 +13,7 @@ classifier substring-matches close-code tokens against the exception
 text, and ``"1001"`` (WebSocket "going away") is a substring of errno
 ``11001``.
 
-This drives the real user journey: spawn the actual ``omnigent host
+This drives the real user journey: spawn the actual ``triune host
 --server <url> --non-interactive`` process against a hostname whose DNS
 resolution fails exactly like the report (a ``sitecustomize`` shim makes
 ``socket.getaddrinfo`` raise ``gaierror(11001, "getaddrinfo failed")``
@@ -38,9 +39,9 @@ from pathlib import Path
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
 # The hostname the shim makes unresolvable; never touches real DNS.
-_UNRESOLVABLE_HOST = "vpn-only-server.omni-dns.invalid"
+_UNRESOLVABLE_HOST = "vpn-only-server.triune-dns.invalid"
 
-# Mirrors _RECONNECT_BASE_S in omnigent/host/connect.py: the fixed
+# Mirrors _RECONNECT_BASE_S in triune/host/connect.py: the fixed
 # interval the buggy path announces on every attempt. A working backoff
 # must announce something larger within a few attempts.
 _RECONNECT_BASE_S = 0.5
@@ -88,7 +89,7 @@ def _announced_delays(log_path: Path) -> list[float]:
 
 def test_host_dns_failure_reconnect_backs_off(tmp_path: Path) -> None:
     """A DNS-failing host tunnel must back off, not retry at 2 Hz forever."""
-    from omnigent.process_logging import PROCESS_LOG_FILE_ENV_VAR
+    from triune.process_logging import PROCESS_LOG_FILE_ENV_VAR
 
     inject_dir = tmp_path / "inject"
     inject_dir.mkdir()
@@ -103,11 +104,11 @@ def test_host_dns_failure_reconnect_backs_off(tmp_path: Path) -> None:
     env = {
         **os.environ,
         "HOME": str(tmp_path),
-        "OMNIGENT_CONFIG_HOME": str(config_home),
-        "OMNIGENT_DATA_DIR": str(data_dir),
+        "TRIUNE_CONFIG_HOME": str(config_home),
+        "TRIUNE_DATA_DIR": str(data_dir),
         PROCESS_LOG_FILE_ENV_VAR: str(host_log),
         # The sitecustomize shim must load in the child, and the child must
-        # import this worktree's omnigent.
+        # import this worktree's triune.
         "PYTHONPATH": os.pathsep.join(
             [str(inject_dir), str(_REPO_ROOT), os.environ.get("PYTHONPATH", "")]
         ).rstrip(os.pathsep),
@@ -121,7 +122,7 @@ def test_host_dns_failure_reconnect_backs_off(tmp_path: Path) -> None:
         [
             sys.executable,
             "-m",
-            "omnigent",
+            "triune",
             "host",
             "--server",
             f"https://{_UNRESOLVABLE_HOST}",

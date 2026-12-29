@@ -1,10 +1,11 @@
+# Modified for Triune.
 r"""E2E: ``/compact`` on a codex-native session must actually compact.
 
 Guarded hazard: after a Codex (codex-native) session runs a turn to
 completion, ``/compact`` from the web composer can silently do nothing — no
 "Compacting conversation…" spinner, no "Conversation compacted" marker, no
 error. The compact POST 200s: the server forwards the control to the runner,
-whose ``_inject_codex_slash_command`` (``omnigent/runner/native_controls.py``) types
+whose ``_inject_codex_slash_command`` (``triune/runner/native_controls.py``) types
 ``/compact`` into the Codex TUI's tmux pane and presses Enter. Codex's
 slash-command popup renders asynchronously, so an Enter sent back-to-back
 with the typed command is swallowed by the still-opening popup and the
@@ -21,12 +22,12 @@ the injection races the popup, neither ever appears and this fails.
 
 Codex is launched against the session-scoped mock LLM server (which serves the
 OpenAI Responses API the ``codex-native`` harness speaks). The runner resolves
-its provider from ``OMNIGENT_CONFIG_HOME``; this test spawns its **own**
+its provider from ``TRIUNE_CONFIG_HOME``; this test spawns its **own**
 server + runner with a writable config home holding a ``key`` openai/responses
 provider pointed at the mock — the same routing ``mocked_native_codex_session``
 uses for the Codex parity sidecar, but against the plain mock LLM so no cargo
 sidecar or gateway credential is required. (The shared ``live_server`` runner
-inherits a read-only, gateway-only ``OMNIGENT_CONFIG_HOME`` that parks Codex on
+inherits a read-only, gateway-only ``TRIUNE_CONFIG_HOME`` that parks Codex on
 its sign-in screen, hence the dedicated server here.)
 """
 
@@ -103,7 +104,7 @@ def codex_native_mock_session(
     """Spawn a codex-native session against the mock Responses server.
 
     Owns its own server + runner (not the shared ``live_server``) so the
-    runner's ``OMNIGENT_CONFIG_HOME`` can be a writable dir holding a mock
+    runner's ``TRIUNE_CONFIG_HOME`` can be a writable dir holding a mock
     openai/responses provider — the shared runner's config home is read-only
     and gateway-only, which parks Codex on its sign-in screen. The runner
     auto-launches Codex in the session terminal on bind, routed to the mock
@@ -121,7 +122,7 @@ def codex_native_mock_session(
     if not _codex_cli_supports_mocked_app_server(codex_path):
         pytest.skip("codex CLI >= 0.139.0 is required for the codex-native /compact e2e")
 
-    from omnigent.runner.identity import token_bound_runner_id
+    from triune.runner.identity import token_bound_runner_id
 
     server_tmp = tmp_path_factory.mktemp("e2e_ui_codex_compact_server")
     config_home = server_tmp / "config-home"
@@ -154,8 +155,8 @@ def codex_native_mock_session(
     shared_env = {
         **os.environ,
         "PYTHONPATH": f"{_REPO_ROOT}{os.pathsep}{os.environ.get('PYTHONPATH', '')}",
-        "OMNIGENT_CONFIG_HOME": str(config_home),
-        "OMNIGENT_CODEX_NATIVE_STATE_DIR": str(state_dir),
+        "TRIUNE_CONFIG_HOME": str(config_home),
+        "TRIUNE_CODEX_NATIVE_STATE_DIR": str(state_dir),
         "CODEX_HOME": str(source_codex_home),
         "HOME": str(home_dir),
         # The server's own hello_world agent isn't used by this journey, but
@@ -163,13 +164,13 @@ def codex_native_mock_session(
         "OPENAI_BASE_URL": f"{mock_llm_server_url}/v1",
         "OPENAI_API_KEY": "mock-key",
     }
-    server_env = {**shared_env, "OMNIGENT_RUNNER_TUNNEL_TOKEN": binding_token}
+    server_env = {**shared_env, "TRIUNE_RUNNER_TUNNEL_TOKEN": binding_token}
     runner_env = {
         **shared_env,
-        "OMNIGENT_PROCESS_LOG_FILE": str(runner_log_path),
-        "OMNIGENT_RUNNER_ID": runner_id,
-        "OMNIGENT_RUNNER_TUNNEL_BINDING_TOKEN": binding_token,
-        "OMNIGENT_RUNNER_PARENT_PID": str(os.getpid()),
+        "TRIUNE_PROCESS_LOG_FILE": str(runner_log_path),
+        "TRIUNE_RUNNER_ID": runner_id,
+        "TRIUNE_RUNNER_TUNNEL_BINDING_TOKEN": binding_token,
+        "TRIUNE_RUNNER_PARENT_PID": str(os.getpid()),
         "RUNNER_SERVER_URL": base_url,
     }
 
@@ -183,7 +184,7 @@ def codex_native_mock_session(
             [
                 sys.executable,
                 "-m",
-                "omnigent.cli",
+                "triune.cli",
                 "server",
                 "--host",
                 "127.0.0.1",
@@ -201,7 +202,7 @@ def codex_native_mock_session(
             stderr=subprocess.STDOUT,
         )
         runner_proc = subprocess.Popen(
-            [sys.executable, "-m", "omnigent.runner._entry"],
+            [sys.executable, "-m", "triune.runner._entry"],
             env=runner_env,
             stdout=runner_log_handle,
             stderr=subprocess.STDOUT,
@@ -361,7 +362,7 @@ def test_codex_message_refused_during_compaction_is_delivered_once(
     nonce = uuid.uuid4().hex[:8]
     first, initial_reply = f"compact-seed-{nonce}", f"seed-reply-{nonce}"
     followup, reply = f"compact-followup-{nonce}", f"followup-reply-{nonce}"
-    page.add_init_script("localStorage.setItem('omnigent:always-steer', 'true')")
+    page.add_init_script("localStorage.setItem('triune:always-steer', 'true')")
     page.goto(f"{base_url}/c/{session_id}")
     _open_terminal_view(page)
     _wait_terminal_connected(page)

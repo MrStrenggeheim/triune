@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the UDS runner-transport builder used by server startup."""
 
 from __future__ import annotations
@@ -7,7 +8,7 @@ from typing import Any
 import httpx
 import pytest
 
-from omnigent.server import _runner_transport as rt
+from triune.server import _runner_transport as rt
 
 
 def test_build_uds_runner_returns_uds_client(tmp_path: Any) -> None:

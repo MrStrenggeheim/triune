@@ -70,7 +70,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 // move, and the untouched legacy paths (label-only folders, plain visits).
 const navigateMock = vi.fn();
 
-const RECENT_KEY = "omnigent:recent-workspaces";
+const RECENT_KEY = "triune:recent-workspaces";
 const RECENT_WORKSPACE = "/Users/corey/universe/src/foo";
 const REPO = "/Users/corey/projects/alpha";
 const EXISTING_WORKTREE = "/Users/corey/worktrees/alpha-feature";
@@ -342,8 +342,8 @@ describe("NewChatLandingScreen project-aware create (first-class project_id)", (
     expect("workspace" in body).toBe(false);
     // The host is not part of the omission contract — still sent explicitly.
     expect(body.host_id).toBe("host_1");
-    // Born filed via first-class project_id — no legacy omni_project label.
-    expect((body.labels as Record<string, string> | undefined)?.omni_project).toBeUndefined();
+    // Born filed via first-class project_id — no legacy triune_project label.
+    expect((body.labels as Record<string, string> | undefined)?.triune_project).toBeUndefined();
   });
 
   // TRIUNE-FULL-AUDIT-52dac9fd8adf9e
@@ -379,7 +379,7 @@ describe("NewChatLandingScreen project-aware create (first-class project_id)", (
     expect(body.host_id).toBe("host_1");
     expect(body.workspace).toBe(RECENT_WORKSPACE);
     expect(body.labels).toEqual({
-      "omnigent.client_create_token": expect.stringMatching(/^[0-9a-f]{32}$/),
+      "triune.client_create_token": expect.stringMatching(/^[0-9a-f]{32}$/),
       ...composerContextToLabels({
         workingDirectory: { kind: "selected", path: RECENT_WORKSPACE },
         worktree: { kind: "none" },
@@ -414,7 +414,7 @@ describe("NewChatLandingScreen project-aware create (first-class project_id)", (
 
     const body = await submitAndReadBody();
     expect("project_id" in body).toBe(false);
-    expect((body.labels as Record<string, string>).omni_project).toBe("Alpha");
+    expect((body.labels as Record<string, string>).triune_project).toBe("Alpha");
     expect(vi.mocked(moveConversationToProject)).toHaveBeenCalledWith("conv_new", "Alpha");
   });
 

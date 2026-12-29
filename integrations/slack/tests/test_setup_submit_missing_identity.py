@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Setup-modal submits with malformed team/user identifiers must not ack success.
 
 A Slack ``view_submission`` whose envelope is missing the team or user id
@@ -12,8 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from omnigent_slack.omnigent import OmnigentClientPool
-from omnigent_slack.setup import (
+from triune_slack.setup import (
     AGENT_ACTION,
     AGENT_BLOCK,
     HOST_ACTION,
@@ -22,9 +22,10 @@ from omnigent_slack.setup import (
     WORKSPACE_BLOCK,
     SetupFlow,
 )
-from omnigent_slack.store import SQLiteStore
+from triune_slack.store import SQLiteStore
+from triune_slack.triune import TriuneClientPool
 
-_SERVER = "http://omnigent.test"
+_SERVER = "http://triune.test"
 
 
 class FakeAck:
@@ -93,7 +94,7 @@ async def test_select_submit_missing_identity_surfaces_error(
 ) -> None:
     store = SQLiteStore(tmp_path / "store.sqlite3")
     await store.initialize()
-    pool = OmnigentClientPool()
+    pool = TriuneClientPool()
     flow = SetupFlow(store=store, pool=pool, server_url=_SERVER, auth_manager=None)
     ack = FakeAck()
     client = FakeSetupClient()

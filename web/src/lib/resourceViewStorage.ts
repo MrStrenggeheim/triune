@@ -1,17 +1,18 @@
-import { getOmnigentServerIdentity } from "./host";
+// Modified for Triune.
+import { getTriuneServerIdentity } from "./host";
 import { getCurrentUserId } from "./identity";
 
-const PREFIX = "omnigent:resource-views:v1:";
+const PREFIX = "triune:resource-views:v1:";
 const MAX_ENTRIES = 500;
 const MAX_BYTES = 256_000;
 const stores = new Map<string, Map<string, unknown>>();
 
 /** Reuse the host's server identity; an unresolved account is memory-only. */
 export function resourceViewStorageScope(): string {
-  return JSON.stringify([getOmnigentServerIdentity(), getCurrentUserId()]);
+  return JSON.stringify([getTriuneServerIdentity(), getCurrentUserId()]);
 }
 function storageKey() {
-  return getOmnigentServerIdentity() && getCurrentUserId()
+  return getTriuneServerIdentity() && getCurrentUserId()
     ? PREFIX + resourceViewStorageScope()
     : null;
 }

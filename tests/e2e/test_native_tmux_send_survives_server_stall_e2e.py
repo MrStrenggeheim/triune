@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E regression: a too-short claude-native tmux send timeout kills workers
 when the tmux server responds slowly.
 
@@ -42,7 +43,7 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.harnesses.claude_native.bridge import (
+from triune.harnesses.claude_native.bridge import (
     _BRIDGE_ROOT,
     inject_interrupt,
     write_tmux_target,

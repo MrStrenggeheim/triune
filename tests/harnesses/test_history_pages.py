@@ -4,7 +4,7 @@
 import httpx
 import pytest
 
-from omnigent.harnesses.resume_policy import HistoryPageGuard, ResumeUnavailable, fetch_history
+from triune.harnesses.resume_policy import HistoryPageGuard, ResumeUnavailable, fetch_history
 
 
 def _page(position):

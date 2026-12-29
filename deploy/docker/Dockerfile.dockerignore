@@ -1,3 +1,4 @@
+# Modified for Triune.
 # Keep the build context lean — only the bits the image actually needs.
 
 # VCS + IDE
@@ -18,12 +19,12 @@ dist/
 .venv/
 venv/
 
-# Node build outputs. Critical: without this, a local `web/node_modules/`
-# (left over from `npm install` on the host) would be copied into the
-# build context and overlay the freshly-installed node_modules from the
-# Dockerfile's `npm ci` step — breaking `npm run build` with
-# "tsc: not found" if the host install was incomplete or wrong-platform.
-node_modules/
+# Use only the pnpm dependencies and SPA built in the container.
+**/node_modules/
+triune/server/static/web-ui/
+**/.env
+**/.env.local
+artifacts/
 
 # Test + dev artifacts
 tests/
@@ -40,10 +41,6 @@ htmlcov/
 mlflow.db
 conv_*
 
-# web/ IS copied into the build context — the web-builder stage in
-# the Dockerfile runs `npm run build` against it to produce the SPA
-# bundle. The node_modules exclusion above keeps the host's install
-# from overlaying the container's.
 loadtest/
 demos/
 scripts/

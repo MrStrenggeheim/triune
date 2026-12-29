@@ -1,8 +1,9 @@
+# Modified for Triune.
 """Tests for ``dev/lint/lint_young_dependency_floor.py``.
 
-Mirrors that embargo young releases resolve omnigent's declared requirements,
+Mirrors that embargo young releases resolve triune's declared requirements,
 not uv.lock, so a published floor that only a release inside the uv cooldown
-satisfies makes omnigent uninstallable from them.
+satisfies makes triune uninstallable from them.
 """
 
 from __future__ import annotations
@@ -33,7 +34,7 @@ def _lock(upload_time: str = YOUNG_UPLOAD, span: str | None = "P7D") -> str:
 
 def _pyproject(dependencies: Sequence[str], extras: Sequence[str] = ()) -> str:
     """One requirement per line; the dependency group always pins the young release."""
-    lines = ["[project]", 'name = "omnigent"', "dependencies = [", *dependencies, "]"]
+    lines = ["[project]", 'name = "triune"', "dependencies = [", *dependencies, "]"]
     lines += ["", "[project.optional-dependencies]", *extras]
     lines += ["", "[dependency-groups]", 'test = ["pillow>=13"]', ""]
     return "\n".join(lines)

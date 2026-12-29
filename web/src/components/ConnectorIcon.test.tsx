@@ -12,7 +12,7 @@ describe("ConnectorIcon", () => {
   it.each(CONNECTOR_OPTIONS)(
     "uses the local $name icon for either catalog identifier",
     ({ name, url }) => {
-      vi.stubGlobal("__OMNIGENT_BASE_PATH__", "/preview");
+      vi.stubGlobal("__TRIUNE_BASE_PATH__", "/preview");
       const { container, rerender } = render(<ConnectorIcon url={url} />);
       const path = `/preview/connector-icons/${name}.png`;
       const image = container.querySelector("img");

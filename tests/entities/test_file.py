@@ -1,8 +1,9 @@
+# Modified for Triune.
 """Tests for file entity dataclass."""
 
 from __future__ import annotations
 
-from omnigent.entities.file import StoredFile
+from triune.entities.file import StoredFile
 
 
 def test_stored_file_minimal() -> None:

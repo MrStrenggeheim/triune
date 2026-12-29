@@ -1,4 +1,5 @@
 # OpenClaw integration
+<!-- Modified for Triune. -->
 
 Triune can work with OpenClaw in two different ways:
 
@@ -19,7 +20,7 @@ registry locations:
 - `~/.acpx/config.json`
 - `~/.openclaw/openclaw.json`
 
-To import the discovered agents into `~/.omnigent/config.yaml`, run:
+To import the discovered agents into `~/.triune/config.yaml`, run:
 
 ```bash
 triune setup
@@ -43,19 +44,19 @@ OpenClaw's Gateway session, memory, routing, or channels into the conversation.
 ## Drive the OpenClaw Gateway
 
 The `openclaw acp` command exposes a live OpenClaw Gateway session as an ACP
-server over stdio. Register that command in `~/.omnigent/config.yaml`:
+server over stdio. Register that command in `~/.triune/config.yaml`:
 
 ```yaml
 acp:
   agents:
     - name: OpenClaw
       command: openclaw acp --url <gateway-url> --token-file <token-file>
-      omnigent_mcp: false
+      triune_mcp: false
 ```
 
 > [!CAUTION]
 > Prefer `--token-file` so the Gateway token is not stored in the launch
-> command. Do not commit or share `~/.omnigent/config.yaml`, and use a token
+> command. Do not commit or share `~/.triune/config.yaml`, and use a token
 > with the narrowest permissions OpenClaw supports.
 
 Replace `<gateway-url>` and `<token-file>` with the connection details for your
@@ -74,24 +75,24 @@ Triune --ACP over stdio--> openclaw acp --WebSocket--> OpenClaw Gateway
                                                         `-- channels and agents
 ```
 
-### Why `omnigent_mcp` must be false
+### Why `triune_mcp` must be false
 
 Triune normally lends its builtin tools to ACP agents by including
 `mcpServers` in `session/new`. OpenClaw's Gateway bridge rejects per-session MCP
-servers, so the OpenClaw entry must set `omnigent_mcp: false`. OpenClaw keeps
+servers, so the OpenClaw entry must set `triune_mcp: false`. OpenClaw keeps
 using its own tools; the setting only disables Triune's additional MCP relay
 for this agent.
 
 ### Session and tool boundaries
 
-Omni owns the outer conversation and transcript; OpenClaw owns the
+Triune owns the outer conversation and transcript; OpenClaw owns the
 Gateway-backed ACP session. OpenClaw's Control UI is a separate Gateway client,
-not a second view that Omni continuously mirrors. Messages entered in the
-Control UI while Omni is offline are therefore not imported into the Omni
-conversation. Use Omni as the canonical conversation when you need its
+not a second view that Triune continuously mirrors. Messages entered in the
+Control UI while Triune is offline are therefore not imported into the Triune
+conversation. Use Triune as the canonical conversation when you need its
 transcript and resume behavior.
 
-With `omnigent_mcp: false`, OpenClaw still has its own native tools (for
+With `triune_mcp: false`, OpenClaw still has its own native tools (for
 example, shell and filesystem tools), but it does not receive Triune's
 additional MCP relay. Enabling the setting is currently incompatible with
 OpenClaw's Gateway ACP bridge because that bridge rejects per-session MCP
@@ -102,22 +103,22 @@ servers.
 This integration has been validated end-to-end against a live OpenClaw Gateway.
 The full turn cycle works: initialization, session creation, prompts,
 cancellation, and **streaming assistant replies** (final messages arrive in the
-Omni conversation). Live validation also confirmed the configured worktree,
+Triune conversation). Live validation also confirmed the configured worktree,
 native shell/filesystem tool execution, ACP permission requests (approvals route
-through ACP rather than OpenClaw's chat), and Omni conversation resume after
+through ACP rather than OpenClaw's chat), and Triune conversation resume after
 close.
 
 Known limitation: bidirectional synchronization with the OpenClaw Control UI is
-not supported. Omni owns the outer conversation; the Control UI is a separate
-Gateway client, so messages entered there while Omni is offline are not imported
-into the Omni conversation. Per-session Triune MCP is also unsupported (see
-[Why `omnigent_mcp` must be false](#why-omnigent_mcp-must-be-false)).
+not supported. Triune owns the outer conversation; the Control UI is a separate
+Gateway client, so messages entered there while Triune is offline are not imported
+into the Triune conversation. Per-session Triune MCP is also unsupported (see
+[Why `triune_mcp` must be false](#why-triune_mcp-must-be-false)).
 
 OpenClaw cannot be installed or run in the project's managed development and CI
 environments, so this path is not exercised by automated CI; changes to the ACP
 client should be re-validated manually against a Gateway.
 
 If session creation reports that `mcpServers` is unsupported, confirm that the
-entry contains `omnigent_mcp: false` and restart the Triune session. If a turn
+entry contains `triune_mcp: false` and restart the Triune session. If a turn
 reaches OpenClaw but no final reply appears, capture both Triune and OpenClaw
 logs and file an issue.

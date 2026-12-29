@@ -1,3 +1,4 @@
+/* Modified for Triune. */
 /* Comment decorations for the Monaco code editor. Colors mirror the Shiki
    CodeViewer overlays (yellow), with dark-mode variants under `.dark`. Class
    names are applied by Monaco to its own DOM, so they must be real CSS rules
@@ -25,7 +26,7 @@
   background-color: rgba(161, 98, 7, 0.3);
 }
 
-/* Paint Monaco surfaces with the active Omnigent card tone so the file editor
+/* Paint Monaco surfaces with the active Triune card tone so the file editor
    follows both the app mode and palette instead of the syntax theme's fixed
    background. The gutter uses a separate Monaco variable. */
 html .monaco-editor,

@@ -1,5 +1,5 @@
 // Modified for Triune.
-// Dev-only mock of the Electron `omnigentSetup` bridge, so the four desktop
+// Dev-only mock of the Electron `triuneSetup` bridge, so the four desktop
 // onboarding variants (new/returning × MDM/no-MDM) are reachable in a plain
 // `vite dev` browser — no Electron, no macOS Managed Preferences, no `defaults`.
 //
@@ -12,7 +12,7 @@
 //   mock=1                        enable the mock (required)
 //   managed=<url>,<url>           MDM-preset servers (comma-separated)
 //   recents=<url>,<url>           recent servers (comma-separated)
-//   installed=1                   omnigent CLI already installed
+//   installed=1                   triune CLI already installed
 //   returning=1                   connected before (implied by recents=)
 //   localRunning=1                local server already up ("Open" vs "Start")
 //   bundled=1                     use a bundled laptop CLI

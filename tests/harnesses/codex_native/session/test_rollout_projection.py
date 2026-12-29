@@ -10,7 +10,7 @@ import click
 import httpx
 import pytest
 
-from omnigent.harnesses.codex_native import main as codex
+from triune.harnesses.codex_native import main as codex
 
 Item = dict[str, Any]
 

@@ -1,3 +1,4 @@
+// Modified for Triune.
 import type { ReactNode } from "react";
 import { toast } from "@/lib/notifications";
 
@@ -8,7 +9,7 @@ import { toast } from "@/lib/notifications";
  */
 export function showToast(content: ReactNode, opts?: { duration?: number }): string | number {
   if (typeof window !== "undefined") {
-    window.dispatchEvent(new CustomEvent("omnigent:toast", { detail: { content } }));
+    window.dispatchEvent(new CustomEvent("triune:toast", { detail: { content } }));
   }
   return toast(content, {
     closeButton: true,

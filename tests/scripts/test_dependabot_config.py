@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Offline policy checks for ``.github/dependabot.yml``.
 
 A YAML syntax check cannot tell whether the config keeps the promises its
@@ -106,7 +107,7 @@ def test_version_groups_and_security_policy(entries: list[dict[str, Any]]) -> No
     assert sorted(entry["package-ecosystem"] for entry in active) == sorted(limits)
     multi_directory = {
         "github-actions": {"/", "/.github/actions/*"},
-        "cargo": {"/dev/omnidev", "/tests/codex_parity/sidecar"},
+        "cargo": {"/dev/triunedev", "/tests/codex_parity/sidecar"},
         "docker": {"/deploy/docker", "/deploy/cloudflare", "/deploy/hf-spaces"},
     }
     mlflow = ["mlflow", "mlflow-skinny", "mlflow-tracing"]
@@ -207,7 +208,6 @@ def test_workspace_coverage_maps_to_real_jobs_and_steps():
         (".github/actions/setup-uv/action.yml", True),
         (".github/workflows/ci.yml", True),
         (".github/workflows/ui-snapshot-update.yml", True),
-        (".github/workflows/release-omnigent.yml", False),
         (".github/workflows/benchmark-pr.yml", False),
     ],
 )

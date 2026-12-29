@@ -1,10 +1,11 @@
-"""Shared helper: spawn a dedicated *OIDC-mode* Omnigent server pointed at a
+# Modified for Triune.
+"""Shared helper: spawn a dedicated *OIDC-mode* Triune server pointed at a
 fake in-process IdP, so the SPA's login-redirect journey can be filmed.
 
 The shared ``live_server`` runs single-user with auth off, and the accounts
 helper (``_accounts_server.py``) drives a password form — neither exercises the
-OIDC redirect an SSO deployment uses. This spins up ``omnigent server`` in
-stock OIDC mode (``OMNIGENT_AUTH_PROVIDER=oidc``) with the issuer pointed at a
+OIDC redirect an SSO deployment uses. This spins up ``triune server`` in
+stock OIDC mode (``TRIUNE_AUTH_PROVIDER=oidc``) with the issuer pointed at a
 :func:`tests.e2e_ui.auth._fake_idp.fake_idp` instance, so navigating the SPA
 bounces through ``/auth/login`` → the fake IdP sign-in page → ``/auth/callback``
 → an authenticated session — all headless, all filmable.
@@ -92,20 +93,20 @@ def spawn_oidc_server(
             **{
                 name: value
                 for name, value in os.environ.items()
-                if not name.startswith("OMNIGENT_OIDC_")
+                if not name.startswith("TRIUNE_OIDC_")
             },
             "PYTHONPATH": pythonpath,
-            "OMNIGENT_AUTH_PROVIDER": "oidc",
-            "OMNIGENT_AUTH_ENABLED": "1",
-            "OMNIGENT_LOCAL_SINGLE_USER": "",
-            "OMNIGENT_OIDC_ISSUER": idp.issuer,
-            "OMNIGENT_OIDC_CLIENT_ID": idp.client_id,
-            "OMNIGENT_OIDC_CLIENT_SECRET": idp.client_secret,
-            "OMNIGENT_OIDC_TOKEN_ENDPOINT_AUTH_METHOD": "none"
+            "TRIUNE_AUTH_PROVIDER": "oidc",
+            "TRIUNE_AUTH_ENABLED": "1",
+            "TRIUNE_LOCAL_SINGLE_USER": "",
+            "TRIUNE_OIDC_ISSUER": idp.issuer,
+            "TRIUNE_OIDC_CLIENT_ID": idp.client_id,
+            "TRIUNE_OIDC_CLIENT_SECRET": idp.client_secret,
+            "TRIUNE_OIDC_TOKEN_ENDPOINT_AUTH_METHOD": "none"
             if public_client
             else "client_secret_post",
-            "OMNIGENT_OIDC_REDIRECT_URI": redirect_uri,
-            "OMNIGENT_OIDC_COOKIE_SECRET": secrets.token_hex(32),
+            "TRIUNE_OIDC_REDIRECT_URI": redirect_uri,
+            "TRIUNE_OIDC_COOKIE_SECRET": secrets.token_hex(32),
             "OPENAI_BASE_URL": f"{mock_llm_server_url}/v1",
             "OPENAI_API_KEY": "mock-key",
             "ANTHROPIC_API_KEY": "",
@@ -116,17 +117,17 @@ def spawn_oidc_server(
                 ("TOKEN_ENDPOINT", "token"),
                 ("JWKS_URI", "jwks"),
             ):
-                server_env[f"OMNIGENT_OIDC_{setting}"] = (
+                server_env[f"TRIUNE_OIDC_{setting}"] = (
                     f"{idp.base_url}{idp.endpoint_prefix}/{path}"
                 )
-            server_env["OMNIGENT_OIDC_AUTHORIZATION_ENDPOINT"] += "?p=policy"
+            server_env["TRIUNE_OIDC_AUTHORIZATION_ENDPOINT"] += "?p=policy"
 
         log_handle = open(log_path, "w")  # noqa: SIM115 — lives for the Popen; closed in finally
         proc = subprocess.Popen(
             [
                 sys.executable,
                 "-c",
-                "from omnigent.cli import main; main()",
+                "from triune.cli import main; main()",
                 "server",
                 "--host",
                 "127.0.0.1",

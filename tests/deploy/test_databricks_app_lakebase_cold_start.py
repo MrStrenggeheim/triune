@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Databricks App boot must ride out a Lakebase endpoint that is resuming.
 
 ``deploy/databricks/src/app.py`` connects to Lakebase and runs Alembic
@@ -37,8 +38,8 @@ _BOOT_ENV = {
     "AP_LAKEBASE_ENDPOINT": "projects/test/endpoints/primary",
     "AP_ARTIFACT_VOLUME_PATH": "/Volumes/test/catalog/vol",
     "PGHOST": "test-host.lakebase.azuredatabricks.net",
-    "PGDATABASE": "omnigent_db",
-    "PGUSER": "svc_omnigent",
+    "PGDATABASE": "triune_db",
+    "PGUSER": "svc_triune",
     "PGPORT": "5432",
     "PGSSLMODE": "require",
     "DATABRICKS_APP_PORT": "8000",
@@ -50,16 +51,16 @@ _BOOT_ENV = {
 # The module-level boot path constructs these against the real DB URI; stub
 # them so a boot that gets past migrations needs no live database.
 _BOOT_STORE_CLASSES = (
-    "omnigent.stores.agent_store.sqlalchemy_store.SqlAlchemyAgentStore",
-    "omnigent.stores.artifact_store.databricks_volumes.DatabricksVolumesArtifactStore",
-    "omnigent.stores.comment_store.sqlalchemy_store.SqlAlchemyCommentStore",
-    "omnigent.stores.conversation_store.sqlalchemy_store.SqlAlchemyConversationStore",
-    "omnigent.stores.file_store.sqlalchemy_store.SqlAlchemyFileStore",
-    "omnigent.stores.host_store.HostStore",
-    "omnigent.stores.permission_store.sqlalchemy_store.SqlAlchemyPermissionStore",
-    "omnigent.stores.policy_store.sqlalchemy_store.SqlAlchemyPolicyStore",
-    "omnigent.stores.project_store.sqlalchemy_store.SqlAlchemyProjectStore",
-    "omnigent.stores.scheduled_task_store.sqlalchemy_store.SqlAlchemyScheduledTaskStore",
+    "triune.stores.agent_store.sqlalchemy_store.SqlAlchemyAgentStore",
+    "triune.stores.artifact_store.databricks_volumes.DatabricksVolumesArtifactStore",
+    "triune.stores.comment_store.sqlalchemy_store.SqlAlchemyCommentStore",
+    "triune.stores.conversation_store.sqlalchemy_store.SqlAlchemyConversationStore",
+    "triune.stores.file_store.sqlalchemy_store.SqlAlchemyFileStore",
+    "triune.stores.host_store.HostStore",
+    "triune.stores.permission_store.sqlalchemy_store.SqlAlchemyPermissionStore",
+    "triune.stores.policy_store.sqlalchemy_store.SqlAlchemyPolicyStore",
+    "triune.stores.project_store.sqlalchemy_store.SqlAlchemyProjectStore",
+    "triune.stores.scheduled_task_store.sqlalchemy_store.SqlAlchemyScheduledTaskStore",
 )
 
 
@@ -75,8 +76,8 @@ def boot_exit_codes(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[int]]:
         monkeypatch.setenv(key, val)
     # The module setdefault()s these into os.environ; registering them with
     # monkeypatch restores the ambient state after the test.
-    monkeypatch.delenv("OMNIGENT_AUTH_PROVIDER", raising=False)
-    monkeypatch.delenv("OMNIGENT_WEB_UI_DIST", raising=False)
+    monkeypatch.delenv("TRIUNE_AUTH_PROVIDER", raising=False)
+    monkeypatch.delenv("TRIUNE_WEB_UI_DIST", raising=False)
 
     # Databricks SDK: the Lakebase token mint must not hit a real workspace.
     mock_cred = MagicMock()
@@ -142,7 +143,7 @@ def _patch_migrations(
     behavior: Callable[[int], None],
 ) -> dict[str, int]:
     """Route the boot's migration step through ``behavior``; count attempts."""
-    import omnigent.db.utils as db_utils
+    import triune.db.utils as db_utils
 
     attempts = {"n": 0}
 
@@ -156,19 +157,19 @@ def _patch_migrations(
 
 def _stub_downstream_boot(monkeypatch: pytest.MonkeyPatch) -> None:
     """Stub everything the boot path runs after a successful migration."""
-    import omnigent.runtime as runtime
+    import triune.runtime as runtime
 
     monkeypatch.setattr(runtime, "init", lambda **kw: None)
 
-    import omnigent.runtime.telemetry as telemetry
+    import triune.runtime.telemetry as telemetry
 
     monkeypatch.setattr(telemetry, "init", lambda: None)
 
-    import omnigent.server.app as server_app
+    import triune.server.app as server_app
 
     monkeypatch.setattr(server_app, "create_app", lambda **kw: MagicMock())
 
-    import omnigent.server.auth as auth
+    import triune.server.auth as auth
 
     monkeypatch.setattr(auth, "create_auth_provider", lambda: MagicMock())
     monkeypatch.setattr(auth, "warn_if_single_user_exposed", lambda *_a: None)

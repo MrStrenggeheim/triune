@@ -1,3 +1,4 @@
+# Modified for Triune.
 """
 PTY regression tests for TerminalHost prompt expansion.
 
@@ -37,7 +38,7 @@ def _spawn_prompt_driver(
     """
     code = f"""
 import asyncio
-from omnigent_ui_sdk import TerminalHost
+from triune_ui_sdk import TerminalHost
 
 async def handler(text, files):
     await asyncio.sleep(100)

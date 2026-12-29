@@ -1,3 +1,4 @@
+/* Modified for Triune. */
 ::highlight(chat-search) {
   background-color: color-mix(in srgb, var(--primary) 25%, transparent);
 }

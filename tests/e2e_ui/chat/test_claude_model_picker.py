@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: claude-native model picker follows its live Databricks catalog."""
 
 from __future__ import annotations
@@ -15,16 +16,6 @@ import httpx
 import pytest
 from playwright.sync_api import Page, Route, expect
 
-from omnigent.harnesses.claude_native.bridge import (
-    BRIDGE_ID_LABEL_KEY,
-    bridge_dir_for_bridge_id,
-    read_claude_status_model,
-    read_transcript_path,
-)
-from omnigent.harnesses.claude_native.main import (
-    ClaudeNativeUcodeConfig,
-    claude_native_model_options,
-)
 from tests._helpers.host import isolated_host
 from tests._helpers.native_session import create_native_session
 from tests._helpers.polling import poll_until
@@ -47,6 +38,16 @@ from tests.e2e_ui.messages.test_native_claude_render_parity import (
     _wait_terminal_connected,
 )
 from tests.helpers.ui_configuration import validate_native_claude_mock_routing
+from triune.harnesses.claude_native.bridge import (
+    BRIDGE_ID_LABEL_KEY,
+    bridge_dir_for_bridge_id,
+    read_claude_status_model,
+    read_transcript_path,
+)
+from triune.harnesses.claude_native.main import (
+    ClaudeNativeUcodeConfig,
+    claude_native_model_options,
+)
 
 _EXPECTED_ROWS = [
     ("opus", "Opus 4.10"),
@@ -113,7 +114,7 @@ def _patch_session_as_claude_native(
     :param host_asleep: Shape the snapshot like a dormant resumable managed
         host (host-bound, resumable, aged past the startup grace); pair with
         :func:`_force_asleep_liveness` to drive the ``host_asleep`` state.
-    :param permission_mode: Initial ``omnigent.claude_native.permission_mode``
+    :param permission_mode: Initial ``triune.claude_native.permission_mode``
         label value; required for the permission-mode picker to appear.
     :returns: Captured PATCH request bodies.
     """
@@ -149,10 +150,10 @@ def _patch_session_as_claude_native(
 
         extra_labels: dict[str, str] = {}
         if cur_permission_mode[0] is not None:
-            extra_labels["omnigent.claude_native.permission_mode"] = cur_permission_mode[0]
+            extra_labels["triune.claude_native.permission_mode"] = cur_permission_mode[0]
         payload["labels"] = {
             **payload.get("labels", {}),
-            "omnigent.wrapper": "claude-code-native-ui",
+            "triune.wrapper": "claude-code-native-ui",
             **extra_labels,
         }
         payload["harness"] = "claude"
@@ -290,7 +291,7 @@ def test_claude_native_picker_updates_after_delayed_catalog(
     )
     _install_catalog_stream(page, session_id)
     page.add_init_script(_LABEL_RECORDER)
-    page.add_init_script("window.localStorage.setItem('omnigent.picker.model', 'opus')")
+    page.add_init_script("window.localStorage.setItem('triune.picker.model', 'opus')")
     page.set_viewport_size({"width": viewport[0], "height": viewport[1]})
 
     page.goto(f"{base_url}/c/{session_id}")
@@ -324,7 +325,7 @@ def test_claude_native_picker_updates_after_delayed_catalog(
     assert not any("system.ai." in entry["text"] for entry in log), log
     page.wait_for_function(
         """() => Object.keys(localStorage).some(key =>
-            key.startsWith('omnigent:session-model-label:v1:') &&
+            key.startsWith('triune:session-model-label:v1:') &&
             JSON.parse(localStorage.getItem(key)).displayName === 'Sonnet 5')"""
     )
 
@@ -383,7 +384,7 @@ def test_cached_session_model_label_recovers_after_delayed_identity(
     expect(label).to_contain_text("Sonnet 5", timeout=15_000)
     page.wait_for_function(
         """() => Object.keys(localStorage).some(key =>
-            key.startsWith('omnigent:session-model-label:v1:') &&
+            key.startsWith('triune:session-model-label:v1:') &&
             JSON.parse(localStorage.getItem(key)).displayName === 'Sonnet 5')"""
     )
 
@@ -726,7 +727,7 @@ def _patch_native_session_pair(page: Page, codex_session_id: str, claude_session
             wrapper, harness = "claude-code-native-ui", "claude"
             payload["llm_model"] = _CLAUDE_LLM_MODEL
             payload["model_options"] = _MODEL_OPTIONS
-        payload["labels"] = {**payload.get("labels", {}), "omnigent.wrapper": wrapper}
+        payload["labels"] = {**payload.get("labels", {}), "triune.wrapper": wrapper}
         payload["harness"] = harness
         route.fulfill(
             status=200,
@@ -970,7 +971,7 @@ def test_claude_native_picker_highlights_the_reported_model(
     sticky pick ("haiku"), but the pane reports Sonnet 5: only its row may
     read as active.
     """
-    page.add_init_script("window.localStorage.setItem('omnigent.picker.model', 'haiku')")
+    page.add_init_script("window.localStorage.setItem('triune.picker.model', 'haiku')")
     base_url, session_id = seeded_session
     _patch_session_as_claude_native(page, session_id, model_override="opus")
 

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Regression: a ``write_paths`` grant is silently dropped when the
 granted directory does not exist yet (linux_bwrap backend).
 
@@ -33,9 +34,9 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
-from omnigent.inner.os_env import create_os_environment
 from tests.inner.sandbox.conftest import _repo_root_for_pythonpath, run_async
+from triune.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
+from triune.inner.os_env import create_os_environment
 
 _BWRAP = shutil.which("bwrap")
 
@@ -72,7 +73,7 @@ def _missing_dir_spec(workspace: Path) -> OSEnvSpec:
         cwd=str(workspace),
         sandbox=OSEnvSandboxSpec(
             type="linux_bwrap",
-            # Repo root so the sandboxed helper can import omnigent.*.
+            # Repo root so the sandboxed helper can import triune.*.
             read_paths=[_repo_root_for_pythonpath()],
             write_paths=["docs/specs"],
             allow_network=False,
@@ -90,7 +91,7 @@ def test_missing_write_root_survives_into_bwrap_argv(tmp_path: Path) -> None:
     source directory exists by spawn time (backend pre-creates it) or the
     launcher uses a hard ``--bind`` that fails loud instead of silently.
     """
-    from omnigent.inner.bwrap_sandbox import BwrapSandboxBackend
+    from triune.inner.bwrap_sandbox import BwrapSandboxBackend
 
     workspace = tmp_path / "ws"
     workspace.mkdir()

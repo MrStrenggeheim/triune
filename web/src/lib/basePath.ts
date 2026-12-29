@@ -1,3 +1,4 @@
+// Modified for Triune.
 /**
  * Standalone deployment base-path support.
  *
@@ -6,8 +7,8 @@
  * browser-issued URL — REST/SSE/WebSocket calls, navigation, and static
  * assets — with that subpath so the proxy routes them to the right origin.
  * The server injects the configured base path into `index.html` as
- * `window.__OMNIGENT_BASE_PATH__` (see `_rewrite_web_ui_index` in
- * `omnigent/server/app.py`); this module reads and applies it.
+ * `window.__TRIUNE_BASE_PATH__` (see `_rewrite_web_ui_index` in
+ * `triune/server/app.py`); this module reads and applies it.
  *
  * Default (unset / root deployment) → `getBasePath()` returns `""` and every
  * helper below is an identity, preserving today's behavior.
@@ -21,7 +22,7 @@
 declare global {
   interface Window {
     /** Public base path injected by the server, e.g. `"/proxy/6767"`. */
-    __OMNIGENT_BASE_PATH__?: string;
+    __TRIUNE_BASE_PATH__?: string;
   }
 }
 
@@ -31,7 +32,7 @@ declare global {
  */
 export function getBasePath(): string {
   if (typeof window === "undefined") return "";
-  const raw = window.__OMNIGENT_BASE_PATH__;
+  const raw = window.__TRIUNE_BASE_PATH__;
   if (typeof raw !== "string") return "";
   const trimmed = raw.trim();
   if (trimmed === "" || trimmed === "/") return "";

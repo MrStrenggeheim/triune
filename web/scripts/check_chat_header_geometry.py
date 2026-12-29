@@ -44,6 +44,9 @@ def load_fixture(page, url):
         if not route.request.url.startswith(url):
             route.abort()
             return
+        if request.path == "/v1/me":
+            route.fulfill(json={"user_id": "local"})
+            return
         match = SESSION.fullmatch(request.path)
         if not match:
             route.continue_()
@@ -70,6 +73,10 @@ def check_header(page, width, touch, meter_count):
     header = page.locator(f"#header-{meter_count} .chat-header")
     usage = header.get_by_role("button", name="Usage", exact=True)
     assert page.evaluate("matchMedia('(pointer: coarse)').matches") == touch, context
+    # Desktop adds the menu when the session loads, independently of the quota response.
+    if width >= 768:
+        menu = header.get_by_role("button", name="Conversation actions", exact=True)
+        expect(menu).to_be_visible()
     expect(usage).to_be_visible()
     if meter_count:
         expect(usage.get_by_text("5h", exact=True)).to_be_visible()

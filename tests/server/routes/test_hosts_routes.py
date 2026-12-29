@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the hosts REST routes (``/v1/hosts``).
 
 The hosts router is only mounted when ``host_store`` is provided to
@@ -16,10 +17,10 @@ import httpx
 import pytest
 from fastapi import HTTPException
 
-from omnigent.host.frames import CAP_MCP_INVENTORY, HostHelloFrame
-from omnigent.server.host_registry import HostRegistry
-from omnigent.server.routes.mcp_servers import request_host_mcp_servers
-from omnigent.server.routes.skills import request_host_skills
+from triune.host.frames import CAP_MCP_INVENTORY, HostHelloFrame
+from triune.server.host_registry import HostRegistry
+from triune.server.routes.mcp_servers import request_host_mcp_servers
+from triune.server.routes.skills import request_host_skills
 
 
 async def test_hosts_not_mounted_without_host_store(client: httpx.AsyncClient) -> None:
@@ -47,7 +48,7 @@ async def test_skills_proxy_cleans_up_unanswered_requests(
         owner=None,
     )
     if outcome == "timeout":
-        monkeypatch.setattr("omnigent.server.routes.skills._SKILLS_TIMEOUT_S", 0.01)
+        monkeypatch.setattr("triune.server.routes.skills._SKILLS_TIMEOUT_S", 0.01)
     elif outcome == "replaced":
         registry.deregister(conn.host_id)
     task = asyncio.create_task(
@@ -72,8 +73,8 @@ async def test_inventory_proxies_fail_fast_when_connection_drops(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A tunnel drop returns 502 for both inventory requests immediately."""
-    monkeypatch.setattr("omnigent.server.routes.skills._SKILLS_TIMEOUT_S", 30.0)
-    monkeypatch.setattr("omnigent.server.routes.mcp_servers._MCP_SERVERS_TIMEOUT_S", 30.0)
+    monkeypatch.setattr("triune.server.routes.skills._SKILLS_TIMEOUT_S", 30.0)
+    monkeypatch.setattr("triune.server.routes.mcp_servers._MCP_SERVERS_TIMEOUT_S", 30.0)
     registry = HostRegistry()
     conn = registry.register(
         host_id="host_inventory_test",
@@ -118,8 +119,8 @@ async def test_inventory_waiters_on_worker_loop_fail_from_foreign_teardown(
     monkeypatch: pytest.MonkeyPatch, teardown: str
 ) -> None:
     """A foreign-loop teardown wakes both inventory waiters without a timeout."""
-    monkeypatch.setattr("omnigent.server.routes.skills._SKILLS_TIMEOUT_S", 0.5)
-    monkeypatch.setattr("omnigent.server.routes.mcp_servers._MCP_SERVERS_TIMEOUT_S", 0.5)
+    monkeypatch.setattr("triune.server.routes.skills._SKILLS_TIMEOUT_S", 0.5)
+    monkeypatch.setattr("triune.server.routes.mcp_servers._MCP_SERVERS_TIMEOUT_S", 0.5)
     registry = HostRegistry()
     conn = registry.register(
         host_id=f"host_inventory_worker_{teardown}",

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Native hook subprocesses → local relay → non-git filesystem registry.
 
 Drives the real observer hook (the documented PostToolUse contract) through
@@ -18,10 +19,10 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.harnesses.claude_native import bridge
-from omnigent.native.tool_observer_hook import hook_settings
-from omnigent.runner.native_file_observer import native_file_changes
-from omnigent.runtime.filesystem_registry import AgentEditFilesystemRegistry
+from triune.harnesses.claude_native import bridge
+from triune.native.tool_observer_hook import hook_settings
+from triune.runner.native_file_observer import native_file_changes
+from triune.runtime.filesystem_registry import AgentEditFilesystemRegistry
 
 _SESSION_ID = "conv_owned"
 
@@ -52,7 +53,7 @@ async def test_native_write_reaches_changes_registry(
         session_id=_SESSION_ID,
         file_change_observer=_observe,
     )
-    hook = hook_settings(bridge_dir, sys.executable, f"omnigent.harnesses.{harness}.hook")
+    hook = hook_settings(bridge_dir, sys.executable, f"triune.harnesses.{harness}.hook")
     command = shlex.split(str(hook["command"]))
     try:
         report = workspace / "report.md"

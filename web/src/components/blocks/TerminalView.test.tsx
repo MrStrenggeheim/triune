@@ -161,21 +161,21 @@ describe("buildAttachPath", () => {
     );
   });
 
-  it("appends ?omnigent_slice_key=host_id for host-sharded routing", () => {
+  it("appends ?triune_slice_key=host_id for host-sharded routing", () => {
     expect(buildAttachPath("conv_abc", "terminal_bash_s1", false, "host_123")).toBe(
-      "/v1/sessions/conv_abc/resources/terminals/terminal_bash_s1/attach?omnigent_slice_key=host_123",
+      "/v1/sessions/conv_abc/resources/terminals/terminal_bash_s1/attach?triune_slice_key=host_123",
     );
   });
 
   it("combines read_only and slice-key params", () => {
     const path = buildAttachPath("conv_abc", "terminal_bash_s1", true, "host_789");
     expect(path).toContain("read_only=true");
-    expect(path).toContain("omnigent_slice_key=host_789");
+    expect(path).toContain("triune_slice_key=host_789");
   });
 
-  it("omits ?omnigent_slice_key when no hostId is provided", () => {
+  it("omits ?triune_slice_key when no hostId is provided", () => {
     const path = buildAttachPath("conv_abc", "terminal_bash_s1", false);
-    expect(path.includes("omnigent_slice_key")).toBe(false);
+    expect(path.includes("triune_slice_key")).toBe(false);
   });
 
   it("url-encodes the session and terminal ids", () => {
@@ -238,7 +238,7 @@ describe("private sign-in terminal", () => {
       expect(terminal.onClipboardRequest).toBeUndefined();
       expect(terminal.onFileLink).toBeUndefined();
       expect(url.pathname).toBe("/v1/hosts/host%2F1/harnesses/codex/login");
-      expect(url.searchParams.get("omnigent_slice_key")).toBe("host/1");
+      expect(url.searchParams.get("triune_slice_key")).toBe("host/1");
       expect(url.searchParams.get("account_id")).toBe(accountId ?? null);
       expect(watchDirectUpgrade).not.toHaveBeenCalled();
       act(() => terminal.onState({ kind: "closed", code: 1006, reason: "" }));
@@ -1011,7 +1011,7 @@ describe("terminal clipboard", () => {
   it.each(["allow", "block"] as const)(
     "offers only terminal-scoped %s when the server identity is unavailable",
     async (decision) => {
-      vi.spyOn(host, "getOmnigentServerIdentity").mockReturnValue(null);
+      vi.spyOn(host, "getTriuneServerIdentity").mockReturnValue(null);
       const view = render(<TerminalView sessionId="conv_abc" terminalId="terminal_bash_s1" />);
       await waitFor(() => expect(terminalSessionMock.instances).toHaveLength(1));
       const prompt = await requestClipboardConsent("first selection");
@@ -1037,7 +1037,7 @@ describe("terminal clipboard", () => {
   );
 
   it("does not retain a grant when the mounted view changes servers", async () => {
-    const identity = vi.spyOn(host, "getOmnigentServerIdentity").mockReturnValue("server-one");
+    const identity = vi.spyOn(host, "getTriuneServerIdentity").mockReturnValue("server-one");
     writeTerminalClipboardPreference("allow");
     const view = render(<TerminalView sessionId="conv_abc" terminalId="terminal_bash_s1" />);
     await waitFor(() => expect(terminalSessionMock.instances).toHaveLength(1));
@@ -1667,11 +1667,11 @@ describe("automatic reconnect", () => {
   });
 
   it("retries a rollout routing miss with the same OSS host key", async () => {
-    vi.stubEnv("VITE_OMNIGENT_HOST_ROUTING", "true");
+    vi.stubEnv("VITE_TRIUNE_HOST_ROUTING", "true");
     setSessionHost("conv_abc", "host_oss");
     await renderAndAttach();
     const firstUrl = terminalSessionMock.instances[0].url;
-    expect(new URL(firstUrl).searchParams.get("omnigent_slice_key")).toBe("host_oss");
+    expect(new URL(firstUrl).searchParams.get("triune_slice_key")).toBe("host_oss");
 
     closeNewest(4400);
     await elapse(RECONNECT_BACKOFF_MS[0]);
@@ -1801,7 +1801,7 @@ describe("automatic reconnect", () => {
   it.each([1006, 4400])(
     "re-dials a hidden terminal after exhausting retries for close %s",
     async (code) => {
-      vi.stubEnv("VITE_OMNIGENT_HOST_ROUTING", "true");
+      vi.stubEnv("VITE_TRIUNE_HOST_ROUTING", "true");
       setSessionHost("conv_abc", "host_oss");
       // A warm surface parked behind another session's view: the transport
       // flaps with nobody watching and the background reconnect loop burns

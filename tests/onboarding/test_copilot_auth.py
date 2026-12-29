@@ -1,7 +1,7 @@
-"""Tests for ``omnigent/onboarding/copilot_auth.py`` — the Copilot token store.
+"""Tests for ``triune/onboarding/copilot_auth.py`` — the Copilot token store.
 
 Copilot's GitHub token lives in a dedicated top-level ``copilot:`` config block
-(not the shared global ``auth:``) and the omnigent secret store, resolved with
+(not the shared global ``auth:``) and the triune secret store, resolved with
 the same ``resolve_secret`` resolver the provider families use. These tests
 isolate the config + secret store to a tmp dir (file backend, no OS keychain)
 and assert the read/resolve/configured helpers behave — including the **soft**
@@ -20,9 +20,9 @@ from pathlib import Path
 import pytest
 import yaml
 
-from omnigent.onboarding import copilot_auth, extra_install
-from omnigent.onboarding import secrets as secret_store
-from omnigent.onboarding.copilot_auth import (
+from triune.onboarding import copilot_auth, extra_install
+from triune.onboarding import secrets as secret_store
+from triune.onboarding.copilot_auth import (
     COPILOT_SECRET_NAME,
     copilot_github_token_configured,
     copilot_github_token_ref,
@@ -41,8 +41,8 @@ def _isolate(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
 
     :returns: The tmp config-home dir, so a test can write a ``config.yaml``.
     """
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path))
-    monkeypatch.setenv("OMNIGENT_DISABLE_KEYRING", "1")
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_DISABLE_KEYRING", "1")
     for var in ("COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"):
         monkeypatch.delenv(var, raising=False)
     return tmp_path
@@ -351,8 +351,8 @@ def test_copilot_install_command_prefers_uv(
         "install",
         "--python",
         "/opt/venv/bin/python",
-        f"omnigent-client @ {extra_source}#subdirectory=sdks/python-client",
-        f"omnigent-ui-sdk @ {extra_source}#subdirectory=sdks/ui",
+        f"triune-client @ {extra_source}#subdirectory=sdks/python-client",
+        f"triune-ui-sdk @ {extra_source}#subdirectory=sdks/ui",
         f"triune[copilot] @ {extra_source}",
     ]
     assert not any("index" in part for part in cmd)
@@ -374,8 +374,8 @@ def test_copilot_install_command_falls_back_to_pip(
         "-m",
         "pip",
         "install",
-        f"omnigent-client @ {extra_source}#subdirectory=sdks/python-client",
-        f"omnigent-ui-sdk @ {extra_source}#subdirectory=sdks/ui",
+        f"triune-client @ {extra_source}#subdirectory=sdks/python-client",
+        f"triune-ui-sdk @ {extra_source}#subdirectory=sdks/ui",
         f"triune[copilot] @ {extra_source}",
     ]
     assert not any("index" in part for part in cmd)
@@ -396,9 +396,9 @@ def test_copilot_install_command_uv_tool(
         "install",
         "--force",
         "--with",
-        f"omnigent-client @ {extra_source}#subdirectory=sdks/python-client",
+        f"triune-client @ {extra_source}#subdirectory=sdks/python-client",
         "--with",
-        f"omnigent-ui-sdk @ {extra_source}#subdirectory=sdks/ui",
+        f"triune-ui-sdk @ {extra_source}#subdirectory=sdks/ui",
         f"triune[copilot] @ {extra_source}",
     ]
 
@@ -438,8 +438,8 @@ def test_install_copilot_sdk_runs_command_then_rechecks(
             "-m",
             "pip",
             "install",
-            f"omnigent-client @ {extra_source}#subdirectory=sdks/python-client",
-            f"omnigent-ui-sdk @ {extra_source}#subdirectory=sdks/ui",
+            f"triune-client @ {extra_source}#subdirectory=sdks/python-client",
+            f"triune-ui-sdk @ {extra_source}#subdirectory=sdks/ui",
             f"triune[copilot] @ {extra_source}",
         ]
     ]

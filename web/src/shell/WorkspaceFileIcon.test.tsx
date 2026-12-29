@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { WorkspaceFileIcon, workspaceFileVisual } from "./WorkspaceFileIcon";

@@ -81,7 +81,7 @@ def test_new_session_resources(
 
     contract.route(contract._matcher("/v1/sessions"), create)
     if selected:
-        page.add_init_script("""localStorage.setItem('omnigent:recent-workspaces',
+        page.add_init_script("""localStorage.setItem('triune:recent-workspaces',
           JSON.stringify({'browser-chat-host': ['/workspace']}));""")
     page.set_viewport_size({"width": 1440, "height": 1000})
     page.goto(old.url)

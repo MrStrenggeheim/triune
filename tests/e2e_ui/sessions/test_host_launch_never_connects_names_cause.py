@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Browser journey for a host-launched runner that never connects.
 
 A real host spawns a runner that SIGSTOP freezes before its tunnel dial.
@@ -22,8 +23,8 @@ import pytest
 import yaml
 from playwright.sync_api import Page, expect
 
-from omnigent.process_logging import PROCESS_LOG_FILE_ENV_VAR
 from tests.e2e_ui.conftest import _register_extra_agent
+from triune.process_logging import PROCESS_LOG_FILE_ENV_VAR
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 
@@ -75,10 +76,10 @@ class _RunnerWedger:
 
 def _spawn_host_daemon(tmp_path: Path, base_url: str) -> tuple[subprocess.Popen[bytes], str, Path]:
     """Start an isolated host; direct spawn gives SIGSTOP time to land."""
-    omni_dir = tmp_path / ".omnigent"
-    omni_dir.mkdir(parents=True, exist_ok=True)
+    triune_dir = tmp_path / ".triune"
+    triune_dir.mkdir(parents=True, exist_ok=True)
     host_id = uuid.uuid4().hex
-    (omni_dir / "config.yaml").write_text(
+    (triune_dir / "config.yaml").write_text(
         yaml.safe_dump(
             {"host": {"host_id": host_id, "name": f"stuck-launch-{host_id[:8]}"}},
             default_flow_style=False,
@@ -89,7 +90,7 @@ def _spawn_host_daemon(tmp_path: Path, base_url: str) -> tuple[subprocess.Popen[
     env = {
         **os.environ,
         "HOME": str(tmp_path),
-        "OMNIGENT_RUNNER_ZYGOTE": "0",
+        "TRIUNE_RUNNER_ZYGOTE": "0",
         "PYTHONPATH": os.pathsep.join([str(_REPO_ROOT), os.environ.get("PYTHONPATH", "")]).rstrip(
             os.pathsep
         ),
@@ -100,7 +101,7 @@ def _spawn_host_daemon(tmp_path: Path, base_url: str) -> tuple[subprocess.Popen[
             [
                 sys.executable,
                 "-m",
-                "omnigent.host._daemon_entry",
+                "triune.host._daemon_entry",
                 "--server",
                 base_url,
             ],

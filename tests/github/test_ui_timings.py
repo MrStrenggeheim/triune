@@ -1,3 +1,4 @@
+# Modified for Triune.
 """The UI timing artifact observes pytest without changing its results."""
 
 from __future__ import annotations

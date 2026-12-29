@@ -1,3 +1,4 @@
+// Modified for Triune.
 "use strict";
 
 const assert = require("node:assert/strict");

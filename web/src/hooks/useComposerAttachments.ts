@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { attachmentAccept, clipboardFiles, validateAttachments } from "@/lib/attachments";
 import { useServerInfo } from "@/lib/CapabilitiesContext";

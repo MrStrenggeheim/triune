@@ -1,6 +1,7 @@
+// Modified for Triune.
 // Device-local sidebar grouping, ordering, and row-metadata preferences.
 
-const STORAGE_KEY = "omnigent:sidebar-view";
+const STORAGE_KEY = "triune:sidebar-view";
 
 export type SidebarGrouping = "default" | "status" | "harness" | "created" | "updated";
 export type SidebarOrdering = "updated" | "created";

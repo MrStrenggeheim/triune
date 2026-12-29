@@ -15,9 +15,9 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 LEGAL_FILES = ("LICENSE", "NOTICE")
 LICENSE_FILES_DECLARATION = 'license-files = ["LICENSE", "NOTICE"]'
 PACKAGE_DIRS = {
-    "omnigent-client": Path("sdks/python-client"),
-    "omnigent-ui-sdk": Path("sdks/ui"),
-    "omnigent-slack": Path("integrations/slack"),
+    "triune-client": Path("sdks/python-client"),
+    "triune-ui-sdk": Path("sdks/ui"),
+    "triune-slack": Path("integrations/slack"),
 }
 
 
@@ -64,6 +64,9 @@ def build_packages(package_names: Sequence[str], out_dir: Path, *, wheel_only: b
     for package_name in package_names:
         with staged_package(PACKAGE_DIRS[package_name]) as staged:
             command = [sys.executable, "-m", "build", "--outdir", str(output)]
+            # Share uv's build dependency cache and respect UV_OFFLINE.
+            if shutil.which("uv"):
+                command.extend(["--installer", "uv"])
             if wheel_only:
                 command.append("--wheel")
             command.append(str(staged))

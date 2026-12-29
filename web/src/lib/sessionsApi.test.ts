@@ -271,7 +271,7 @@ describe("createSession", () => {
     await createSession("agent_xyz");
 
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(new Headers(init.headers).get("X-Omnigent-Background-Session-Titles")).toBe("off");
+    expect(new Headers(init.headers).get("X-Triune-Background-Session-Titles")).toBe("off");
   });
 
   it("forwards parent_session_id, sub_agent_name and title for the Add-agent path", async () => {
@@ -474,7 +474,7 @@ describe("createBundledSession", () => {
 
     expect(result.id).toBe("conv_bundle");
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(new Headers(init.headers).get("X-Omnigent-Background-Session-Titles")).toBe("off");
+    expect(new Headers(init.headers).get("X-Triune-Background-Session-Titles")).toBe("off");
   });
 });
 
@@ -718,7 +718,7 @@ describe("createSideChat", () => {
     agent_id: "agent_fork",
     status: "idle",
     created_at: 1704067200,
-    labels: { "omnigent.side_chat": "1", "omnigent.side_chat.source_id": source.id },
+    labels: { "triune.side_chat": "1", "triune.side_chat.source_id": source.id },
   };
 
   it.each(["worktree-from-another-machine", "main", null])(
@@ -786,13 +786,13 @@ describe("createSideChat", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it.each(["omnigent.side_chat.source_id", "omnigent.fork.source_id"])(
+  it.each(["triune.side_chat.source_id", "triune.fork.source_id"])(
     "routes the initial runner bind using %s without making the fork a sub-agent",
     async (sourceLabel) => {
       vi.stubEnv("VITE_DATABRICKS_WORKSPACE", "true");
       const side = {
         ...fork,
-        labels: { "omnigent.side_chat": "1", [sourceLabel]: source.id },
+        labels: { "triune.side_chat": "1", [sourceLabel]: source.id },
       };
       fetchMock
         .mockResolvedValueOnce(mockJsonResponse(source))
@@ -802,7 +802,7 @@ describe("createSideChat", () => {
       await createSideChat(source.id);
 
       const init = fetchMock.mock.calls[2][1] as RequestInit;
-      expect(new Headers(init.headers).get("X-Databricks-Omnigent-Slice-Key")).toBe(source.host_id);
+      expect(new Headers(init.headers).get("X-Triune-Slice-Key")).toBe(source.host_id);
       expect(getSessionHost(side.id)).toBe(source.host_id);
       fetchMock.mockResolvedValueOnce(mockJsonResponse(side));
       expect(await getSession(side.id)).toMatchObject({
@@ -1052,7 +1052,7 @@ describe("runner binding", () => {
         status: "idle",
         created_at: 1704067200,
         items: [],
-        labels: { "omnigent.codex_native.collaboration_mode": "plan" },
+        labels: { "triune.codex_native.collaboration_mode": "plan" },
       }),
     );
 
@@ -1060,7 +1060,7 @@ describe("runner binding", () => {
 
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(JSON.parse(init.body as string)).toEqual({ collaboration_mode: "plan" });
-    expect(session.labels?.["omnigent.codex_native.collaboration_mode"]).toBe("plan");
+    expect(session.labels?.["triune.codex_native.collaboration_mode"]).toBe("plan");
   });
 
   it("surfaces AP error messages from failed PATCHes", async () => {
@@ -1326,7 +1326,7 @@ describe("getSession", () => {
     "does not publish stale getSessionSlim routing after a %s change",
     async (change) => {
       const id = `routing-fence-${change.replaceAll(" ", "-")}`;
-      const oldBase = window.__OMNIGENT_BASE_PATH__;
+      const oldBase = window.__TRIUNE_BASE_PATH__;
       let finish!: (response: Response) => void;
       fetchMock.mockReturnValueOnce(
         new Promise<Response>((resolve) => {
@@ -1339,7 +1339,7 @@ describe("getSession", () => {
         setSessionHost("fence-parent", "newer-host");
         setSessionParent(id, "fence-parent");
       }
-      if (change === "base path") window.__OMNIGENT_BASE_PATH__ = "/other-server";
+      if (change === "base path") window.__TRIUNE_BASE_PATH__ = "/other-server";
       try {
         finish(
           mockJsonResponse({ id, agent_id: "agent_xyz", status: "idle", host_id: "stale-host" }),
@@ -1349,7 +1349,7 @@ describe("getSession", () => {
         expect(metadata.hostId).toBe("stale-host");
         expect(getSessionHost(id)).toBe(change === "base path" ? null : "newer-host");
       } finally {
-        window.__OMNIGENT_BASE_PATH__ = oldBase;
+        window.__TRIUNE_BASE_PATH__ = oldBase;
         setSessionHost(id, null);
         setSessionParent(id, null);
         setSessionHost("fence-parent", null);
@@ -1798,7 +1798,7 @@ describe("postEvent", () => {
     await postEvent("conv_abc", { type: "message", data: {} });
 
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(new Headers(init.headers).get("X-Omnigent-Background-Session-Titles")).toBe("off");
+    expect(new Headers(init.headers).get("X-Triune-Background-Session-Titles")).toBe("off");
   });
 
   it("reads pending_id for a native-terminal message", async () => {
@@ -1831,7 +1831,7 @@ describe("openSessionStream", () => {
     expect(fetchMock).toHaveBeenCalledOnce();
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe("/v1/sessions/conv_abc/stream");
-    expect(new Headers(init.headers).get("X-Omnigent-Item-References")).toBe("1");
+    expect(new Headers(init.headers).get("X-Triune-Item-References")).toBe("1");
     expect(new Headers(init.headers).get("Accept")).toBe("text/event-stream");
     expect(init.signal).toBe(signal);
   });

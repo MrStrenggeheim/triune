@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Uploaded tools must be rejected before importing their Python targets."""
 
 from __future__ import annotations
@@ -15,18 +16,18 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from omnigent.errors import ErrorCode, OmnigentError
-from omnigent.inner.loader import load_agent_def
-from omnigent.inner.tools import AgentTool, CancellableFunctionTool, FunctionTool
-from omnigent.runtime.agent_cache import AgentCache
-from omnigent.server.app import create_app
-from omnigent.server.auth import UnifiedAuthProvider
-from omnigent.server.bundles import validate_agent_bundle
-from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
-from omnigent.stores.artifact_store.local import LocalArtifactStore
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
-from omnigent.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
-from omnigent.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
+from triune.errors import ErrorCode, TriuneError
+from triune.inner.loader import load_agent_def
+from triune.inner.tools import AgentTool, CancellableFunctionTool, FunctionTool
+from triune.runtime.agent_cache import AgentCache
+from triune.server.app import create_app
+from triune.server.auth import UnifiedAuthProvider
+from triune.server.bundles import validate_agent_bundle
+from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
+from triune.stores.artifact_store.local import LocalArtifactStore
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
+from triune.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
 
 _TOOL_TARGETS = (
     ("function", "callable"),
@@ -55,7 +56,7 @@ def _bundle(config: dict[str, object]) -> bytes:
     content = json.dumps(config).encode()
     buffer = io.BytesIO()
     with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
-        info = tarfile.TarInfo("omnigent.yaml")
+        info = tarfile.TarInfo("triune.yaml")
         info.size = len(content)
         archive.addfile(info, io.BytesIO(content))
     return buffer.getvalue()
@@ -77,11 +78,11 @@ def test_untrusted_tools_rejected_before_import(
     # Importing is the external side effect under test: a later validation
     # failure cannot undo module initialization in the shared server process.
     with mock.patch(
-        "omnigent.inner.loader.importlib.import_module",
+        "triune.inner.loader.importlib.import_module",
         side_effect=AssertionError("untrusted tool attempted an import"),
     ) as import_module:
         if upload:
-            with pytest.raises(OmnigentError) as upload_error:
+            with pytest.raises(TriuneError) as upload_error:
                 validate_agent_bundle(bundle)
             assert upload_error.value.code == ErrorCode.INVALID_INPUT
             assert str(upload_error.value) == f"invalid agent bundle: {_REJECTION}"
@@ -152,7 +153,7 @@ def upload_app(
     trusted_local: bool,
 ) -> FastAPI:
     """Use the real deployment-mode flag and header auth with isolated stores."""
-    monkeypatch.setenv("OMNIGENT_LOCAL_SINGLE_USER", "1" if trusted_local else "0")
+    monkeypatch.setenv("TRIUNE_LOCAL_SINGLE_USER", "1" if trusted_local else "0")
     artifact_store = LocalArtifactStore(str(tmp_path / "artifacts"))
     return create_app(
         agent_store=SqlAlchemyAgentStore(db_uri),

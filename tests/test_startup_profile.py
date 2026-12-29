@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for opt-in CLI startup profiling."""
 
 from __future__ import annotations
@@ -6,7 +7,7 @@ import io
 
 import pytest
 
-from omnigent._startup_profile import StartupProfiler
+from triune._startup_profile import StartupProfiler
 
 
 def test_startup_profiler_env_opt_in(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -16,13 +17,13 @@ def test_startup_profiler_env_opt_in(monkeypatch: pytest.MonkeyPatch) -> None:
     :param monkeypatch: Pytest monkeypatch fixture.
     :returns: None.
     """
-    monkeypatch.setenv("OMNIGENT_TEST_PROFILE", "yes")
+    monkeypatch.setenv("TRIUNE_TEST_PROFILE", "yes")
     stream = io.StringIO()
     clock_values = iter([10.0, 10.25])
 
     profiler = StartupProfiler.from_env(
         name="test command",
-        env_var="OMNIGENT_TEST_PROFILE",
+        env_var="TRIUNE_TEST_PROFILE",
         clock=lambda: next(clock_values),
         stream=stream,
     )
@@ -38,12 +39,12 @@ def test_startup_profiler_disabled_without_env(monkeypatch: pytest.MonkeyPatch) 
     :param monkeypatch: Pytest monkeypatch fixture.
     :returns: None.
     """
-    monkeypatch.delenv("OMNIGENT_TEST_PROFILE", raising=False)
+    monkeypatch.delenv("TRIUNE_TEST_PROFILE", raising=False)
     stream = io.StringIO()
 
     profiler = StartupProfiler.from_env(
         name="test command",
-        env_var="OMNIGENT_TEST_PROFILE",
+        env_var="TRIUNE_TEST_PROFILE",
         stream=stream,
     )
     profiler.mark("hidden")

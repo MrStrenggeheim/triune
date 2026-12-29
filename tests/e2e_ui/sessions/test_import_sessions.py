@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: importing recent local sessions from Settings and the empty landing.
 
 Two user-facing surfaces drive the host-mediated import (the chosen host reads
@@ -143,6 +144,14 @@ def test_empty_landing_import_button_opens_settings(
     import_button = page.get_by_test_id("landing-import-sessions")
     expect(import_button).to_be_visible(timeout=30_000)
     expect(import_button).to_contain_text("Import your recent sessions")
+    credit = page.get_by_test_id("powered-by-triune")
+    for width, height in ((390, 844), (320, 664), (1280, 800)):
+        page.set_viewport_size({"width": width, "height": height})
+        expect(import_button).to_be_in_viewport()
+        expect(credit).to_be_in_viewport()
+        action_box, credit_box = import_button.bounding_box(), credit.bounding_box()
+        assert action_box and credit_box
+        assert action_box["y"] + action_box["height"] <= credit_box["y"]
     import_button.click()
 
     page.wait_for_url("**/settings/import", timeout=30_000)

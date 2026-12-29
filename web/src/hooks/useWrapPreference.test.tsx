@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { toast } from "@/lib/notifications";
@@ -26,10 +27,10 @@ it.skip("remembers three independent wrap preferences and synchronizes mounted c
   const restored = renderHook(() => useWrapPreference("tool-input"));
   expect(restored.result.current[0]).toBe(false);
   act(() => output.result.current[1](false));
-  expect(localStorage.getItem("omnigent:wrap:tool-output")).toBe("false");
-  expect(localStorage.getItem("omnigent:wrap:chat")).toBeNull();
+  expect(localStorage.getItem("triune:wrap:tool-output")).toBe("false");
+  expect(localStorage.getItem("triune:wrap:chat")).toBeNull();
   act(() => chat.result.current[1](false));
-  expect(localStorage.getItem("omnigent:wrap:chat")).toBe("false");
+  expect(localStorage.getItem("triune:wrap:chat")).toBe("false");
   expect(restored.result.current[0]).toBe(false);
 });
 
@@ -41,12 +42,12 @@ it.skip("applies functional updates against the latest stored value", () => {
     result.current[1]((value) => !value);
   });
   expect(result.current[0]).toBe(true);
-  expect(localStorage.getItem("omnigent:wrap:chat")).toBe("true");
+  expect(localStorage.getItem("triune:wrap:chat")).toBe("true");
 });
 
 // TRIUNE-FULL-AUDIT-114b43e54f56f6
 it.skip("follows scope changes without overwriting another scope", () => {
-  localStorage.setItem("omnigent:wrap:tool-input", "false");
+  localStorage.setItem("triune:wrap:tool-input", "false");
   const { result, rerender } = renderHook(
     ({ scope }: { scope: WrapScope }) => useWrapPreference(scope),
     {
@@ -59,16 +60,16 @@ it.skip("follows scope changes without overwriting another scope", () => {
   act(() => result.current[1](false));
   rerender({ scope: "tool-input" });
   act(() => result.current[1](true));
-  expect(localStorage.getItem("omnigent:wrap:tool-output")).toBe("false");
+  expect(localStorage.getItem("triune:wrap:tool-output")).toBe("false");
 });
 
 // TRIUNE-FULL-AUDIT-ab82ee25be427a
 it.skip("refreshes from other tabs and resets to wrapping when storage is cleared", () => {
   const { result } = renderHook(() => useWrapPreference("tool-output"));
   act(() => {
-    localStorage.setItem("omnigent:wrap:tool-output", "false");
+    localStorage.setItem("triune:wrap:tool-output", "false");
     window.dispatchEvent(
-      new StorageEvent("storage", { key: "omnigent:wrap:tool-output", newValue: "false" }),
+      new StorageEvent("storage", { key: "triune:wrap:tool-output", newValue: "false" }),
     );
   });
   expect(result.current[0]).toBe(false);

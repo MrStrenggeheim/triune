@@ -1,11 +1,12 @@
+# Modified for Triune.
 """
 Callables for the ``combined-policies`` fixture.
 """
 
 from __future__ import annotations
 
-from omnigent.policies.types import EvaluationContext, PolicyResult
-from omnigent.spec.types import PolicyAction
+from triune.policies.types import EvaluationContext, PolicyResult
+from triune.spec.types import PolicyAction
 
 
 def observe_all(ctx: EvaluationContext) -> PolicyResult:

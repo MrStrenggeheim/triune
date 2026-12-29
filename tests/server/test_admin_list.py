@@ -1,4 +1,5 @@
-"""Tests for the file-backed admin roster (:mod:`omnigent.server.admin_list`).
+# Modified for Triune.
+"""Tests for the file-backed admin roster (:mod:`triune.server.admin_list`).
 
 Covers three layers:
 
@@ -29,9 +30,9 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from omnigent.server.accounts_config import AccountsConfig
-from omnigent.server.accounts_store import SqlAlchemyAccountStore
-from omnigent.server.admin_list import (
+from triune.server.accounts_config import AccountsConfig
+from triune.server.accounts_store import SqlAlchemyAccountStore
+from triune.server.admin_list import (
     AdminList,
     MtimeCachedIdentitySet,
     load_admin_list,
@@ -39,10 +40,10 @@ from omnigent.server.admin_list import (
     resolve_admin_list_path,
     resolve_data_dir,
 )
-from omnigent.server.auth import UnifiedAuthProvider
-from omnigent.server.passwords import hash_password
-from omnigent.server.routes.accounts_auth import create_accounts_auth_router
-from omnigent.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
+from triune.server.auth import UnifiedAuthProvider
+from triune.server.passwords import hash_password
+from triune.server.routes.accounts_auth import create_accounts_auth_router
+from triune.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
 
 # ── File loader: parsing ──────────────────────────────────────────
 
@@ -82,7 +83,7 @@ def test_loader_ignores_comments_and_blanks(tmp_path: Path) -> None:
     never match.
     """
     f = tmp_path / "admins"
-    f.write_text("# Omnigent admins\n\nalice@example.com   # founder\n   \nbob@example.com\n")
+    f.write_text("# Triune admins\n\nalice@example.com   # founder\n   \nbob@example.com\n")
     s = MtimeCachedIdentitySet(f)
     assert s.snapshot() == frozenset({"alice@example.com", "bob@example.com"})
 
@@ -154,32 +155,32 @@ def test_loader_unreadable_file_is_empty(tmp_path: Path) -> None:
 
 
 def test_resolve_admin_list_path_env_override(monkeypatch: pytest.MonkeyPatch) -> None:
-    """``OMNIGENT_ADMIN_LIST_PATH`` wins over the default."""
-    monkeypatch.setenv("OMNIGENT_ADMIN_LIST_PATH", "/etc/omnigent/admins")
-    assert resolve_admin_list_path() == Path("/etc/omnigent/admins")
+    """``TRIUNE_ADMIN_LIST_PATH`` wins over the default."""
+    monkeypatch.setenv("TRIUNE_ADMIN_LIST_PATH", "/etc/triune/admins")
+    assert resolve_admin_list_path() == Path("/etc/triune/admins")
 
 
 def test_resolve_data_dir_uses_credentials_parent(monkeypatch: pytest.MonkeyPatch) -> None:
     """Data dir co-locates with the credentials file (Docker ``/data``)."""
-    monkeypatch.setenv("OMNIGENT_ADMIN_CREDENTIALS_PATH", "/data/admin-credentials")
-    monkeypatch.delenv("OMNIGENT_ADMIN_LIST_PATH", raising=False)
+    monkeypatch.setenv("TRIUNE_ADMIN_CREDENTIALS_PATH", "/data/admin-credentials")
+    monkeypatch.delenv("TRIUNE_ADMIN_LIST_PATH", raising=False)
     assert resolve_data_dir() == Path("/data")
     assert resolve_admin_list_path() == Path("/data/admins")
 
 
 def test_resolve_data_dir_defaults_to_home(monkeypatch: pytest.MonkeyPatch) -> None:
-    """With no env, the data dir is ``~/.omnigent``."""
-    monkeypatch.delenv("OMNIGENT_ADMIN_CREDENTIALS_PATH", raising=False)
-    monkeypatch.delenv("OMNIGENT_ADMIN_LIST_PATH", raising=False)
-    assert resolve_data_dir() == Path.home() / ".omnigent"
-    assert resolve_admin_list_path() == Path.home() / ".omnigent" / "admins"
+    """With no env, the data dir is ``~/.triune``."""
+    monkeypatch.delenv("TRIUNE_ADMIN_CREDENTIALS_PATH", raising=False)
+    monkeypatch.delenv("TRIUNE_ADMIN_LIST_PATH", raising=False)
+    assert resolve_data_dir() == Path.home() / ".triune"
+    assert resolve_admin_list_path() == Path.home() / ".triune" / "admins"
 
 
 def test_load_admin_list_binds_resolved_path(monkeypatch: pytest.MonkeyPatch) -> None:
     """``load_admin_list`` constructs an AdminList at the resolved path."""
-    monkeypatch.setenv("OMNIGENT_ADMIN_LIST_PATH", "/tmp/omnigent-admins-test")
+    monkeypatch.setenv("TRIUNE_ADMIN_LIST_PATH", "/tmp/triune-admins-test")
     al = load_admin_list()
-    assert al.path == Path("/tmp/omnigent-admins-test")
+    assert al.path == Path("/tmp/triune-admins-test")
 
 
 # ── config admins (the `extra` set) + file union ──────────────────
@@ -205,7 +206,7 @@ def test_admin_list_unions_config_and_file(tmp_path: Path) -> None:
 
 def test_load_admin_list_passes_extra(monkeypatch: pytest.MonkeyPatch) -> None:
     """``load_admin_list(extra=…)`` threads the config admins through."""
-    monkeypatch.setenv("OMNIGENT_ADMIN_LIST_PATH", "/tmp/omnigent-admins-absent")
+    monkeypatch.setenv("TRIUNE_ADMIN_LIST_PATH", "/tmp/triune-admins-absent")
     al = load_admin_list(extra=frozenset({"carol@example.com"}))
     assert al.is_admin("carol@example.com")
 

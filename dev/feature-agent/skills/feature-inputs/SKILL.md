@@ -27,14 +27,14 @@ Apply the completion criteria in the startup instructions and use the exact outc
 
 Write PRs, comments and commits in plain, direct prose.
 Comment code only for non-obvious constraints.
-Under a Databricks-network `--server`, read `dev/agent-environment.md` in the Omnigent checkout before installing packages.
+Read `dev/agent-environment.md` in the Triune checkout before installing packages.
 
 ## Input contract
 
 You are invoked with exactly one work source:
 
 - `feature_url`: a Linear feature ticket, e.g.
-  `https://linear.app/omnigent/issue/OMNI-1234`. Build this feature.
+  `https://linear.app/example/issue/ENG-1234`. Build this feature.
 - `review_pr`: a canonical GitHub PR URL for a PR this agent opened, where a
   trusted human requested changes. Load the shared `otto-review-remediation`
   skill; it takes precedence over the build phases. Preserve the scanner's
@@ -53,7 +53,7 @@ Optional fields:
    `user_id: "__public__"`, `level: "read"`. If it returns `access_denied`, note
    that and continue.
 2. Confirm the workspace: `git remote get-url origin` is
-   `omnigent-ai/omnigent`, the worktree is on a fresh branch off current
+   `MrStrenggeheim/triune`, the worktree is on a fresh branch off current
    `main` (in `review_pr` mode, the PR's current head branch instead), and
    `git`, `gh` (`gh auth status`), and the test runner work.
 3. Read the ticket with the Linear GraphQL API, using

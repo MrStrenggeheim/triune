@@ -1,3 +1,4 @@
+// Modified for Triune.
 "use strict";
 
 const fs = require("node:fs");
@@ -109,7 +110,7 @@ function createDiagnostics() {
       directory = logsDirectory;
       record("desktop_started", { outcome: "ready" });
     } catch (error) {
-      console.warn("[omnigent] could not initialize desktop diagnostics", error.code);
+      console.warn("[triune] could not initialize desktop diagnostics", error.code);
     }
   }
 
@@ -129,7 +130,7 @@ function createDiagnostics() {
       fs.appendFileSync(file, line, { mode: 0o600 });
     } catch (error) {
       // Diagnostics must never break sign-in. Report once to the terminal.
-      if (!writeFailed) console.warn("[omnigent] could not write desktop diagnostics", error.code);
+      if (!writeFailed) console.warn("[triune] could not write desktop diagnostics", error.code);
       writeFailed = true;
     }
   }
@@ -183,7 +184,7 @@ function createDiagnostics() {
         fs.unlinkSync(temporary);
       } catch (error) {
         if (error.code !== "ENOENT")
-          console.warn("[omnigent] could not remove diagnostics temp file", error.code);
+          console.warn("[triune] could not remove diagnostics temp file", error.code);
       }
     }
   }

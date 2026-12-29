@@ -1,6 +1,7 @@
 # Agent-sandbox warm pools
+<!-- Modified for Triune. -->
 
-Omnigent supports native agent-sandbox warm allocation as an opt-in path of the
+Triune supports native agent-sandbox warm allocation as an opt-in path of the
 `agent_sandbox` provider. A spare Pod boots before a session exists, then receives
 its managed-host identity and prepares the session's workspace after allocation.
 The credential store, GitHub/Databricks brokers, host tunnel, and runner launch
@@ -18,12 +19,12 @@ verification commands are in the
 | --- | --- |
 | `SandboxTemplate` | Operator-owned static Pod profile, including image, mounts, resources, scheduling, security, and optional HOME claim template. |
 | `SandboxWarmPool` | Operator-owned inventory of unallocated Sandboxes created from that template. |
-| `SandboxClaim` | Omnigent-owned request for one Sandbox from a named pool. |
+| `SandboxClaim` | Triune-owned request for one Sandbox from a named pool. |
 | `Sandbox` | Native controller-managed workload; after allocation its controlling owner reference points to the claim. |
-| Managed host | Omnigent's owner-bound identity and launch-token record, created after allocation and before activation. |
+| Managed host | Triune's owner-bound identity and launch-token record, created after allocation and before activation. |
 
 Allocated Sandboxes leave the spare inventory. The native controller replenishes
-the pool with fresh Sandboxes; Omnigent never returns a used workspace to the
+the pool with fresh Sandboxes; Triune never returns a used workspace to the
 pool. An empty pool may use upstream cold creation from the same template, so
 successful claim assignment alone does not demonstrate a warm hit.
 
@@ -33,9 +34,9 @@ The server selects a pool with:
 sandbox:
   provider: agent_sandbox
   agent_sandbox:
-    warm_pool: omnigent-default-v1
+    warm_pool: triune-default-v1
   kubernetes:
-    image: your-registry/omnigent-host:your-version
+    image: your-registry/triune-host:your-version
 ```
 
 All existing `sandbox.kubernetes` settings remain in their current location.
@@ -47,8 +48,8 @@ For deployments using the owner-bound GitHub and Databricks brokers, generate
 the pool with `--shared`. This explicitly permits different built-in agents,
 uploaded agents, and session harnesses to share spare inventory when their
 infrastructure settings match. The host image must support the requested
-harness. A shared template omits the `omnigent.ai/agent` label and carries the
-annotation `omnigent.ai/warm-pool-shared: "true"` in its Pod template. The marker
+harness. A shared template omits the `triune.ai/agent` label and carries the
+annotation `triune.ai/warm-pool-shared: "true"` in its Pod template. The marker
 is included in the profile fingerprint; a missing agent label by itself does
 not grant shared behavior to an existing pool.
 
@@ -68,7 +69,7 @@ identity is resolvable before any repository or provider setup uses it.
 sequenceDiagram
     participant Operator
     participant Controller as Native controllers
-    participant Server as Omnigent server
+    participant Server as Triune server
     participant Pod as Warm Pod
     participant Broker as Credential broker
     Operator->>Controller: Apply template and warm pool
@@ -121,7 +122,7 @@ reserves `500m` / `768Mi` for each pooled Pod, before any admission-added
 containers. This differs from the direct init-container scheduling calculation
 and must be included in pool capacity planning.
 
-The image must include `omnigent.host.warm_bootstrap`. The initial activation
+The image must include `triune.host.warm_bootstrap`. The initial activation
 protocol is version 1 and includes the actual Pod UID, generation, host ID/name,
 launch token, server URL, and server-rendered workspace preparation command.
 Repository descriptors and host configuration are incorporated in that command
@@ -187,7 +188,7 @@ unclassified matching; it does not enable shared allocation implicitly.
 
 Per-agent admission-time credential injection does not apply to an unlabeled
 shared pool. Operators that require it should use a dedicated `--agent-name`
-pool. Omnigent does not relabel allocated Pods: changing a label after creation
+pool. Triune does not relabel allocated Pods: changing a label after creation
 cannot rerun admission and is not a way to change the allocation's identity.
 Images, runtime classes, resources, mounts, scheduling, and security settings
 still belong in every template and undergo the same infrastructure validation.
@@ -271,7 +272,7 @@ remain unprivileged and do not receive these grants.
 Generated templates set `networkPolicyManagement: Unmanaged` and
 `dnsPolicy: ClusterFirst`, preserving the direct provider's networking model.
 Operators own production network isolation, including DNS and egress to the
-Omnigent callback and required Git/Databricks services. The template does not
+Triune callback and required Git/Databricks services. The template does not
 silently apply upstream's default private-range egress restrictions.
 
 ## Validation and remaining measurements
@@ -300,10 +301,10 @@ a test deployment with the intended production network controls enabled.
 
 ## Implementation map
 
-- [Warm launcher and manifest generator](../omnigent/onboarding/sandboxes/agent_sandbox_warm_pool.py)
-- [Bootstrap protocol and processes](../omnigent/host/warm_bootstrap.py)
-- [Existing direct Sandbox lifecycle](../omnigent/onboarding/sandboxes/agent_sandbox.py)
-- [Shared Pod and workspace preparation](../omnigent/onboarding/sandboxes/kubernetes.py)
-- [Managed-host registration and recovery](../omnigent/server/managed_hosts.py)
-- [Existing credential broker](../omnigent/server/routes/host_credentials.py)
+- [Warm launcher and manifest generator](../triune/onboarding/sandboxes/agent_sandbox_warm_pool.py)
+- [Bootstrap protocol and processes](../triune/host/warm_bootstrap.py)
+- [Existing direct Sandbox lifecycle](../triune/onboarding/sandboxes/agent_sandbox.py)
+- [Shared Pod and workspace preparation](../triune/onboarding/sandboxes/kubernetes.py)
+- [Managed-host registration and recovery](../triune/server/managed_hosts.py)
+- [Existing credential broker](../triune/server/routes/host_credentials.py)
 - [Opt-in live E2E test](../tests/e2e/test_agent_sandbox_warm_pool.py)

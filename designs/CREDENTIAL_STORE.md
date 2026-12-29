@@ -1,4 +1,5 @@
 # Per-user integration credential store
+<!-- Modified for Triune. -->
 
 ## Self-hosted operator option
 
@@ -13,7 +14,7 @@ Use a dedicated API identity with separate, operator-controlled code and storage
 
 1. Provision exactly 32 random binary bytes through the operator’s secret manager.
 2. Deliver a read-only credential to the API service, for example with [systemd credentials](https://systemd.io/CREDENTIALS/).
-3. Configure the API process with `OMNIGENT_CREDENTIAL_CIPHER=local` and `OMNIGENT_CREDENTIAL_LOCAL_KEY_FILE` set to the absolute file path.
+3. Configure the API process with `TRIUNE_CREDENTIAL_CIPHER=local` and `TRIUNE_CREDENTIAL_LOCAL_KEY_FILE` set to the absolute file path.
 4. Restart the API and test with a disposable connector account.
 
 Use an ordinary file owned by the API user, mode `0400` or `0600`, without symbolic or hard links.
@@ -72,7 +73,7 @@ One table, `connections`:
 | column | type | notes |
 | --- | --- | --- |
 | `workspace_id` | bigint | tenant partition, part of PK (`0` = default) |
-| `user_id` | str(128) | omnigent user, part of PK |
+| `user_id` | str(128) | triune user, part of PK |
 | `provider` | str(64) | e.g. `"github"`, part of PK |
 | `account_id` | str(128) | provider account discriminator, part of PK; `""` = the user's single account for that provider |
 | `secret_enc` | text | KMS ciphertext (base64) of a JSON blob holding *all* secret material (access token, refresh token, …) |
@@ -112,7 +113,7 @@ object), well under the 4 KB `Encrypt` limit, so no envelope/data-key layer is
 needed. `decrypt` is `kms:Decrypt` with the same context.
 
 `build_secret_cipher()` is the single seam where a deployment selects the
-backend; it reads the **store-level** key `OMNIGENT_CREDENTIAL_KMS_KEY_ID` (id,
+backend; it reads the **store-level** key `TRIUNE_CREDENTIAL_KMS_KEY_ID` (id,
 ARN, or `alias/…`) and returns the cipher, or `None` when unset — the store, and
 every integration on it, is then disabled. **There is no non-KMS fallback:** no
 key configured means the feature is off, not that it silently encrypts with a
@@ -158,11 +159,11 @@ hide a misconfiguration.
 
 ### Pod → KMS auth (IRSA)
 
-On the demo/prod EKS cluster the server runs as the `omnigent-server`
+On the demo/prod EKS cluster the server runs as the `triune-server`
 ServiceAccount, annotated with an IAM role (`eks.amazonaws.com/role-arn`) whose
 policy allows `kms:Encrypt`/`kms:Decrypt`/`kms:DescribeKey` on the one
 credential key. No AWS credentials sit in the pod; the KMS key ARN is passed as
-plain config (`OMNIGENT_CREDENTIAL_KMS_KEY_ID`), not a secret. The key + role +
+plain config (`TRIUNE_CREDENTIAL_KMS_KEY_ID`), not a secret. The key + role +
 policy are provisioned in the infra repo (Pulumi, `cloud-infra/core`).
 
 ## Layers
@@ -241,15 +242,15 @@ depth on the storage, not the session boundary.
 
 The credential store loads the selected backend lazily.
 
-- **AWS KMS** (`KmsSecretCipher`) needs boto3 — `omnigent[kms]`.
-- **HashiCorp Vault** (`VaultSecretCipher`, Transit) needs hvac — `omnigent[vault]`.
+- **AWS KMS** (`KmsSecretCipher`) needs boto3 — `triune[kms]`.
+- **HashiCorp Vault** (`VaultSecretCipher`, Transit) needs hvac — `triune[vault]`.
 - **Local file** (`LocalSecretCipher`) uses the base `cryptography` dependency.
 
 boto3 / hvac load only when the matching backend is selected
-(`OMNIGENT_CREDENTIAL_KMS_KEY_ID` / `OMNIGENT_CREDENTIAL_VAULT_KEY`), so a deployment
+(`TRIUNE_CREDENTIAL_KMS_KEY_ID` / `TRIUNE_CREDENTIAL_VAULT_KEY`), so a deployment
 that doesn't enable the credential store — or uses the other backend — needs neither.
 
-`OMNIGENT_CREDENTIAL_CIPHER` selects `kms`, `vault` or `local` explicitly per server.
+`TRIUNE_CREDENTIAL_CIPHER` selects `kms`, `vault` or `local` explicitly per server.
 Leaving it unset preserves automatic selection between KMS and Vault Transit only.
 Configuring both managed providers without a selector is an error.
 Configuring neither disables the store unless the local option is explicitly selected.
@@ -260,9 +261,9 @@ The store is the base for two credential needs; the encryption above is shared,
 the delivery differs.
 
 **MCP auth → Databricks Unity Gateway (AIGW), primary.** Routing MCP through AIGW
-makes per-MCP OAuth *Databricks's* problem, not Omnigent's. The store then holds
+makes per-MCP OAuth *Databricks's* problem, not Triune's. The store then holds
 only a small `provider="databricks"` exchange grant (per-user, KMS-encrypted);
-the server performs the omni→databricks token exchange + refresh, and the
+the server performs the triune→databricks token exchange + refresh, and the
 sandbox's MCP proxy fetches a short-lived AIGW token from the broker per
 connection, never persisted. Leave an "MCP connection backend" seam (mirroring
 the `SecretCipher` port) so a self-hosted OSS layer (e.g. Nango) can slot in
@@ -270,7 +271,7 @@ later.
 
 **GitHub clone stays on the broker.** MCP can't `git clone`, so the GitHub App
 token remains in the store and the broker vends it into the sandbox for git
-(the credential-helper path); a wrapper `gh` CLI can do the Open-in-Omnigent PR
+(the credential-helper path); a wrapper `gh` CLI can do the Open-in-Triune PR
 stamp instead of the MCP proxy.
 
 ### Phased plan
@@ -278,7 +279,7 @@ stamp instead of the MCP proxy.
 1. Generic per-user store + KMS cipher behind `SecretCipher`. *(this PR)*
 2. KMS key + IRSA role provisioned in infra (Pulumi); wired into the demo
    deployment. *(connect PR / infra)*
-3. AIGW MCP track: `provider="databricks"` + omni→databricks exchange/refresh +
+3. AIGW MCP track: `provider="databricks"` + triune→databricks exchange/refresh +
    AIGW MCP proxy + the sandbox Databricks plugin behind the connection seam.
 
 ### Open questions
@@ -290,7 +291,7 @@ stamp instead of the MCP proxy.
 - **Encryption-context IAM condition:** whether to constrain the server's key
   policy with a `kms:EncryptionContext:*` condition (tighter, but couples the
   policy to the identity shape) or keep it key-scoped (simpler).
-- **Databricks token exchange:** what the server exchanges the omni identity for
+- **Databricks token exchange:** what the server exchanges the triune identity for
   (AIGW OAuth token / RFC 8693 token exchange / Databricks U2M/M2M grant) —
   drives the `provider=databricks` row shape and refresh cadence.
 
@@ -307,7 +308,7 @@ The agent proposes the destination, operation and output fields.
 Only the owner can select a matching account and authorize the displayed use in chat.
 That decision works with Settings locked and never unlocks the personal Vault.
 
-The trusted API passes the selected credential to the [isolated executor](../omnigent/server/vault_commands/README.md).
+The trusted API passes the selected credential to the [isolated executor](../triune/server/vault_commands/README.md).
 The credential stays out of agent tool inputs and results.
 The API and administrator remain trusted with the credential.
 There are no standing command grants for private items.

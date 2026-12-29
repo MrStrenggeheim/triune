@@ -1,6 +1,7 @@
+# Modified for Triune.
 """CLI e2e: Smart Routing picks must be applied to a running pi-native session.
 
-Drives the *real* ``omnigent pi`` CLI under a pseudo-TTY (pexpect), against an
+Drives the *real* ``triune pi`` CLI under a pseudo-TTY (pexpect), against an
 auto-spawned local server + runner + real ``pi`` TUI. With Smart Routing on, a
 running pi-native session must actually switch to the model the router picks -
 for a composer (web) turn (the routed ``model_override`` must reach the pane as
@@ -42,7 +43,7 @@ import pytest
 from tests._helpers.live_server import isolated_process_env
 from tests.e2e._harness_probes import cli_unavailable_reason
 from tests.e2e.conftest import configure_mock_llm, get_mock_requests
-from tests.e2e.omnigent._pexpect_harness import strip_ansi
+from tests.e2e.triune._pexpect_harness import strip_ansi
 
 pexpect = pytest.importorskip("pexpect")
 
@@ -99,7 +100,7 @@ def mock_llm(isolated_mock_llm_server_url: str) -> str:
 @pytest.fixture
 def pi_home(tmp_path: Path, mock_llm: str) -> Path:
     """A fake ``HOME`` wiring the pi gateway and the routing judge to the mock."""
-    config_home = tmp_path / ".omnigent"
+    config_home = tmp_path / ".triune"
     config_home.mkdir(parents=True, exist_ok=True)
     (config_home / "config.yaml").write_text(
         "auto_open_conversation: false\n"
@@ -128,16 +129,16 @@ def _env(pi_home: Path) -> dict[str, str]:
     base_env = {
         key: value
         for key, value in os.environ.items()
-        if not key.startswith(("OMNIGENT_", "RUNNER_", "PI_", "OPENAI_", "ANTHROPIC_"))
+        if not key.startswith(("TRIUNE_", "RUNNER_", "PI_", "OPENAI_", "ANTHROPIC_"))
         and key != "TMUX"
     }
     return isolated_process_env(
         pi_home,
         {
-            "OMNIGENT_CONFIG_HOME": str(pi_home / ".omnigent"),
-            "OMNIGENT_PI_PATH": os.environ.get("OMNIGENT_PI_PATH"),
-            "OMNIGENT_SKIP_ONBOARD": "1",
-            "OMNIGENT_NO_UPDATE_CHECK": "1",
+            "TRIUNE_CONFIG_HOME": str(pi_home / ".triune"),
+            "TRIUNE_PI_PATH": os.environ.get("TRIUNE_PI_PATH"),
+            "TRIUNE_SKIP_ONBOARD": "1",
+            "TRIUNE_NO_UPDATE_CHECK": "1",
             "PI_OFFLINE": "1",
             "PI_TELEMETRY": "0",
             "TERM": "xterm-256color",
@@ -148,10 +149,10 @@ def _env(pi_home: Path) -> dict[str, str]:
 
 
 def _launch_pi(env: dict[str, str]) -> tuple[Any, str, str]:
-    omnigent_bin = Path(sys.executable).parent / "omnigent"
-    assert omnigent_bin.exists(), f"omnigent CLI not found at {omnigent_bin}"
+    triune_bin = Path(sys.executable).parent / "triune"
+    assert triune_bin.exists(), f"triune CLI not found at {triune_bin}"
     child = pexpect.spawn(
-        str(omnigent_bin),
+        str(triune_bin),
         ["pi", "--server", ""],  # auto-spawn a local server + runner
         cwd=str(_REPO_ROOT),
         env=env,
@@ -161,7 +162,7 @@ def _launch_pi(env: dict[str, str]) -> tuple[Any, str, str]:
         timeout=_LAUNCH_TIMEOUT,
     )
     # Under the logs dir so the E2E job uploads the transcript with the other logs.
-    transcript = Path(env["HOME"]) / ".omnigent" / "logs" / "pi-terminal.log"
+    transcript = Path(env["HOME"]) / ".triune" / "logs" / "pi-terminal.log"
     transcript.parent.mkdir(parents=True, exist_ok=True)
     child.logfile_read = transcript.open("w")
     try:
@@ -175,7 +176,7 @@ def _launch_pi(env: dict[str, str]) -> tuple[Any, str, str]:
         output = child.before or ""
         _teardown(child, env)
         raise AssertionError(
-            f"omnigent pi printed no Web UI line within {_LAUNCH_TIMEOUT}s "
+            f"triune pi printed no Web UI line within {_LAUNCH_TIMEOUT}s "
             f"('Web UI' in the raw output: {'Web UI' in output}); transcript: {transcript}\n"
             f"{strip_ansi(output)[:2000]}\n...\n{strip_ansi(output)[-1000:]}"
         ) from exc
@@ -401,7 +402,7 @@ def _teardown(child: Any, env: dict[str, str]) -> None:
 
     A broad ``pkill`` is deliberately avoided: this test's own filename on the
     pytest command line contains ``pi_native``, so a broad pattern would kill
-    the runner. ``omni server stop`` reaps the runner-owned Pi/tmux via the daemon.
+    the runner. ``triune server stop`` reaps the runner-owned Pi/tmux via the daemon.
     """
     with contextlib.suppress(Exception):
         child.kill(signal.SIGTERM)
@@ -413,9 +414,9 @@ def _teardown(child: Any, env: dict[str, str]) -> None:
     if child.logfile_read is not None:
         with contextlib.suppress(Exception):
             child.logfile_read.close()
-    omni_bin = Path(sys.executable).parent / "omni"
-    if omni_bin.exists():
+    triune_bin = Path(sys.executable).parent / "triune"
+    if triune_bin.exists():
         with contextlib.suppress(Exception):
             subprocess.run(
-                [str(omni_bin), "server", "stop"], env=env, capture_output=True, timeout=60
+                [str(triune_bin), "server", "stop"], env=env, capture_output=True, timeout=60
             )

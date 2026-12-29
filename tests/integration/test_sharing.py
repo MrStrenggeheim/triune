@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Cross-user sharing on the harness under test.
 
 The runner-owning ``local`` identity owns a session, establishes
@@ -24,7 +25,7 @@ from tests.e2e.conftest import (
 )
 from tests.integration.helpers import all_message_text, failure_detail, run_turn
 
-# EDIT level mirrored from omnigent/server/auth.py (see the sharing
+# EDIT level mirrored from triune/server/auth.py (see the sharing
 # e2e suite for the full level semantics).
 _LEVEL_EDIT = 2
 

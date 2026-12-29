@@ -1,4 +1,5 @@
-"""Tests for omnigent.runtime.content_resolver."""
+# Modified for Triune.
+"""Tests for triune.runtime.content_resolver."""
 
 from __future__ import annotations
 
@@ -9,16 +10,16 @@ from typing import Any
 
 import pytest
 
-from omnigent.entities import ConversationItem, StoredFile
-from omnigent.entities.conversation import (
+from triune.entities import ConversationItem, StoredFile
+from triune.entities.conversation import (
     FunctionCallData,
     MessageData,
 )
-from omnigent.inner.native_attachments import (
+from triune.inner.native_attachments import (
     DEFAULT_FILESYSTEM_ATTACHMENT_POLICY,
     FilesystemAttachmentPolicy,
 )
-from omnigent.runtime.content_resolver import (
+from triune.runtime.content_resolver import (
     extract_text_attachments,
     resolve_content_references,
 )
@@ -688,7 +689,7 @@ def test_deleted_file_raises_clear_error(
 
 
 def test_inline_message_resolution_stays_strict_outside_history_recovery() -> None:
-    from omnigent.runtime.content_resolver import _resolve_message_content
+    from triune.runtime.content_resolver import _resolve_message_content
 
     store, artifacts = _stores_with(
         "file_img",
@@ -734,7 +735,7 @@ def test_filesystem_attachment_rejected_by_generic_resolver() -> None:
 
 def test_native_forward_defers_filesystem_files_and_resolves_the_rest() -> None:
     """Native forwarding preserves filesystem references while resolving ordinary files."""
-    from omnigent.runtime.content_resolver import _resolve_message_content
+    from triune.runtime.content_resolver import _resolve_message_content
 
     store, artifacts = _stores_with("file_txt", "notes.txt", "text/plain", b"hello")
     zip_store, _ = _stores_with("file_zip", "archive.zip", "application/zip", b"PK\x03\x04")
@@ -758,7 +759,7 @@ def test_recorded_filesystem_delivery_routes_any_type_to_disk() -> None:
     """The upload's recorded decision, not the default extensions, sends a file to disk."""
     from dataclasses import replace
 
-    from omnigent.runtime.content_resolver import _resolve_message_content
+    from triune.runtime.content_resolver import _resolve_message_content
 
     store, artifacts = _stores_with("file_gz", "trace.gz", "application/gzip", b"\x1f\x8b")
     store.files["file_gz"] = replace(
@@ -811,7 +812,7 @@ def test_attachment_delivery(
     delivery: str | None,
 ) -> None:
     """Uploads are inlined, delivered as files, or refused according to the policy."""
-    from omnigent.runtime.content_resolver import attachment_delivery
+    from triune.runtime.content_resolver import attachment_delivery
 
     assert attachment_delivery(filename, declared_type, policy) == delivery
 
@@ -824,7 +825,7 @@ def test_attachment_delivery(
 )
 def test_resolve_content_type_uses_stored_type() -> None:
     """Stored content_type is used when it's not the generic fallback."""
-    from omnigent.runtime.content_resolver import _resolve_content_type
+    from triune.runtime.content_resolver import _resolve_content_type
 
     assert _resolve_content_type("text/markdown", "test.md") == "text/markdown"
     assert _resolve_content_type("application/pdf", "report.pdf") == "application/pdf"
@@ -835,7 +836,7 @@ def test_resolve_content_type_uses_stored_type() -> None:
 )
 def test_resolve_content_type_strips_mime_parameters() -> None:
     """Stored MIME parameters are excluded from provider-facing data URIs."""
-    from omnigent.runtime.content_resolver import _resolve_content_type
+    from triune.runtime.content_resolver import _resolve_content_type
 
     assert _resolve_content_type("image/png;charset=binary", "photo.png") == "image/png"
 
@@ -853,7 +854,7 @@ def test_resolve_content_type_strips_mime_parameters() -> None:
 )
 def test_resolve_content_type_names_the_compression(filename: str, expected: str) -> None:
     """A compressed name resolves to its compressed type, not the inner file's."""
-    from omnigent.runtime.content_resolver import _resolve_content_type
+    from triune.runtime.content_resolver import _resolve_content_type
 
     assert _resolve_content_type(None, filename) == expected
 
@@ -863,7 +864,7 @@ def test_resolve_content_type_names_the_compression(filename: str, expected: str
 )
 def test_resolve_content_type_ignores_octet_stream() -> None:
     """application/octet-stream is treated as unresolved — falls through to filename."""
-    from omnigent.runtime.content_resolver import _resolve_content_type
+    from triune.runtime.content_resolver import _resolve_content_type
 
     result = _resolve_content_type("application/octet-stream", "readme.md")
     assert result == "text/markdown", f"Expected text/markdown, got {result}"
@@ -874,7 +875,7 @@ def test_resolve_content_type_ignores_octet_stream() -> None:
 )
 def test_resolve_content_type_falls_back_to_extra_map() -> None:
     """Extensions missing from mimetypes use the _EXTRA_MIME_TYPES fallback."""
-    from omnigent.runtime.content_resolver import _resolve_content_type
+    from triune.runtime.content_resolver import _resolve_content_type
 
     # These extensions are NOT in Python 3.10's mimetypes module
     # (except .ts, which mimetypes maps to video/mp2t).
@@ -897,7 +898,7 @@ def test_resolve_content_type_falls_back_to_extra_map() -> None:
 )
 def test_resolve_content_type_no_filename_uses_fallback() -> None:
     """When neither stored type nor filename is available, falls back to octet-stream."""
-    from omnigent.runtime.content_resolver import _resolve_content_type
+    from triune.runtime.content_resolver import _resolve_content_type
 
     assert _resolve_content_type(None, None) == "application/octet-stream"
 
@@ -907,7 +908,7 @@ def test_resolve_content_type_no_filename_uses_fallback() -> None:
 )
 def test_resolve_content_type_known_extension_uses_mimetypes() -> None:
     """Standard extensions (e.g. .pdf, .html) use mimetypes.guess_type."""
-    from omnigent.runtime.content_resolver import _resolve_content_type
+    from triune.runtime.content_resolver import _resolve_content_type
 
     # .pdf and .html are universally known by mimetypes.
     result = _resolve_content_type(None, "report.pdf")
@@ -921,7 +922,7 @@ def test_resolve_content_type_known_extension_uses_mimetypes() -> None:
 )
 def test_resolve_content_type_case_insensitive() -> None:
     """Extension matching is case-insensitive."""
-    from omnigent.runtime.content_resolver import _resolve_content_type
+    from triune.runtime.content_resolver import _resolve_content_type
 
     assert _resolve_content_type(None, "README.MD") == "text/markdown"
     assert _resolve_content_type(None, "config.YAML") == "text/yaml"
@@ -986,7 +987,7 @@ def test_safe_file_data_mime_passthrough(passthrough_mime: str) -> None:
     what the OpenAI Responses API will accept on file_data; that's a
     deliberate decision, not an accidental one.
     """
-    from omnigent.runtime.content_resolver import _safe_file_data_mime
+    from triune.runtime.content_resolver import _safe_file_data_mime
 
     assert _safe_file_data_mime(passthrough_mime) == passthrough_mime
 
@@ -1021,7 +1022,7 @@ def test_safe_file_data_mime_collapses_unrecognised_text(rejected_mime: str) -> 
     block's ``filename`` field still carries the original extension
     for the model.
     """
-    from omnigent.runtime.content_resolver import _safe_file_data_mime
+    from triune.runtime.content_resolver import _safe_file_data_mime
 
     assert _safe_file_data_mime(rejected_mime) == "text/plain"
 
@@ -1036,7 +1037,7 @@ def test_safe_file_data_mime_leaves_non_text_alone() -> None:
     "this image/audio/binary type is unsafe" would mislead providers.
     Pass them through and let the provider validate.
     """
-    from omnigent.runtime.content_resolver import _safe_file_data_mime
+    from triune.runtime.content_resolver import _safe_file_data_mime
 
     assert _safe_file_data_mime("image/png") == "image/png"
     assert _safe_file_data_mime("audio/mpeg") == "audio/mpeg"
@@ -1143,7 +1144,7 @@ def test_resolve_image_file_keeps_specific_mime(
 )
 def test_attachment_upload_limit_allowed_types(content_type: str, expected_mb: int) -> None:
     """Images, PDF, and text-like types get their per-type byte cap."""
-    from omnigent.runtime.content_resolver import attachment_upload_limit
+    from triune.runtime.content_resolver import attachment_upload_limit
 
     assert attachment_upload_limit(content_type) == expected_mb * 1024 * 1024
 
@@ -1165,7 +1166,7 @@ def test_attachment_upload_limit_allowed_types(content_type: str, expected_mb: i
 )
 def test_attachment_upload_limit_rejects_unsupported_types(content_type: str) -> None:
     """Office/binary/media types are not uploadable (None ⇒ caller 415s)."""
-    from omnigent.runtime.content_resolver import attachment_upload_limit
+    from triune.runtime.content_resolver import attachment_upload_limit
 
     assert attachment_upload_limit(content_type) is None
 
@@ -1175,7 +1176,7 @@ def test_attachment_upload_limit_rejects_unsupported_types(content_type: str) ->
 )
 def test_attachment_upload_limits_are_under_global_ceiling() -> None:
     """Every per-type limit stays within the global request-size backstop."""
-    from omnigent.runtime.content_resolver import (
+    from triune.runtime.content_resolver import (
         MAX_ATTACHMENT_UPLOAD_BYTES,
         MAX_IMAGE_UPLOAD_BYTES,
         MAX_PDF_UPLOAD_BYTES,
@@ -1197,7 +1198,7 @@ def _png_bytes_over_budget() -> bytes:
 
     from PIL import Image
 
-    from omnigent.runtime.content_resolver import IMAGE_MODEL_BUDGET_BYTES
+    from triune.runtime.content_resolver import IMAGE_MODEL_BUDGET_BYTES
 
     # Random noise resists PNG compression, so the encoded size ~ the raw
     # pixel count. Size it comfortably above the budget.
@@ -1219,7 +1220,7 @@ def test_compress_image_leaves_small_image_untouched() -> None:
 
     from PIL import Image
 
-    from omnigent.runtime.content_resolver import compress_image_attachment
+    from triune.runtime.content_resolver import compress_image_attachment
 
     buffer = BytesIO()
     Image.new("RGB", (32, 32), (10, 20, 30)).save(buffer, format="PNG")
@@ -1236,7 +1237,7 @@ def test_compress_image_leaves_small_image_untouched() -> None:
 )
 def test_compress_image_shrinks_opaque_png_under_budget() -> None:
     """A large opaque PNG is re-encoded (WebP or JPEG) under the budget."""
-    from omnigent.runtime.content_resolver import (
+    from triune.runtime.content_resolver import (
         IMAGE_MODEL_BUDGET_BYTES,
         compress_image_attachment,
     )
@@ -1257,7 +1258,7 @@ def test_compress_image_shrinks_alpha_png_under_budget() -> None:
 
     from PIL import Image
 
-    from omnigent.runtime.content_resolver import (
+    from triune.runtime.content_resolver import (
         IMAGE_MODEL_BUDGET_BYTES,
         compress_image_attachment,
     )
@@ -1280,7 +1281,7 @@ def test_compress_image_shrinks_alpha_png_under_budget() -> None:
 )
 def test_compress_image_rejects_undecodable_over_budget() -> None:
     """Bytes over the budget that don't decode as an image are rejected."""
-    from omnigent.runtime.content_resolver import (
+    from triune.runtime.content_resolver import (
         IMAGE_MODEL_BUDGET_BYTES,
         ImageCompressionError,
         compress_image_attachment,
@@ -1296,8 +1297,8 @@ def test_compress_image_rejects_undecodable_over_budget() -> None:
 )
 def test_image_compression_concurrency_config(monkeypatch: pytest.MonkeyPatch) -> None:
     """The compression-concurrency knob reads config, with a safe default."""
-    from omnigent.runtime.content_resolver import MAX_IMAGE_COMPRESSION_CONCURRENCY
-    from omnigent.server import server_config
+    from triune.runtime.content_resolver import MAX_IMAGE_COMPRESSION_CONCURRENCY
+    from triune.server import server_config
 
     # Default when unset.
     monkeypatch.setattr(server_config, "load_server_config", dict)
@@ -1321,7 +1322,7 @@ def test_image_compression_concurrency_config(monkeypatch: pytest.MonkeyPatch) -
 )
 def test_image_needs_compression_gates_thread_hop() -> None:
     """The route-side predicate matches the in-function short-circuit."""
-    from omnigent.runtime.content_resolver import (
+    from triune.runtime.content_resolver import (
         IMAGE_MODEL_BUDGET_BYTES,
         image_needs_compression,
     )
@@ -1344,7 +1345,7 @@ def test_compress_image_downscales_to_edge_cap() -> None:
 
     from PIL import Image
 
-    from omnigent.runtime.content_resolver import (
+    from triune.runtime.content_resolver import (
         IMAGE_MAX_EDGE_PX,
         IMAGE_MODEL_BUDGET_BYTES,
         compress_image_attachment,
@@ -1370,7 +1371,7 @@ def test_compress_image_format_aware_pixel_cap() -> None:
 
     from PIL import Image
 
-    from omnigent.runtime.content_resolver import (
+    from triune.runtime.content_resolver import (
         IMAGE_MAX_DECODED_PIXELS,
         IMAGE_MAX_SOURCE_PIXELS,
         ImageCompressionError,
@@ -1412,7 +1413,7 @@ def test_compress_image_extreme_aspect_jpeg_is_draft_reduced(
 
     from PIL import Image, ImageOps
 
-    from omnigent.runtime.content_resolver import (
+    from triune.runtime.content_resolver import (
         IMAGE_MAX_EDGE_PX,
         IMAGE_MODEL_BUDGET_BYTES,
         compress_image_attachment,
@@ -1452,7 +1453,7 @@ def test_compress_image_rejects_over_source_cap() -> None:
 
     from PIL import Image
 
-    from omnigent.runtime.content_resolver import (
+    from triune.runtime.content_resolver import (
         IMAGE_MAX_SOURCE_PIXELS,
         ImageCompressionError,
         compress_image_attachment,
@@ -1480,7 +1481,7 @@ def test_compress_image_reports_source_dims_on_downscale() -> None:
 
     from PIL import Image
 
-    from omnigent.runtime.content_resolver import (
+    from triune.runtime.content_resolver import (
         IMAGE_MODEL_BUDGET_BYTES,
         compress_image_attachment,
     )
@@ -1513,7 +1514,7 @@ def test_resize_dimensions_follow_exif_orientation(
 
     from PIL import Image
 
-    from omnigent.runtime import content_resolver
+    from triune.runtime import content_resolver
 
     monkeypatch.setattr(content_resolver, "IMAGE_MODEL_BUDGET_BYTES", 1024)
     monkeypatch.setattr(content_resolver, "IMAGE_MAX_EDGE_PX", 64)
@@ -1555,7 +1556,7 @@ def test_resize_notice_injected_for_downscaled_image(
     assert isinstance(result[0].data, MessageData)
     blocks = result[0].data.content
     assert blocks[0]["type"] == "input_image"
-    assert blocks[1]["type"] == "_omnigent_framework_notice"
+    assert blocks[1]["type"] == "_triune_framework_notice"
     assert blocks[1]["source_metadata"] == {"width": 6000, "height": 4000}
 
 
@@ -1582,7 +1583,7 @@ def test_no_resize_notice_when_not_downscaled(
 
     assert isinstance(result[0].data, MessageData)
     blocks = result[0].data.content
-    assert all(b.get("type") != "_omnigent_framework_notice" for b in blocks)
+    assert all(b.get("type") != "_triune_framework_notice" for b in blocks)
 
 
 @pytest.mark.skipif(
@@ -1590,7 +1591,7 @@ def test_no_resize_notice_when_not_downscaled(
 )
 def test_compress_image_skips_non_raster_type() -> None:
     """A non-raster image type (SVG) over the budget is passed through, not 413'd."""
-    from omnigent.runtime.content_resolver import (
+    from triune.runtime.content_resolver import (
         IMAGE_MODEL_BUDGET_BYTES,
         compress_image_attachment,
     )
@@ -1612,7 +1613,7 @@ def test_compress_image_preserves_rgb_trns_transparency() -> None:
 
     from PIL import Image
 
-    from omnigent.runtime.content_resolver import (
+    from triune.runtime.content_resolver import (
         IMAGE_MODEL_BUDGET_BYTES,
         compress_image_attachment,
     )
@@ -1640,7 +1641,7 @@ def test_compress_image_rejects_format_mismatch() -> None:
 
     from PIL import Image
 
-    from omnigent.runtime.content_resolver import (
+    from triune.runtime.content_resolver import (
         IMAGE_MODEL_BUDGET_BYTES,
         ImageCompressionError,
         compress_image_attachment,
@@ -1667,7 +1668,7 @@ def test_compress_image_flattens_mpo_to_primary_frame() -> None:
 
     from PIL import Image
 
-    from omnigent.runtime.content_resolver import (
+    from triune.runtime.content_resolver import (
         IMAGE_MODEL_BUDGET_BYTES,
         compress_image_attachment,
     )
@@ -1709,7 +1710,7 @@ def test_compress_image_maps_decoder_errors_to_clean_error(
     """
     from PIL import Image
 
-    from omnigent.runtime.content_resolver import (
+    from triune.runtime.content_resolver import (
         IMAGE_MODEL_BUDGET_BYTES,
         ImageCompressionError,
         compress_image_attachment,
@@ -1732,7 +1733,7 @@ def test_compress_image_rejects_oversized_animated(monkeypatch: pytest.MonkeyPat
 
     from PIL import Image
 
-    from omnigent.runtime import content_resolver as cr
+    from triune.runtime import content_resolver as cr
 
     # Tiny budget so a small animated GIF counts as oversized without building
     # a multi-megabyte fixture.
@@ -1767,7 +1768,7 @@ def test_compress_image_rejects_oversized_animated(monkeypatch: pytest.MonkeyPat
 )
 def test_image_filename_for_content_type(filename: str, content_type: str, expected: str) -> None:
     """The stored filename's extension is realigned to the (re-)encoded type."""
-    from omnigent.runtime.content_resolver import image_filename_for_content_type
+    from triune.runtime.content_resolver import image_filename_for_content_type
 
     assert image_filename_for_content_type(filename, content_type) == expected
 
@@ -1789,7 +1790,7 @@ def test_image_filename_for_content_type(filename: str, content_type: str, expec
 def test_attachment_text_type_for_extension_recognised(filename: str, expected: str) -> None:
     """Known text/code extensions resolve to a text-like MIME (the fallback
     used when the declared MIME mislabels them as binary)."""
-    from omnigent.runtime.content_resolver import attachment_text_type_for_extension
+    from triune.runtime.content_resolver import attachment_text_type_for_extension
 
     assert attachment_text_type_for_extension(filename) == expected
 
@@ -1804,7 +1805,7 @@ def test_attachment_text_type_for_extension_recognised(filename: str, expected: 
 def test_attachment_text_type_for_extension_rejects_binary(filename: str | None) -> None:
     """Real binaries (and missing/unknown extensions) get no text fallback,
     so they stay rejected even if the declared MIME is wrong."""
-    from omnigent.runtime.content_resolver import attachment_text_type_for_extension
+    from triune.runtime.content_resolver import attachment_text_type_for_extension
 
     assert attachment_text_type_for_extension(filename) is None
 
@@ -1816,7 +1817,7 @@ def test_text_code_extensions_resolve_to_allowed_text() -> None:
     """Every declared text/code extension resolves to a text-like type that
     has an upload limit — so the route's extension fallback admits it (no 415),
     regardless of the browser-reported MIME."""
-    from omnigent.runtime.content_resolver import (
+    from triune.runtime.content_resolver import (
         _TEXT_CODE_EXTENSIONS,
         attachment_text_type_for_extension,
         attachment_upload_limit,
@@ -1839,7 +1840,7 @@ def test_client_server_attachment_extension_parity() -> None:
     import re
     from pathlib import Path
 
-    from omnigent.runtime.content_resolver import (
+    from triune.runtime.content_resolver import (
         _resolve_content_type,
         attachment_text_type_for_extension,
         attachment_upload_limit,
@@ -1879,7 +1880,7 @@ def test_client_server_attachment_extension_parity() -> None:
     assert not rejected, f"client accepts but server would 415: {rejected}"
 
     # Server-supported extensions must also pass the composer's upload gate.
-    from omnigent.runtime.content_resolver import _TEXT_CODE_EXTENSIONS
+    from triune.runtime.content_resolver import _TEXT_CODE_EXTENSIONS
 
     server_only = sorted(_TEXT_CODE_EXTENSIONS - set(client_exts))
     assert not server_only, f"server accepts but the client gate rejects: {server_only}"

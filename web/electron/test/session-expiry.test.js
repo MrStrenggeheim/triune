@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Unit tests for expired-session recovery (src/session-expiry.js), run with
 // `node --test` (no extra deps). Covers the pure redirect matcher and the
 // onBeforeRedirect wiring against a fake webRequest.
@@ -41,7 +42,7 @@ describe("isLoginRedirect", () => {
       isLoginRedirect({
         statusCode: 303,
         redirectURL:
-          "https://ws.cloud.databricks.com/login/sso?accountId=abc&next_url=%2Fomnigent&ssoType=OPENID_CONNECT",
+          "https://ws.cloud.databricks.com/login/sso?accountId=abc&next_url=%2Ftriune&ssoType=OPENID_CONNECT",
       }),
       true,
     );
@@ -95,7 +96,7 @@ function fakeSession() {
 
 describe("registerSessionExpiryReload", () => {
   const LOGIN_REDIRECT = {
-    url: "https://ws.databricks.com/ajax-api/2.0/omnigents/v1/sessions",
+    url: "https://ws.databricks.com/ajax-api/2.0/triune/v1/sessions",
     statusCode: 303,
     redirectURL: "https://ws.databricks.com/login.html?next_url=%2Fajax-api",
   };

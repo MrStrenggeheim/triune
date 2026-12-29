@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the agent_configuration split migration (bb2c3d4e5f6a)."""
 
 from __future__ import annotations
@@ -9,7 +10,7 @@ import pytest
 import sqlalchemy as sa
 from alembic import command
 
-from omnigent.db.utils import _build_alembic_config, clear_engine_cache
+from triune.db.utils import _build_alembic_config, clear_engine_cache
 
 
 def _upgrade(uri: str, engine: sa.Engine, revision: str) -> None:

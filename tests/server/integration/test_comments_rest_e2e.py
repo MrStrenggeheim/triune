@@ -1,3 +1,4 @@
+# Modified for Triune.
 """End-to-end style integration tests for the comments REST API.
 
 Covers gaps not exercised by ``test_comments_routes.py``:
@@ -25,10 +26,10 @@ import os
 import httpx
 import pytest
 
-from omnigent.server.auth import LEVEL_EDIT
-from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
-from omnigent.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
+from triune.server.auth import LEVEL_EDIT
+from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
 

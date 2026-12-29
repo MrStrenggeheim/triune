@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: a gateway-namespace model pin must not abort a native terminal launch.
 
 Regression test for the cross-namespace launch-gate rejection: native
@@ -5,7 +6,7 @@ claude/codex terminal launches fail hard when the model id
 the session is pinned to is spelled in a different namespace than the host's
 *launchable* catalog rows, even though the pin denotes a model that catalog
 serves. The pre-launch gate (``catalog_contains`` in
-``omnigent/model_catalog_store.py``) does a bare exact string compare with no
+``triune/model_catalog_store.py``) does a bare exact string compare with no
 folding of the mechanical ``databricks-`` / ``system.ai.`` prefixes or of
 codex's dotted-vs-dashed version spelling, so:
 
@@ -35,7 +36,7 @@ gate's own message; after a fix that folds equivalent spellings (or degrades
 within the family), the terminal comes up and the test passes.
 
 The rig mirrors ``test_codex_native_headless_login_timeout.py``: a dedicated
-server + runner pair with isolated ``HOME`` / ``OMNIGENT_CONFIG_HOME`` so no
+server + runner pair with isolated ``HOME`` / ``TRIUNE_CONFIG_HOME`` so no
 ambient provider config or credential leaks in. No LLM traffic is needed —
 the failure under test happens before any CLI process starts, and on the
 fixed path the terminal resource registers even without a usable login.
@@ -92,7 +93,7 @@ _client = httpx.Client(trust_env=False)
 #: Ambient provider/credential variables that would otherwise leak into the
 #: rig's provider resolution and catalog probe, making the journey depend on
 #: the developer's or CI box's own configuration rather than the isolated
-#: HOME / OMNIGENT_CONFIG_HOME the rig sets up.
+#: HOME / TRIUNE_CONFIG_HOME the rig sets up.
 _AMBIENT_PROVIDER_ENV_PREFIXES = (
     "OPENAI_",
     "ANTHROPIC_",
@@ -134,7 +135,7 @@ def native_launch_rig(
 ) -> Iterator[_NativeRig]:
     """Spawn an isolated server + runner for the pinned-model launch journey.
 
-    Isolated ``HOME`` / ``OMNIGENT_CONFIG_HOME`` keep ambient provider
+    Isolated ``HOME`` / ``TRIUNE_CONFIG_HOME`` keep ambient provider
     config, CLI logins, and the developer's shared model-catalog store out
     of the rig, so the launch gate under test reads exactly the catalog the
     rig's own probe writes.
@@ -156,7 +157,7 @@ def native_launch_rig(
     base_url = f"http://127.0.0.1:{port}"
     binding_token = secrets.token_urlsafe(32)
 
-    from omnigent.runner.identity import token_bound_runner_id
+    from triune.runner.identity import token_bound_runner_id
 
     runner_id = token_bound_runner_id(binding_token)
 
@@ -173,16 +174,16 @@ def native_launch_rig(
     shared_env = {
         **_no_proxy_env(),
         "PYTHONPATH": pythonpath,
-        "OMNIGENT_CONFIG_HOME": str(config_home),
-        "OMNIGENT_CODEX_NATIVE_STATE_DIR": str(state_dir),
+        "TRIUNE_CONFIG_HOME": str(config_home),
+        "TRIUNE_CODEX_NATIVE_STATE_DIR": str(state_dir),
         "HOME": str(home_dir),
     }
-    server_env = {**shared_env, "OMNIGENT_RUNNER_TUNNEL_TOKEN": binding_token}
+    server_env = {**shared_env, "TRIUNE_RUNNER_TUNNEL_TOKEN": binding_token}
     runner_env = {
         **shared_env,
-        "OMNIGENT_RUNNER_ID": runner_id,
-        "OMNIGENT_RUNNER_TUNNEL_BINDING_TOKEN": binding_token,
-        "OMNIGENT_RUNNER_PARENT_PID": str(os.getpid()),
+        "TRIUNE_RUNNER_ID": runner_id,
+        "TRIUNE_RUNNER_TUNNEL_BINDING_TOKEN": binding_token,
+        "TRIUNE_RUNNER_PARENT_PID": str(os.getpid()),
         "RUNNER_SERVER_URL": base_url,
     }
 
@@ -197,7 +198,7 @@ def native_launch_rig(
             [
                 sys.executable,
                 "-m",
-                "omnigent.cli",
+                "triune.cli",
                 "server",
                 "--host",
                 "127.0.0.1",
@@ -214,7 +215,7 @@ def native_launch_rig(
             cwd=str(_REPO_ROOT),
         )
         runner_proc = subprocess.Popen(
-            [sys.executable, "-m", "omnigent.runner._entry"],
+            [sys.executable, "-m", "triune.runner._entry"],
             env=runner_env,
             stdout=runner_handle,
             stderr=subprocess.STDOUT,
@@ -283,14 +284,14 @@ def _probe_launch_catalog(harness: str, rig: _NativeRig) -> list[dict[str, objec
     if harness == "codex":
         script = (
             "import asyncio, json, sys\n"
-            "from omnigent.harnesses.codex_native.app_server import codex_launch_catalog\n"
+            "from triune.harnesses.codex_native.app_server import codex_launch_catalog\n"
             "rows = asyncio.run(codex_launch_catalog())\n"
             "open(sys.argv[1], 'w').write(json.dumps(rows or []))\n"
         )
     else:
         script = (
             "import asyncio, json, sys\n"
-            "from omnigent.harnesses.claude_native.main import (\n"
+            "from triune.harnesses.claude_native.main import (\n"
             "    claude_launch_catalog,\n"
             "    resolve_native_claude_config,\n"
             ")\n"
@@ -347,7 +348,7 @@ def _create_unbound_native_session(base_url: str, harness: str) -> str:
 
     Mirrors the conftest ``_create_native_codex_session`` /
     ``_create_native_claude_session`` factories (the exact terminal-first
-    spec + wrapper labels the ``omnigent codex`` / ``omnigent claude`` CLIs
+    spec + wrapper labels the ``triune codex`` / ``triune claude`` CLIs
     ship) but does NOT bind the runner: the journey under test pins the
     session's model before the bind-triggered terminal auto-create runs,
     matching a session created against a spec/orchestrator pin.

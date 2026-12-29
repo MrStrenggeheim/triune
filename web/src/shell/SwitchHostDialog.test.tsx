@@ -50,7 +50,7 @@ vi.mock("./WorkspacePicker", async (importActual) => ({
       <button
         type="button"
         data-testid="mock-pick-workspace"
-        onClick={() => onSelect("/Users/alice/git/omnigent")}
+        onClick={() => onSelect("/Users/alice/git/triune")}
       >
         pick
       </button>
@@ -252,7 +252,7 @@ describe("SwitchHostDialog", () => {
         subAgentName: null,
         kind: "default",
         hostId: "host_old",
-        labels: source === "managed snapshot" ? { "omnigent.host_type": "managed" } : {},
+        labels: source === "managed snapshot" ? { "triune.host_type": "managed" } : {},
       },
       isLoading: false,
       error: null,
@@ -349,7 +349,7 @@ describe("SwitchHostDialog", () => {
 
   // TRIUNE-FULL-AUDIT-d4dccc764b8fe0
   it.skip("enables the switch for a typed tilde path without opening the browser", async () => {
-    // The reported journey: type "~/git/omnigent" into the field and stop —
+    // The reported journey: type "~/git/triune" into the field and stop —
     // no Enter, no browsing. The dialog resolves ~ against the host's home
     // (from the home listing) so the typed path is directly submittable.
     useHostFilesystemMock.mockReturnValue({
@@ -360,7 +360,7 @@ describe("SwitchHostDialog", () => {
 
     const button = await screen.findByTestId("switch-host-button");
     const input = screen.getByTestId("mock-workspace-input");
-    fireEvent.change(input, { target: { value: "~/git/omnigent" } });
+    fireEvent.change(input, { target: { value: "~/git/triune" } });
 
     // No Enter, no browser — the switch enables purely from the ~-resolve.
     expect(screen.queryByTestId("mock-workspace-picker")).not.toBeInTheDocument();
@@ -369,7 +369,7 @@ describe("SwitchHostDialog", () => {
     fireEvent.click(button);
     await waitFor(() => expect(switchRequest).toHaveBeenCalledTimes(1));
     // Launched with the resolved absolute path, not the raw tilde.
-    expectMove("/Users/alice/git/omnigent");
+    expectMove("/Users/alice/git/triune");
   });
 
   // TRIUNE-FULL-AUDIT-f57b22f66083fe
@@ -384,7 +384,7 @@ describe("SwitchHostDialog", () => {
     const button = await screen.findByTestId("switch-host-button");
     const input = screen.getByTestId("mock-workspace-input");
     // A tilde value alone is not submittable (the server never expands ~).
-    fireEvent.change(input, { target: { value: "~/git/omnigent" } });
+    fireEvent.change(input, { target: { value: "~/git/triune" } });
     await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(true));
 
     // Enter commits the typed path and opens the tree browser at it.
@@ -393,12 +393,12 @@ describe("SwitchHostDialog", () => {
 
     // "Select" commits the browser's absolute path into the form.
     fireEvent.click(screen.getByTestId("mock-pick-workspace"));
-    expect((input as HTMLInputElement).value).toBe("/Users/alice/git/omnigent");
+    expect((input as HTMLInputElement).value).toBe("/Users/alice/git/triune");
     await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
 
     fireEvent.click(button);
     await waitFor(() => expect(switchRequest).toHaveBeenCalledTimes(1));
-    expectMove("/Users/alice/git/omnigent");
+    expectMove("/Users/alice/git/triune");
   });
 });
 

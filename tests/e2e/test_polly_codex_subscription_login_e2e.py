@@ -1,15 +1,16 @@
-"""``omni polly`` must not fail "Not logged in" for Codex-only users.
+# Modified for Triune.
+"""``triune polly`` must not fail "Not logged in" for Codex-only users.
 
 Reproduces the reported user journey end-to-end through the real CLI:
 
 1. The user's only configured provider is a Codex **subscription**
    (``kind: subscription, cli: codex, default: true`` in
-   ``~/.omnigent/config.yaml``) and they are logged in to the Codex CLI
+   ``~/.triune/config.yaml``) and they are logged in to the Codex CLI
    (``~/.codex/auth.json`` carries OAuth tokens).
-2. They run ``omni polly`` and ask anything.
+2. They run ``triune polly`` and ask anything.
 3. The turn fails with ``Not logged in · Please run /login`` (surfaced as
    ``[llm] inner executor error: Not logged in · Please run /login``), even
-   though a bare ``omnigent`` run detects the Codex subscription and works.
+   though a bare ``triune`` run detects the Codex subscription and works.
 
 Mechanism observed live (runner log): polly's brain is the ``claude-sdk``
 harness. With no Anthropic-family provider configured,
@@ -21,7 +22,7 @@ run /login" result. The Codex subscription the user *does* have is never
 used for (or even considered by) the brain, and no actionable guidance is
 shown.
 
-The test spawns the real ``omnigent polly -p ...`` CLI under a pseudo-TTY
+The test spawns the real ``triune polly -p ...`` CLI under a pseudo-TTY
 (pexpect) with a fake ``$HOME`` seeded exactly like the reporter's machine
 (Codex subscription provider + a logged-in ``~/.codex/auth.json``, no
 Claude-family credential anywhere), waits for the session to launch, and
@@ -51,7 +52,7 @@ pexpect = pytest.importorskip("pexpect")
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
-# Launch budget: `omni polly` cold-starts a local server daemon, uploads the
+# Launch budget: `triune polly` cold-starts a local server daemon, uploads the
 # bundled agent, brings a runner online, and attaches the REPL. Matches the
 # _LAUNCH_TIMEOUT rationale in test_repl_approval_e2e.py.
 _LAUNCH_TIMEOUT_S = 240
@@ -63,8 +64,8 @@ _ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07")
 
 # Env vars that would hand polly's claude-sdk brain an ambient credential and
 # mask the bug (the reporter has none of these — only the Codex subscription).
-# Ambient detection also honors OMNIGENT_-prefixed aliases of the credential
-# vars (e.g. OMNIGENT_ANTHROPIC_API_KEY), so strip those the same way.
+# Ambient detection also honors TRIUNE_-prefixed aliases of the credential
+# vars (e.g. TRIUNE_ANTHROPIC_API_KEY), so strip those the same way.
 _CREDENTIAL_ENV_BASE_PREFIXES = (
     "ANTHROPIC_",
     "CLAUDE_",
@@ -76,7 +77,7 @@ _CREDENTIAL_ENV_BASE_PREFIXES = (
 )
 _CREDENTIAL_ENV_PREFIXES = (
     *_CREDENTIAL_ENV_BASE_PREFIXES,
-    *(f"OMNIGENT_{prefix}" for prefix in _CREDENTIAL_ENV_BASE_PREFIXES),
+    *(f"TRIUNE_{prefix}" for prefix in _CREDENTIAL_ENV_BASE_PREFIXES),
 )
 _CREDENTIAL_ENV_EXACT = frozenset({"LLM_API_KEY", "CODEX_HOME"})
 
@@ -93,7 +94,7 @@ def _strip_ansi(text: str) -> str:
 def _seed_reporter_home(fake_home: Path) -> None:
     """Seed a fake ``$HOME`` matching the reporter's machine.
 
-    - ``~/.omnigent/config.yaml``: the Codex subscription is the ONLY
+    - ``~/.triune/config.yaml``: the Codex subscription is the ONLY
       configured provider (plus REPL quality-of-life settings so the
       spawned TUI starts cleanly under pexpect).
     - ``~/.codex/auth.json``: a logged-in Codex CLI (``auth_mode:
@@ -101,7 +102,7 @@ def _seed_reporter_home(fake_home: Path) -> None:
 
     :param fake_home: The directory to use as ``$HOME``.
     """
-    config_home = fake_home / ".omnigent"
+    config_home = fake_home / ".triune"
     config_home.mkdir(parents=True, exist_ok=True)
     (config_home / "config.yaml").write_text(
         "auto_open_conversation: false\n"
@@ -146,11 +147,11 @@ def _polly_env(fake_home: Path) -> dict[str, str]:
     env.update(
         {
             "HOME": str(fake_home),
-            "OMNIGENT_CONFIG_HOME": str(fake_home / ".omnigent"),
-            "OMNIGENT_SKIP_ONBOARD": "1",
+            "TRIUNE_CONFIG_HOME": str(fake_home / ".triune"),
+            "TRIUNE_SKIP_ONBOARD": "1",
             "TERM": "xterm-256color",
             "PROMPT_TOOLKIT_NO_CPR": "1",
-            # Resolve `omnigent` from this worktree, not a sibling install.
+            # Resolve `triune` from this worktree, not a sibling install.
             "PYTHONPATH": os.pathsep.join(
                 [str(_REPO_ROOT), *filter(None, [os.environ.get("PYTHONPATH")])]
             ),
@@ -162,9 +163,9 @@ def _polly_env(fake_home: Path) -> dict[str, str]:
 def _kill_local_server(fake_home: Path) -> None:
     """Best-effort teardown of the local server daemon the CLI spawned.
 
-    :param fake_home: The fake ``$HOME`` whose ``.omnigent`` holds the pid.
+    :param fake_home: The fake ``$HOME`` whose ``.triune`` holds the pid.
     """
-    pid_file = fake_home / ".omnigent" / "local_server.pid"
+    pid_file = fake_home / ".triune" / "local_server.pid"
     with contextlib.suppress(OSError, ValueError):
         pid = int(pid_file.read_text().splitlines()[0].strip())
         os.kill(pid, signal.SIGTERM)
@@ -174,12 +175,12 @@ def _kill_local_server(fake_home: Path) -> None:
 def test_polly_with_codex_subscription_does_not_fail_not_logged_in(
     tmp_path: Path,
 ) -> None:
-    """``omni polly`` must not die "Not logged in" for a Codex-only user.
+    """``triune polly`` must not die "Not logged in" for a Codex-only user.
 
     Journey (verbatim from the report): configure only a Codex subscription
-    (logged in to the Codex CLI) → run ``omni polly`` → ask anything. The
+    (logged in to the Codex CLI) → run ``triune polly`` → ask anything. The
     reported failure is the turn erroring with ``Not logged in · Please run
-    /login``. Bare ``omnigent`` works on the same config, so polly must
+    /login``. Bare ``triune`` works on the same config, so polly must
     either use the configured Codex provider or fail the *launch* with
     actionable guidance — not start a session whose every turn dies with a
     login error for a CLI the user was never asked to log in to.
@@ -191,7 +192,7 @@ def test_polly_with_codex_subscription_does_not_fail_not_logged_in(
 
     child = pexpect.spawn(
         sys.executable,
-        ["-m", "omnigent.cli", "polly", "-p", "hi"],
+        ["-m", "triune.cli", "polly", "-p", "hi"],
         cwd=str(workdir),
         env=_polly_env(fake_home),
         encoding="utf-8",
@@ -214,13 +215,13 @@ def test_polly_with_codex_subscription_does_not_fail_not_logged_in(
         transcript.append(_strip_ansi(child.before or ""))
         if index == 1:
             pytest.fail(
-                "`omni polly` surfaced 'Not logged in · Please run /login' "
+                "`triune polly` surfaced 'Not logged in · Please run /login' "
                 "with a configured, logged-in Codex subscription.\n"
                 f"Transcript:\n{''.join(transcript)[-4000:]}"
             )
         if index in (2, 3):
             pytest.fail(
-                "`omni polly` did not reach a live session (no 'Triune "
+                "`triune polly` did not reach a live session (no 'Triune "
                 f"session:' URL within {_LAUNCH_TIMEOUT_S}s).\n"
                 f"Transcript:\n{''.join(transcript)[-4000:]}"
             )
@@ -237,9 +238,9 @@ def test_polly_with_codex_subscription_does_not_fail_not_logged_in(
             transcript.append(_strip_ansi(child.before or ""))
             if index == 0:
                 pytest.fail(
-                    "`omni polly` turn failed with 'Not logged in · Please "
+                    "`triune polly` turn failed with 'Not logged in · Please "
                     "run /login' despite the Codex subscription being "
-                    "configured and logged in (bare `omnigent` works on "
+                    "configured and logged in (bare `triune` works on "
                     "this same config).\n"
                     f"Transcript:\n{''.join(transcript)[-4000:]}"
                 )

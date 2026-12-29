@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { serializeReplyDraft, type StoredReplyDraft } from "./replyDraft";
 
-const key = "omnigent.sessionDrafts";
+const key = "triune.sessionDrafts";
 
 describe("session drafts", () => {
   beforeEach(() => {

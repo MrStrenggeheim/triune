@@ -1,4 +1,5 @@
-"""Tests for :mod:`omnigent.onboarding.sandboxes.openshell`."""
+# Modified for Triune.
+"""Tests for :mod:`triune.onboarding.sandboxes.openshell`."""
 
 from __future__ import annotations
 
@@ -13,8 +14,8 @@ from typing import Any
 import click
 import pytest
 
-from omnigent.onboarding.sandboxes.base import DEFAULT_HOST_IMAGE, SandboxGoneError
-from omnigent.onboarding.sandboxes.openshell import (
+from triune.onboarding.sandboxes.base import SandboxGoneError
+from triune.onboarding.sandboxes.openshell import (
     _PUT_CHUNK_BYTES,
     HOST_IMAGE_ENV_VAR,
     SANDBOX_ENV_PASSTHROUGH_ENV_VAR,
@@ -124,17 +125,18 @@ def test_provision_creates_sandbox(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8cd7aafbadad2d"
 )
-def test_provision_uses_default_image(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Without an explicit image, the official host image is used."""
+def test_provision_requires_host_image(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv(HOST_IMAGE_ENV_VAR, raising=False)
     fake = _FakeOpenShellAPI()
     launcher = OpenShellSandboxLauncher()
     monkeypatch.setattr(launcher, "_openshell", lambda: fake)
 
-    launcher.provision("host")
-
-    [created] = fake.create_kwargs
-    assert created["image"] == DEFAULT_HOST_IMAGE
+    with pytest.raises(
+        click.ClickException,
+        match="Configure the sandbox image or set TRIUNE_OPENSHELL_HOST_IMAGE",
+    ):
+        launcher.provision("host")
+    assert not fake.create_kwargs
 
 
 @pytest.mark.skipif(
@@ -161,7 +163,9 @@ def test_provision_with_env_passthrough(monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
     monkeypatch.setenv("GIT_TOKEN", "ghp-test")
     fake = _FakeOpenShellAPI()
-    launcher = OpenShellSandboxLauncher(env=["OPENAI_API_KEY", "GIT_TOKEN"])
+    launcher = OpenShellSandboxLauncher(
+        image="custom-image:v1", env=["OPENAI_API_KEY", "GIT_TOKEN"]
+    )
     monkeypatch.setattr(launcher, "_openshell", lambda: fake)
 
     launcher.provision("host")
@@ -176,6 +180,7 @@ def test_provision_with_env_passthrough(monkeypatch: pytest.MonkeyPatch) -> None
 def test_provision_env_passthrough_via_env_var(monkeypatch: pytest.MonkeyPatch) -> None:
     """Env passthrough names can come from the process environment."""
     monkeypatch.setenv(SANDBOX_ENV_PASSTHROUGH_ENV_VAR, "OPENAI_API_KEY")
+    monkeypatch.setenv(HOST_IMAGE_ENV_VAR, "custom-image:v1")
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
     fake = _FakeOpenShellAPI()
     launcher = OpenShellSandboxLauncher()
@@ -194,7 +199,7 @@ def test_provision_env_passthrough_missing_var_fails(monkeypatch: pytest.MonkeyP
     """A configured but unset env name aborts before creating a sandbox."""
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     fake = _FakeOpenShellAPI()
-    launcher = OpenShellSandboxLauncher(env=["OPENAI_API_KEY"])
+    launcher = OpenShellSandboxLauncher(image="custom-image:v1", env=["OPENAI_API_KEY"])
     monkeypatch.setattr(launcher, "_openshell", lambda: fake)
 
     with pytest.raises(click.ClickException, match="OPENAI_API_KEY"):
@@ -259,7 +264,7 @@ def test_run_background_uses_exec_background(monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setattr(launcher, "_openshell", lambda: fake)
 
     result = launcher.run_background(
-        "sb-1", "ENV=val omnigent host --server https://s", log_path="/tmp/host.log"
+        "sb-1", "ENV=val triune host --server https://s", log_path="/tmp/host.log"
     )
 
     assert result.returncode == 0
@@ -267,7 +272,7 @@ def test_run_background_uses_exec_background(monkeypatch: pytest.MonkeyPatch) ->
     [(name, command)] = fake.background_calls
     assert name == "sb-1"
     assert command[:2] == ["bash", "-lc"]
-    assert "omnigent host --server https://s" in command[2]
+    assert "triune host --server https://s" in command[2]
     assert ">> /tmp/host.log 2>&1 < /dev/null" in command[2]
     assert fake.exec_calls == []
 
@@ -538,7 +543,7 @@ def test_exec_foreground_returns_exit_code(monkeypatch: pytest.MonkeyPatch) -> N
     launcher = OpenShellSandboxLauncher()
     monkeypatch.setattr(launcher, "_openshell", lambda: fake)
 
-    rc = launcher.exec_foreground("sb-1", "omnigent host --server https://s")
+    rc = launcher.exec_foreground("sb-1", "triune host --server https://s")
 
     assert rc == 0
     [(name, command)] = fake.foreground_calls
@@ -548,7 +553,7 @@ def test_exec_foreground_returns_exit_code(monkeypatch: pytest.MonkeyPatch) -> N
     # (fails closed if it already exists) so /tmp can't be pre-seeded.
     assert command[2].startswith("mkdir -m 700 /tmp/oa-foreground-")
     assert "echo $$ > /tmp/oa-foreground-" in command[2] and "/pid" in command[2]
-    assert "exec omnigent host --server https://s" in command[2]
+    assert "exec triune host --server https://s" in command[2]
     # A normal exit cleans up the run dir so it isn't orphaned in /tmp.
     assert len(fake.exec_calls) == 1
     cleanup = fake.exec_calls[0][1]
@@ -563,7 +568,7 @@ def test_exec_foreground_ctrl_c_kills_remote(monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setattr(launcher, "_openshell", lambda: fake)
 
     with pytest.raises(KeyboardInterrupt):
-        launcher.exec_foreground("sb-1", "omnigent host --server https://s")
+        launcher.exec_foreground("sb-1", "triune host --server https://s")
 
     # The interrupt handler signals only a numeric pid read back from the
     # private pidfile, then drops the dir.
@@ -847,7 +852,7 @@ def test_client_execute_pins_sandbox_home(sdk: _SDKState) -> None:
     Execs run with cwd + ``$HOME`` set to the non-root sandbox user's home.
 
     OpenShell runs as the ``sandbox`` user; without this the host image's
-    ``/root`` cwd/home is unreadable to it and ``omnigent host`` crashes.
+    ``/root`` cwd/home is unreadable to it and ``triune host`` crashes.
     """
     client = _OpenShellClient()
 
@@ -944,7 +949,7 @@ def test_client_connect_error_raises(sdk: _SDKState) -> None:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8da84f00b50467"
 )
 def test_launcher_workspace_from_env(sdk: _SDKState, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Workspace resolves from ``OMNIGENT_OPENSHELL_WORKSPACE`` when not explicit."""
+    """Workspace resolves from ``TRIUNE_OPENSHELL_WORKSPACE`` when not explicit."""
     monkeypatch.setenv(WORKSPACE_ENV_VAR, "team-alpha")
     launcher = OpenShellSandboxLauncher()
     assert launcher._workspace == "team-alpha"

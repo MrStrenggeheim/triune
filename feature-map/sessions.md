@@ -1,4 +1,5 @@
 # Sessions
+<!-- Modified for Triune. -->
 
 A session is one conversation with an agent. Users manage sessions from the
 sidebar list and from the session header menu: they pin, rename, archive,
@@ -663,7 +664,7 @@ plain `uv run pytest`, which starts a private server for the test.
   restarts the same host beyond the ten-second runner grace. The original
   input must complete its file write exactly once on a new runner, without
   resending or persisting a failed turn. Requires `codex`, `tmux`,
-  `OMNIGENT_E2E_CODEX_NATIVE=1`, and live `--llm-api-key` credentials (optionally
+  `TRIUNE_E2E_CODEX_NATIVE=1`, and live `--llm-api-key` credentials (optionally
   `--profile`). Logs and timing evidence remain in pytest's temporary directory.
 - **`message-recovery`, host relaunch (server integration, plain `uv run pytest`):**
   `tests/server/integration/test_session_host_launch.py::test_message_relaunch_classifies_replacement_runner_liveness`

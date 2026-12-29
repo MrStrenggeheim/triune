@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { copyRichText, copyText } from "./clipboard";

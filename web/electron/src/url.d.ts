@@ -1,7 +1,8 @@
+// Modified for Triune.
 export {};
 
 declare global {
-  var omnigentUrl: {
+  var triuneUrl: {
     normalizeUrl: (raw: string) => string;
     isPlainHttpRemote: (raw: string) => boolean;
   };

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """
 Minimal TerminalHost driver for the overlay ``/`` search test
 (:mod:`tests.frontends.sdk.test_overlay_search`).
@@ -18,7 +19,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from omnigent_ui_sdk import Overlay, OverlayTarget, TerminalHost
+from triune_ui_sdk import Overlay, OverlayTarget, TerminalHost
 
 # A distinctive needle the test searches for. Deliberately
 # lowercase so we also verify case-insensitive matching (the

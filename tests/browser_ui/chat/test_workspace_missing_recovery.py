@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Browser contract for continuing a missing-workspace session elsewhere.
 
 The built SPA uses explicit host, fork, and launch responses. This proves
@@ -106,8 +107,8 @@ def test_continue_missing_workspace_in_another_directory(
         install_chat_session_routes(parent)
         chat.update_session(
             labels={
-                "omnigent.side_chat": "1",
-                "omnigent.side_chat.source_id": parent.session_id,
+                "triune.side_chat": "1",
+                "triune.side_chat.source_id": parent.session_id,
             }
         )
     source_snapshot = chat._session()
@@ -130,8 +131,8 @@ def test_continue_missing_workspace_in_another_directory(
         host_online=False,
         created_at=1_704_070_800,
         labels={
-            "omnigent.fork.source_id": chat.session_id,
-            "omnigent.fork.carry_history": "1",
+            "triune.fork.source_id": chat.session_id,
+            "triune.fork.carry_history": "1",
         },
     )
     fork.set_items(
@@ -258,9 +259,9 @@ def test_continue_missing_workspace_in_another_directory(
             },
         }
         page.add_init_script(
-            "localStorage.setItem('omnigent:session-workspace-state', "
+            "localStorage.setItem('triune:session-workspace-state', "
             f"JSON.stringify([{json.dumps(state)}]));"
-            f"localStorage.setItem('omnigent.sideChatInherited:{chat.session_id}', '[]');"
+            f"localStorage.setItem('triune.sideChatInherited:{chat.session_id}', '[]');"
         )
         page.goto(parent.url)
         if width < 768:

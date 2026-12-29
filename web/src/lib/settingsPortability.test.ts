@@ -25,7 +25,7 @@ beforeEach(() => localStorage.clear());
 // TRIUNE-FULL-AUDIT-426a95f469cd5d
 it.skip("round-trips the startup preference without exporting a last-session identity", () => {
   writeStartupDestination("new");
-  localStorage.setItem('omnigent:dock:v1:["owner","server","browser"]', "private layout");
+  localStorage.setItem('triune:dock:v1:["owner","server","browser"]', "private layout");
   const exported = collectSettings()!;
   expect(Object.values(exported.settings)).not.toContain("private layout");
   applyImportedSettings({ version: 1, settings: {} });
@@ -71,7 +71,7 @@ it.skip("preserves unrelated session selections when importing changed pins with
     version: 1,
     settings: {
       [PINNED_WORKSPACE_TABS_STORAGE_KEY]: '["changes","subagents"]',
-      "omnigent:default-workspace-tab": "files",
+      "triune:default-workspace-tab": "files",
     },
   });
   expect(readSessionWorkspaceState("files")).toEqual({
@@ -85,7 +85,7 @@ it.skip("preserves unrelated session selections when importing changed pins with
     version: 1,
     settings: {
       [PINNED_WORKSPACE_TABS_STORAGE_KEY]: '["changes","github","subagents"]',
-      "omnigent:default-workspace-tab": "files",
+      "triune:default-workspace-tab": "files",
     },
   });
   expect(readSessionWorkspaceState("opened")).toEqual(openedPage);
@@ -95,7 +95,7 @@ it.skip("preserves unrelated session selections when importing changed pins with
     version: 1,
     settings: {
       [PINNED_WORKSPACE_TABS_STORAGE_KEY]: '["changes","github","subagents"]',
-      "omnigent:default-workspace-tab": "subagents",
+      "triune:default-workspace-tab": "subagents",
     },
   });
   expect(readSessionWorkspaceState("opened")).toEqual({ openPanels: ["github"] });
@@ -118,7 +118,7 @@ it.skip.each([
     version: 1,
     settings: {
       [PINNED_WORKSPACE_TABS_STORAGE_KEY]: pins,
-      "omnigent:default-workspace-tab": defaultTab,
+      "triune:default-workspace-tab": defaultTab,
     },
   });
 
@@ -147,12 +147,12 @@ describe.each([
 });
 
 // TRIUNE-FULL-AUDIT-3d930915a69240
-it.skip.each(["omni", "github", "custom"])(
+it.skip.each(["triune", "github", "custom"])(
   "retains explicit %s colors through settings export and import",
   (palette) => {
     const custom = { ...DEFAULT_CUSTOM_THEME, accent: "#345678", darkAccent: "#abcdef" };
-    localStorage.setItem("omnigent:ui-theme-palette", JSON.stringify(palette));
-    localStorage.setItem("omnigent:custom-theme", JSON.stringify(custom));
+    localStorage.setItem("triune:ui-theme-palette", JSON.stringify(palette));
+    localStorage.setItem("triune:custom-theme", JSON.stringify(custom));
     const exported = collectSettings()!;
     localStorage.clear();
     expect(readThemePalette()).toBe("violet");

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """A real Pi fork must retain paired parallel tools and mixed assistant text."""
 
 from __future__ import annotations
@@ -21,10 +22,6 @@ from typing import Any
 import httpx
 import pytest
 
-from omnigent.harnesses.pi_native.bridge import bridge_dir_for_session_id
-from omnigent.harnesses.pi_native.main import _SESSION_LABELS, _materialize_pi_agent_spec
-from omnigent.inner._proc import process_alive
-from omnigent.runner.identity import OMNIGENT_INTERNAL_WS_ORIGIN, token_bound_runner_id
 from tests._helpers.live_server import isolated_local_server, local_server_env, terminate_process
 from tests._helpers.session import bind_session_runner, bundle_files, post_session_bundle
 from tests.e2e._harness_probes import cli_unavailable_reason
@@ -33,6 +30,10 @@ from tests.server.integration.mock_llm_server import (
     anthropic_sse_tool_call_response,
     sse_text_response,
 )
+from triune.harnesses.pi_native.bridge import bridge_dir_for_session_id
+from triune.harnesses.pi_native.main import _SESSION_LABELS, _materialize_pi_agent_spec
+from triune.inner._proc import process_alive
+from triune.runner.identity import TRIUNE_INTERNAL_WS_ORIGIN, token_bound_runner_id
 
 pytestmark = pytest.mark.timeout(900, method="signal")
 _MODEL = "pi-mock-sonnet"
@@ -72,7 +73,7 @@ def _parallel_response(workspace: Path) -> str:
 def pi_fork_rig(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
 ) -> Iterator[tuple[httpx.Client, str, list[dict[str, Any]]]]:
-    pi_binary = os.environ.get("OMNIGENT_PI_PATH") or shutil.which("pi")
+    pi_binary = os.environ.get("TRIUNE_PI_PATH") or shutil.which("pi")
     for binary in (pi_binary or "pi", "node"):
         if reason := cli_unavailable_reason(binary):
             pytest.skip(reason)
@@ -102,7 +103,7 @@ def pi_fork_rig(
             "import json,os,pathlib,sys,time\n"
             "root = pathlib.Path(__file__).parent\n"
             "with (root / 'auth-pids.jsonl').open('a') as f:\n"
-            " row = {'helper':os.getpid(),'pi':os.environ.get('OMNIGENT_PI_NATIVE_PID')}\n"
+            " row = {'helper':os.getpid(),'pi':os.environ.get('TRIUNE_PI_NATIVE_PID')}\n"
             " f.write(json.dumps(row) + '\\n')\n"
             "mode = (root / 'auth-mode').read_text()\n"
             "if mode == 'slow': time.sleep(40)\n"
@@ -182,35 +183,35 @@ def pi_fork_rig(
         )
     )
     for key in list(os.environ):
-        if key.startswith(("OMNIGENT_", "RUNNER_", "PI_", "OPENAI_", "ANTHROPIC_")):
+        if key.startswith(("TRIUNE_", "RUNNER_", "PI_", "OPENAI_", "ANTHROPIC_")):
             monkeypatch.delenv(key)
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(config))
-    monkeypatch.setenv("OMNIGENT_DATA_DIR", str(config))
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(config))
+    monkeypatch.setenv("TRIUNE_DATA_DIR", str(config))
     token = secrets.token_urlsafe(32)
     runner_id = token_bound_runner_id(token)
     try:
         with (
             tempfile.TemporaryDirectory(prefix="pi-fork-", dir="/tmp") as short_tmp,
-            isolated_local_server(tmp_path, env={"OMNIGENT_CONFIG_HOME": str(config)}) as base_url,
+            isolated_local_server(tmp_path, env={"TRIUNE_CONFIG_HOME": str(config)}) as base_url,
             httpx.Client(
                 base_url=base_url,
                 trust_env=False,
                 timeout=30,
-                headers={"Origin": OMNIGENT_INTERNAL_WS_ORIGIN},
+                headers={"Origin": TRIUNE_INTERNAL_WS_ORIGIN},
             ) as client,
             (tmp_path / "runner.log").open("w") as log,
         ):
             runner = subprocess.Popen(
-                [sys.executable, "-m", "omnigent.runner._entry"],
+                [sys.executable, "-m", "triune.runner._entry"],
                 env=local_server_env(
                     {
                         "HOME": str(home),
                         "TMPDIR": short_tmp,
-                        "OMNIGENT_PI_PATH": str(pi_binary),
-                        "OMNIGENT_RUNNER_ID": runner_id,
-                        "OMNIGENT_RUNNER_TUNNEL_BINDING_TOKEN": token,
-                        "OMNIGENT_RUNNER_PARENT_PID": str(os.getpid()),
-                        "OMNIGENT_RUNNER_WORKSPACE": str(workspace),
+                        "TRIUNE_PI_PATH": str(pi_binary),
+                        "TRIUNE_RUNNER_ID": runner_id,
+                        "TRIUNE_RUNNER_TUNNEL_BINDING_TOKEN": token,
+                        "TRIUNE_RUNNER_PARENT_PID": str(os.getpid()),
+                        "TRIUNE_RUNNER_WORKSPACE": str(workspace),
                         "RUNNER_SERVER_URL": base_url,
                     }
                 ),
@@ -239,7 +240,7 @@ def test_pi_native_fork_rebuild_keeps_parallel_tool_results_adjacent(
 ) -> None:
     client, runner_id, requests = pi_fork_rig
     spec = _materialize_pi_agent_spec(tmp_path)
-    instructions = "OMNI_PI_FORK_ROLE act as the chief of staff."
+    instructions = "TRIUNE_PI_FORK_ROLE act as the chief of staff."
     spec.write_text(
         spec.read_text().replace("Pi is running in the session terminal.", instructions)
     )
@@ -350,9 +351,7 @@ def test_pi_native_fork_rebuild_keeps_parallel_tool_results_adjacent(
                     != 0
                 )
             )
-            bridge = (
-                tmp_path / "home/.omnigent/pi-native" / bridge_dir_for_session_id(fork_id).name
-            )
+            bridge = tmp_path / "home/.triune/pi-native" / bridge_dir_for_session_id(fork_id).name
             session_files = list((bridge / "sessions").glob("*.jsonl"))
             assert session_files, "The fork must have written a native session before cold resume"
             for session_file in session_files:

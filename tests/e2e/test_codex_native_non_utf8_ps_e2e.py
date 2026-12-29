@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E regression test: codex-native launch survives non-UTF-8 ``ps`` output.
 
 macOS ``ps`` passes raw process argv bytes through, so a running app whose
@@ -13,7 +14,7 @@ the codex terminal must still register.
 
 Run::
 
-    OMNIGENT_E2E_CODEX_NATIVE=1 \\
+    TRIUNE_E2E_CODEX_NATIVE=1 \\
     .venv/bin/python -m pytest tests/e2e/test_codex_native_non_utf8_ps_e2e.py -v
 """
 
@@ -29,16 +30,15 @@ from pathlib import Path
 import httpx
 import pytest
 
-from omnigent.entities.session_resources import terminal_resource_id
-from omnigent.native.native_coding_agents import CODEX_NATIVE_AGENT_NAME
 from tests._helpers.compat import apply_runner_env, compat_runner_cwd, runner_executable
 from tests.e2e.helpers import POLL_INTERVAL_S
+from triune.entities.session_resources import terminal_resource_id
+from triune.native.native_coding_agents import CODEX_NATIVE_AGENT_NAME
 
 pytestmark = pytest.mark.skipif(
-    os.environ.get("OMNIGENT_E2E_CODEX_NATIVE") != "1" or shutil.which("codex") is None,
+    os.environ.get("TRIUNE_E2E_CODEX_NATIVE") != "1" or shutil.which("codex") is None,
     reason=(
-        "codex-native non-UTF-8 ps e2e needs `codex` on PATH and "
-        "OMNIGENT_E2E_CODEX_NATIVE=1 to run"
+        "codex-native non-UTF-8 ps e2e needs `codex` on PATH and TRIUNE_E2E_CODEX_NATIVE=1 to run"
     ),
 )
 
@@ -78,7 +78,7 @@ def _spawn_host_daemon(
     live_server: str,
 ) -> subprocess.Popen[bytes]:
     """
-    Spawn an ``omnigent host`` daemon whose PATH resolves the ``ps`` shim.
+    Spawn an ``triune host`` daemon whose PATH resolves the ``ps`` shim.
 
     :param home_dir: Isolated home for this test's daemon and runner state.
     :param shim_dir: Directory containing the ``ps`` shim.
@@ -92,7 +92,7 @@ def _spawn_host_daemon(
     env["PATH"] = f"{shim_dir}{os.pathsep}{env['PATH']}"
     # Absolute sdks paths: the daemon-spawned runner (zygote) runs from the
     # session workspace, where a relative ``sdks/python-client`` would not
-    # resolve ``omnigent_client``.
+    # resolve ``triune_client``.
     py_paths = [
         str(repo_root),
         str(repo_root / "sdks" / "python-client"),
@@ -106,7 +106,7 @@ def _spawn_host_daemon(
             [
                 runner_executable(),
                 "-m",
-                "omnigent.host._daemon_entry",
+                "triune.host._daemon_entry",
                 "--server",
                 live_server,
             ],
@@ -161,7 +161,7 @@ def _codex_native_agent_id(client: httpx.Client) -> str:
 
 def _runner_log_excerpt(home_dir: Path, limit: int = 4000) -> str:
     """Return the tail of every runner log under *home_dir* for diagnostics."""
-    log_dir = home_dir / ".omnigent" / "logs" / "runner"
+    log_dir = home_dir / ".triune" / "logs" / "runner"
     if not log_dir.is_dir():
         return f"(no runner logs under {log_dir})"
     chunks: list[str] = []

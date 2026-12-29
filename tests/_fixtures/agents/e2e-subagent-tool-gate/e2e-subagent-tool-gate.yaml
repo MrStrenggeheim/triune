@@ -1,3 +1,4 @@
+# Modified for Triune.
 name: e2e-subagent-tool-gate
 description: |
   E2E fixture: sub-agent TOOL_CALL ASK pass-through.
@@ -48,7 +49,7 @@ tools:
         type: function
         on: [tool_call:echo]
         function:
-          path: omnigent.policies.function.make_fixed_action_callable
+          path: triune.policies.function.make_fixed_action_callable
           arguments:
             action: ask
             reason: Confirm sub-agent may run the echo tool.

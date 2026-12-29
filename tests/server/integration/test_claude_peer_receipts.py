@@ -9,13 +9,6 @@ from unittest.mock import Mock
 
 import pytest
 
-from omnigent.entities.conversation import MessageData, NewConversationItem
-from omnigent.harnesses.claude_native import bridge, forwarder
-from omnigent.native.communication import peer_model_content
-from omnigent.native.input_diagnostics import input_delivery_scope
-from omnigent.runtime import pending_inputs
-from omnigent.server.startup_inputs import ManagedStartupInputs
-from omnigent.stores.conversation_store import PENDING_INPUT_RESPONSE_ID
 from tests.server.integration.test_session_orchestration import (
     auth_app as auth_app,
 )
@@ -29,6 +22,13 @@ from tests.server.integration.test_session_orchestration import (
     submitted_peer as submitted_peer,
 )
 from tests.server.integration.test_sessions_attribution import _bind_runner
+from triune.entities.conversation import MessageData, NewConversationItem
+from triune.harnesses.claude_native import bridge, forwarder
+from triune.native.communication import peer_model_content
+from triune.native.input_diagnostics import input_delivery_scope
+from triune.runtime import pending_inputs
+from triune.server.startup_inputs import ManagedStartupInputs
+from triune.stores.conversation_store import PENDING_INPUT_RESPONSE_ID
 
 
 @pytest.mark.asyncio

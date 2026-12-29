@@ -1,10 +1,11 @@
+# Modified for Triune.
 """
 Expired-Databricks-credential launch journey.
 
-A user logs in once to a Databricks-fronted omnigent server (``omnigent
+A user logs in once to a Databricks-fronted triune server (``triune
 login <url>`` stores a pointer record naming the fronting workspace), then
 lets the underlying Databricks OAuth refresh token lapse. Launching
-``omnigent run <agent> --server <url>`` should detect the expired
+``triune run <agent> --server <url>`` should detect the expired
 credential during the pre-flight (``_ensure_databricks_server_auth``) and
 offer the reauth flow (the browser ``databricks auth login`` on a TTY, or
 the exact login command headlessly) — instead the launch dies much later,
@@ -12,7 +13,7 @@ at ``sessions.create()``, with the edge's raw
 ``{'error_code': 403, 'message': 'Invalid access token. [ReqId: ...]'}``.
 
 The test drives the REAL user journey: a stub HTTP server plays the
-Databricks edge exactly as a live workspace ``/api/2.0/omnigent`` mount
+Databricks edge exactly as a live workspace ``/api/2.0/triune`` mount
 answers (verified against a real deployment):
 
 - a request WITH a bearer the workspace rejects -> HTTP 403 with the
@@ -21,7 +22,7 @@ answers (verified against a real deployment):
   ``WWW-Authenticate: Bearer realm="DatabricksRealm"``.
 
 The expired credential is staged the way a real lapse looks to the auth
-chain: the ``omnigent login`` pointer record exists, and the workspace
+chain: the ``triune login`` pointer record exists, and the workspace
 credential store still resolves a (now-invalid) bearer — a stale ``token``
 in ``~/.databrickscfg`` for the workspace host. The CLI's credential chain
 happily mints that stale bearer, the ``/v1/me`` pre-flight probe answers
@@ -31,7 +32,7 @@ the Databricks edge), and the run proceeds to die at session-create.
 Regression contract (what the fix must make true): a launch holding only
 an expired/invalid Databricks credential against a Databricks-fronted
 server must NOT surface the raw edge 403 — it must instead surface the
-reauth path (mention ``omnigent login`` / ``databricks auth login``), as
+reauth path (mention ``triune login`` / ``databricks auth login``), as
 the pre-flight already does when the credential chain resolves nothing.
 
 Usage::
@@ -72,11 +73,11 @@ _ENV_TO_CLEAR = (
     "DATABRICKS_CONFIG_FILE",
     "ANTHROPIC_API_KEY",
     "OPENAI_API_KEY",
-    "OMNIGENT_DATA_DIR",
-    "OMNIGENT_CONFIG_HOME",
-    "OMNIGENT_REMOTE_AUTH_TOKEN",
-    "OMNIGENT_DATABASE_URI",
-    "OMNIGENT_RUNNER_TUNNEL_TOKEN",
+    "TRIUNE_DATA_DIR",
+    "TRIUNE_CONFIG_HOME",
+    "TRIUNE_REMOTE_AUTH_TOKEN",
+    "TRIUNE_DATABASE_URI",
+    "TRIUNE_RUNNER_TUNNEL_TOKEN",
     # Proxy vars would route the loopback stub through a proxy that can't
     # reach it (the CLI's clients pass trust_env for non-loopback URLs).
     "HTTP_PROXY",
@@ -87,9 +88,9 @@ _ENV_TO_CLEAR = (
 
 
 class _DatabricksEdgeHandler(BaseHTTPRequestHandler):
-    """Plays a Databricks workspace API mount fronting omnigent.
+    """Plays a Databricks workspace API mount fronting triune.
 
-    Behavior mirrors a live workspace ``/api/2.0/omnigent`` mount probed
+    Behavior mirrors a live workspace ``/api/2.0/triune`` mount probed
     with and without credentials (the edge rejects before routing, so
     every path answers the same):
 
@@ -179,7 +180,7 @@ def databricks_edge() -> Iterator[str]:
 def expired_credential_home(tmp_path: Path, databricks_edge: str) -> Path:
     """Stage the post-expiry state a real user's machine is left in.
 
-    ``omnigent login <url>`` stored a Databricks pointer record naming the
+    ``triune login <url>`` stored a Databricks pointer record naming the
     fronting workspace; the workspace credential store still resolves a
     bearer, but the workspace now rejects it (expired). The stale bearer
     comes from a ``~/.databrickscfg`` profile pinned to the workspace host
@@ -188,7 +189,7 @@ def expired_credential_home(tmp_path: Path, databricks_edge: str) -> Path:
     :returns: The isolated ``$HOME`` directory.
     """
     home = tmp_path / "home"
-    data_dir = home / ".omnigent"
+    data_dir = home / ".triune"
     data_dir.mkdir(parents=True)
     (home / ".databrickscfg").write_text(
         f"[stale]\nhost = {databricks_edge}\ntoken = stale-access-token\n"
@@ -227,13 +228,13 @@ def _launch_env(home: Path) -> dict[str, str]:
     """Subprocess env: isolated HOME/state, no ambient creds, no proxies.
 
     :param home: The staged isolated home directory.
-    :returns: Environment for the ``omnigent run`` subprocess.
+    :returns: Environment for the ``triune run`` subprocess.
     """
     env = os.environ.copy()
     for key in _ENV_TO_CLEAR:
         env.pop(key, None)
     env["HOME"] = str(home)
-    env["OMNIGENT_DATA_DIR"] = str(home / ".omnigent")
+    env["TRIUNE_DATA_DIR"] = str(home / ".triune")
     env["DATABRICKS_CONFIG_FILE"] = str(home / ".databrickscfg")
     env["NO_PROXY"] = "127.0.0.1,localhost"
     env["no_proxy"] = "127.0.0.1,localhost"
@@ -258,7 +259,7 @@ def test_expired_databricks_credential_offers_reauth_not_edge_403(
     """An expired Databricks credential must surface reauth, not the raw 403.
 
     Journey: login once (staged pointer record) -> refresh token lapses
-    (staged stale bearer the edge rejects) -> ``omnigent run <agent>
+    (staged stale bearer the edge rejects) -> ``triune run <agent>
     --server <url> -p hi``.
 
     Before the fix the launch reaches ``POST /v1/sessions`` with the stale
@@ -273,7 +274,7 @@ def test_expired_databricks_credential_offers_reauth_not_edge_403(
         [
             sys.executable,
             "-m",
-            "omnigent.cli",
+            "triune.cli",
             "run",
             str(agent_yaml),
             "--server",
@@ -302,11 +303,11 @@ def test_expired_databricks_credential_offers_reauth_not_edge_403(
     # THE BUG: the raw edge 403 reaches the user with no reauth remedy.
     # After the fix, the expired credential is caught (at the pre-flight or
     # at session-create) and the user is pointed at the login flow.
-    mentions_reauth = "omnigent login" in output or "databricks auth login" in output
+    mentions_reauth = "triune login" in output or "databricks auth login" in output
     surfaced_edge_403 = "Invalid access token" in output
     assert mentions_reauth and not surfaced_edge_403, (
         "Expired Databricks credential was not routed to reauth: expected the "
-        "launch to surface the login flow (`omnigent login <url>` / "
+        "launch to surface the login flow (`triune login <url>` / "
         "`databricks auth login`) instead of the edge's raw 403 "
         f"'Invalid access token' failure.\n--- CLI output ---\n{output}"
     )

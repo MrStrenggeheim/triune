@@ -18,7 +18,7 @@ mkdir -- "$payload/source" "$payload/dependencies"
 # Copy source and installed packages without symlinks, editable hooks, or local configuration.
 rsync -r --no-links --exclude=__pycache__ --exclude=web_static --exclude=static \
     --exclude='.*' --exclude='*.pem' --exclude='*.key' \
-    "$repo/omnigent" "$repo/sdks/python-client/omnigent_client" "$repo/sdks/ui/omnigent_ui_sdk" \
+    "$repo/triune" "$repo/sdks/python-client/triune_client" "$repo/sdks/ui/triune_ui_sdk" \
     "$payload/source/"
 
 rsync -r --no-links --exclude=__pycache__ --exclude='.*' --exclude='*.pth' \

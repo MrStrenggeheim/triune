@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Regression test: PK-widening upgrade vs a surviving foreign key.
 
 Migration ``r1a2b3c4d5e6`` widens every primary key to
@@ -22,7 +23,7 @@ referenced columns rather than silently dropped).
 
 PostgreSQL-only: SQLite rebuilds tables via ``batch_alter_table`` and never
 executes ``DROP CONSTRAINT``, so the bug cannot manifest there. Runs in the
-Postgres-backed ``databricks`` lane using the same ``OMNIGENT_TEST_DB_URI``
+Postgres-backed ``databricks`` lane using the same ``TRIUNE_TEST_DB_URI``
 base the shared fixtures use, but on its own scratch database because it must
 start below head (the shared per-worker DB is already migrated to head).
 """
@@ -37,25 +38,25 @@ import pytest
 import sqlalchemy as sa
 from alembic import command
 
-from omnigent.db.utils import _build_alembic_config, _run_migrations
+from triune.db.utils import _build_alembic_config, _run_migrations
 
 # Revision just before the FK-removal pair (p drops FKs, q is r's parent).
 _PRE_FK_REMOVAL_REVISION = "o1a2b3c4d5e6"
 
-_SCRATCH_DB_NAME = f"omnigent_test_pk_widen_fk_{os.environ.get('PYTEST_XDIST_WORKER', 'w0')}"
+_SCRATCH_DB_NAME = f"triune_test_pk_widen_fk_{os.environ.get('PYTEST_XDIST_WORKER', 'w0')}"
 
 
 @pytest.fixture
 def pg_scratch_uri() -> Iterator[str]:
     """A fresh, empty PostgreSQL database URI (dropped afterwards).
 
-    Derives the scratch database from ``OMNIGENT_TEST_DB_URI`` (the same base
+    Derives the scratch database from ``TRIUNE_TEST_DB_URI`` (the same base
     the Postgres lane's shared fixtures use). Skips on SQLite / when no
     Postgres base is configured — the bug is PostgreSQL-specific DDL.
     """
-    base_uri = os.environ.get("OMNIGENT_TEST_DB_URI", "")
+    base_uri = os.environ.get("TRIUNE_TEST_DB_URI", "")
     if not base_uri:
-        pytest.skip("requires a PostgreSQL OMNIGENT_TEST_DB_URI")
+        pytest.skip("requires a PostgreSQL TRIUNE_TEST_DB_URI")
 
     root_engine = sa.create_engine(base_uri, isolation_level="AUTOCOMMIT")
     if root_engine.dialect.name != "postgresql":

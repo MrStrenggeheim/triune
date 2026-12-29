@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Browser-only contracts for native slash-menu interaction."""
 
 import time
@@ -79,7 +80,7 @@ def test_new_command_opens_landing_in_current_project(
         handle.contract.json("/v1/projects", {"object": "list", "data": [project]})
         handle.contract.json("/v1/projects/project-new", project)
         if project_kind == "legacy":
-            handle.update_session(labels={"omni_project": project_name})
+            handle.update_session(labels={"triune_project": project_name})
         else:
             handle.update_session(project_id=project["id"])
         if project_kind == "snapshot":
@@ -90,7 +91,7 @@ def test_new_command_opens_landing_in_current_project(
             handle.contract.json("/v1/sessions", {"object": "list", "data": [row]})
         if project_kind == "id":
             handle.harness = "codex-native"
-            handle.update_session(labels={"omnigent.wrapper": "codex-native-ui"})
+            handle.update_session(labels={"triune.wrapper": "codex-native-ui"})
             handle.contract.json(f"/v1/sessions/{handle.session_id}/codex_goal", {"goal": None})
 
     page.goto(handle.url)
@@ -124,7 +125,7 @@ def test_new_command_opens_landing_in_current_project(
 
 def test_new_command_respects_unfiled_sidebar_row(page: Page, chat_session_contract) -> None:
     handle = chat_session_contract
-    handle.update_session(project_id="old-project", labels={"omni_project": "Old project"})
+    handle.update_session(project_id="old-project", labels={"triune_project": "Old project"})
     row = {**handle.session_snapshot(), "project_id": None, "labels": {}}
     handle.contract.json("/v1/sessions", {"object": "list", "data": [row]})
     handle.contract.json(f"/v1/hosts/{handle.host_id}/filesystem", {"path": "/", "entries": []})
@@ -139,7 +140,7 @@ def test_new_command_respects_unfiled_sidebar_row(page: Page, chat_session_contr
 
 def test_new_command_deleted_project_opens_unfiled(page: Page, chat_session_contract) -> None:
     handle = chat_session_contract
-    handle.update_session(project_id="deleted", labels={"omni_project": "Deleted project"})
+    handle.update_session(project_id="deleted", labels={"triune_project": "Deleted project"})
     handle.contract.json(
         "/v1/projects/deleted", {"error": {"message": "Project not found"}}, status=404
     )
@@ -157,7 +158,7 @@ def test_new_command_project_lookup_error_is_visible_and_retryable(
     page: Page, chat_session_contract
 ) -> None:
     handle = chat_session_contract
-    handle.update_session(project_id="project-new", labels={"omni_project": "Stale name"})
+    handle.update_session(project_id="project-new", labels={"triune_project": "Stale name"})
     handle.contract.json("/v1/projects/project-new", {"message": "Unavailable"}, status=503)
     page.goto(handle.url)
     composer = _composer(page)

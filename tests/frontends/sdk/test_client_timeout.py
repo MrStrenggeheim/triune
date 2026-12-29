@@ -1,11 +1,12 @@
-"""Timeout configuration tests for :class:`OmnigentClient`."""
+# Modified for Triune.
+"""Timeout configuration tests for :class:`TriuneClient`."""
 
 from __future__ import annotations
 
 import httpx
 import pytest
-from omnigent_client._client import OmnigentClient
-from omnigent_client._timeouts import _SSE_TIMEOUT
+from triune_client._client import TriuneClient
+from triune_client._timeouts import _SSE_TIMEOUT
 
 
 @pytest.mark.asyncio
@@ -18,7 +19,7 @@ async def test_client_timeout_applies_to_regular_requests_and_preserves_sse_time
             return httpx.Response(200, json={"ok": True})
         return httpx.Response(200, content=b"data: [DONE]\n\n")
 
-    client = OmnigentClient("http://example.invalid", timeout=0.1)
+    client = TriuneClient("http://example.invalid", timeout=0.1)
     original_transport = client._http._transport
     mock_transport = httpx.MockTransport(handler)
     client._http._transport = mock_transport
@@ -46,7 +47,7 @@ async def test_client_timeout_applies_to_regular_requests_and_preserves_sse_time
 
 @pytest.mark.asyncio
 async def test_client_timeout_defaults_to_thirty_seconds() -> None:
-    client = OmnigentClient("http://example.invalid")
+    client = TriuneClient("http://example.invalid")
     try:
         assert client._http.timeout == httpx.Timeout(30.0)
     finally:

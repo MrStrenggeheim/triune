@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Native runtime diagnostics are opt-in and preserve explicit logging choices."""
 
 from __future__ import annotations
@@ -10,12 +11,12 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from omnigent.harnesses.codex_native import app_server
-from omnigent.harnesses.codex_native.stderr_diagnostics import (
+from triune.harnesses.codex_native import app_server
+from triune.harnesses.codex_native.stderr_diagnostics import (
     CODEX_DIAGNOSTIC_RUST_LOG,
     codex_app_server_diagnostic_env,
 )
-from omnigent.process_logging import HARNESS_STDERR_ENABLED_ENV_VAR
+from triune.process_logging import HARNESS_STDERR_ENABLED_ENV_VAR
 
 
 @pytest.mark.skipif(

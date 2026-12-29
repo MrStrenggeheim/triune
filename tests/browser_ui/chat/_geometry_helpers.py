@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Geometry probes shared by the browser-only composer contract."""
 
 from __future__ import annotations

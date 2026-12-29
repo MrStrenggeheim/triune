@@ -24,8 +24,8 @@ from tests.e2e.test_host_codex_native_e2e import _codex_native_agent_id, _poll_f
 
 # A loopback provider has no subscription login. Only the test host simulates that probe.
 _TEST_HOST = """
-from omnigent.host._daemon_entry import main
-from omnigent.onboarding import harness_install
+from triune.host._daemon_entry import main
+from triune.onboarding import harness_install
 harness_install.check_default_claude_login = lambda env: True
 main()
 """
@@ -48,7 +48,7 @@ def native_switch_stack(
             "PATH",
             "LANG",
             "LC_ALL",
-            "OMNIGENT_HARNESS_TMP_PARENT",
+            "TRIUNE_HARNESS_TMP_PARENT",
             "PYTHONDONTWRITEBYTECODE",
         )
         if key in os.environ
@@ -57,8 +57,8 @@ def native_switch_stack(
     workspace.mkdir()
     env = {
         "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
-        "OMNIGENT_SKIP_ONBOARD": "1",
-        "OMNIGENT_NO_UPDATE_CHECK": "1",
+        "TRIUNE_SKIP_ONBOARD": "1",
+        "TRIUNE_NO_UPDATE_CHECK": "1",
         "TERM": "xterm-256color",
     }
     set_fallback_mock_llm(mock, key="_policy_llm_", text='{"action":"allow","reason":""}')
@@ -70,9 +70,9 @@ def native_switch_stack(
             env={
                 **env,
                 **(
-                    {"OMNIGENT_WEB_UI_DIST": str(web_dist)}
+                    {"TRIUNE_WEB_UI_DIST": str(web_dist)}
                     if web_dist
-                    else {"OMNIGENT_SKIP_WEB_UI": "true"}
+                    else {"TRIUNE_SKIP_WEB_UI": "true"}
                 ),
             },
             extra_args=extra_args,
@@ -89,7 +89,7 @@ def native_switch_stack(
             base_url=url,
             timeout=90,
             trust_env=False,
-            headers={"x-omnigent-background-session-titles": "off"},
+            headers={"x-triune-background-session-titles": "off"},
         ) as client,
     ):
         host.wait_online(client)

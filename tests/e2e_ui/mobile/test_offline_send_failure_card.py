@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: a send that lost the network mid-flight stops showing a failure once it lands.
 
 A phone can drop off the network while the server holds its send POST, here while
@@ -122,7 +123,7 @@ def test_failure_card_clears_once_reconnect_recovers_the_delivered_send(
                 live_server,
                 env={
                     # Spawn runners directly, so a relaunch can be held before it connects.
-                    "OMNIGENT_RUNNER_ZYGOTE": "0",
+                    "TRIUNE_RUNNER_ZYGOTE": "0",
                     "OPENAI_BASE_URL": f"{mock_llm_server_url}/v1",
                     "OPENAI_API_KEY": "mock-key",
                 },

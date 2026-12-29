@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Exercise dependency selection on real Git merges and its workflow consumers."""
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 CI = ROOT / ".github/scripts/ci"
-OMNIDEV = "dev/omnidev/Cargo.lock"
+TRIUNEDEV = "dev/triunedev/Cargo.lock"
 SIDECAR = "tests/codex_parity/sidecar/Cargo.lock"
 HOOKS = ".pre-commit-config.yaml"
 
@@ -91,13 +92,13 @@ ECOSYSTEM_CHANGES = {
         },
     ),
     "cargo": (
-        "omnidev",
+        "triunedev",
         {
-            "dev/omnidev/Cargo.toml": (
+            "dev/triunedev/Cargo.toml": (
                 '[dependencies]\ntokio = "1.0.0"\n',
                 '[dependencies]\ntokio = "1.0.1"\n',
             ),
-            OMNIDEV: ("before", "after"),
+            TRIUNEDEV: ("before", "after"),
         },
     ),
     "gradle": (
@@ -193,11 +194,11 @@ def test_each_ecosystem_selects_focused_coverage_from_a_real_merge(
         ),
         (
             "pyproject.toml",
-            '[project]\ndependencies=["pkg>=1"]\n[project.scripts]\nomni="pkg:main"',
-            '[project]\ndependencies=["pkg>=2"]\n[project.scripts]\nomni="pkg:other"',
+            '[project]\ndependencies=["pkg>=1"]\n[project.scripts]\ntriune="pkg:main"',
+            '[project]\ndependencies=["pkg>=2"]\n[project.scripts]\ntriune="pkg:other"',
         ),
         (
-            "dev/omnidev/Cargo.toml",
+            "dev/triunedev/Cargo.toml",
             '[dependencies]\ntokio={version="1",features=["fs"]}',
             '[dependencies]\ntokio={version="2",features=["process"]}',
         ),
@@ -356,7 +357,7 @@ def test_cross_ecosystem_bundle_retains_each_consumer(scope_module):
             "ios",
             "web",
             "docker",
-            "omnidev",
+            "triunedev",
             "sidecar",
         )
     )
@@ -376,7 +377,7 @@ def merged_repo(tmp_path):
     git("config", "user.name", "Test")
     git("config", "commit.gpgsign", "false")
     git("config", "core.hooksPath", "/dev/null")
-    for name in (OMNIDEV, SIDECAR, HOOKS, "pnpm-lock.yaml", "web/package.json", "uv.lock"):
+    for name in (TRIUNEDEV, SIDECAR, HOOKS, "pnpm-lock.yaml", "web/package.json", "uv.lock"):
         path = repo / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(
@@ -418,18 +419,18 @@ def run_selection(tmp_path, repo, head, merge, *, event_name="pull_request"):
 
 
 @pytest.mark.parametrize(
-    ("paths", "backend", "e2e", "omnidev", "sidecar", "ui"),
+    ("paths", "backend", "e2e", "triunedev", "sidecar", "ui"),
     [
-        ([OMNIDEV], False, False, True, False, "none"),
+        ([TRIUNEDEV], False, False, True, False, "none"),
         ([SIDECAR], False, False, False, True, "sidecar"),
-        ([OMNIDEV, SIDECAR], False, False, True, True, "sidecar"),
+        ([TRIUNEDEV, SIDECAR], False, False, True, True, "sidecar"),
         ([HOOKS], False, False, False, False, "none"),
         (["pnpm-lock.yaml"], False, True, False, False, "full"),
         (["pnpm-lock.yaml", "web/package.json"], False, True, False, False, "full"),
-        ([OMNIDEV, "pnpm-lock.yaml"], False, True, True, False, "full"),
+        ([TRIUNEDEV, "pnpm-lock.yaml"], False, True, True, False, "full"),
         ([SIDECAR, HOOKS], False, False, False, True, "sidecar"),
         ([SIDECAR, "uv.lock"], True, True, False, True, "full"),
-        (["omnigent/runner/app.py"], True, True, True, True, "full"),
+        (["triune/runner/app.py"], True, True, True, True, "full"),
         (
             [".github/actions/setup-harness-cli/locks/codex/package-lock.json"],
             True,
@@ -445,7 +446,7 @@ def run_selection(tmp_path, repo, head, merge, *, event_name="pull_request"):
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8b3f7f22f4a6d5"
 )
 def test_merge_diff_selects_union_and_drives_existing_matrices(
-    tmp_path, merged_repo, paths, backend, e2e, omnidev, sidecar, ui
+    tmp_path, merged_repo, paths, backend, e2e, triunedev, sidecar, ui
 ):
     repo, git = merged_repo
     for name in paths:
@@ -470,10 +471,10 @@ def test_merge_diff_selects_union_and_drives_existing_matrices(
     checkout = tmp_path / "checkout"
     subprocess.run(["git", "clone", "-q", "--depth=2", repo.as_uri(), str(checkout)], check=True)
     scope = run_selection(tmp_path, checkout, head, merge)
-    assert {key: scope[key] for key in ("backend", "e2e", "omnidev", "sidecar", "ui")} == {
+    assert {key: scope[key] for key in ("backend", "e2e", "triunedev", "sidecar", "ui")} == {
         "backend": str(backend).lower(),
         "e2e": str(e2e).lower(),
-        "omnidev": str(omnidev).lower(),
+        "triunedev": str(triunedev).lower(),
         "sidecar": str(sidecar).lower(),
         "ui": ui,
     }
@@ -559,7 +560,7 @@ def test_ui_snapshot_detect_renders_web_dependency_bumps(tmp_path, dependency, u
             DEPENDENCY=dependency,
             UI_SCOPE=ui_scope,
             PR="1",
-            REPO="omnigent-ai/omnigent",
+            REPO="MrStrenggeheim/triune",
         ),
         check=True,
     )
@@ -605,8 +606,67 @@ def test_unknown_or_non_pr_input_keeps_full_coverage(tmp_path, merged_repo, faul
         "b" * 40 if fault == "wrong_merge" else merge,
         event_name=fault if fault in {"push", "schedule", "workflow_dispatch"} else "pull_request",
     )
-    assert scope["backend"] == scope["e2e"] == scope["omnidev"] == scope["sidecar"] == "true"
+    assert scope["backend"] == scope["e2e"] == scope["triunedev"] == scope["sidecar"] == "true"
     assert scope["ui"] == "full"
+
+
+def test_compatibility_requires_a_release_with_the_triune_runtime(tmp_path, merged_repo):
+    repo, git = merged_repo
+    workflow = yaml.safe_load((ROOT / ".github/workflows/server-compat.yml").read_text())
+    jobs = workflow["jobs"]
+    steps = jobs["resolve-latest"]["steps"]
+    script = next(step["run"] for step in steps if step.get("id") == "tag")
+
+    def resolve(requested="", *, check=True):
+        output = tmp_path / "output"
+        output.write_text("")
+        result = subprocess.run(
+            ["bash", "-eo", "pipefail", "-c", script],
+            env={**os.environ, "GITHUB_OUTPUT": str(output), "REQUESTED": requested},
+            cwd=repo,
+            check=check,
+        )
+        return result.returncode, output.read_text()
+
+    git("tag", "triune-v0.1.0")
+    assert resolve() == (0, "")
+    assert jobs["first-release-smoke"]["if"] == "needs.resolve-latest.outputs.latest_tag == ''"
+    for job in jobs.values():
+        if job.get("needs") == "resolve-latest" and job is not jobs["first-release-smoke"]:
+            assert "needs.resolve-latest.outputs.latest_tag != ''" in job["if"]
+    assert resolve("triune-v0.1.0", check=False)[0] != 0
+
+    (repo / "triune").mkdir()
+    (repo / "triune/__init__.py").touch()
+    git("add", "triune")
+    git("commit", "-qm", "runtime")
+    git("tag", "triune-v0.2.0")
+    git("tag", "triune-v0.3.0rc1")
+    assert resolve() == (0, "latest_tag=triune-v0.2.0\nversions=main,0.2.0\n")
+    assert resolve("main,triune-v0.1.0", check=False)[0] != 0
+
+
+def test_setup_actions_use_the_expected_checkouts():
+    workflows = ROOT / ".github/workflows"
+    scanner = yaml.safe_load((workflows / "security-scan.yml").read_text())
+    steps = scanner["jobs"]["scan"]["steps"]
+    assert ".github/actions/setup-uv" in steps[0]["run"]
+    assert "fetch --depth=1 origin main" in steps[0]["run"]
+    setup = next(step for step in steps if step.get("name") == "Install uv")
+    assert setup["uses"] == "./.github/actions/setup-uv"
+
+    regen = yaml.safe_load((workflows / "oss-regen-on-comment.yml").read_text())
+    trusted, candidate = regen["jobs"]["regen"]["steps"][:2]
+    assert trusted["with"]["ref"] == "main"
+    assert candidate["with"]["path"] == "source"
+    assert not candidate["with"]["persist-credentials"]
+
+    for workflow in ("oss-regen-on-comment", "oss-regenerate-and-smoke", "ui-snapshot-update"):
+        source = (workflows / f"{workflow}.yml").read_text()
+        assert "contents: write" not in source
+        assert "secrets." not in source
+        assert "git push" not in source
+        assert "uses: actions/upload-artifact@" in source
 
 
 def test_workflows_connect_selection_to_jobs():
@@ -667,7 +727,7 @@ def test_workflows_connect_selection_to_jobs():
     )
     assert sidecar_cache["with"]["path"] == ".tmp-codex-parity-target"
     for job, manifest in (
-        ("omnidev", "dev/omnidev/Cargo.toml"),
+        ("triunedev", "dev/triunedev/Cargo.toml"),
         ("codex-parity", "tests/codex_parity/sidecar/Cargo.toml"),
     ):
         rust_test = next(
@@ -691,7 +751,7 @@ def test_workflows_connect_selection_to_jobs():
         assert jobs[name]["needs"] == "scope"
         output = "backend" if name == "pytest" else "database"
         assert f"needs.scope.outputs.{output} == 'true'" in jobs[name]["if"]
-    for name, output in (("omnidev", "omnidev"), ("codex-parity", "sidecar")):
+    for name, output in (("triunedev", "triunedev"), ("codex-parity", "sidecar")):
         assert f"needs.scope.outputs.{output} == 'true'" in jobs[name]["if"]
     for name, output in (("e2e", "e2e"), ("integration", "integration")):
         matrix = next(
@@ -786,7 +846,7 @@ def _check_reads(tmp_path: Path) -> int:
     "fault",
     [
         "none",
-        "omnidev",
+        "triunedev",
         "parity",
         "ui",
         "scope",
@@ -822,14 +882,14 @@ def test_merge_gate_waits_for_selected_rust_checks(tmp_path, fault):
         "Docker scope": ("completed", "success"),
         "Docker result": ("completed", "success"),
         "Build unsigned AAB": ("completed", "success"),
-        "Rust tests (omnidev)": ("completed", "success"),
+        "Rust tests (triunedev)": ("completed", "success"),
         "Pytest (codex-parity)": ("completed", "success"),
         "E2E UI Tests (shard 0/2)": ("completed", "success"),
         "E2E UI Tests (shard 1/2)": ("completed", "success"),
     }
-    if fault in {"omnidev", "parity", "ui", "scope", "android"}:
+    if fault in {"triunedev", "parity", "ui", "scope", "android"}:
         name = {
-            "omnidev": "Rust tests (omnidev)",
+            "triunedev": "Rust tests (triunedev)",
             "parity": "Pytest (codex-parity)",
             "ui": "E2E UI Tests (shard 1/2)",
             "scope": "CI coverage scope",
@@ -864,7 +924,7 @@ def test_merge_gate_waits_for_selected_rust_checks(tmp_path, fault):
             "CI result",
             "UI coverage scope",
             "E2E UI result",
-            "Rust tests (omnidev)",
+            "Rust tests (triunedev)",
         ):
             del checks[name]
     api = {

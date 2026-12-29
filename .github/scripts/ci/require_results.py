@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Modified for Triune.
 """Fail a workflow when any selected consumer job did not actually succeed."""
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ def validate_results(suite: str, needs: dict, *, draft: bool) -> None:
     if suite == "ci":
         if any(
             outputs[key] not in {"true", "false"}
-            for key in ("backend", "database", "omnidev", "sidecar")
+            for key in ("backend", "database", "triunedev", "sidecar")
         ):
             raise ValueError("Invalid CI selection outputs")
         selected = dict.fromkeys(
@@ -26,7 +27,10 @@ def validate_results(suite: str, needs: dict, *, draft: bool) -> None:
         )
         selected["pytest"] = outputs["backend"] == "true"
         selected.update(
-            {"omnidev": outputs["omnidev"] == "true", "codex-parity": outputs["sidecar"] == "true"}
+            {
+                "triunedev": outputs["triunedev"] == "true",
+                "codex-parity": outputs["sidecar"] == "true",
+            }
         )
     elif suite == "ui":
         if outputs["ui"] not in {"full", "dependency", "sidecar", "none"}:

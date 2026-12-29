@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { authenticatedFetch } from "@/lib/identity";
 import { apiErrorFromResponse } from "@/lib/sessionsApi";
 
@@ -9,7 +10,7 @@ export interface InstalledAgent {
 
 /**
  * Install (or replace) the caller's reusable agent from a `.tar.gz` bundle,
- * the same shape `omnigent agent add` uploads. The server validates the
+ * the same shape `triune agent add` uploads. The server validates the
  * bundle and never runs it; the agent then stays in the new-session picker.
  *
  * @param bundle - Gzipped tarball chosen by the user.

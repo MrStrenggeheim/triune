@@ -17,12 +17,12 @@ from typing import Any, cast
 import httpx
 import pytest
 
-from omnigent.entities import Conversation
-from omnigent.stores.conversation_store.sqlalchemy_store import (
-    SqlAlchemyConversationStore,
-)
 from tests.debug_log_helpers import capture_debug_rows
 from tests.server.helpers import start_session_stream_collector
+from triune.entities import Conversation
+from triune.stores.conversation_store.sqlalchemy_store import (
+    SqlAlchemyConversationStore,
+)
 
 # Wall-clock ceiling for awaiting relay tasks / stream events. Generous on
 # purpose: the relay runs as a background task on a shared, 8-worker xdist
@@ -131,15 +131,15 @@ class _HeartbeatRunnerClient:
 @pytest.mark.asyncio
 async def test_runner_relay_ready_waits_for_runner_heartbeat() -> None:
     """
-    Omnigent relay readiness is set only after the runner stream heartbeat.
+    Triune relay readiness is set only after the runner stream heartbeat.
 
     Production breakage this catches: accepting a user message after
-    merely scheduling the relay task, before Omnigent has actually subscribed
+    merely scheduling the relay task, before Triune has actually subscribed
     to runner output. A fast harness can otherwise complete before the
     relay is listening, producing a successful CLI run with empty
     stdout.
     """
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.server.routes import sessions as sessions_module
 
     sessions_module._runner_relay_tasks.clear()
     release = asyncio.Event()
@@ -283,8 +283,8 @@ class _ScriptedRunnerClient:
 
 @pytest.mark.asyncio
 async def test_steer_preserves_native_stop_target(db_uri: str) -> None:
-    from omnigent.server.routes import sessions as sessions_module
-    from omnigent.server.routes._sessions.orchestration import _relay_runner_stream_once
+    from triune.server.routes import sessions as sessions_module
+    from triune.server.routes._sessions.orchestration import _relay_runner_stream_once
 
     store = SqlAlchemyConversationStore(db_uri)
     session_id = store.create_conversation(harness_override="codex-native").id
@@ -311,7 +311,7 @@ async def test_steer_preserves_native_stop_target(db_uri: str) -> None:
 async def test_subagent_activity_waits_for_final_idle_after_buffered_turns(
     db_uri: str, outcome: str
 ) -> None:
-    from omnigent.server.routes._sessions.orchestration import _relay_runner_stream_once
+    from triune.server.routes._sessions.orchestration import _relay_runner_stream_once
 
     store = SqlAlchemyConversationStore(db_uri)
     parent = store.create_conversation()
@@ -387,7 +387,7 @@ async def test_subagent_activity_uses_effective_harness_for_runner_completion(
     db_uri: str, harness: str | None, wrapper: str | None, native: bool, outcome: str, status: str
 ) -> None:
     """Native prompt delivery cannot finish a child; errors and SDK results can."""
-    from omnigent.server.routes._sessions.orchestration import _relay_runner_stream_once
+    from triune.server.routes._sessions.orchestration import _relay_runner_stream_once
 
     store = SqlAlchemyConversationStore(db_uri)
     parent = store.create_conversation()
@@ -395,7 +395,7 @@ async def test_subagent_activity_uses_effective_harness_for_runner_completion(
         kind="sub_agent",
         parent_conversation_id=parent.id,
         harness_override=harness,
-        labels={"omnigent.wrapper": wrapper} if wrapper is not None else {},
+        labels={"triune.wrapper": wrapper} if wrapper is not None else {},
     )
     release = asyncio.Event()
     release.set()
@@ -440,8 +440,8 @@ async def test_relay_text_flush_publishes_persisted_item(db_uri: str) -> None:
     reconciliation splices the persisted copy in next to it as a
     duplicate bubble (the fork-to-relay-agent duplicate-response bug).
     """
-    from omnigent.runtime import session_stream
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.runtime import session_stream
+    from triune.server.routes import sessions as sessions_module
 
     sessions_module._runner_relay_tasks.clear()
     store = SqlAlchemyConversationStore(db_uri)
@@ -552,12 +552,12 @@ def test_context_labels_from_turn_usage_shapes() -> None:
     * ``context_tokens`` but an unknown/blank model → numerator only (the ring
       simply won't render without a denominator, rather than guessing one).
     """
-    from omnigent.llms.context_window import get_model_context_window
-    from omnigent.server.routes.sessions import _context_labels_from_turn_usage
+    from triune.llms.context_window import get_model_context_window
+    from triune.server.routes.sessions import _context_labels_from_turn_usage
 
     both = _context_labels_from_turn_usage({"context_tokens": 1234, "model": "claude-sonnet-5"})
-    assert both["omnigent.last_context_tokens"] == "1234"
-    assert both["omnigent.last_context_window"] == str(get_model_context_window("claude-sonnet-5"))
+    assert both["triune.last_context_tokens"] == "1234"
+    assert both["triune.last_context_window"] == str(get_model_context_window("claude-sonnet-5"))
 
     # No window-fill signal → no labels (native external_session_usage owns it).
     assert _context_labels_from_turn_usage({"input_tokens": 10, "output_tokens": 5}) == {}
@@ -569,7 +569,7 @@ def test_context_labels_from_turn_usage_shapes() -> None:
 
     # Numerator without a resolvable model → tokens only.
     no_model = _context_labels_from_turn_usage({"context_tokens": 42})
-    assert no_model == {"omnigent.last_context_tokens": "42"}
+    assert no_model == {"triune.last_context_tokens": "42"}
 
 
 @pytest.mark.asyncio
@@ -579,16 +579,16 @@ async def test_relay_persists_context_window_labels_for_inprocess_turn(db_uri: s
 
     A claude-sdk (or any in-process) turn reports ``context_tokens`` (window
     fill) and its observed ``model`` on ``response.completed``. The relay must
-    persist both context labels — ``omnigent.last_context_tokens`` (numerator)
-    and ``omnigent.last_context_window`` (denominator, resolved from the
+    persist both context labels — ``triune.last_context_tokens`` (numerator)
+    and ``triune.last_context_window`` (denominator, resolved from the
     model's window) — and publish them on the live ``session.usage`` event, so
     the web context ring renders live AND survives a reload/snapshot. Before
     this, only the claude-native external_session_usage POST wrote those
     labels, leaving a model-unpinned claude-sdk session with no ring.
     """
-    from omnigent.llms.context_window import get_model_context_window
-    from omnigent.runtime import session_stream
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.llms.context_window import get_model_context_window
+    from triune.runtime import session_stream
+    from triune.server.routes import sessions as sessions_module
 
     sessions_module._runner_relay_tasks.clear()
     store = SqlAlchemyConversationStore(db_uri)
@@ -648,8 +648,8 @@ async def test_relay_persists_context_window_labels_for_inprocess_turn(db_uri: s
         # Labels are persisted (durable across reload/snapshot).
         refreshed = store.get_conversation(session_id)
         assert refreshed is not None
-        assert refreshed.labels.get("omnigent.last_context_tokens") == "45678"
-        assert refreshed.labels.get("omnigent.last_context_window") == str(expected_window)
+        assert refreshed.labels.get("triune.last_context_tokens") == "45678"
+        assert refreshed.labels.get("triune.last_context_window") == str(expected_window)
     finally:
         release.set()
         if collector is not None:
@@ -727,13 +727,13 @@ async def test_relay_publishes_failed_status_on_tunnel_close(
     terminal_response: bool,
 ) -> None:
     """A confirmed disconnect persists one Failed notice even without child output."""
-    from omnigent.runtime import session_stream
-    from omnigent.server.routes import sessions as sessions_module
-    from omnigent.server.schemas import ErrorDetail
-    from omnigent.server.subagent_activity import record_subagent_activity
+    from triune.runtime import session_stream
+    from triune.server.routes import sessions as sessions_module
+    from triune.server.schemas import ErrorDetail
+    from triune.server.subagent_activity import record_subagent_activity
 
     monkeypatch.setattr(
-        "omnigent.server.routes._sessions.orchestration.RUNNER_DISCONNECT_GRACE_S",
+        "triune.server.routes._sessions.orchestration.RUNNER_DISCONNECT_GRACE_S",
         0.0,
     )
     sessions_module._runner_relay_tasks.clear()
@@ -879,8 +879,8 @@ async def test_relay_captures_failure_agent_without_reusing_prior_turn_identity(
     new_turn_without_identity: bool,
 ) -> None:
     """A status-only failure retains its own turn's name, never a prior turn's."""
-    from omnigent.runtime import session_stream
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.runtime import session_stream
+    from triune.server.routes import sessions as sessions_module
 
     session_id = "c08158bd064c4f32b4e435414a936711"
     events: list[dict[str, Any]] = [
@@ -929,11 +929,11 @@ async def test_relay_persists_disconnect_error_labels_on_tunnel_close(
     "Failed"). The code must be ``runner_disconnected`` so the UI can
     branch on it before the generic failed path.
     """
-    from omnigent.runtime import session_stream
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.runtime import session_stream
+    from triune.server.routes import sessions as sessions_module
 
     monkeypatch.setattr(
-        "omnigent.server.routes._sessions.orchestration.RUNNER_DISCONNECT_GRACE_S",
+        "triune.server.routes._sessions.orchestration.RUNNER_DISCONNECT_GRACE_S",
         0.0,
     )
     sessions_module._runner_relay_tasks.clear()
@@ -1001,11 +1001,11 @@ async def test_runner_recovery_clears_persisted_disconnect_error_labels(
     This asserts recovery clears the labels so the projection returns
     ``None`` again.
     """
-    from omnigent.runtime import session_stream
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.runtime import session_stream
+    from triune.server.routes import sessions as sessions_module
 
     monkeypatch.setattr(
-        "omnigent.server.routes._sessions.orchestration.RUNNER_DISCONNECT_GRACE_S",
+        "triune.server.routes._sessions.orchestration.RUNNER_DISCONNECT_GRACE_S",
         0.0,
     )
     sessions_module._runner_relay_tasks.clear()
@@ -1079,8 +1079,8 @@ async def test_relay_suppresses_disconnect_error_on_intentional_stop(
     quiet ``idle`` (no ``runner_disconnected`` status, no persisted error
     labels) rather than rendering "Error · runner_disconnected".
     """
-    from omnigent.runtime import session_stream
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.runtime import session_stream
+    from triune.server.routes import sessions as sessions_module
 
     sessions_module._runner_relay_tasks.clear()
     gate = asyncio.Event()
@@ -1212,11 +1212,11 @@ async def test_relay_preserves_failure_reported_during_intentional_teardown(
     intentional: bool,
 ) -> None:
     """A failure arriving after stop intent keeps its status and durable details."""
-    from omnigent.runtime import session_stream
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.runtime import session_stream
+    from triune.server.routes import sessions as sessions_module
 
     monkeypatch.setattr(
-        "omnigent.server.routes._sessions.orchestration.RUNNER_DISCONNECT_GRACE_S", 0.0
+        "triune.server.routes._sessions.orchestration.RUNNER_DISCONNECT_GRACE_S", 0.0
     )
     session_id = "aa251103f45c42da8b471d1f6b12b54a"
     runner_id = "runner-failing-during-stop"
@@ -1230,7 +1230,7 @@ async def test_relay_preserves_failure_reported_during_intentional_teardown(
             "failure_source": "native_terminal_start",
             "exception_type": "RuntimeError",
             "exception_cause_type": "ReadTimeout",
-            "native_launch_code_origin": "omnigent.runner.native.orchestration.launch:42",
+            "native_launch_code_origin": "triune.runner.native.orchestration.launch:42",
             "origin": "forged",
         },
     }
@@ -1300,11 +1300,11 @@ async def test_relay_preserves_failure_reported_during_intentional_teardown(
 async def test_losing_the_runner_ends_only_an_unfinished_compaction(
     monkeypatch: pytest.MonkeyPatch, reported: list[str], shown: list[str]
 ) -> None:
-    from omnigent.runtime import session_stream
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.runtime import session_stream
+    from triune.server.routes import sessions as sessions_module
 
     monkeypatch.setattr(
-        "omnigent.server.routes._sessions.orchestration.RUNNER_DISCONNECT_GRACE_S", 0.0
+        "triune.server.routes._sessions.orchestration.RUNNER_DISCONNECT_GRACE_S", 0.0
     )
     session_id = "compacting-while-runner-is-lost"
     gate = asyncio.Event()
@@ -1343,11 +1343,11 @@ async def test_losing_the_runner_ends_only_an_unfinished_compaction(
 async def test_relay_ignores_stop_intent_for_a_different_runner(
     monkeypatch: pytest.MonkeyPatch, mark_before_rebind: bool
 ) -> None:
-    from omnigent.runtime import session_stream
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.runtime import session_stream
+    from triune.server.routes import sessions as sessions_module
 
     monkeypatch.setattr(
-        "omnigent.server.routes._sessions.orchestration.RUNNER_DISCONNECT_GRACE_S", 0.0
+        "triune.server.routes._sessions.orchestration.RUNNER_DISCONNECT_GRACE_S", 0.0
     )
     session_id = "rebound-stop-session"
     gate = asyncio.Event()
@@ -1384,8 +1384,8 @@ async def test_relay_ignores_stop_intent_for_a_different_runner(
 
 @pytest.mark.asyncio
 async def test_cancelled_old_relay_preserves_replacement_runner_stop() -> None:
-    from omnigent.runtime import session_stream
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.runtime import session_stream
+    from triune.server.routes import sessions as sessions_module
 
     session_id = "replacement-stop-session"
     old_gate, new_gate = asyncio.Event(), asyncio.Event()
@@ -1397,7 +1397,7 @@ async def test_cancelled_old_relay_preserves_replacement_runner_stop() -> None:
         conversation_store=store,  # type: ignore[arg-type]
     )
     assert old_handle is not None
-    from omnigent.server.routes._sessions import helpers
+    from triune.server.routes._sessions import helpers
 
     helpers._publish_compaction_in_progress(session_id)
     new_handle = sessions_module._ensure_runner_relay(
@@ -1438,11 +1438,11 @@ async def test_relay_same_turn_running_preserves_intentional_stop(
     live_status: str,
 ) -> None:
     """Resuming work or PTY activity during teardown must keep stop intent."""
-    from omnigent.runtime import session_stream
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.runtime import session_stream
+    from triune.server.routes import sessions as sessions_module
 
     monkeypatch.setattr(
-        "omnigent.server.routes._sessions.orchestration.RUNNER_DISCONNECT_GRACE_S", 0.0
+        "triune.server.routes._sessions.orchestration.RUNNER_DISCONNECT_GRACE_S", 0.0
     )
     session_id = "child-resuming-during-stop"
     runner_id = "runner-intentional-stop"
@@ -1505,10 +1505,10 @@ async def test_relay_terminal_observation_tracks_stop_attempt(
     outcome: str,
 ) -> None:
     """A new Stop resets terminal observation, while rejection restores old intent."""
-    from omnigent.runtime import session_stream
-    from omnigent.server.routes import sessions as sessions_module
-    from omnigent.server.routes._sessions import orchestration
-    from omnigent.server.routes._sessions.helpers import _HostRunnerStopAttempt
+    from triune.runtime import session_stream
+    from triune.server.routes import sessions as sessions_module
+    from triune.server.routes._sessions import orchestration
+    from triune.server.routes._sessions.helpers import _HostRunnerStopAttempt
 
     dispatched = asyncio.Event()
     acknowledgement = asyncio.Event()
@@ -1631,11 +1631,11 @@ async def test_relay_running_edge_clears_stale_intentional_stop_marker(
     later turn still surfaces ``runner_disconnected`` rather than being
     silently downgraded to a quiet idle.
     """
-    from omnigent.runtime import session_stream
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.runtime import session_stream
+    from triune.server.routes import sessions as sessions_module
 
     monkeypatch.setattr(
-        "omnigent.server.routes._sessions.orchestration.RUNNER_DISCONNECT_GRACE_S",
+        "triune.server.routes._sessions.orchestration.RUNNER_DISCONNECT_GRACE_S",
         0.0,
     )
     sessions_module._runner_relay_tasks.clear()
@@ -1724,11 +1724,11 @@ async def test_relay_completion_idle_clears_only_a_disconnect_failure(
     and the red card stays until the next user message. A genuine task
     failure with any other code must stay sticky, exactly as before.
     """
-    from omnigent.runtime import session_stream
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.runtime import session_stream
+    from triune.server.routes import sessions as sessions_module
 
     monkeypatch.setattr(
-        "omnigent.server.routes._sessions.orchestration.RUNNER_DISCONNECT_GRACE_S",
+        "triune.server.routes._sessions.orchestration.RUNNER_DISCONNECT_GRACE_S",
         0.0,
     )
     sessions_module._runner_relay_tasks.clear()
@@ -1830,14 +1830,14 @@ async def test_relay_backs_off_when_a_registered_runner_rejects_the_stream(
     a healthy tunnel must fall back to the interval sleep or the relay would
     re-open the stream as fast as the loop turns.
     """
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.server.routes import sessions as sessions_module
 
     monkeypatch.setattr(
-        "omnigent.server.routes._sessions.orchestration.RUNNER_DISCONNECT_GRACE_S",
+        "triune.server.routes._sessions.orchestration.RUNNER_DISCONNECT_GRACE_S",
         0.5,
     )
     monkeypatch.setattr(
-        "omnigent.server.routes._sessions.orchestration._RELAY_RETRY_INTERVAL_S",
+        "triune.server.routes._sessions.orchestration._RELAY_RETRY_INTERVAL_S",
         0.1,
     )
     sessions_module._runner_relay_tasks.clear()
@@ -1885,11 +1885,11 @@ async def test_relay_survives_a_failed_recovery_read_and_keeps_delivering(
     silently drop every later runner event for the session. The recovery must
     fail soft: keep the existing ``failed`` status and keep streaming.
     """
-    from omnigent.runtime import session_stream
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.runtime import session_stream
+    from triune.server.routes import sessions as sessions_module
 
     monkeypatch.setattr(
-        "omnigent.server.routes._sessions.orchestration.RUNNER_DISCONNECT_GRACE_S",
+        "triune.server.routes._sessions.orchestration.RUNNER_DISCONNECT_GRACE_S",
         0.0,
     )
     sessions_module._runner_relay_tasks.clear()
@@ -1959,7 +1959,7 @@ async def test_relay_stays_quiet_when_runner_leaves_an_idle_session(
     """
     A runner leaving an idle session is not an error.
 
-    A host going away (asleep, restarted, ``omnigent host`` stopped) drops
+    A host going away (asleep, restarted, ``triune host`` stopped) drops
     the tunnel of every session bound to it, including ones that finished
     their last turn hours ago. The relay used to fail all of them, so those
     sessions rendered a red "The connection to the host dropped
@@ -1968,11 +1968,11 @@ async def test_relay_stays_quiet_when_runner_leaves_an_idle_session(
     the drop and asserts the relay publishes no failure and persists no
     error labels — the disconnect surfaces through liveness instead.
     """
-    from omnigent.runtime import session_stream
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.runtime import session_stream
+    from triune.server.routes import sessions as sessions_module
 
     monkeypatch.setattr(
-        "omnigent.server.routes._sessions.orchestration.RUNNER_DISCONNECT_GRACE_S",
+        "triune.server.routes._sessions.orchestration.RUNNER_DISCONNECT_GRACE_S",
         0.0,
     )
     sessions_module._runner_relay_tasks.clear()
@@ -2054,11 +2054,11 @@ async def test_relay_fails_mid_turn_session_from_the_row_when_the_cache_is_cold(
     with no error. The durable ``live_status`` on the row is the fallback,
     matching ``_mark_runner_sessions_offline_impl``.
     """
-    from omnigent.runtime import session_stream
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.runtime import session_stream
+    from triune.server.routes import sessions as sessions_module
 
     monkeypatch.setattr(
-        "omnigent.server.routes._sessions.orchestration.RUNNER_DISCONNECT_GRACE_S",
+        "triune.server.routes._sessions.orchestration.RUNNER_DISCONNECT_GRACE_S",
         0.0,
     )
     sessions_module._runner_relay_tasks.clear()
@@ -2140,11 +2140,11 @@ async def test_relay_disconnect_status_after_adoption(
     status_source: str,
 ) -> None:
     """Saved adoption state is a fallback; newer state still decides interruptions."""
-    from omnigent.runtime import session_stream
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.runtime import session_stream
+    from triune.server.routes import sessions as sessions_module
 
     monkeypatch.setattr(
-        "omnigent.server.routes._sessions.orchestration.RUNNER_DISCONNECT_GRACE_S", 0.0
+        "triune.server.routes._sessions.orchestration.RUNNER_DISCONNECT_GRACE_S", 0.0
     )
     store = SqlAlchemyConversationStore(db_uri)
     parent = store.create_conversation()
@@ -2155,7 +2155,7 @@ async def test_relay_disconnect_status_after_adoption(
         runner_id="runner_adopted",
     )
     if kind == "mirror":
-        store.set_labels(child.id, {"omnigent.wrapper": "claude-code-native-ui-subagent"})
+        store.set_labels(child.id, {"triune.wrapper": "claude-code-native-ui-subagent"})
     if adopted_status is not None:
         store.set_session_live_status(child.id, adopted_status)
     snapshot = store.get_conversation(child.id)
@@ -2249,11 +2249,11 @@ async def test_relay_adoption_snapshot_lifetime(
     expect_failed: bool,
 ) -> None:
     """The fallback belongs to one relay binding, independent of caller mutations."""
-    from omnigent.runtime import session_stream
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.runtime import session_stream
+    from triune.server.routes import sessions as sessions_module
 
     monkeypatch.setattr(
-        "omnigent.server.routes._sessions.orchestration.RUNNER_DISCONNECT_GRACE_S", 0.0
+        "triune.server.routes._sessions.orchestration.RUNNER_DISCONNECT_GRACE_S", 0.0
     )
     store = SqlAlchemyConversationStore(db_uri)
     conv = store.create_conversation(runner_id="runner_original")
@@ -2346,12 +2346,12 @@ async def test_disconnect_uses_status_arriving_during_lookup(
     arriving_status: str,
     expect_failed: bool,
 ) -> None:
-    from omnigent.runtime import session_stream
-    from omnigent.server.routes import sessions as sessions_module
-    from omnigent.server.schemas import ErrorDetail
+    from triune.runtime import session_stream
+    from triune.server.routes import sessions as sessions_module
+    from triune.server.schemas import ErrorDetail
 
     monkeypatch.setattr(
-        "omnigent.server.routes._sessions.orchestration.RUNNER_DISCONNECT_GRACE_S", 0.0
+        "triune.server.routes._sessions.orchestration.RUNNER_DISCONNECT_GRACE_S", 0.0
     )
     store = SqlAlchemyConversationStore(db_uri)
     parent = store.create_conversation()
@@ -2456,11 +2456,11 @@ async def test_relay_preserves_existing_error_when_live_status_is_unknown(
     The relay exits cleanly without publishing a fabricated failure, clearing
     a genuine earlier error, or inventing an idle status.
     """
-    from omnigent.runtime import session_stream
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.runtime import session_stream
+    from triune.server.routes import sessions as sessions_module
 
     monkeypatch.setattr(
-        "omnigent.server.routes._sessions.orchestration.RUNNER_DISCONNECT_GRACE_S",
+        "triune.server.routes._sessions.orchestration.RUNNER_DISCONNECT_GRACE_S",
         0.0,
     )
     sessions_module._runner_relay_tasks.clear()
@@ -2474,7 +2474,7 @@ async def test_relay_preserves_existing_error_when_live_status_is_unknown(
 
     monkeypatch.setattr(store, "get_conversation", unavailable_conversation)
     session_id = "abcdef0123456789abcdef0123456789"
-    original_labels = {"omnigent.last_task_error_code": "required_terminal_exited"}
+    original_labels = {"triune.last_task_error_code": "required_terminal_exited"}
     store.labels[session_id] = dict(original_labels)
 
     try:
@@ -2669,10 +2669,10 @@ async def test_relay_retries_transport_drop_within_grace(
     its stream instead of publishing ``failed``/``runner_disconnected``
     for a blip the next attempt rides out.
     """
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.server.routes import sessions as sessions_module
 
     monkeypatch.setattr(
-        "omnigent.server.routes._sessions.orchestration._RELAY_RETRY_INTERVAL_S",
+        "triune.server.routes._sessions.orchestration._RELAY_RETRY_INTERVAL_S",
         0.01,
     )
     sessions_module._runner_relay_tasks.clear()
@@ -2680,7 +2680,7 @@ async def test_relay_retries_transport_drop_within_grace(
     store = _RecordingLabelStore()
     session_id = "5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d"
 
-    from omnigent.server.routes._sessions import helpers
+    from triune.server.routes._sessions import helpers
 
     helpers._compaction_started_at[session_id] = 123
     try:
@@ -2702,7 +2702,7 @@ async def test_relay_retries_transport_drop_within_grace(
         assert store.labels.get(session_id) is None
         # It is still recorded: one outage-start row naming the grace the turn
         # was held for, and no give-up row since the retry rode it out.
-        from omnigent.server.routes._sessions.orchestration import RUNNER_DISCONNECT_GRACE_S
+        from triune.server.routes._sessions.orchestration import RUNNER_DISCONNECT_GRACE_S
 
         events = [row["event_name"] for row in rows]
         assert events.count("runner_stream_transport_lost") == 1
@@ -2740,10 +2740,10 @@ async def test_relay_recovery_rows_get_fresh_ids_for_repeated_ready_drop_cycles(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Each ready-confirmed outage gets one distinct, serializer-visible ID."""
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.server.routes import sessions as sessions_module
 
     monkeypatch.setattr(
-        "omnigent.server.routes._sessions.orchestration._RELAY_RETRY_INTERVAL_S", 0.0
+        "triune.server.routes._sessions.orchestration._RELAY_RETRY_INTERVAL_S", 0.0
     )
     sessions_module._runner_relay_tasks.clear()
     runner = _RepeatedRecoveryRunnerClient()
@@ -2790,10 +2790,10 @@ async def test_relay_cancellation_before_ready_emits_no_recovery_row(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A cancelled/rebound retry before heartbeat leaves its outage censored."""
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.server.routes import sessions as sessions_module
 
     monkeypatch.setattr(
-        "omnigent.server.routes._sessions.orchestration._RELAY_RETRY_INTERVAL_S", 0.0
+        "triune.server.routes._sessions.orchestration._RELAY_RETRY_INTERVAL_S", 0.0
     )
     sessions_module._runner_relay_tasks.clear()
     runner = _DropThenNeverReadyRunnerClient()
@@ -2831,10 +2831,10 @@ async def test_relay_giveup_matches_loss_outage_and_turn_identity(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A give-up row reuses the exact loss ID and loss-time turn identity."""
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.server.routes import sessions as sessions_module
 
     monkeypatch.setattr(
-        "omnigent.server.routes._sessions.orchestration.RUNNER_DISCONNECT_GRACE_S", 0.0
+        "triune.server.routes._sessions.orchestration.RUNNER_DISCONNECT_GRACE_S", 0.0
     )
     sessions_module._runner_relay_tasks.clear()
     gate = asyncio.Event()
@@ -2874,13 +2874,13 @@ async def test_relay_long_unready_attempt_starts_a_new_outage_without_false_reco
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A grace reset without heartbeat does not recover the prior outage."""
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.server.routes import sessions as sessions_module
 
     monkeypatch.setattr(
-        "omnigent.server.routes._sessions.orchestration.RUNNER_DISCONNECT_GRACE_S", 0.01
+        "triune.server.routes._sessions.orchestration.RUNNER_DISCONNECT_GRACE_S", 0.01
     )
     monkeypatch.setattr(
-        "omnigent.server.routes._sessions.orchestration._RELAY_RETRY_INTERVAL_S", 0.0
+        "triune.server.routes._sessions.orchestration._RELAY_RETRY_INTERVAL_S", 0.0
     )
     sessions_module._runner_relay_tasks.clear()
     runner = _LongNoReadyAttemptRunnerClient(delay_s=0.05)
@@ -2965,9 +2965,9 @@ async def test_mark_runner_sessions_offline_only_fails_interrupted_turns(
     fan-out carried no ``ErrorDetail`` — left a failure the UI could not
     tell from a real one and the reconnect recovery could not clear.
     """
-    from omnigent.runtime import session_stream
-    from omnigent.server.routes import sessions as sessions_module
-    from omnigent.server.schemas import ErrorDetail
+    from triune.runtime import session_stream
+    from triune.server.routes import sessions as sessions_module
+    from triune.server.schemas import ErrorDetail
 
     store = SqlAlchemyConversationStore(db_uri)
     parent_id = store.create_conversation().id if kind == "sub_agent" else None
@@ -3030,9 +3030,9 @@ async def test_offline_sweep_preserves_existing_failure(
     db_uri: str, cached: bool, fail_idle_top_level: bool
 ) -> None:
     """A failed session keeps its saved cause when its runner is later reported gone."""
-    from omnigent.runtime import session_stream
-    from omnigent.server.routes import sessions as sessions_module
-    from omnigent.server.schemas import ErrorDetail
+    from triune.runtime import session_stream
+    from triune.server.routes import sessions as sessions_module
+    from triune.server.schemas import ErrorDetail
 
     store = SqlAlchemyConversationStore(db_uri)
     conv = store.create_conversation(runner_id="runner-exit-after-failure")
@@ -3040,8 +3040,8 @@ async def test_offline_sweep_preserves_existing_failure(
     store.set_labels(
         conv.id,
         {
-            "omnigent.last_task_error_code": original["code"],
-            "omnigent.last_task_error_message": original["message"],
+            "triune.last_task_error_code": original["code"],
+            "triune.last_task_error_message": original["message"],
         },
     )
     store.set_session_live_status(conv.id, "failed")
@@ -3081,9 +3081,9 @@ async def test_offline_sweep_records_startup_failure_for_failed_session_without_
     A host launch refusal fails a session without error labels. When its retried
     runner dies before connecting, the exit report is the only durable cause.
     """
-    from omnigent.runtime import session_stream
-    from omnigent.server.routes import sessions as sessions_module
-    from omnigent.server.schemas import ErrorDetail
+    from triune.runtime import session_stream
+    from triune.server.routes import sessions as sessions_module
+    from triune.server.schemas import ErrorDetail
 
     store = SqlAlchemyConversationStore(db_uri)
     conv = store.create_conversation(runner_id="runner-exit-after-causeless-failure")
@@ -3127,9 +3127,9 @@ async def test_offline_sweep_rereads_cause_when_cache_outruns_labels(db_uri: str
     would record a startup failure and clobber the real cause; a fresh row re-read
     keeps it.
     """
-    from omnigent.runtime import session_stream
-    from omnigent.server.routes import sessions as sessions_module
-    from omnigent.server.schemas import ErrorDetail
+    from triune.runtime import session_stream
+    from triune.server.routes import sessions as sessions_module
+    from triune.server.schemas import ErrorDetail
 
     store = SqlAlchemyConversationStore(db_uri)
     conv = store.create_conversation(runner_id="runner-cache-outruns-labels")
@@ -3142,8 +3142,8 @@ async def test_offline_sweep_rereads_cause_when_cache_outruns_labels(db_uri: str
     store.set_labels(
         conv.id,
         {
-            "omnigent.last_task_error_code": original["code"],
-            "omnigent.last_task_error_message": original["message"],
+            "triune.last_task_error_code": original["code"],
+            "triune.last_task_error_message": original["message"],
         },
     )
     sessions_module._session_status_cache[conv.id] = "failed"
@@ -3180,9 +3180,9 @@ async def test_offline_sweep_rereads_cause_on_cold_cache_labels_lag(db_uri: str)
     """
     import dataclasses
 
-    from omnigent.runtime import session_stream
-    from omnigent.server.routes import sessions as sessions_module
-    from omnigent.server.schemas import ErrorDetail
+    from triune.runtime import session_stream
+    from triune.server.routes import sessions as sessions_module
+    from triune.server.schemas import ErrorDetail
 
     store = SqlAlchemyConversationStore(db_uri)
     conv = store.create_conversation(runner_id="runner-cold-cache")
@@ -3190,8 +3190,8 @@ async def test_offline_sweep_rereads_cause_on_cold_cache_labels_lag(db_uri: str)
     store.set_labels(
         conv.id,
         {
-            "omnigent.last_task_error_code": original["code"],
-            "omnigent.last_task_error_message": original["message"],
+            "triune.last_task_error_code": original["code"],
+            "triune.last_task_error_message": original["message"],
         },
     )
     store.set_session_live_status(conv.id, "failed")
@@ -3246,9 +3246,9 @@ async def test_offline_sweep_preserves_cause_when_reread_is_unavailable(db_uri: 
     it preserves the existing failure instead of recording a startup failure
     over it.
     """
-    from omnigent.runtime import session_stream
-    from omnigent.server.routes import sessions as sessions_module
-    from omnigent.server.schemas import ErrorDetail
+    from triune.runtime import session_stream
+    from triune.server.routes import sessions as sessions_module
+    from triune.server.schemas import ErrorDetail
 
     store = SqlAlchemyConversationStore(db_uri)
     conv = store.create_conversation(runner_id="runner-unreadable")
@@ -3260,8 +3260,8 @@ async def test_offline_sweep_preserves_cause_when_reread_is_unavailable(db_uri: 
     store.set_labels(
         conv.id,
         {
-            "omnigent.last_task_error_code": original["code"],
-            "omnigent.last_task_error_message": original["message"],
+            "triune.last_task_error_code": original["code"],
+            "triune.last_task_error_message": original["message"],
         },
     )
     sessions_module._session_status_cache[conv.id] = "failed"
@@ -3309,9 +3309,9 @@ async def test_offline_sweep_scopes_preserved_cause_to_owning_runner(
     exit has to surface instead of the previous runner's unrelated cause; only
     the owning runner's own later exit keeps the existing cause.
     """
-    from omnigent.runtime import session_stream
-    from omnigent.server.routes import sessions as sessions_module
-    from omnigent.server.schemas import ErrorDetail
+    from triune.runtime import session_stream
+    from triune.server.routes import sessions as sessions_module
+    from triune.server.schemas import ErrorDetail
 
     store = SqlAlchemyConversationStore(db_uri)
     conv = store.create_conversation(runner_id="runner-owner")
@@ -3364,9 +3364,9 @@ async def test_offline_sweep_preserves_cause_when_session_rebound_mid_sweep(
     would mis-scope the owner and overwrite a valid failure with a startup error.
     Anchoring ownership to the exiting runner keeps the cause.
     """
-    from omnigent.runtime import session_stream
-    from omnigent.server.routes import sessions as sessions_module
-    from omnigent.server.schemas import ErrorDetail
+    from triune.runtime import session_stream
+    from triune.server.routes import sessions as sessions_module
+    from triune.server.schemas import ErrorDetail
 
     store = SqlAlchemyConversationStore(db_uri)
     conv = store.create_conversation(runner_id="runner-exiting")
@@ -3379,9 +3379,9 @@ async def test_offline_sweep_preserves_cause_when_session_rebound_mid_sweep(
     store.set_labels(
         conv.id,
         {
-            "omnigent.last_task_error_code": original["code"],
-            "omnigent.last_task_error_message": original["message"],
-            "omnigent.last_task_error_runner_id": "runner-exiting",
+            "triune.last_task_error_code": original["code"],
+            "triune.last_task_error_message": original["message"],
+            "triune.last_task_error_runner_id": "runner-exiting",
         },
     )
     # A concurrent reconnect rebinds the row to a replacement before the re-read.
@@ -3416,8 +3416,8 @@ async def test_persist_error_labels_records_passed_owner_runner_despite_rebind(
     would mis-scope the cause. Passing the source runner keeps the attribution
     correct while the public projection stays free of the owning runner.
     """
-    from omnigent.server.routes import sessions as sessions_module
-    from omnigent.server.schemas import ErrorDetail
+    from triune.server.routes import sessions as sessions_module
+    from triune.server.schemas import ErrorDetail
 
     store = SqlAlchemyConversationStore(db_uri)
     conv = store.create_conversation(runner_id="runner-rebound")
@@ -3429,7 +3429,7 @@ async def test_persist_error_labels_records_passed_owner_runner_despite_rebind(
     )
     refreshed = store.get_conversation(conv.id)
     assert refreshed is not None
-    assert refreshed.labels.get("omnigent.last_task_error_runner_id") == "runner-source"
+    assert refreshed.labels.get("triune.last_task_error_runner_id") == "runner-source"
     assert sessions_module._last_task_error_from_labels(refreshed.labels) == {
         "code": "native_turn_error",
         "message": "Synthetic provider rejection",
@@ -3441,10 +3441,10 @@ async def test_persist_error_labels_records_passed_owner_runner_despite_rebind(
 @pytest.mark.parametrize(
     ("labels", "fail_idle_top_level", "decision"),
     [
-        ({"omnigent.wrapper": "claude-code-native-ui-subagent"}, False, "subagent_unobserved"),
-        ({"omnigent.wrapper": "claude-code-native-ui-subagent"}, True, "subagent_unobserved"),
-        ({"omnigent.wrapper": "codex-native-ui-subagent"}, False, "subagent_unobserved"),
-        ({"omnigent.acp.subagent_id": "acp_sub_1"}, False, "subagent_unobserved"),
+        ({"triune.wrapper": "claude-code-native-ui-subagent"}, False, "subagent_unobserved"),
+        ({"triune.wrapper": "claude-code-native-ui-subagent"}, True, "subagent_unobserved"),
+        ({"triune.wrapper": "codex-native-ui-subagent"}, False, "subagent_unobserved"),
+        ({"triune.acp.subagent_id": "acp_sub_1"}, False, "subagent_unobserved"),
         # A sys_session_create child's failure label drives the runner's
         # restart recovery, so its saved status still decides.
         ({}, False, "failed_mid_turn"),
@@ -3465,10 +3465,10 @@ async def test_offline_sweep_saved_subagent_turn_without_a_cached_edge(
     and its result; reconnect re-attaches the mirror, which still counts as
     interrupted.
     """
-    from omnigent.runtime import session_stream
-    from omnigent.server.child_session_recovery import _interrupted
-    from omnigent.server.routes import sessions as sessions_module
-    from omnigent.server.schemas import ErrorDetail
+    from triune.runtime import session_stream
+    from triune.server.child_session_recovery import _interrupted
+    from triune.server.routes import sessions as sessions_module
+    from triune.server.schemas import ErrorDetail
 
     store = SqlAlchemyConversationStore(db_uri)
     parent = store.create_conversation()
@@ -3539,10 +3539,10 @@ async def test_relay_does_not_fail_turn_during_server_shutdown(
     """
     import time
 
-    from omnigent.runtime import session_stream
-    from omnigent.server import shutdown_state
-    from omnigent.server.routes import sessions as sessions_module
-    from omnigent.server.routes._sessions import orchestration
+    from triune.runtime import session_stream
+    from triune.server import shutdown_state
+    from triune.server.routes import sessions as sessions_module
+    from triune.server.routes._sessions import orchestration
 
     # The production grace, read before it is patched to 0 for the test.
     production_grace_s = orchestration.RUNNER_DISCONNECT_GRACE_S
@@ -3598,10 +3598,10 @@ async def test_relay_relinquishes_a_turn_this_replica_handed_off(
     stale cached ``running`` status; the relay drops its local state instead
     of publishing a failure.
     """
-    from omnigent.runtime import session_stream
-    from omnigent.server import shutdown_state
-    from omnigent.server.routes import sessions as sessions_module
-    from omnigent.server.routes._sessions import orchestration
+    from triune.runtime import session_stream
+    from triune.server import shutdown_state
+    from triune.server.routes import sessions as sessions_module
+    from triune.server.routes._sessions import orchestration
 
     monkeypatch.setattr(orchestration, "RUNNER_DISCONNECT_GRACE_S", 0.0)
     sessions_module._runner_relay_tasks.clear()
@@ -3661,7 +3661,7 @@ async def test_relay_reads_handoff_evidence_with_conversation_database_unavailab
 
     from sqlalchemy import event
 
-    from omnigent.server.routes._sessions.orchestration import _relay_runner_live_elsewhere
+    from triune.server.routes._sessions.orchestration import _relay_runner_live_elsewhere
 
     store = SqlAlchemyConversationStore(
         f"sqlite:///{tmp_path / 'metadata.db'}",
@@ -3672,7 +3672,7 @@ async def test_relay_reads_handoff_evidence_with_conversation_database_unavailab
     now = int(time.time())
     store.touch_runner_liveness([runner_id], now)
     monkeypatch.setattr(
-        "omnigent.server.session_live_state.last_liveness_stamp",
+        "triune.server.session_live_state.last_liveness_stamp",
         lambda _runner_id: now - 1,
     )
 
@@ -3707,11 +3707,11 @@ async def test_relay_stays_quiet_when_runner_is_live_on_another_replica(
     """
     import time
 
-    from omnigent.runtime import session_stream
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.runtime import session_stream
+    from triune.server.routes import sessions as sessions_module
 
     monkeypatch.setattr(
-        "omnigent.server.routes._sessions.orchestration.RUNNER_DISCONNECT_GRACE_S",
+        "triune.server.routes._sessions.orchestration.RUNNER_DISCONNECT_GRACE_S",
         0.0,
     )
     sessions_module._runner_relay_tasks.clear()
@@ -3723,7 +3723,7 @@ async def test_relay_stays_quiet_when_runner_is_live_on_another_replica(
     # This replica's own last stamp is a minute old; the row's fresh stamp can
     # only come from the replica the runner re-tunnelled to.
     monkeypatch.setattr(
-        "omnigent.server.session_live_state.last_liveness_stamp",
+        "triune.server.session_live_state.last_liveness_stamp",
         lambda _runner_id: now - 60,
     )
     store = _RecordingLabelStore(runner_liveness={session_id: (runner_id, now)})
@@ -3783,11 +3783,11 @@ async def test_relay_does_not_fail_a_session_that_moved_to_another_runner(
     """
     import time
 
-    from omnigent.runtime import session_stream
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.runtime import session_stream
+    from triune.server.routes import sessions as sessions_module
 
     monkeypatch.setattr(
-        "omnigent.server.routes._sessions.orchestration.RUNNER_DISCONNECT_GRACE_S",
+        "triune.server.routes._sessions.orchestration.RUNNER_DISCONNECT_GRACE_S",
         0.0,
     )
     sessions_module._runner_relay_tasks.clear()
@@ -3855,10 +3855,10 @@ def test_runner_live_elsewhere_uses_preloaded_conversation_stamps() -> None:
     import time
     from types import SimpleNamespace
 
-    from omnigent.server.routes.sessions import (
+    from triune.server.routes.sessions import (
         _runner_live_on_another_replica_from_conversations,
     )
-    from omnigent.stores.conversation_store import RUNNER_LIVENESS_TTL_S
+    from triune.stores.conversation_store import RUNNER_LIVENESS_TTL_S
 
     now = int(time.time())
     expired_stamp = now - RUNNER_LIVENESS_TTL_S - 1
@@ -3898,12 +3898,12 @@ async def test_relay_still_fails_mid_turn_session_without_handoff_evidence(
     """
     import time
 
-    from omnigent.runtime import session_stream
-    from omnigent.server.routes import sessions as sessions_module
-    from omnigent.stores.conversation_store import RUNNER_LIVENESS_TTL_S
+    from triune.runtime import session_stream
+    from triune.server.routes import sessions as sessions_module
+    from triune.stores.conversation_store import RUNNER_LIVENESS_TTL_S
 
     monkeypatch.setattr(
-        "omnigent.server.routes._sessions.orchestration.RUNNER_DISCONNECT_GRACE_S",
+        "triune.server.routes._sessions.orchestration.RUNNER_DISCONNECT_GRACE_S",
         0.0,
     )
     sessions_module._runner_relay_tasks.clear()
@@ -3916,7 +3916,7 @@ async def test_relay_still_fails_mid_turn_session_without_handoff_evidence(
     # The expired stamp is newer than the reference, isolating the TTL check.
     reference_stamp = expired_stamp - 1 if liveness_state == "expired" else now - 1
     monkeypatch.setattr(
-        "omnigent.server.session_live_state.last_liveness_stamp",
+        "triune.server.session_live_state.last_liveness_stamp",
         lambda _runner_id: reference_stamp,
     )
     stamp = {
@@ -3968,8 +3968,8 @@ async def test_relay_persist_error_once_emits_debug_row() -> None:
     """_relay_persist_error_once logs an error_item_persisted debug row on success."""
     from unittest.mock import MagicMock
 
-    from omnigent.entities.conversation import ConversationItem, ErrorData, NewConversationItem
-    from omnigent.server.routes._sessions.helpers import _relay_persist_error_once
+    from triune.entities.conversation import ConversationItem, ErrorData, NewConversationItem
+    from triune.server.routes._sessions.helpers import _relay_persist_error_once
 
     # Minimal fake store: list_items returns nothing (no duplicate), append returns
     # a list with one ConversationItem so the function can complete.
@@ -4027,11 +4027,11 @@ def test_runner_disconnect_grace_exceeds_runner_worst_case_reconnect() -> None:
     backoff can reconnect. Pins the invariant so an inadvertent reduction of
     the constant is caught immediately.
     """
-    from omnigent.runner.transports.ws_tunnel.serve import (
+    from triune.runner.transports.ws_tunnel.serve import (
         _MAX_RECONNECT_DELAY_S,
         _RECONNECT_JITTER_FRACTION,
     )
-    from omnigent.server.routes._sessions.orchestration import RUNNER_DISCONNECT_GRACE_S
+    from triune.server.routes._sessions.orchestration import RUNNER_DISCONNECT_GRACE_S
 
     worst_case_reconnect_s = _MAX_RECONNECT_DELAY_S * (1 + _RECONNECT_JITTER_FRACTION)
     assert worst_case_reconnect_s < RUNNER_DISCONNECT_GRACE_S, (
@@ -4056,12 +4056,12 @@ async def test_relay_leaves_a_turn_on_an_offline_host_to_the_disconnect_hold(
     the relay records ``held_host_offline`` and publishes no failure. Otherwise
     the turn fails as before.
     """
-    from omnigent.runtime import session_stream
-    from omnigent.server.routes import sessions as sessions_module
-    from omnigent.server.routes._sessions import orchestration
+    from triune.runtime import session_stream
+    from triune.server.routes import sessions as sessions_module
+    from triune.server.routes._sessions import orchestration
 
     monkeypatch.setattr(
-        "omnigent.server.routes._sessions.orchestration.RUNNER_DISCONNECT_GRACE_S",
+        "triune.server.routes._sessions.orchestration.RUNNER_DISCONNECT_GRACE_S",
         0.0,
     )
     probed: list[tuple[str, str]] = []
@@ -4081,7 +4081,7 @@ async def test_relay_leaves_a_turn_on_an_offline_host_to_the_disconnect_hold(
     fake_runner = _ScriptedThenDropRunnerClient(frames, gate)
     store = _RecordingLabelStore()
     session_id = "2f3e4d5c6b7a8998a7b6c5d4e3f2a1b0"
-    from omnigent.server.routes._sessions import helpers
+    from triune.server.routes._sessions import helpers
 
     try:
         handle = await sessions_module._ensure_runner_relay_ready(
@@ -4128,11 +4128,11 @@ async def test_relay_leaves_a_turn_on_an_offline_host_to_the_disconnect_hold(
 async def test_authoritative_sdk_result_keeps_progress_separate_and_requires_success(
     db_uri, outcome, final_text, tmp_path, monkeypatch
 ):
-    from omnigent.entities.conversation import MessageData
-    from omnigent.runtime import _globals
-    from omnigent.server.routes._sessions.orchestration import _relay_runner_stream_once
-    from omnigent.stores.artifact_store.local import LocalArtifactStore
-    from omnigent.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
+    from triune.entities.conversation import MessageData
+    from triune.runtime import _globals
+    from triune.server.routes._sessions.orchestration import _relay_runner_stream_once
+    from triune.stores.artifact_store.local import LocalArtifactStore
+    from triune.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
 
     store = SqlAlchemyConversationStore(db_uri)
     files = SqlAlchemyFileStore(db_uri)

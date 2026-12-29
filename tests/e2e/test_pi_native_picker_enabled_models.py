@@ -1,3 +1,4 @@
+# Modified for Triune.
 """The host resolver and a real Pi session publish the same curated catalog."""
 
 from __future__ import annotations
@@ -41,7 +42,7 @@ def test_host_and_session_pickers_honor_enabled_models(
         json.dumps({"enabledModels": ["anthropic/claude-{sonnet-4-5,not-an-installed-*}"]})
     )
     with isolated_host(
-        tmp_path, live_server, env={"OMNIGENT_PI_PATH": os.environ.get("OMNIGENT_PI_PATH")}
+        tmp_path, live_server, env={"TRIUNE_PI_PATH": os.environ.get("TRIUNE_PI_PATH")}
     ) as host:
         host.wait_online(http_client)
         response = http_client.get(
@@ -76,7 +77,7 @@ os_env:
             metadata={
                 "host_id": host.host_id,
                 "workspace": str(workspace),
-                "labels": {"omnigent.ui": "terminal", "omnigent.wrapper": "pi-native-ui"},
+                "labels": {"triune.ui": "terminal", "triune.wrapper": "pi-native-ui"},
             },
             timeout=60,
         )

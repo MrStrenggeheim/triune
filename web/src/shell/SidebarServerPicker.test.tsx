@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "@/lib/notifications";
@@ -64,8 +65,8 @@ describe("SidebarServerPicker", () => {
       currentOrigin: "http://localhost:8000",
       recentServers: [
         "http://localhost:8000/",
-        "https://omnigents-3272836215725701.aws.databricksapps.com/",
-        "https://omnigents-9147263058412098.aws.databricksapps.com/",
+        "https://triune-1000000000000001.aws.example.com/",
+        "https://triune-2000000000000002.aws.example.com/",
       ],
     });
     renderPicker();
@@ -78,19 +79,15 @@ describe("SidebarServerPicker", () => {
     // as the menu's leading checked entry — and NOT a third time from recents,
     // which collapses into that entry.
     expect(screen.getAllByText("localhost:8000")).toHaveLength(1);
-    expect(
-      screen.getByText("omnigents-3272836215725701.aws.databricksapps.com"),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText("omnigents-9147263058412098.aws.databricksapps.com"),
-    ).toBeInTheDocument();
+    expect(screen.getByText("triune-1000000000000001.aws.example.com")).toBeInTheDocument();
+    expect(screen.getByText("triune-2000000000000002.aws.example.com")).toBeInTheDocument();
   });
 
   // TRIUNE-FULL-AUDIT-627e8d29ee5673
   it.skip("shows managed servers before recents and switches to one", async () => {
     getServerPicker.mockResolvedValue({
       currentOrigin: "https://personal.example.com",
-      managedServers: ["https://managed.example.com/ml/omnigents"],
+      managedServers: ["https://managed.example.com/ml/triune"],
       recentServers: ["https://managed.example.com/old-mount", "https://recent.example.com/"],
     });
     renderPicker();
@@ -103,7 +100,7 @@ describe("SidebarServerPicker", () => {
 
     fireEvent.click(screen.getByText("managed.example.com"));
     await waitFor(() =>
-      expect(switchServer).toHaveBeenCalledWith("https://managed.example.com/ml/omnigents"),
+      expect(switchServer).toHaveBeenCalledWith("https://managed.example.com/ml/triune"),
     );
   });
 
@@ -111,7 +108,7 @@ describe("SidebarServerPicker", () => {
   it.skip("shows a managed current server only in the organization section", async () => {
     getServerPicker.mockResolvedValue({
       currentOrigin: "https://managed.example.com",
-      managedServers: ["https://managed.example.com/ml/omnigents"],
+      managedServers: ["https://managed.example.com/ml/triune"],
       recentServers: [],
     });
     renderPicker();
@@ -186,7 +183,7 @@ describe("SidebarServerPicker", () => {
     // Sign-in moved this window to workspace 1's own host; the shell names the pick.
     getServerPicker.mockResolvedValue({
       currentOrigin: "https://dbc-1.cloud.databricks.com",
-      currentServer: "https://accounts.example.com/omnigent?o=1",
+      currentServer: "https://accounts.example.com/triune?o=1",
       recentServers: ["https://accounts.example.com/?o=1", "https://accounts.example.com/?o=2"],
     });
     renderPicker();
@@ -213,9 +210,9 @@ describe("SidebarServerPicker", () => {
   it.skip("names a recent by the server the user picked for it", async () => {
     getServerPicker.mockResolvedValue({
       currentOrigin: "http://localhost:8000",
-      recentServers: ["http://localhost:8000/", "https://dbc-1.cloud.databricks.com/omnigent"],
+      recentServers: ["http://localhost:8000/", "https://dbc-1.cloud.databricks.com/triune"],
       recentLabels: {
-        "https://dbc-1.cloud.databricks.com/omnigent": "https://accounts.example.com/omnigent?o=1",
+        "https://dbc-1.cloud.databricks.com/triune": "https://accounts.example.com/triune?o=1",
       },
     });
     renderPicker();
@@ -224,7 +221,7 @@ describe("SidebarServerPicker", () => {
     fireEvent.click(await screen.findByText("accounts.example.com"));
     // The switch still goes to the workspace host, where the sign-in is.
     await waitFor(() =>
-      expect(switchServer).toHaveBeenCalledWith("https://dbc-1.cloud.databricks.com/omnigent"),
+      expect(switchServer).toHaveBeenCalledWith("https://dbc-1.cloud.databricks.com/triune"),
     );
   });
 
@@ -232,10 +229,10 @@ describe("SidebarServerPicker", () => {
   it.skip("folds a recent into the managed server it was reached through", async () => {
     getServerPicker.mockResolvedValue({
       currentOrigin: "http://localhost:8000",
-      managedServers: ["https://accounts.example.com/omnigent?o=1"],
-      recentServers: ["http://localhost:8000/", "https://dbc-1.cloud.databricks.com/omnigent"],
+      managedServers: ["https://accounts.example.com/triune?o=1"],
+      recentServers: ["http://localhost:8000/", "https://dbc-1.cloud.databricks.com/triune"],
       recentLabels: {
-        "https://dbc-1.cloud.databricks.com/omnigent": "https://accounts.example.com/omnigent?o=1",
+        "https://dbc-1.cloud.databricks.com/triune": "https://accounts.example.com/triune?o=1",
       },
     });
     renderPicker();
@@ -244,7 +241,7 @@ describe("SidebarServerPicker", () => {
     expect(screen.getAllByText("accounts.example.com")).toHaveLength(1);
     fireEvent.click(screen.getByText("accounts.example.com"));
     await waitFor(() =>
-      expect(switchServer).toHaveBeenCalledWith("https://dbc-1.cloud.databricks.com/omnigent"),
+      expect(switchServer).toHaveBeenCalledWith("https://dbc-1.cloud.databricks.com/triune"),
     );
   });
 
@@ -270,14 +267,14 @@ describe("SidebarServerPicker", () => {
   // TRIUNE-FULL-AUDIT-8c33f715fc6fab
   it.skip("shows names servers gave themselves, with their hosts", async () => {
     getServerPicker.mockResolvedValue({
-      currentOrigin: "https://omni.example",
+      currentOrigin: "https://triune.example",
       recentServers: [
-        "https://omni.example/",
+        "https://triune.example/",
         "https://staging.example/",
         "https://plain.example/",
       ],
       serverNames: {
-        "https://omni.example": "Acme Engineering",
+        "https://triune.example": "Acme Engineering",
         "https://staging.example": "Acme Staging",
       },
     });
@@ -285,11 +282,11 @@ describe("SidebarServerPicker", () => {
     const trigger = await openMenu();
     expect(trigger).toHaveAttribute(
       "aria-label",
-      "Server: Acme Engineering (omni.example). Switch server",
+      "Server: Acme Engineering (triune.example). Switch server",
     );
     // The current entry and the other named recent both keep their host visible.
     expect(screen.getAllByText("Acme Engineering")).toHaveLength(1);
-    expect(screen.getByText("omni.example")).toBeInTheDocument();
+    expect(screen.getByText("triune.example")).toBeInTheDocument();
     expect(screen.getByText("Acme Staging")).toBeInTheDocument();
     expect(screen.getByText("staging.example")).toBeInTheDocument();
     expect(screen.getByText("plain.example")).toBeInTheDocument();
@@ -300,36 +297,36 @@ describe("SidebarServerPicker", () => {
   // TRIUNE-FULL-AUDIT-a11d2c4d812d46
   it.skip("doesn't repeat a name that is just the host", async () => {
     getServerPicker.mockResolvedValue({
-      currentOrigin: "https://omni.example",
+      currentOrigin: "https://triune.example",
       recentServers: [],
-      serverNames: { "https://omni.example": "omni.example" },
+      serverNames: { "https://triune.example": "triune.example" },
     });
     renderPicker();
     const trigger = await openMenu();
-    expect(trigger).toHaveAttribute("aria-label", "Server: omni.example. Switch server");
+    expect(trigger).toHaveAttribute("aria-label", "Server: triune.example. Switch server");
   });
 
   // TRIUNE-FULL-AUDIT-7ac12ac9b69c31
   it.skip("names an unnamed managed server from its manifest, with its host", async () => {
     getServerPicker.mockResolvedValue({
       currentOrigin: "http://localhost:8000",
-      managedServers: ["https://omni.example/"],
-      serverNames: { "https://omni.example": "Acme Eng" },
+      managedServers: ["https://triune.example/"],
+      serverNames: { "https://triune.example": "Acme Eng" },
       recentServers: [],
     });
     renderPicker();
     await openMenu();
     expect(screen.getByText("Acme Eng")).toBeInTheDocument();
-    expect(screen.getByText("omni.example")).toBeInTheDocument();
+    expect(screen.getByText("triune.example")).toBeInTheDocument();
   });
 
   // TRIUNE-FULL-AUDIT-322629bc31b435
   it.skip("prefers the organization's name over the server's own", async () => {
     getServerPicker.mockResolvedValue({
-      currentOrigin: "https://omni.example",
-      managedServers: ["https://omni.example/"],
-      managedServerNames: { "https://omni.example/": "Engineering" },
-      serverNames: { "https://omni.example": "Self-chosen" },
+      currentOrigin: "https://triune.example",
+      managedServers: ["https://triune.example/"],
+      managedServerNames: { "https://triune.example/": "Engineering" },
+      serverNames: { "https://triune.example": "Self-chosen" },
       recentServers: [],
     });
     renderPicker();
@@ -343,13 +340,13 @@ describe("SidebarServerPicker", () => {
   it.skip("offers Sign out when the shell owns the server's sign-in", async () => {
     signOutOfServer.mockResolvedValue(true);
     getServerPicker.mockResolvedValue({
-      currentOrigin: "https://omni.example",
+      currentOrigin: "https://triune.example",
       recentServers: [],
       canSignOut: true,
     });
     renderPicker();
     await openMenu();
-    fireEvent.click(await screen.findByText("Sign out of omni.example"));
+    fireEvent.click(await screen.findByText("Sign out of triune.example"));
     await waitFor(() => expect(signOutOfServer).toHaveBeenCalledOnce());
   });
 
@@ -357,15 +354,15 @@ describe("SidebarServerPicker", () => {
     const errorToast = vi.spyOn(toast, "error").mockImplementation(() => "id");
     signOutOfServer.mockResolvedValue(false);
     getServerPicker.mockResolvedValue({
-      currentOrigin: "https://omni.example",
+      currentOrigin: "https://triune.example",
       recentServers: [],
       canSignOut: true,
     });
     renderPicker();
     await openMenu();
-    fireEvent.click(await screen.findByText("Sign out of omni.example"));
+    fireEvent.click(await screen.findByText("Sign out of triune.example"));
     await waitFor(() =>
-      expect(errorToast).toHaveBeenCalledWith("Couldn't sign out of omni.example"),
+      expect(errorToast).toHaveBeenCalledWith("Couldn't sign out of triune.example"),
     );
     errorToast.mockRestore();
   });
@@ -386,7 +383,7 @@ describe("SidebarServerPicker", () => {
   it.skip("doesn't offer the workspace host it moved to as another server", async () => {
     getServerPicker.mockResolvedValue({
       currentOrigin: "https://dbc-1.cloud.databricks.com",
-      currentServer: "https://accounts.example.com/omnigent?o=1",
+      currentServer: "https://accounts.example.com/triune?o=1",
       managedServers: ["https://dbc-1.cloud.databricks.com/"],
       recentServers: ["https://accounts.example.com/?o=1"],
     });

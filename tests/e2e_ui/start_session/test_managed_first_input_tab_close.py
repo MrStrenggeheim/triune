@@ -1,3 +1,4 @@
+# Modified for Triune.
 """A managed session must run its first prompt without an open browser.
 
 The only substitutes are local cloud allocation and scripted model output.

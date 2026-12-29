@@ -25,9 +25,9 @@ import time
 
 import pytest
 
-from omnigent.errors import OmnigentError
-from omnigent.server.routes import sessions as S
-from omnigent.server.schemas import ElicitationRequestParams, ElicitationResult
+from triune.errors import TriuneError
+from triune.server.routes import sessions as S
+from triune.server.schemas import ElicitationRequestParams, ElicitationResult
 
 
 def _params(message: str) -> ElicitationRequestParams:
@@ -116,7 +116,7 @@ async def test_gap_resolve_fingerprints_the_tombstone_from_the_pending_prompt():
     # still holds the answered prompt, so the tombstone must carry its
     # fingerprint too — a later different question reusing the id within
     # the TTL must not inherit the verdict from this path either.
-    from omnigent.runtime import pending_elicitations
+    from triune.runtime import pending_elicitations
 
     sid = "conv_gap_fingerprint"
     eid = "elicit_codex_88888888888888888888888888888888"
@@ -224,7 +224,7 @@ async def test_resolve_from_wrong_session_tombstones_nothing():
     S._harness_elicitation_owners[eid] = sid
     S._harness_pre_resolved_elicitations.pop(eid, None)
     try:
-        with pytest.raises(OmnigentError) as error:
+        with pytest.raises(TriuneError) as error:
             await S._resolve_elicitation(
                 "conv_intruder", {"elicitation_id": eid, "action": "accept"}, None
             )
@@ -249,7 +249,7 @@ async def test_resolve_with_invalid_payload_tombstones_nothing():
     S._harness_elicitation_owners[eid] = sid
     S._harness_pre_resolved_elicitations.pop(eid, None)
     try:
-        with pytest.raises(OmnigentError) as error:
+        with pytest.raises(TriuneError) as error:
             await S._resolve_elicitation(
                 sid, {"elicitation_id": eid, "action": "not-a-real-action"}, None
             )

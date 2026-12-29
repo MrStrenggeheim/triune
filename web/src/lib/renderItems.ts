@@ -45,7 +45,7 @@ import {
   isClaudeTaskNotificationText,
   parseSystemMessage,
 } from "./systemMessage";
-import { stripOmnigentPrefix } from "./toolTitle";
+import { stripTriunePrefix } from "./toolTitle";
 import { isUserInputElicitation } from "./askUserQuestion";
 import {
   type RoutingDecisionExtras,
@@ -154,7 +154,7 @@ function projectCapturedAnswers(blocks: AnyBlock[]): AnyBlock[] {
         answers.set(id, block);
     } else if (block.type === "tool_group") {
       const visible = block.executions.filter((execution) => {
-        const name = stripOmnigentPrefix(execution.name);
+        const name = stripTriunePrefix(execution.name);
         if (name === "sys_os_write" || name === "sys_os_edit") {
           fileCalls.set(JSON.stringify([id, execution.callId]), {
             responseId: id,

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Known native delivery refusals keep the original web input after reload."""
 
 from __future__ import annotations
@@ -66,7 +67,7 @@ def test_claude_refused_message_survives_reload(
         (startup / "sitecustomize.py").write_text(
             "import json\n"
             "from pathlib import Path\n"
-            "from omnigent.harnesses.claude_native import bridge\n"
+            "from triune.harnesses.claude_native import bridge\n"
             f"bridge._SUBMIT_VERIFY_TIMEOUT_S = {delivery_timeout_s!r}\n"
             "inject = bridge.inject_user_message\n"
             "def short_inject(*args, **kwargs):\n"
@@ -85,7 +86,7 @@ def test_claude_refused_message_survives_reload(
             ]
         )
     with (
-        tempfile.TemporaryDirectory(prefix="omni-refusal-") as native_tmp,
+        tempfile.TemporaryDirectory(prefix="triune-refusal-") as native_tmp,
         contextlib.ExitStack() as resources,
     ):
         monkeypatch.setenv("TMPDIR", native_tmp)

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Legacy state-dir fallback for the claude/codex/opencode native wrappers.
 
 Sessions created before ids dropped the ``conv_`` prefix named their state
@@ -13,34 +14,34 @@ from pathlib import Path
 
 import pytest
 
-import omnigent.harnesses.claude_native.state as claude_state
-import omnigent.harnesses.codex_native.state as codex_state
-import omnigent.harnesses.opencode_native.state as opencode_state
+import triune.harnesses.claude_native.state as claude_state
+import triune.harnesses.codex_native.state as codex_state
+import triune.harnesses.opencode_native.state as opencode_state
 
 _HEX = "12dcd7df501e40e9a506a5b0058cbafc"
 
 _MODULES = [
-    pytest.param(claude_state, "OMNIGENT_CLAUDE_NATIVE_STATE_DIR", id="claude"),
-    pytest.param(codex_state, "OMNIGENT_CODEX_NATIVE_STATE_DIR", id="codex"),
-    pytest.param(opencode_state, "OMNIGENT_OPENCODE_NATIVE_STATE_DIR", id="opencode"),
+    pytest.param(claude_state, "TRIUNE_CLAUDE_NATIVE_STATE_DIR", id="claude"),
+    pytest.param(codex_state, "TRIUNE_CODEX_NATIVE_STATE_DIR", id="codex"),
+    pytest.param(opencode_state, "TRIUNE_OPENCODE_NATIVE_STATE_DIR", id="opencode"),
 ]
 
 _STATE_ROOTS = [
     pytest.param(
         claude_state._claude_native_state_root,
-        "OMNIGENT_CLAUDE_NATIVE_STATE_DIR",
+        "TRIUNE_CLAUDE_NATIVE_STATE_DIR",
         "claude-native",
         id="claude",
     ),
     pytest.param(
         codex_state._codex_native_state_root,
-        "OMNIGENT_CODEX_NATIVE_STATE_DIR",
+        "TRIUNE_CODEX_NATIVE_STATE_DIR",
         "codex-native",
         id="codex",
     ),
     pytest.param(
         opencode_state._opencode_native_state_root,
-        "OMNIGENT_OPENCODE_NATIVE_STATE_DIR",
+        "TRIUNE_OPENCODE_NATIVE_STATE_DIR",
         "opencode-native",
         id="opencode",
     ),
@@ -56,7 +57,7 @@ def test_state_root_honors_data_dir(
     resolver, env_var: str, subdir: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv(env_var, raising=False)
-    monkeypatch.setenv("OMNIGENT_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("TRIUNE_DATA_DIR", str(tmp_path / "data"))
 
     assert resolver() == tmp_path / "data" / subdir
 
@@ -65,7 +66,7 @@ def test_state_root_honors_data_dir(
 def test_specific_state_root_override_wins(
     resolver, env_var: str, _subdir: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("OMNIGENT_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("TRIUNE_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv(env_var, str(tmp_path / "specific"))
 
     assert resolver() == tmp_path / "specific"

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Claude and Pi runner restarts use the current configured inference provider.
 
 Real server, runner, native CLI and tmux processes exercise web/API delivery and
@@ -21,20 +22,20 @@ import httpx
 import pytest
 import yaml
 
-from omnigent._wrapper_labels import (
+from tests._helpers.live_server import terminate_process
+from tests._helpers.server_runner import server_runner
+from tests._helpers.session import bundle_files, post_session_bundle, send_user_text
+from tests.e2e._harness_probes import cli_unavailable_reason
+from tests.e2e.conftest import configure_mock_llm, get_mock_requests, set_fallback_mock_llm
+from triune._wrapper_labels import (
     CLAUDE_NATIVE_WRAPPER_VALUE,
     PI_NATIVE_WRAPPER_VALUE,
     UI_MODE_LABEL_KEY,
     UI_MODE_TERMINAL_VALUE,
     WRAPPER_LABEL_KEY,
 )
-from omnigent.harnesses.claude_native.main import _materialize_claude_agent_spec
-from omnigent.harnesses.pi_native.main import _materialize_pi_agent_spec
-from tests._helpers.live_server import terminate_process
-from tests._helpers.server_runner import server_runner
-from tests._helpers.session import bundle_files, post_session_bundle, send_user_text
-from tests.e2e._harness_probes import cli_unavailable_reason
-from tests.e2e.conftest import configure_mock_llm, get_mock_requests, set_fallback_mock_llm
+from triune.harnesses.claude_native.main import _materialize_claude_agent_spec
+from triune.harnesses.pi_native.main import _materialize_pi_agent_spec
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _MODEL = "claude-sonnet-4-5"
@@ -122,7 +123,7 @@ def test_connected_native_resume_routes_to_configured_provider(
         if key in {"PATH", "LANG", "LC_ALL", "TMPDIR", "SSL_CERT_FILE", "SSL_CERT_DIR"}
     }
     native_env = {
-        "OMNIGENT_CONFIG_HOME": str(config_root),
+        "TRIUNE_CONFIG_HOME": str(config_root),
         "CLAUDE_CONFIG_DIR": str(tmp_path / "claude-config"),
         "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
         "DISABLE_AUTOUPDATER": "1",
@@ -142,7 +143,7 @@ def test_connected_native_resume_routes_to_configured_provider(
             base_url=stack.base_url,
             trust_env=False,
             timeout=60,
-            headers={"x-omnigent-background-session-titles": "off"},
+            headers={"x-triune-background-session-titles": "off"},
         ) as client,
     ):
         if harness == "claude":
@@ -285,7 +286,7 @@ def test_connected_native_resume_routes_to_configured_provider(
                     for role, text in (("user", prompt), ("assistant", replies[expected]))
                 )
 
-            _wait(mirrored_reply, f"{harness} assistant reply mirrored into Omnigent")
+            _wait(mirrored_reply, f"{harness} assistant reply mirrored into Triune")
             if harness == "pi":
                 expected_input_tokens += input_tokens
                 expected_cache_tokens += cache_tokens

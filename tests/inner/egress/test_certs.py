@@ -1,4 +1,5 @@
-"""Tests for omnigent.inner.egress.certs — per-host certificate cache."""
+# Modified for Triune.
+"""Tests for triune.inner.egress.certs — per-host certificate cache."""
 
 from __future__ import annotations
 
@@ -13,8 +14,8 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519
 from cryptography.x509.oid import NameOID
 
-from omnigent.inner.egress.ca import ensure_ca
-from omnigent.inner.egress.certs import HostCertCache
+from triune.inner.egress.ca import ensure_ca
+from triune.inner.egress.certs import HostCertCache
 
 
 @pytest.mark.skipif(

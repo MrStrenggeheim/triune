@@ -5,14 +5,14 @@ import uuid
 
 import pytest
 
-from omnigent.entities import ConversationItem
-from omnigent.server.agent_user_turns import group_recorded_user_turns
+from triune.entities import ConversationItem
+from triune.server.agent_user_turns import group_recorded_user_turns
 
 _SESSION = "chat"
 
 
 def _source(source, session=_SESSION):
-    return uuid.uuid5(uuid.NAMESPACE_URL, f"omnigent-external-item:{session}:{source}").hex
+    return uuid.uuid5(uuid.NAMESPACE_URL, f"triune-external-item:{session}:{source}").hex
 
 
 def _item(item_id, response, data, item_type="message", **kwargs):

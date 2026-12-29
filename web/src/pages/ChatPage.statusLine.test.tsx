@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 vi.mock("@/hooks/useSkills", () => ({
@@ -58,7 +59,7 @@ function composerGitStatus(overrides: Record<string, unknown> = {}) {
     isWorktree: null,
     worktreePath: null,
     creationBranch: null,
-    repoNameWithOwner: "omnigent-ai/omnigent",
+    repoNameWithOwner: "MrStrenggeheim/triune",
     githubState: "ready",
     prCount: 0,
     prNumber: null,

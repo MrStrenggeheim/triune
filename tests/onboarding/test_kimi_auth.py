@@ -1,4 +1,5 @@
-"""Tests for :mod:`omnigent.onboarding.kimi_auth`.
+# Modified for Triune.
+"""Tests for :mod:`triune.onboarding.kimi_auth`.
 
 ``kimi login`` writes ``~/.kimi-code/credentials/kimi-code.json`` (verified
 against kimi CLI v0.29.1). Detection is a subprocess-free file check: a present,
@@ -14,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.onboarding import kimi_auth as ka
+from triune.onboarding import kimi_auth as ka
 
 
 @pytest.mark.skipif(

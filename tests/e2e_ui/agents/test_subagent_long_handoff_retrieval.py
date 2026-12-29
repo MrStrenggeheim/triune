@@ -1,3 +1,4 @@
+# Modified for Triune.
 """UI journey: the full text of a long sub-agent handoff is reachable in chat.
 
 The user asks an orchestrator to delegate a report to its writer sub-agent;
@@ -15,7 +16,7 @@ Excluded from default ``pytest`` runs. Invoke with::
 
     pytest tests/e2e_ui/agents/test_subagent_long_handoff_retrieval.py -v --timeout=600
 
-Record the journey by setting ``OMNIGENT_E2E_RECORD_DIR`` (the test drives
+Record the journey by setting ``TRIUNE_E2E_RECORD_DIR`` (the test drives
 Playwright manually and injects ``record_video_dir`` itself).
 """
 
@@ -68,8 +69,8 @@ def _register_parent_with_writer(
     runner_id: str,
 ) -> str:
     """Register the orchestrator + writer sub-agent and bind a session to the runner."""
-    from omnigent.runner.identity import OMNIGENT_INTERNAL_WS_ORIGIN
     from tests.e2e.conftest import lookup_agent_id, register_inline_agent
+    from triune.runner.identity import TRIUNE_INTERNAL_WS_ORIGIN
 
     with httpx.Client(base_url=base_url, timeout=30.0) as client:
         parent_name = register_inline_agent(
@@ -106,7 +107,7 @@ def _register_parent_with_writer(
         create = client.post(
             "/v1/sessions",
             json={"agent_id": agent_id},
-            headers={"Origin": OMNIGENT_INTERNAL_WS_ORIGIN},
+            headers={"Origin": TRIUNE_INTERNAL_WS_ORIGIN},
         )
         create.raise_for_status()
         session_id = str(create.json()["id"])
@@ -263,11 +264,11 @@ def _run_browser_journey(
     end_marker: str,
 ) -> dict[str, Any]:
     """Drive the synchronous Playwright journey outside pytest's asyncio loop."""
-    record_dir = os.environ.get("OMNIGENT_E2E_RECORD_DIR")
+    record_dir = os.environ.get("TRIUNE_E2E_RECORD_DIR")
     result: dict[str, Any] = {}
     with sync_playwright() as playwright:
         launch_args: list[str] = []
-        if os.environ.get("OMNIGENT_PW_NO_SANDBOX"):
+        if os.environ.get("TRIUNE_PW_NO_SANDBOX"):
             launch_args = ["--no-sandbox", "--disable-dev-shm-usage"]
         browser = playwright.chromium.launch(headless=True, args=launch_args)
         context_kwargs: dict[str, object] = {"viewport": {"width": 1280, "height": 720}}

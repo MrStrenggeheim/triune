@@ -1,17 +1,18 @@
 # Kubernetes sandbox runners (on-demand host Pods)
+<!-- Modified for Triune. -->
 
 This Kustomize overlay turns on the **`kubernetes`** managed-sandbox provider: a
 `host_type: managed` session spawns a **batch/v1 Job** whose child Pod runs
-`omnigent host` as its container entrypoint and dials back to the server over the
+`triune host` as its container entrypoint and dials back to the server over the
 existing launch-token tunnel. It layers the RBAC + config the provider needs onto
 the base server deployment.
 
 ## Launch model: entrypoint-as-host
 
 The runner is launched as a **batch/v1 Job** (one Pod, `backoffLimit: 6`). The
-Job's child Pod runs `omnigent host` as its container command. An **init
+Job's child Pod runs `triune host` as its container command. An **init
 container** prepares the workspace (`mkdir` + optional `git clone`); the **main
-container** then runs `omnigent host` under a tiny PID-1 reaper. The host
+container** then runs `triune host` under a tiny PID-1 reaper. The host
 re-parents runner processes to PID 1, which the reaper reaps; SIGTERM is
 forwarded for graceful shutdown.
 
@@ -31,19 +32,19 @@ diagnostics only), create/delete Secrets (the per-Job token), and list events.
 
 | Namespace | Holds |
 |---|---|
-| `omnigent` | the server, its DB/PVC, its Secrets, the `omnigent-server` SA |
-| `omnigent-sandboxes` | runner Jobs (and their child Pods), the per-Job token Secrets, the harness-creds Secret, the powerless `omnigent-runner` SA, the scoped Role + RoleBinding |
+| `triune` | the server, its DB/PVC, its Secrets, the `triune-server` SA |
+| `triune-sandboxes` | runner Jobs (and their child Pods), the per-Job token Secrets, the harness-creds Secret, the powerless `triune-runner` SA, the scoped Role + RoleBinding |
 
 The server SA's Job/Pod/Secret rights are a **namespaced Role** bound
-(cross-namespace) to `omnigent-sandboxes` only — so a compromised server can
+(cross-namespace) to `triune-sandboxes` only — so a compromised server can
 manage runner Jobs but **cannot** delete the server/DB Pods, read the server's
 Secrets, or execute commands inside any Pod. The runner namespace enforces Pod Security `restricted`;
 the generated runner Pod is already restricted-compliant (non-root uid 1000, drop
 `ALL` caps, `seccompProfile: RuntimeDefault`, no privilege escalation).
 
-## Agent classifier label (`omnigent.ai/agent`)
+## Agent classifier label (`triune.ai/agent`)
 
-Each runner Pod is stamped with `omnigent.ai/agent: <name>` naming the built-in
+Each runner Pod is stamped with `triune.ai/agent: <name>` naming the built-in
 agent its session runs, so an admission policy (or any Pod selector) can tell
 which agent a managed runner is running and augment it — the motivating case is
 injecting a workload-scoped credential into only the Pods running a given agent.
@@ -67,7 +68,7 @@ it is never persisted. Some ordinary UI actions therefore drop it:
 
 - **Fork** and **switch-agent** mint a fresh *session-scoped* clone of the
   agent. That clone fails the built-in gate, so the forked/switched session's
-  runner gets **no** `omnigent.ai/agent` label — and therefore no
+  runner gets **no** `triune.ai/agent` label — and therefore no
   policy-injected credential.
 - **Switching back does not restore it.** Switch-back takes the same path and
   mints another session-scoped clone, so a switched session cannot regain the
@@ -81,11 +82,11 @@ Whichever condition fails, the omission is logged — check these first when a
 runner Pod unexpectedly carries no credential:
 
 - Failing the built-in gate logs from `resolve_managed_agent_label`
-  (`omnigent/server/managed_hosts.py`), e.g. "agent … is not a genuine built-in;
+  (`triune/server/managed_hosts.py`), e.g. "agent … is not a genuine built-in;
   omitting agent label".
 - A name that is not a valid label value logs a `WARNING` from
-  `build_job_manifest` (`omnigent/onboarding/sandboxes/kubernetes.py`), e.g.
-  "agent … is not a valid omnigent.ai/agent value; runner Pod … stays
+  `build_job_manifest` (`triune/onboarding/sandboxes/kubernetes.py`), e.g.
+  "agent … is not a valid triune.ai/agent value; runner Pod … stays
   unclassified". Note the gate upstream will already have logged this agent as
   classified, so this is the line that explains the missing label.
 
@@ -96,7 +97,7 @@ is only as trustworthy as the layer that reads it. **A Pod label is an assertion
 by whoever created the Pod**, so before keying anything privileged on it:
 
 - **Restrict who can create Pods in the runner namespace.** Any principal with
-  `create` (or `patch`) on Pods there can set `omnigent.ai/agent` to any value.
+  `create` (or `patch`) on Pods there can set `triune.ai/agent` to any value.
   The server's gate constrains what *the server* stamps, nothing else.
 - **Have the webhook verify the creating identity**, not just the label — e.g.
   that `AdmissionReview.request.userInfo.username` is the server's service
@@ -117,13 +118,14 @@ by whoever created the Pod**, so before keying anything privileged on it:
 
 ## Prerequisites
 
-1. **A server image built with the `kubernetes` extra.** The overlay's
-   `images:` block already points at the official `omnigent-server-kubernetes`
-   variant, which includes it — nothing to build. If you self-build instead,
-   keep `kubernetes` in `OMNIGENT_EXTRAS` (see `deploy/docker`) or
-   `_ensure_sdk()` fails every launch, and point `images:` at your build.
-2. **Harness credentials.** The runners read their LLM / git credentials from a
-   Secret named by `secret_name` (default `omnigent-creds`); you create it out of
+Build both images from the same revision of [the Dockerfile](../../../docker/Dockerfile) and publish them where your cluster can pull them.
+Replace the example references with your own versioned tags or digests.
+
+1. **Server** — Build with `--build-arg TRIUNE_EXTRAS=kubernetes` and replace the image in `deployment-patch.yaml`.
+2. **Runner** — Build with `--target host` and uncomment and set `sandbox.kubernetes.image` in `sandbox-config.yaml`.
+   Alternatively, set `TRIUNE_KUBERNETES_HOST_IMAGE` on the server and omit the config key.
+3. **Harness credentials.** The runners read their LLM / git credentials from a
+   Secret named by `secret_name` (default `triune-creds`); you create it out of
    band after applying the overlay — see step 2 of **Apply**. It is deliberately
    not checked in; for production prefer a sealed-secret / external-secrets Secret.
 
@@ -135,14 +137,14 @@ kubectl apply -k deploy/kubernetes/overlays/sandbox-runners
 
 # 2. The harness-credentials Secret the runners read — created out of band, like
 #    the OIDC secret in ../../README.md. Add only the keys your agents use.
-kubectl create secret generic omnigent-creds -n omnigent-sandboxes \
+kubectl create secret generic triune-creds -n triune-sandboxes \
   --from-literal=ANTHROPIC_API_KEY=sk-ant-... \
   --from-literal=OPENAI_API_KEY=sk-...
 ```
 
 Step 1 creates the runner namespace, both ServiceAccounts, the scoped Role +
 RoleBinding, and the server `sandbox:` config, and patches the server Deployment
-to run as `omnigent-server` with the config mounted. Step 2 supplies the model /
+to run as `triune-server` with the config mounted. Step 2 supplies the model /
 git credentials — see [Model credentials](#model-credentials-llm-keys) and
 [Git credentials](#git-credentials-private-repositories) below for which keys to
 set (and a sealed-secret / external-secrets operator for production).
@@ -167,7 +169,7 @@ token. So how you front the server matters:
   tunnel needs no extra identity; managed hosts work out of the box. (Verified
   end-to-end on a header-auth server: a `host_type: managed` session launched a
   runner Pod and ran a Claude turn on an injected `CLAUDE_CODE_OAUTH_TOKEN`.)
-- **The built-in `accounts` provider (`OMNIGENT_AUTH_ENABLED=1`)** — the runner
+- **The built-in `accounts` provider (`TRIUNE_AUTH_ENABLED=1`)** — the runner
   tunnel additionally requires a *user* identity, which the per-launch host token
   does not carry, so the runner dial-back is refused (`403`) even though the host
   tunnel connects. This is a framework-level managed-host interaction shared by
@@ -179,7 +181,7 @@ the user identity on every request, including the runner WebSocket (see
 
 ## Model credentials (LLM keys)
 
-A fresh runner Pod has no model keys. They ride the **`omnigent-creds` Secret**
+A fresh runner Pod has no model keys. They ride the **`triune-creds` Secret**
 (`secret_name`, projected into every Pod via `envFrom`) created in [Apply](#apply);
 the in-sandbox host forwards the standard harness credential vars to its runners.
 Which variables to inject — first-party APIs, gateways (`*_BASE_URL`),
@@ -188,12 +190,12 @@ recipes](../../../modal/README.md#llm-credentials-for-managed-sandboxes). For a
 Claude **subscription**, run `claude setup-token` on your own machine (one-time
 browser auth) and inject the long-lived token as `CLAUDE_CODE_OAUTH_TOKEN`. For
 env vars beyond the standard harness set, also set
-`OMNIGENT_RUNNER_ENV_PASSTHROUGH=NAME1,NAME2`.
+`TRIUNE_RUNNER_ENV_PASSTHROUGH=NAME1,NAME2`.
 
 ## Git credentials (private repositories)
 
 Inject an HTTPS token as `GIT_TOKEN` (GitLab: add `GIT_USERNAME=oauth2`) into the
-`omnigent-creds` Secret. The host image's git credential helper answers HTTPS auth
+`triune-creds` Secret. The host image's git credential helper answers HTTPS auth
 from it for both the launch-time clone and the agent's later `fetch` / `push`,
 writing nothing to disk — use HTTPS repository URLs. Details by provider match the
 [Modal git guide](../../../modal/README.md#git-credentials-private-repositories).
@@ -205,18 +207,18 @@ writing nothing to disk — use HTTPS repository URLs. Details by provider match
 | `provider` | `kubernetes` (a Job with a fixed 7-day cap) or `agent_sandbox` (an agent-sandbox `Sandbox` that reclaims itself once idle): see [Self-reclaiming sandboxes](#self-reclaiming-sandboxes-provider-agent_sandbox). Both read this same `kubernetes:` block. |
 | `server_url` | URL the runner Pod's host dials back to (in-cluster service DNS by default). |
 | `keep_warm_s` | Optional, top-level under `sandbox:` (`agent_sandbox` only): seconds an idle sandbox stays warm (runner alive) after the last turn before it suspends — the single idle-suspend timing knob. Maps to the in-sandbox `runner.idle_timeout_s` and is authoritative over an explicit one. Unset → ~1h default. See [Watching and tuning the lifecycle](#watching-and-tuning-the-lifecycle). |
-| `host_config` | Optional, top-level under `sandbox:` (provider-agnostic, not inside `kubernetes:`): verbatim in-sandbox `~/.omnigent/config.yaml` content installed before `omnigent host` starts — e.g. a `providers:` block routing the `pi` harness through a self-hosted gateway (LiteLLM/vLLM). Server-managed: entries injected by a previous launch are replaced or removed on the next launch/resume; config created inside the sandbox survives. Keep secrets out via `api_key_ref: env:VAR`, resolved inside the runner Pod against the `secret_name` Secret. Validated at server startup. |
-| `namespace` | Runner-Pod namespace (defaults to `omnigent-sandboxes`). |
+| `host_config` | Optional, top-level under `sandbox:` (provider-agnostic, not inside `kubernetes:`): verbatim in-sandbox `~/.triune/config.yaml` content installed before `triune host` starts — e.g. a `providers:` block routing the `pi` harness through a self-hosted gateway (LiteLLM/vLLM). Server-managed: entries injected by a previous launch are replaced or removed on the next launch/resume; config created inside the sandbox survives. Keep secrets out via `api_key_ref: env:VAR`, resolved inside the runner Pod against the `secret_name` Secret. Validated at server startup. |
+| `namespace` | Runner-Pod namespace (defaults to `triune-sandboxes`). |
 | `secret_name` | Harness-creds Secret projected into every Pod via `envFrom`. |
 | `service_account` | ServiceAccount the runner Pods run as (powerless). |
-| `image` | Optional runner image override (defaults to the official multi-arch amd64/arm64 host image). |
+| `image` | Runner image, required unless the server sets `TRIUNE_KUBERNETES_HOST_IMAGE`. Config takes precedence. |
 | `env` | Optional list of SERVER env-var names to inject as literal Pod env (prefer `secret_name` for credentials). |
 | `node_selector` | Optional extra node labels, merged with a default `kubernetes.io/arch: amd64` — set that key to `arm64` to schedule runners on arm64 nodes. |
 | `resources` | Optional `requests` / `limits` (`cpu` / `memory` / `ephemeral-storage`) override. `ephemeral-storage` has no built-in default (a namespace `LimitRange` may supply one); set a request so the scheduler spreads sandboxes by disk and a limit so the kubelet evicts only a sandbox that exceeds it. |
 | `home_size_limit` | Optional `sizeLimit` for the writable-HOME `emptyDir` every runner Pod mounts — default `8Gi`; an explicit `null` restores an unbounded emptyDir. An emptyDir lives on the node's root filesystem, so on nodes with a small root disk one sandbox filling its HOME (tool caches, clones, build output) drives the whole node into disk pressure, and the kubelet then evicts by *node-wide* ranking — it can kill a tiny, innocent Pod to reclaim space from the offender. With a `sizeLimit` the kubelet evicts only the sandbox that outgrew its HOME. Size it above the `ephemeral-storage` limit you expect a session to need; the emptyDir counts against that limit too. |
-| `pod_ready_timeout_s` | Optional override for how long to wait for a runner Pod to reach `Running` (schedule + image pull + init container) before failing the launch — default 90s. Raise it for deployments whose host image regularly takes longer to pull. Also settable via env: `OMNIGENT_K8S_POD_READY_TIMEOUT_S` (this key takes precedence when both are set). |
+| `pod_ready_timeout_s` | Optional override for how long to wait for a runner Pod to reach `Running` (schedule + image pull + init container) before failing the launch — default 90s. Raise it for deployments whose host image regularly takes longer to pull. Also settable via env: `TRIUNE_K8S_POD_READY_TIMEOUT_S` (this key takes precedence when both are set). |
 | `in_cluster` | Optional cluster-config source: `true` (in-cluster SA only), `false` (kubeconfig only), omit (try in-cluster, then kubeconfig). |
-| `kubeconfig` | Optional kubeconfig path for the out-of-cluster fallback (env: `OMNIGENT_KUBERNETES_KUBECONFIG`). |
+| `kubeconfig` | Optional kubeconfig path for the out-of-cluster fallback (env: `TRIUNE_KUBERNETES_KUBECONFIG`). |
 | `pvc_mounts` | Optional pre-created PersistentVolumeClaims mounted into every runner Pod — see [Persistent storage mounts](#persistent-storage-mounts-pvc_mounts). |
 
 ## Self-reclaiming sandboxes (`provider: agent_sandbox`)
@@ -233,8 +235,8 @@ tunnel, so:
 
 - a busy sandbox lives as long as work keeps arriving;
 - an idle one is reclaimed within one window (default 1h, env
-  `OMNIGENT_AGENT_SANDBOX_SHUTDOWN_WINDOW_S`);
-- the agent-sandbox controller does the teardown, so the Omnigent server never
+  `TRIUNE_AGENT_SANDBOX_SHUTDOWN_WINDOW_S`);
+- the agent-sandbox controller does the teardown, so the Triune server never
   enumerates or babysits live Pods.
 
 Switching is one line: every other key stays in the same `kubernetes:` block:
@@ -242,10 +244,10 @@ Switching is one line: every other key stays in the same `kubernetes:` block:
 ```yaml
 sandbox:
   provider: agent_sandbox      # was: kubernetes
-  server_url: http://omnigent.omnigent.svc.cluster.local
+  server_url: http://triune.triune.svc.cluster.local
   kubernetes:
-    namespace: omnigent-sandboxes
-    secret_name: omnigent-creds
+    namespace: triune-sandboxes
+    secret_name: triune-creds
 ```
 
 Prerequisites:
@@ -268,7 +270,7 @@ resume path), and the sandbox keeps its host identity and conversation.
 
 Deleting for good stays explicit: deleting the session terminates it, and a
 deployment-wide reaper handles sandboxes abandoned long-term. `kubectl get
-sandbox -n omnigent-sandboxes` shows suspended ones with `Ready=False`,
+sandbox -n triune-sandboxes` shows suspended ones with `Ready=False`,
 `Reason=SandboxExpired`.
 
 ### Watching and tuning the lifecycle
@@ -292,32 +294,32 @@ the ~1h default. A short value reclaims aggressively; a follow-up **within**
 message (the CR + PVC are retained, so the workspace survives). Note the ~5-min
 window tail: a `keep_warm_s` of a few seconds still suspends ~5 min after idle
 (the window trades a longer linger for headroom against reaping a busy sandbox;
-lower it with `OMNIGENT_AGENT_SANDBOX_SHUTDOWN_WINDOW_S` for a faster demo).
+lower it with `TRIUNE_AGENT_SANDBOX_SHUTDOWN_WINDOW_S` for a faster demo).
 
 **Watch it happen.** The reliable view is the `Sandbox` CR itself:
 
 ```bash
-kubectl get sandbox -n omnigent-sandboxes -w
+kubectl get sandbox -n triune-sandboxes -w
 ```
 
 `spec.shutdownTime` marches forward while a runner is live (keepalive), then the
 CR flips to `Ready=False` / `SandboxExpired` and the Pod is torn down when it
 suspends — a *suspend* (resumable, PVC kept), distinct from the deployment-wide
 reaper's hard terminate. The server also logs each keepalive at `INFO` from
-`omnigent.server.managed_host_keepalive` (`kept managed sandbox <id> alive
+`triune.server.managed_host_keepalive` (`kept managed sandbox <id> alive
 (provider <p>)`), but that runs on a background thread and may not surface in
 every logging setup — treat `kubectl get sandbox -w` as the source of truth.
 
 **Advanced (rarely needed).** agent_sandbox refreshes its deadline every ~60s
 under a short ~300s pod-linger window; other managed providers keep a cheaper
 ~600s cadence, so agent_sandbox's fast refresh doesn't multiply their write load.
-`OMNIGENT_AGENT_SANDBOX_SHUTDOWN_WINDOW_S` and `OMNIGENT_MANAGED_KEEPALIVE_INTERVAL_S`
+`TRIUNE_AGENT_SANDBOX_SHUTDOWN_WINDOW_S` and `TRIUNE_MANAGED_KEEPALIVE_INTERVAL_S`
 override the window and cadence for experiments (e.g. a faster demo). Keepalive
 runs on its own timer (not the fixed 30s liveness ping), and the create/wake
 deadline is floored at a boot grace so a short window never reaps a still-booting
 Pod.
 
-### Durable workspace (`OMNIGENT_AGENT_SANDBOX_WORKSPACE_SIZE`)
+### Durable workspace (`TRIUNE_AGENT_SANDBOX_WORKSPACE_SIZE`)
 
 By default `$HOME` is an `emptyDir` and dies with the Pod, so a woken sandbox
 starts from an empty workspace. Set a size on the **server** to move `$HOME`
@@ -325,13 +327,13 @@ onto a per-sandbox PersistentVolumeClaim instead:
 
 ```yaml
 env:
-  - name: OMNIGENT_AGENT_SANDBOX_WORKSPACE_SIZE
+  - name: TRIUNE_AGENT_SANDBOX_WORKSPACE_SIZE
     value: "20Gi"
-  - name: OMNIGENT_AGENT_SANDBOX_STORAGE_CLASS   # optional
+  - name: TRIUNE_AGENT_SANDBOX_STORAGE_CLASS   # optional
     value: "fast-ssd"                            # omit for the default class
 ```
 
-The claim covers all of `$HOME`, so the workspace, `~/.omnigent` and harness
+The claim covers all of `$HOME`, so the workspace, `~/.triune` and harness
 caches all survive a suspend. Requirements and caveats:
 
 - The cluster needs a StorageClass with a dynamic provisioner that supports
@@ -367,12 +369,12 @@ Runner Pods are ephemeral by design — the workspace lives on an `emptyDir` and
 dies with the Pod. To expose durable data (datasets, model caches, shared
 output directories) mount pre-created PersistentVolumeClaims:
 
-1. Create the PV/PVC **in the runner namespace** (`omnigent-sandboxes`) out of
+1. Create the PV/PVC **in the runner namespace** (`triune-sandboxes`) out of
    band — via your GitOps repo, with whatever backend your cluster provides
-   (NFS/SMB CSI drivers, SAN, cloud disks). Omnigent only references the claim;
+   (NFS/SMB CSI drivers, SAN, cloud disks). Triune only references the claim;
    it never creates volumes, so the server RBAC stays unchanged.
 2. List the claims under `sandbox.kubernetes.pvc_mounts` (see
-   `sandbox-config.yaml`). Mount paths may not overlap `/home/omnigent`, the
+   `sandbox-config.yaml`). Mount paths may not overlap `/home/triune`, the
    OS directories, or their ancestors (e.g. `/home`, `/var`) — the server
    rejects such config at startup.
 
@@ -390,7 +392,7 @@ Caveats:
 - `ReadWriteOnce` claims pin all runners to one node — combine with
   `node_selector` deliberately, or the second Pod sits `Pending`.
 - A mount visible in the Pod is not automatically visible to a harness's own
-  OS-level sandbox (OmniBox path grants are separate).
+  OS-level sandbox (TriuneBox path grants are separate).
 
 To verify `host_config` end to end against a live cluster, run
 `python tests/e2e/integrations/deploy/kubernetes/e2e_managed_host_config.py
@@ -403,18 +405,18 @@ config inside the runner Pod.
   image, or clone its repo, the launch error carries the diagnosis — recent Pod
   events and a tail of the failed container's log (e.g. the `git clone` error
   from the init container). No need to catch the Pod before it's reaped.
-- **Inspect a stuck launch:** `kubectl describe pod <pod> -n omnigent-sandboxes`
-  and `kubectl logs <pod> -n omnigent-sandboxes -c host` (or `-c workspace-prep`
+- **Inspect a stuck launch:** `kubectl describe pod <pod> -n triune-sandboxes`
+  and `kubectl logs <pod> -n triune-sandboxes -c host` (or `-c workspace-prep`
   for the clone step).
 - **403 on launch:** the server SA is missing the Role — re-apply this overlay
-  and confirm the cross-namespace RoleBinding subject namespace is `omnigent`.
+  and confirm the cross-namespace RoleBinding subject namespace is `triune`.
 - **Runner Pod stuck in `CreateContainerConfigError`:** the `secret_name` Secret
-  (`omnigent-creds`) doesn't exist in the runner namespace — its `envFrom` is
+  (`triune-creds`) doesn't exist in the runner namespace — its `envFrom` is
   non-optional, so the Pod can't start. Create it (see [Apply](#apply)).
 - **Host comes online but the session hangs / 403s on the first message:** the
   server is using the built-in `accounts` provider, which doesn't support the
   managed runner dial-back — see [Server auth](#server-auth-managed-hosts) (use
   header/OIDC auth, or run single-user).
 - **401 / "could not load Kubernetes configuration":** out of cluster, the server
-  can't find a kubeconfig — set `kubeconfig` (or `OMNIGENT_KUBERNETES_KUBECONFIG`),
+  can't find a kubeconfig — set `kubeconfig` (or `TRIUNE_KUBERNETES_KUBECONFIG`),
   or unset `in_cluster: true` if it isn't actually running in the cluster.

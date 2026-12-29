@@ -12,7 +12,7 @@ import { useIsAdmin } from "@/hooks/useIsAdmin";
 import { useIdentityReady, useViewerId } from "@/hooks/useViewerId";
 import { getBasePath } from "@/lib/basePath";
 import { useServerInfo } from "@/lib/CapabilitiesContext";
-import { getOmnigentServerIdentity } from "@/lib/host";
+import { getTriuneServerIdentity } from "@/lib/host";
 import { ApiError } from "@/lib/sessionsApi";
 import {
   fetchReleaseNotice,
@@ -82,7 +82,7 @@ export function ServerUpdatesProvider({ children }: { children: ReactNode }) {
   const admin = useIsAdmin();
   const viewer = useViewerId();
   const identityReady = useIdentityReady();
-  const server = getOmnigentServerIdentity();
+  const server = getTriuneServerIdentity();
   const basePath = getBasePath();
   const local = info !== "loading" && info.single_user;
   const noticeViewer = local ? "local" : viewer;

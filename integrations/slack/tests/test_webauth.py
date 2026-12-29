@@ -1,3 +1,4 @@
+# Modified for Triune.
 from __future__ import annotations
 
 import re
@@ -6,11 +7,11 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
-from omnigent_slack.config import Settings
-from omnigent_slack.databricks_oauth import DatabricksOAuthError, DatabricksTokens
-from omnigent_slack.enrollment_state import verify_state
-from omnigent_slack.tokens import InMemoryTokenStore
-from omnigent_slack.webauth import WebAuthServer
+from triune_slack.config import Settings
+from triune_slack.databricks_oauth import DatabricksOAuthError, DatabricksTokens
+from triune_slack.enrollment_state import verify_state
+from triune_slack.tokens import InMemoryTokenStore
+from triune_slack.webauth import WebAuthServer
 
 _EMAIL = "user@example.com"
 _WORKSPACE = "https://ws.cloud.databricks.com"
@@ -29,14 +30,14 @@ def _workspace_host_env(monkeypatch: pytest.MonkeyPatch) -> None:
 def _settings() -> Settings:
     return Settings(
         _env_file=None,  # type: ignore[call-arg]
-        OMNIGENT_SLACK_BOT_TOKEN="xoxb-x",
-        OMNIGENT_SLACK_APP_TOKEN="xapp-x",
-        OMNIGENT_SERVER_URL="https://omnigent.example.com",
-        OMNIGENT_SLACK_SERVER_AUTH="databricks",
-        OMNIGENT_SLACK_DATABRICKS_APP_URL="https://slackbot.example.com",
-        OMNIGENT_SLACK_DATABRICKS_CLIENT_ID="client-id",
-        OMNIGENT_SLACK_DATABRICKS_CLIENT_SECRET="client-secret",
-        OMNIGENT_SLACK_DATABRICKS_STATE_SECRET=_STATE_SECRET,
+        TRIUNE_SLACK_BOT_TOKEN="xoxb-x",
+        TRIUNE_SLACK_APP_TOKEN="xapp-x",
+        TRIUNE_SERVER_URL="https://triune.example.com",
+        TRIUNE_SLACK_SERVER_AUTH="databricks",
+        TRIUNE_SLACK_DATABRICKS_APP_URL="https://slackbot.example.com",
+        TRIUNE_SLACK_DATABRICKS_CLIENT_ID="client-id",
+        TRIUNE_SLACK_DATABRICKS_CLIENT_SECRET="client-secret",
+        TRIUNE_SLACK_DATABRICKS_STATE_SECRET=_STATE_SECRET,
     )
 
 
@@ -167,11 +168,11 @@ async def test_get_shows_consent_and_stores_nothing(harness) -> None:
     assert resp.status == 200
     page = await resp.text()
     assert "about to connect" in page
-    assert "https://omnigent.example.com" in page  # names the server
+    assert "https://triune.example.com" in page  # names the server
     assert _EMAIL in page
     assert '<form method="post"' in page  # a Confirm button that POSTs
 
-    assert await store.get("T1", "U1", "https://omnigent.example.com") is None
+    assert await store.get("T1", "U1", "https://triune.example.com") is None
     assert enrolled == []
 
 
@@ -184,12 +185,12 @@ async def test_confirm_stores_refreshable_token(harness) -> None:
     assert resp.status == 200
     assert "connected" in await resp.text()
 
-    record = await store.get("T1", "U1", "https://omnigent.example.com")
+    record = await store.get("T1", "U1", "https://triune.example.com")
     assert record is not None
     assert record.access_token == "access-tok"
     # The whole point: a refresh token is now stored (no hourly re-enrollment).
     assert record.refresh_token == "refresh-tok"
-    assert enrolled == [("T1", "U1", "https://omnigent.example.com")]
+    assert enrolled == [("T1", "U1", "https://triune.example.com")]
 
 
 @pytest.mark.asyncio
@@ -208,7 +209,7 @@ async def test_confirm_without_prior_get_is_400(harness) -> None:
     client, _server, store, enrolled = harness
     resp = await client.post("/auth/callback", data={"confirm_id": "made-up"})
     assert resp.status == 400
-    assert await store.get("T1", "U1", "https://omnigent.example.com") is None
+    assert await store.get("T1", "U1", "https://triune.example.com") is None
     assert enrolled == []
 
 
@@ -237,7 +238,7 @@ async def test_callback_email_match_case_insensitive() -> None:
         state = _state_of(_issue_link(server, email="user@example.com"))
         resp = await _get_then_confirm(client, state, code="c")
         assert resp.status == 200
-        assert await store.get("T1", "U1", "https://omnigent.example.com") is not None
+        assert await store.get("T1", "U1", "https://triune.example.com") is not None
     finally:
         await client.close()
 
@@ -256,7 +257,7 @@ async def test_callback_rejects_email_mismatch() -> None:
         state = _state_of(_issue_link(server, email="requester@example.com"))
         resp = await client.get("/auth/callback", params={"state": state, "code": "c"})
         assert resp.status == 403
-        assert await store.get("T1", "U1", "https://omnigent.example.com") is None
+        assert await store.get("T1", "U1", "https://triune.example.com") is None
     finally:
         await client.close()
 
@@ -278,7 +279,7 @@ async def test_callback_rejects_bad_state(harness) -> None:
     client, _server, store, _ = harness
     resp = await client.get("/auth/callback", params={"state": "tampered", "code": "c"})
     assert resp.status == 400
-    assert await store.get("T1", "U1", "https://omnigent.example.com") is None
+    assert await store.get("T1", "U1", "https://triune.example.com") is None
 
 
 @pytest.mark.asyncio
@@ -295,7 +296,7 @@ async def test_callback_oauth_error_param_is_400(harness) -> None:
     state = _state_of(_issue_link(server))
     resp = await client.get("/auth/callback", params={"state": state, "error": "access_denied"})
     assert resp.status == 400
-    assert await store.get("T1", "U1", "https://omnigent.example.com") is None
+    assert await store.get("T1", "U1", "https://triune.example.com") is None
 
 
 @pytest.mark.asyncio

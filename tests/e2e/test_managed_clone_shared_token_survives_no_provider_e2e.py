@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Clone a private repo with the image's shared token when no provider is configured.
 
 A stub Kubernetes SDK captures the real server's Job and Secret. Run the captured
@@ -18,16 +19,16 @@ import httpx
 import pytest
 import yaml
 
-from omnigent.host.identity import (
-    HOST_ID_ENV_VAR,
-    HOST_TOKEN_ENV_VAR,
-    MANAGED_HOST_TOKEN_HEADER,
-)
-from omnigent.onboarding.sandboxes.kubernetes import _HOME_DIR as _POD_HOME_DIR
 from tests._helpers.live_server import find_free_port
 from tests.e2e._fake_github_https import FakeGitHub, make_bare_repo
 from tests.e2e._k8s_stub_sdk import CAPTURE_ENV_VAR as _CAPTURE_ENV_VAR
 from tests.e2e._k8s_stub_sdk import STUB_FILES as _STUB_FILES
+from triune.host.identity import (
+    HOST_ID_ENV_VAR,
+    HOST_TOKEN_ENV_VAR,
+    MANAGED_HOST_TOKEN_HEADER,
+)
+from triune.onboarding.sandboxes.kubernetes import _HOME_DIR as _POD_HOME_DIR
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -39,7 +40,7 @@ _PREP_TIMEOUT_S = 180.0
 _ORG_REPO = "acme/private-widget"
 _CLONE_URL = f"https://github.com/{_ORG_REPO}.git"
 _SHARED_GIT_TOKEN = "shared-fleet-git-token"
-_HARNESS_SECRET = "omnigent-harness-secrets"
+_HARNESS_SECRET = "triune-harness-secrets"
 
 # Match the system-scope helper in deploy/docker/Dockerfile.
 _IMAGE_CREDENTIAL_HELPER = (
@@ -72,8 +73,8 @@ def _write_server_config(tmp_path: Path, port: int) -> Path:
                     "server_url": f"http://127.0.0.1:{port}",
                     "provider": "kubernetes",
                     "kubernetes": {
-                        "image": "ghcr.io/omnigent-ai/omnigent-host:e2e",
-                        "namespace": "omnigent-sandboxes",
+                        "image": "registry.invalid/triune-host:e2e",
+                        "namespace": "triune-sandboxes",
                         "in_cluster": False,
                         "kubeconfig": str(tmp_path / "kubeconfig"),
                         "pod_ready_timeout_s": 600,
@@ -102,25 +103,29 @@ def _pythonpath() -> str:
 def _spawn_server(
     tmp_path: Path, config_path: Path, port: int, capture_path: Path
 ) -> tuple[subprocess.Popen[bytes], Path]:
-    """Start a real ``omnigent server`` subprocess wired to the stub SDK."""
+    """Start a real ``triune server`` subprocess wired to the stub SDK."""
     stub_root = _write_stub_sdk(tmp_path)
+    # Keep the developer's sign-in and connection providers out of this server.
+    excluded = ("TRIUNE_AUTH_", "TRIUNE_OIDC_", "TRIUNE_GITHUB_APP_", "TRIUNE_DATABRICKS_")
     env = {
-        **os.environ,
+        **{key: value for key, value in os.environ.items() if not key.startswith(excluded)},
+        "TRIUNE_AUTH_ENABLED": "0",
         "PYTHONPATH": os.pathsep.join([str(stub_root), _pythonpath()]),
         _CAPTURE_ENV_VAR: str(capture_path),
         "OPENAI_API_KEY": "unused-no-turn-runs",
-        "OMNIGENT_BUILTIN_AGENT_DIRS": str(
+        "TRIUNE_BUILTIN_AGENT_DIRS": str(
             _REPO_ROOT / "tests" / "resources" / "agents" / "sdk-chat-builtin.yaml"
         ),
     }
     log_path = tmp_path / "server.log"
+    env.pop("TRIUNE_MCP_REGISTRY", None)
     # The child keeps its own descriptor; the parent's copy closes right away.
     with open(log_path, "w") as log_handle:
         proc = subprocess.Popen(
             [
                 sys.executable,
                 "-m",
-                "omnigent.cli",
+                "triune.cli",
                 "server",
                 "--port",
                 str(port),
@@ -161,7 +166,9 @@ def _create_managed_repo_session(base_url: str) -> None:
     """Drive the user journey: a managed session cloning a private repo."""
     info = httpx.get(f"{base_url}/v1/info", timeout=10.0).json()
     assert info.get("managed_sandboxes_enabled") is True
-    assert info["enabled_connections"] == []
+    assert info["accounts_enabled"] is False
+    # The CLI creates an MCP registry even when its service list is empty.
+    assert info["enabled_connections"] == ["mcp"]
     agents = httpx.get(f"{base_url}/v1/agents", timeout=10.0).json()["data"]
     assert agents, "no agents registered on the server to bind a session to"
     response = httpx.post(

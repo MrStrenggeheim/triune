@@ -151,7 +151,7 @@ import {
   SidebarSettingsFooter,
 } from "./SidebarHeaderActions";
 import { SidebarToggle, mobileSidebarToggleStyle } from "./SidebarToggle";
-import omnigentWordmark from "@/assets/omnigent-wordmark.svg";
+import triuneWordmark from "@/assets/triune-wordmark.svg";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -259,7 +259,7 @@ import {
   useUnseenTick,
 } from "@/hooks/useUnseenConversations";
 import { cn } from "@/lib/utils";
-import { useOmnigentAnalytics } from "@/lib/analytics";
+import { useTriuneAnalytics } from "@/lib/analytics";
 import { useIsMobileViewport } from "@/hooks/useIsMobileViewport";
 import { useIOSNativeKeyboardInset } from "@/hooks/useIOSNativeKeyboardInset";
 import { useResizableSidebar } from "@/hooks/useResizableSidebar";
@@ -657,7 +657,7 @@ const EMPTY_CONVERSATIONS: Conversation[] = [];
  * One-time migration of localStorage pins to server-side labels.
  *
  * Pins used to live only in `localStorage` under
- * `PINNED_CONVERSATION_IDS_STORAGE_KEY`. Now they're an `omnigent.pinned`
+ * `PINNED_CONVERSATION_IDS_STORAGE_KEY`. Now they're an `triune.pinned`
  * session label so they follow the user across devices. On the first mount
  * after this ships, push any still-local pins the server doesn't already know
  * about (as the label) so no one loses their existing pins.
@@ -923,7 +923,7 @@ function SidebarImpl({
     if (inSettings) setSettingsPath(`/settings/${section}`);
   }, [inSettings, section]);
 
-  // Pins are stored on the server as an `omnigent.pinned` session label, so
+  // Pins are stored on the server as an `triune.pinned` session label, so
   // they follow the user across devices. `usePinnedConversations` is the
   // authoritative pinned set (independent of the paginated window); the toggle
   // mutation flips the label and refreshes that query.
@@ -993,7 +993,7 @@ function SidebarImpl({
   });
 
   // One-time migration: pins used to live only in localStorage. Push any
-  // still-local pins up to the server (as the `omnigent.pinned` label) the
+  // still-local pins up to the server (as the `triune.pinned` label) the
   // first time this build runs, so no one loses their existing pins, then
   // clear the legacy key so this runs at most once.
   useMigrateLocalPinsToServer(serverPinnedIdSet, pinnedLoaded, pinnedFilterHonored, ownedPinIds);
@@ -1258,7 +1258,7 @@ function SidebarImpl({
                 <span className={cn(SIDEBAR_HEADING, "tracking-tight")}>{branding.app_name}</span>
               ) : (
                 <img
-                  src={omnigentWordmark}
+                  src={triuneWordmark}
                   alt="Triune"
                   data-testid="sidebar-wordmark"
                   className="h-[15px] w-auto shrink-0 translate-y-px dark:invert"
@@ -1931,7 +1931,7 @@ function ConversationList({
   const workingIds = useSidebarWorkingIds(allConversations, startingId, statusView);
 
   // Project folders ({ id, name }) for grouping sessions — first-class id
-  // and/or the legacy omni_project label, unioned server-side.
+  // and/or the legacy triune_project label, unioned server-side.
   const { data: projects = NO_SIDEBAR_PROJECTS } = useProjects(true);
   const [showArchivedProjects, setShowArchivedProjects] = useState(readShowArchivedProjects);
   const visibleProjects = projects.filter((project) => showArchivedProjects || !project.archived);
@@ -2144,7 +2144,7 @@ function ConversationList({
 
     // Pinned takes precedence over Project: pinning a session moves it OUT of
     // its project into the flat global Pinned section (no nested pins). Ordered
-    // by the `omnigent.pinned` label value (pin time, or a dragged position;
+    // by the `triune.pinned` label value (pin time, or a dragged position;
     // newest pin at the bottom), NOT by `updated_at`, so a
     // pinned session holds its slot when a new message bumps its `updated_at`.
     // Pins are ownership-agnostic, so the Pinned section always shows every
@@ -2175,7 +2175,7 @@ function ConversationList({
     }[] = (grouped ? [] : projects)
       .map(({ id, name, icon, archived }) => {
         // Dual-read membership: a session belongs to this folder if it has
-        // the first-class id OR the legacy omni_project label of this name,
+        // the first-class id OR the legacy triune_project label of this name,
         // and (filing being owner-only) the viewer owns it.
         const inProject = notArchived.filter(
           (c) => sessionBelongsToProject(c, { id, name }, viewerId) && !pinnedIdSet.has(c.id),
@@ -3057,7 +3057,7 @@ function ConversationList({
     [pinReorderEnabled, pinWriting, sections.pinned, activeDrag, overPin, destination],
   );
 
-  // Pinned membership is server-authoritative (the `omnigent.pinned` label),
+  // Pinned membership is server-authoritative (the `triune.pinned` label),
   // so there's no client-side list to normalize against the loaded window —
   // the pinned query returns exactly the pinned sessions, unpinning removes the
   // label, and a deleted session drops out of the query on the server.
@@ -4809,7 +4809,7 @@ function ConversationMenuItems({
   isPinned: boolean;
   isArchived: boolean;
   isOwner: boolean;
-  // Server-wide sharing kill switch (OMNIGENT_SHARING_MODE=off): disables the
+  // Server-wide sharing kill switch (TRIUNE_SHARING_MODE=off): disables the
   // Share item for everyone, independent of the per-user ownership check.
   sharingOff: boolean;
   // Single-user mode: hide the Share item entirely (no other users to share
@@ -4847,7 +4847,7 @@ function ConversationMenuItems({
   // to the side. `view` swaps between the main actions and that sub-view;
   // desktop always renders the native side-flyout submenu regardless.
   const isMobile = useIsMobileViewport();
-  const { trackClick } = useOmnigentAnalytics();
+  const { trackClick } = useTriuneAnalytics();
   const [view, setView] = useState<"main" | "projects">("main");
 
   // The project pick / create / remove flow — shared verbatim by the desktop
@@ -5175,7 +5175,7 @@ function sessionEnvironmentLabel(
     : "Remote";
 }
 
-/** A managed-sandbox session's repo name from its first `omnigent.sandbox.repo` label; null otherwise. */
+/** A managed-sandbox session's repo name from its first `triune.sandbox.repo` label; null otherwise. */
 function sessionRepoName(conversation: Conversation): string | null {
   const labels = conversation.labels ?? {};
   const workspace = labels[`${SANDBOX_REPO_LABEL_KEY}.0`] ?? labels[SANDBOX_REPO_LABEL_KEY];
@@ -5532,7 +5532,7 @@ function useConversationRowInteraction({
   // kebab submenu label ("Add to project" vs "Move session") and the pinned
   // flyout. Dual-read: prefer the first-class membership (project_id → name via
   // the list-level map from context — no per-row query), falling back to the
-  // legacy omni_project label.
+  // legacy triune_project label.
   const projectNamesById = useContext(ProjectNamesContext);
   const firstClassProjectName =
     conversation.project_id != null ? projectNamesById.get(conversation.project_id) : undefined;
@@ -5729,13 +5729,18 @@ const ConversationRowContent = memo(function ConversationRowContent({
   const [menuOpen, setMenuOpen] = useState(false);
   const menuFocus = useSidebarMenuFocus();
   const [contextMenuOpen, setContextMenuOpen] = useState(false);
+  const editRowRef = useRef<HTMLLIElement>(null);
+  function keepRenameFocus(event: Event) {
+    // Restoring the previous focus would blur and commit the newly opened editor.
+    if (editRowRef.current?.contains(document.activeElement)) event.preventDefault();
+  }
   // Opt-in "delete local branch" checkbox (worktree sessions only).
   const [deleteBranch, setDeleteBranch] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [forkOpen, setForkOpen] = useState(false);
   const [leaveOpen, setLeaveOpen] = useState(false);
   const gitBranch = conversation.git_branch ?? null;
-  // Server-wide sharing kill switch (OMNIGENT_SHARING_MODE=off) reported by
+  // Server-wide sharing kill switch (TRIUNE_SHARING_MODE=off) reported by
   // /v1/info — disables the row's Share item even for managers. Fail open
   // (share enabled) while the capability probe is still loading. From context.
   const serverInfo = useContext(ServerInfoContext);
@@ -5913,7 +5918,7 @@ const ConversationRowContent = memo(function ConversationRowContent({
   } as CSSProperties;
   if (isEditing) {
     return (
-      <li className="relative" style={hierarchyStyle}>
+      <li ref={editRowRef} className="relative" style={hierarchyStyle}>
         <SidebarTreeGuides depth={treeDepth} />
         <SidebarEditRow
           // Prefer the just-committed name so a rename reopened before the
@@ -6238,7 +6243,7 @@ const ConversationRowContent = memo(function ConversationRowContent({
             <ContextMenuTrigger asChild touchDrag={!!dragListeners?.onTouchStart}>
               {rowLink}
             </ContextMenuTrigger>
-            <ContextMenuContent className="min-w-44">
+            <ContextMenuContent className="min-w-44" onCloseAutoFocus={keepRenameFocus}>
               <ConversationMenuItems
                 components={contextBundle}
                 setMenuOpen={() => {}}
@@ -6374,7 +6379,7 @@ const ConversationRowContent = memo(function ConversationRowContent({
                 )}
               </SidebarListEntryControls>
             </ContextMenuTrigger>
-            <ContextMenuContent className="min-w-44">
+            <ContextMenuContent className="min-w-44" onCloseAutoFocus={keepRenameFocus}>
               <ConversationMenuItems
                 components={contextBundle}
                 setMenuOpen={() => {}}

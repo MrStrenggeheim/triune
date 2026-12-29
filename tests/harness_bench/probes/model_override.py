@@ -1,6 +1,7 @@
+# Modified for Triune.
 """Model-override probe — is a caller-specified model honored?
 
-This probe first checks that the profile model passes Omnigent's override
+This probe first checks that the profile model passes Triune's override
 validation and family gate — the same checks the server applies before
 spawn. The live half runs only when the driver reports that it actually
 applied that model as an override. A completing turn then proves the id
@@ -20,12 +21,12 @@ promptly.
 
 from __future__ import annotations
 
-from omnigent.models.model_override import model_family_mismatch, validate_model_override
 from tests.harness_bench.driver import infra_failure_reason
 from tests.harness_bench.probes.base import CapabilityProbe
 from tests.harness_bench.profile import BenchProfile
 from tests.harness_bench.transport import Driver, driver_applied_model_override
 from tests.harness_bench.verdict import Applicability, Priority, ProbeResult, Verdict
+from triune.models.model_override import model_family_mismatch, validate_model_override
 
 
 class ModelOverrideProbe(CapabilityProbe):

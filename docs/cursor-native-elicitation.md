@@ -1,10 +1,11 @@
 # Cursor-native Elicitation — Transcript-based Surfacing
+<!-- Modified for Triune. -->
 
 **Status:** implemented
 **Supersedes:** [`cursor-native-tui-mirror-plan.md`](./cursor-native-tui-mirror-plan.md) (pane-scrape design)
-**Code:** `omnigent/cursor_native_permissions.py`, the `cursor-permission-request` hook in
-`omnigent/server/routes/sessions.py`, runner wiring in
-`omnigent/runner/native/orchestration.py`, `web/.../ApprovalCard.tsx`.
+**Code:** `triune/cursor_native_permissions.py`, the `cursor-permission-request` hook in
+`triune/server/routes/sessions.py`, runner wiring in
+`triune/runner/native/orchestration.py`, `web/.../ApprovalCard.tsx`.
 
 ## Goal / behavior
 

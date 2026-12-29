@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Shared helpers for real-Codex/mock-Responses parity tests."""
 
 from __future__ import annotations
@@ -5,8 +6,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from omnigent.inner.codex_executor import CodexExecutor
-from omnigent.inner.executor import ExecutorConfig, TurnComplete
+from triune.inner.codex_executor import CodexExecutor
+from triune.inner.executor import ExecutorConfig, TurnComplete
 
 
 def ev_response_created(response_id: str) -> dict[str, Any]:

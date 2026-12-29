@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { useResizableColumn } from "./useResizableColumn";
@@ -32,12 +33,12 @@ it.skip("anchors dragging to the container, persists at release and cleans the i
   expect(document.body.childElementCount).toBe(count + 1);
   fireEvent.mouseMove(window, { clientX: 850 });
   expect(divider).toHaveAttribute("aria-valuenow", "450");
-  expect(localStorage.getItem("omnigent:panel-size-preferences")).toBeNull();
+  expect(localStorage.getItem("triune:panel-size-preferences")).toBeNull();
   fireEvent.mouseUp(window);
   expect(document.body.childElementCount).toBe(count);
   expect(document.body.style.cursor).toBe("");
   expect(
-    JSON.parse(localStorage.getItem("omnigent:panel-size-preferences")!).explorerColumnWidthPx,
+    JSON.parse(localStorage.getItem("triune:panel-size-preferences")!).explorerColumnWidthPx,
   ).toBe(450);
 });
 

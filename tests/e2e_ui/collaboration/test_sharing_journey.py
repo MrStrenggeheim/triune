@@ -1,3 +1,4 @@
+# Modified for Triune.
 """UI journey: share a session, collaborate, downgrade to read-only, revoke.
 
 Two browser identities walk the full sharing lifecycle on one session
@@ -44,7 +45,7 @@ _READONLY_PLACEHOLDER = "You have read-only access to this session"
 _ASSISTANT = '[data-testid="message-bubble"][data-role="assistant"]'
 _BUBBLE = '[data-testid="message-bubble"]'
 
-# Permission levels mirrored from omnigent/server/auth.py.
+# Permission levels mirrored from triune/server/auth.py.
 _LEVEL_READ = 1
 _LEVEL_EDIT = 2
 

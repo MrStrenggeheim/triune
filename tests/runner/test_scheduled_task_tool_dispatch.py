@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the scheduled-task (``sys_scheduled_task_*``) tool surface.
 
 Covers the runner-side half:
@@ -18,7 +19,7 @@ import os
 
 import pytest
 
-from omnigent.runner.tool_dispatch import (
+from triune.runner.tool_dispatch import (
     _ALL_LOCAL_TOOLS,
     _NATIVE_RELAY_BUILTIN_TOOLS,
     _SCHEDULED_TASK_TOOLS,
@@ -240,8 +241,8 @@ async def test_no_server_client_errors() -> None:
 )
 def test_tools_registered_without_spec_optin() -> None:
     """All four tools register on a minimal spec (always-on, like policy)."""
-    from omnigent.spec.types import AgentSpec
-    from omnigent.tools.manager import ToolManager
+    from triune.spec.types import AgentSpec
+    from triune.tools.manager import ToolManager
 
     mgr = ToolManager(AgentSpec(spec_version=1))
     names = {s["function"]["name"] for s in mgr.get_tool_schemas()}
@@ -252,7 +253,7 @@ def test_tools_registered_without_spec_optin() -> None:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3bd12cbe377964"
 )
 def test_create_tool_schema_makes_workspace_and_host_optional() -> None:
-    from omnigent.tools.builtins.scheduled_tasks import SysScheduledTaskCreateTool
+    from triune.tools.builtins.scheduled_tasks import SysScheduledTaskCreateTool
 
     schema = SysScheduledTaskCreateTool().get_schema()["function"]["parameters"]
     properties = schema["properties"]
@@ -271,7 +272,7 @@ def test_create_tool_schema_makes_workspace_and_host_optional() -> None:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4ec4b36312d7da"
 )
 def test_update_tool_schema_allows_connected_host_changes() -> None:
-    from omnigent.tools.builtins.scheduled_tasks import SysScheduledTaskUpdateTool
+    from triune.tools.builtins.scheduled_tasks import SysScheduledTaskUpdateTool
 
     schema = SysScheduledTaskUpdateTool().get_schema()["function"]["parameters"]
     properties = schema["properties"]

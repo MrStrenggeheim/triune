@@ -6,12 +6,12 @@ import os
 import pytest
 from sqlalchemy import event, insert, inspect
 
-from omnigent.db.db_models import SqlConversation, SqlConversationLabel, workspace_scope
-from omnigent.entities import Conversation
-from omnigent.server.descendant_activity import activity_descendants, descendant_activity
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.db.db_models import SqlConversation, SqlConversationLabel, workspace_scope
+from triune.entities import Conversation
+from triune.server.descendant_activity import activity_descendants, descendant_activity
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 
-_SOURCE = "omnigent.branch.source_conversation_id"
+_SOURCE = "triune.branch.source_conversation_id"
 
 
 @pytest.fixture(params=["conversation_store", "split_db_conversation_store"])
@@ -66,7 +66,7 @@ def test_activity_edges_deduplicate_before_budget_and_keep_stable_order(
             [
                 {
                     "conversation_id": children[1],
-                    "key": "omnigent.fork.source_id",
+                    "key": "triune.fork.source_id",
                     "value": first,
                     "updated_at": 1,
                     "workspace_id": 0,

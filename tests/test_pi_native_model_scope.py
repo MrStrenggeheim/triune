@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Catalog-only process checks against the installed Pi model resolver."""
 
 from __future__ import annotations
@@ -7,10 +8,10 @@ import shutil
 
 import pytest
 
-from omnigent.harnesses.pi_native.model_scope import ScopableModel, scope_models
+from triune.harnesses.pi_native.model_scope import ScopableModel, scope_models
 
 pytestmark = pytest.mark.skipif(
-    shutil.which(os.environ.get("OMNIGENT_PI_PATH", "pi")) is None or shutil.which("node") is None,
+    shutil.which(os.environ.get("TRIUNE_PI_PATH", "pi")) is None or shutil.which("node") is None,
     reason="requires the installed Pi resolver and Node",
 )
 

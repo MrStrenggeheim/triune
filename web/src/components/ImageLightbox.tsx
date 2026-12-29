@@ -910,7 +910,7 @@ function ZoomViewer({
         <div
           data-pan-edge="top"
           style={{
-            top: "calc(0.75rem + var(--omnigent-safe-top, 0px))",
+            top: "calc(0.75rem + var(--triune-safe-top, 0px))",
           }}
           className={cn(
             "absolute left-1/2 flex h-10 -translate-x-1/2 items-center gap-0 rounded-md md:h-8 [@media(any-pointer:coarse)]:h-11",
@@ -1060,8 +1060,8 @@ function GalleryVideo({ video, acquire }: { video: LightboxMedia; acquire: Video
       data-testid="lightbox-stage"
       className="absolute inset-x-0 flex items-center justify-center px-3"
       style={{
-        top: "calc(3.5rem + var(--omnigent-safe-top, 0px))",
-        bottom: "calc(6.75rem + var(--omnigent-safe-bottom, 0px))",
+        top: "calc(3.5rem + var(--triune-safe-top, 0px))",
+        bottom: "calc(6.75rem + var(--triune-safe-bottom, 0px))",
       }}
     >
       <video
@@ -1332,7 +1332,7 @@ export function ImageLightboxProvider({ children }: { children: React.ReactNode 
                     data-pan-edge="left"
                     disabled={selected === 0}
                     className="absolute top-1/2 -translate-y-1/2"
-                    style={{ left: "calc(0.75rem + var(--omnigent-safe-left, 0px))" }}
+                    style={{ left: "calc(0.75rem + var(--triune-safe-left, 0px))" }}
                     onClick={() => navigate(-1)}
                   >
                     <ChevronLeftIcon />
@@ -1343,7 +1343,7 @@ export function ImageLightboxProvider({ children }: { children: React.ReactNode 
                     data-pan-edge="right"
                     disabled={selected === images.length - 1}
                     className="absolute top-1/2 -translate-y-1/2"
-                    style={{ right: "calc(0.75rem + var(--omnigent-safe-right, 0px))" }}
+                    style={{ right: "calc(0.75rem + var(--triune-safe-right, 0px))" }}
                     onClick={() => navigate(1)}
                   >
                     <ChevronRightIcon />
@@ -1354,9 +1354,9 @@ export function ImageLightboxProvider({ children }: { children: React.ReactNode 
                 data-pan-edge="bottom"
                 className="absolute flex flex-col items-center gap-1"
                 style={{
-                  left: "calc(0.75rem + var(--omnigent-safe-left, 0px))",
-                  right: "calc(0.75rem + var(--omnigent-safe-right, 0px))",
-                  bottom: "calc(0.75rem + var(--omnigent-safe-bottom, 0px))",
+                  left: "calc(0.75rem + var(--triune-safe-left, 0px))",
+                  right: "calc(0.75rem + var(--triune-safe-right, 0px))",
+                  bottom: "calc(0.75rem + var(--triune-safe-bottom, 0px))",
                 }}
               >
                 {historyState === "loading" && images.length === 0 && (
@@ -1403,8 +1403,8 @@ export function ImageLightboxProvider({ children }: { children: React.ReactNode 
                 data-pan-edge="top"
                 className="absolute"
                 style={{
-                  top: "calc(0.75rem + var(--omnigent-safe-top, 0px))",
-                  left: "calc(0.75rem + var(--omnigent-safe-left, 0px))",
+                  top: "calc(0.75rem + var(--triune-safe-top, 0px))",
+                  left: "calc(0.75rem + var(--triune-safe-left, 0px))",
                 }}
                 onClick={() => void downloadMedia()}
               >
@@ -1416,8 +1416,8 @@ export function ImageLightboxProvider({ children }: { children: React.ReactNode 
                   data-pan-edge="top"
                   className="absolute"
                   style={{
-                    top: "calc(0.75rem + var(--omnigent-safe-top, 0px))",
-                    right: "calc(0.75rem + var(--omnigent-safe-right, 0px))",
+                    top: "calc(0.75rem + var(--triune-safe-top, 0px))",
+                    right: "calc(0.75rem + var(--triune-safe-right, 0px))",
                   }}
                 >
                   <XIcon />

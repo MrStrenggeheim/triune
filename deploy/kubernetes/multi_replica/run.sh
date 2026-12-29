@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
+# Modified for Triune.
 set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 repo=$(cd "$here/../../.." && pwd)
-state=${PROTOTYPE_STATE_DIR:-/tmp/omnigent-nginx-prototype}
+state=${PROTOTYPE_STATE_DIR:-/tmp/triune-nginx-prototype}
 kind_bin=${KIND_BIN:-kind}
-cluster=omnigent-nginx-prototype
+cluster=triune-nginx-prototype
 context=kind-$cluster
 prototype_port=${PROTOTYPE_PORT:-18081}
 if [[ ! "$prototype_port" =~ ^[0-9]+$ ]] || (( prototype_port < 1024 || prototype_port > 65535 )); then
@@ -13,7 +14,7 @@ if [[ ! "$prototype_port" =~ ^[0-9]+$ ]] || (( prototype_port < 1024 || prototyp
   exit 1
 fi
 mkdir -p "$state"
-k() { kubectl --kubeconfig "$state/kubeconfig" --context "$context" -n omnigent-prototype "$@"; }
+k() { kubectl --kubeconfig "$state/kubeconfig" --context "$context" -n triune-prototype "$@"; }
 
 wait_for_migration() {
   local deadline=$((SECONDS + 180)) conditions
@@ -66,28 +67,28 @@ EOF
     fi
     DOCKER_BUILDKIT=1 docker build --target runtime \
       --network "${PROTOTYPE_BUILD_NETWORK:-default}" \
-      --build-arg VITE_OMNIGENT_HOST_ROUTING=true \
+      --build-arg VITE_TRIUNE_HOST_ROUTING=true \
       --build-arg "PYPI_INDEX_URL=${PYPI_INDEX_URL:-https://pypi.org/simple}" \
       --build-arg "NPM_CONFIG_REGISTRY=${NPM_CONFIG_REGISTRY:-}" \
-      -t omnigent-server:nginx-prototype -f "$repo/deploy/docker/Dockerfile" "$repo"
-    "$kind_bin" load docker-image omnigent-server:nginx-prototype --name "$cluster"
+      -t triune-server:nginx-prototype -f "$repo/deploy/docker/Dockerfile" "$repo"
+    "$kind_bin" load docker-image triune-server:nginx-prototype --name "$cluster"
     k apply -f "$here/ingress.yaml"
     k delete job migrate --ignore-not-found
     k apply -f "$here/database.yaml"
     k rollout status deployment/postgres --timeout=180s
     wait_for_migration
-    existing_server=$(k get deployment/omnigent --ignore-not-found -o name)
+    existing_server=$(k get deployment/triune --ignore-not-found -o name)
     k apply -f "$here/server.yaml"
     if [[ -n "$existing_server" ]]; then
-      k rollout restart deployment/omnigent
+      k rollout restart deployment/triune
     fi
-    k rollout status deployment/omnigent --timeout=180s
+    k rollout status deployment/triune --timeout=180s
     k rollout status deployment/nginx --timeout=180s
     printf 'Ready: http://localhost:%s\n' "$prototype_port"
     ;;
   rollout)
-    k rollout restart deployment/omnigent
-    k rollout status deployment/omnigent --timeout=180s
+    k rollout restart deployment/triune
+    k rollout status deployment/triune --timeout=180s
     ;;
   verify)
     if [[ ! -f "$state/kubeconfig" ]]; then
@@ -95,7 +96,7 @@ EOF
       exit 1
     fi
     DOCKER_BUILDKIT=1 docker build --network "${PROTOTYPE_BUILD_NETWORK:-default}" \
-      -t omnigent-prototype-client:local -f "$here/Client.Dockerfile" "$here"
+      -t triune-prototype-client:local -f "$here/Client.Dockerfile" "$here"
     cd "$repo"
     exec uv run --no-sync python "$here/verify.py" --kubeconfig "$state/kubeconfig" \
       --url "http://localhost:$prototype_port" --output "$state/verification" "${@:2}"

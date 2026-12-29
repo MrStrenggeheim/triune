@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Side chat tests for Codex forwarder."""
 
 from __future__ import annotations
@@ -6,14 +7,14 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.harnesses.codex_native import forwarder as fwd
-from omnigent.harnesses.codex_native.bridge import (
+from tests.harnesses.codex_native.forwarder._support import (
+    _RecordingClient,
+)
+from triune.harnesses.codex_native import forwarder as fwd
+from triune.harnesses.codex_native.bridge import (
     CodexNativeBridgeState,
     read_bridge_state,
     write_bridge_state,
-)
-from tests.harnesses.codex_native.forwarder._support import (
-    _RecordingClient,
 )
 
 

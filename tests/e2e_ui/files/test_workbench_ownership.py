@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Selected workspace ownership through the real SPA, server and isolated host."""
 
 from __future__ import annotations
@@ -20,12 +21,12 @@ import pytest
 from playwright.sync_api import Locator, Page, Request, expect
 from websockets.sync.client import connect
 
-from omnigent.entities import MessageData, NewConversationItem
 from tests._helpers.host import isolated_host
 from tests._helpers.session import post_session_bundle
 from tests.e2e_ui.conftest import _build_hello_world_bundle, _server_state, seed_committed_items
 from tests.e2e_ui.files.test_explorer_file_operations import _apply_name, _entry
 from tests.e2e_ui.files.test_explorer_git_tracking import _git
+from triune.entities import MessageData, NewConversationItem
 
 _FILE = "same.txt"
 _A_CONTENT = "workspace_a_original\n"
@@ -119,7 +120,7 @@ def _seed_confirmed_prompt(session: str, response_id: str, text: str, source_id:
                 type="message",
                 response_id=response_id,
                 stable_id=uuid.uuid5(
-                    uuid.NAMESPACE_URL, f"omnigent-external-item:{session}:{source_id}"
+                    uuid.NAMESPACE_URL, f"triune-external-item:{session}:{source_id}"
                 ).hex,
                 data=MessageData(
                     role="user", user_authored=True, content=[{"type": "input_text", "text": text}]

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: external comment mutations refresh an open CommentsPanel live.
 
 Exercises the comments-freshness path end to end: comment mutations move
@@ -17,7 +18,7 @@ If this goes red, the likely regressions are:
 
 - the session-list builders stopped folding the comments fingerprint
   into list items (``_comments_fingerprints_for`` in
-  ``omnigent/server/routes/sessions.py``), or
+  ``triune/server/routes/sessions.py``), or
 - ``SessionUpdatesProvider`` stopped invalidating ``["comments", id]``
   on fingerprint movement (``syncCommentsFingerprints``), or
 - the comment store stopped bumping ``updated_at`` on status changes

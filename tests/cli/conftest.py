@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Shared fixtures for CLI unit tests."""
 
 from __future__ import annotations
@@ -11,9 +12,9 @@ def _no_ambient_host(monkeypatch: pytest.MonkeyPatch) -> None:
 
     ``databricks_request_headers`` (reached via ``_remote_headers``,
     ``open_daemon_client``, and the auth flow) resolves the slice key from,
-    in order: an explicit ``host_id``, the ``OMNIGENT_RUNNER_SLICE_KEY`` env
+    in order: an explicit ``host_id``, the ``TRIUNE_RUNNER_SLICE_KEY`` env
     var (set inside a runner process), then the CLI's own host identity. On a
-    developer machine that IS a host — a persisted ``~/.omnigent/config.yaml``
+    developer machine that IS a host — a persisted ``~/.triune/config.yaml``
     ``host:`` section — that last fallback would leak the machine's host_id
     into requests, so any "no slice key on this call" assertion would flake
     depending on where the suite runs. Force the read-only lookup to ``None``
@@ -23,9 +24,9 @@ def _no_ambient_host(monkeypatch: pytest.MonkeyPatch) -> None:
     host identity re-patch ``load_host_identity_if_present`` themselves.
     """
     monkeypatch.setattr(
-        "omnigent.host.identity.load_host_identity_if_present",
+        "triune.host.identity.load_host_identity_if_present",
         lambda *a, **k: None,
     )
-    monkeypatch.delenv("OMNIGENT_RUNNER_SLICE_KEY", raising=False)
-    monkeypatch.delenv("OMNIGENT_HOST_SLICE_KEY_ENABLED", raising=False)
-    monkeypatch.setattr("omnigent.session_host._session_hosts", {})
+    monkeypatch.delenv("TRIUNE_RUNNER_SLICE_KEY", raising=False)
+    monkeypatch.delenv("TRIUNE_HOST_SLICE_KEY_ENABLED", raising=False)
+    monkeypatch.setattr("triune.session_host._session_hosts", {})

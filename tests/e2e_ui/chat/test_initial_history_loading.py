@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E coverage for what a session open is allowed to fetch.
 
 Opening a session used to render one small page and then keep paging older

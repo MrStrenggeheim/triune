@@ -7,9 +7,9 @@ import os
 
 import pytest
 
-from omnigent.entities import Conversation
-from omnigent.server.descendant_activity import activity_descendants, descendant_activity
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.entities import Conversation
+from triune.server.descendant_activity import activity_descendants, descendant_activity
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 
 
 @pytest.mark.asyncio
@@ -52,7 +52,7 @@ async def test_mixed_descendants_persisted_status_cycles_and_acl(
     store.set_session_live_status(grandchild.id, "idle")
     assert await descendant_activity([root], store, status, authorize) == {root.id: False}
     # Canonical branch provenance can form a malformed cycle; it must terminate.
-    store.set_labels(root.id, {"omnigent.branch.source_conversation_id": branch.id})
+    store.set_labels(root.id, {"triune.branch.source_conversation_id": branch.id})
     assert await descendant_activity([root], store, status, authorize) == {root.id: False}
     assert await descendant_activity([root], store, status, authorize, max_depth=1) == {
         root.id: None

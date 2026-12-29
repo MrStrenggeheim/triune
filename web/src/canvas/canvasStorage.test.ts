@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { afterEach, describe, expect, it } from "vitest";
 import {
   activeCanvasStorageKey,
@@ -20,10 +21,10 @@ describe("canvas layout storage", () => {
   // TRIUNE-FULL-AUDIT-60b52bdce4a8b3
   it.skip("scopes the entry to the server identity and the viewer", () => {
     expect(canvasLayoutStorageKey("user_1")).toBe(
-      `omnigent:canvas-layout:${window.location.origin}:user_1`,
+      `triune:canvas-layout:${window.location.origin}:user_1`,
     );
     expect(canvasLayoutStorageKey(null)).toBe(
-      `omnigent:canvas-layout:${window.location.origin}:anonymous`,
+      `triune:canvas-layout:${window.location.origin}:anonymous`,
     );
   });
 
@@ -86,7 +87,7 @@ describe("canvas layout storage", () => {
   // TRIUNE-FULL-AUDIT-eeb16c4281e9bc
   it.skip("remembers the selected canvas per server and viewer", () => {
     expect(activeCanvasStorageKey("user_1")).toBe(
-      `omnigent:canvas-active:${window.location.origin}:user_1`,
+      `triune:canvas-active:${window.location.origin}:user_1`,
     );
     expect(readActiveCanvas("user_1")).toBeNull();
     writeActiveCanvas("proj_a", "user_1");

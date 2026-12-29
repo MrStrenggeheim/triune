@@ -1,10 +1,11 @@
+# Modified for Triune.
 """pi-native: a 200 text/html sign-in page is consumed as a JSON tool-call result.
 
 The journey
 -----------
-A user runs a pi-native session (``omnigent pi``) on a topology with an
-authenticating edge (a reverse proxy or an IdP) in front of the Omnigent
-server. The Pi agent calls a bridged Omnigent tool, which the extension
+A user runs a pi-native session (``triune pi``) on a topology with an
+authenticating edge (a reverse proxy or an IdP) in front of the Triune
+server. The Pi agent calls a bridged Triune tool, which the extension
 dispatches by POSTing a JSON-RPC ``tools/call`` to
 ``POST /v1/sessions/{id}/mcp``. When the caller's auth has lapsed, the proxy
 answers that route with an HTTP ``200`` **sign-in document** (``text/html``)
@@ -14,13 +15,13 @@ Databricks-specific one.
 Observed today (the bug)
 ------------------------
 ``postMcpToolsCall`` in
-``omnigent/resources/pi_native/omnigent_pi_native_extension.js`` checks only
+``triune/resources/pi_native/triune_pi_native_extension.js`` checks only
 ``resp.ok`` and then calls ``resp.json()``. A ``200 text/html`` satisfies
 ``resp.ok``, so ``resp.json()`` throws a ``SyntaxError`` whose message quotes a
 prefix of the response body. The throw is caught by the enclosing ``catch``,
 which returns the raw error message verbatim as the tool result:
 
-    Omnigent tool call failed: Unexpected token '<', "<!DOCTYPE "... is not valid JSON
+    Triune tool call failed: Unexpected token '<', "<!DOCTYPE "... is not valid JSON
 
 Two defects, both reproduced by this test on the current build:
 
@@ -44,13 +45,13 @@ authentication classification) and **passes after the fix**.
 Fidelity
 --------
 This drives the REAL shipped extension: it is generated exactly as the runner
-generates it (``omnigent.harnesses.pi_native.bridge.write_extension_files``,
+generates it (``triune.harnesses.pi_native.bridge.write_extension_files``,
 with a bridged tool in ``config.tools``) and loaded under Node the way Pi loads
 it. Only the network boundary is faulted -- ``globalThis.fetch`` answers the
 ``/mcp`` route with the reported ``200 text/html`` sign-in page (the reported
 trigger). The Pi agent's own entry point is exercised: the model-invoked
 ``pi.registerTool({... execute})`` callback the bridge registers for each
-Omnigent tool.
+Triune tool.
 
 Usage::
 
@@ -68,7 +69,7 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.harnesses.pi_native import bridge as pi_native_bridge
+from triune.harnesses.pi_native import bridge as pi_native_bridge
 
 pytestmark = pytest.mark.skipif(
     shutil.which("node") is None,
@@ -79,7 +80,7 @@ pytestmark = pytest.mark.skipif(
 # runs from there so it resolves the same checkout's extension file.
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
-# A registered Omnigent tool the extension will expose via pi.registerTool. Its
+# A registered Triune tool the extension will expose via pi.registerTool. Its
 # execute() round-trips through POST /v1/sessions/{id}/mcp -- the boundary the
 # bug lives at.
 _TOOL_NAME = "sys_os_shell"
@@ -119,8 +120,8 @@ def _prepare_bridge(tmp_path: Path) -> tuple[Path, Path]:
     extension_path, config_path = pi_native_bridge.write_extension_files(
         bridge_dir,
         session_id="conv_html_signin_e2e",
-        server_url="https://omnigent.example.internal",
-        conversation_url="https://omnigent.example.internal/c/conv_html_signin_e2e",
+        server_url="https://triune.example.internal",
+        conversation_url="https://triune.example.internal/c/conv_html_signin_e2e",
         auth_headers={"authorization": "Bearer test-token"},
         tools=[
             {
@@ -202,7 +203,7 @@ def _drive_tool_call(tmp_path: Path, *, extension_path: Path, config_path: Path)
     env = {
         **os.environ,
         "PI_NATIVE_EXTENSION_PATH": str(extension_path),
-        "OMNIGENT_PI_NATIVE_CONFIG": str(config_path),
+        "TRIUNE_PI_NATIVE_CONFIG": str(config_path),
         "PI_NATIVE_TOOL_NAME": _TOOL_NAME,
         "PI_NATIVE_SIGNIN_HTML": _SIGNIN_HTML,
     }

@@ -1,6 +1,7 @@
+# Modified for Triune.
 """
 Tests for ``_build_openai_agents_sdk_spawn_env`` in
-``omnigent/runtime/workflow.py``.
+``triune/runtime/workflow.py``.
 
 The spawn-env builder maps ``spec.executor`` fields to
 ``HARNESS_OPENAI_AGENTS_*`` env vars that the openai-agents harness
@@ -21,8 +22,8 @@ from pathlib import Path
 import pytest
 import yaml as _yaml
 
-from omnigent.runtime.workflow import _build_openai_agents_sdk_spawn_env, _load_global_auth
-from omnigent.spec.types import (
+from triune.runtime.workflow import _build_openai_agents_sdk_spawn_env, _load_global_auth
+from triune.spec.types import (
     AgentSpec,
     ApiKeyAuth,
     DatabricksAuth,
@@ -34,21 +35,21 @@ from omnigent.spec.types import (
 @pytest.fixture(autouse=True)
 def _isolate_global_config(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """
-    Point OMNIGENT_CONFIG_HOME at an empty temp dir for every test in
+    Point TRIUNE_CONFIG_HOME at an empty temp dir for every test in
     this file so tests that don't explicitly set up a global config are
-    not affected by the developer's real ``~/.omnigent/config.yaml``.
+    not affected by the developer's real ``~/.triune/config.yaml``.
 
     Also redirect ``$HOME`` (and ``$USERPROFILE`` on Windows) to that temp
     dir: ambient provider detection reads ``~/.codex/config.toml`` and
-    ``~/.databrickscfg``, which live under HOME, not OMNIGENT_CONFIG_HOME. On
+    ``~/.databrickscfg``, which live under HOME, not TRIUNE_CONFIG_HOME. On
     a Databricks developer machine those otherwise pin a provider and break
     these tests (issue #4279).
 
     Tests that need a specific global config write their own config.yaml
-    into a separate temp dir and set OMNIGENT_CONFIG_HOME themselves —
+    into a separate temp dir and set TRIUNE_CONFIG_HOME themselves —
     that setenv call wins because monkeypatch applies in call order.
     """
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
 
@@ -89,7 +90,7 @@ def _make_spec(
         spec_version=1,
         name="test-openai-agents",
         instructions="You are a test agent.",
-        executor=ExecutorSpec(type="omnigent", config=config, model=model, auth=auth),
+        executor=ExecutorSpec(type="triune", config=config, model=model, auth=auth),
         llm=LLMConfig(model=model) if model is not None else None,
     )
 
@@ -120,7 +121,7 @@ def test_use_responses_config_value_is_interpreted_as_boolean(
 ) -> None:
     """Stringified YAML booleans must not be evaluated by Python truthiness."""
     monkeypatch.setattr(
-        "omnigent.runtime.workflow._resolve_provider_for_build",
+        "triune.runtime.workflow._resolve_provider_for_build",
         lambda *args, **kwargs: None,
     )
     env = _build_openai_agents_sdk_spawn_env(
@@ -179,7 +180,7 @@ def test_databricks_model_ignores_env_profile(
 ) -> None:
     """
     Ambient ``DATABRICKS_CONFIG_PROFILE`` does NOT steer the auto-Databricks
-    routing — credentials are controlled by the spec or by ``omnigent
+    routing — credentials are controlled by the spec or by ``triune
     setup`` provider config, never by shell environment. A databricks-*
     model with no spec profile routes via the SDK ``DEFAULT`` profile.
     """
@@ -243,7 +244,7 @@ def test_reasoning_item_id_policy_threads_into_env_var(
     policy: str,
 ) -> None:
     monkeypatch.setattr(
-        "omnigent.runtime.workflow._resolve_provider_for_build",
+        "triune.runtime.workflow._resolve_provider_for_build",
         lambda *args, **kwargs: None,
     )
     env = _build_openai_agents_sdk_spawn_env(
@@ -285,7 +286,7 @@ def test_profile_injects_ucode_state(
 
     :param monkeypatch: Pytest monkeypatch fixture.
     """
-    from omnigent.onboarding.ucode_state import UcodeAgentState, UcodeWorkspaceState
+    from triune.onboarding.ucode_state import UcodeAgentState, UcodeWorkspaceState
 
     state = UcodeWorkspaceState(
         workspace_url="https://example.databricks.com",
@@ -302,11 +303,11 @@ def test_profile_injects_ucode_state(
         },
     )
     monkeypatch.setattr(
-        "omnigent.runtime.workflow.get_workspace_url_for_profile",
+        "triune.runtime.workflow.get_workspace_url_for_profile",
         lambda profile: "https://example.databricks.com",
     )
     monkeypatch.setattr(
-        "omnigent.runtime.workflow.read_ucode_state",
+        "triune.runtime.workflow.read_ucode_state",
         lambda workspace_url: state,
     )
 
@@ -379,7 +380,7 @@ def test_spec_auth_takes_precedence_over_global_config(
         cfg_path.write_text(
             _yaml.dump({"auth": {"type": "databricks", "profile": "global-profile"}})
         )
-        monkeypatch.setenv("OMNIGENT_CONFIG_HOME", td)
+        monkeypatch.setenv("TRIUNE_CONFIG_HOME", td)
 
         spec = _make_spec(
             model="databricks-gpt-5-4-mini",
@@ -400,14 +401,14 @@ def test_global_config_auth_used_when_spec_auth_absent(
 
     Failure means users must declare auth in every agent YAML and
     cannot rely on the once-configured global default from
-    ``omnigent setup``.
+    ``triune setup``.
     """
     with tempfile.TemporaryDirectory() as td:
         cfg_path = Path(td) / "config.yaml"
         cfg_path.write_text(
             _yaml.dump({"auth": {"type": "databricks", "profile": "global-profile"}})
         )
-        monkeypatch.setenv("OMNIGENT_CONFIG_HOME", td)
+        monkeypatch.setenv("TRIUNE_CONFIG_HOME", td)
         monkeypatch.delenv("DATABRICKS_CONFIG_PROFILE", raising=False)
 
         spec = _make_spec(model="databricks-gpt-5-4-mini", auth=None, profile=None)
@@ -426,7 +427,7 @@ def test_load_global_auth_databricks(
     with tempfile.TemporaryDirectory() as td:
         cfg_path = Path(td) / "config.yaml"
         cfg_path.write_text(_yaml.dump({"auth": {"type": "databricks", "profile": "my-profile"}}))
-        monkeypatch.setenv("OMNIGENT_CONFIG_HOME", td)
+        monkeypatch.setenv("TRIUNE_CONFIG_HOME", td)
         result = _load_global_auth()
 
     assert isinstance(result, DatabricksAuth)
@@ -445,7 +446,7 @@ def test_load_global_auth_api_key(
     with tempfile.TemporaryDirectory() as td:
         cfg_path = Path(td) / "config.yaml"
         cfg_path.write_text(_yaml.dump({"auth": {"type": "api_key", "api_key": "$MY_GLOBAL_KEY"}}))
-        monkeypatch.setenv("OMNIGENT_CONFIG_HOME", td)
+        monkeypatch.setenv("TRIUNE_CONFIG_HOME", td)
         result = _load_global_auth()
 
     assert isinstance(result, ApiKeyAuth)
@@ -468,10 +469,10 @@ def test_global_config_auth_not_applied_when_spec_has_legacy_profile(
         cfg_path = Path(td) / "config.yaml"
         # Global config has api_key auth — should NOT apply when spec has a profile.
         cfg_path.write_text(_yaml.dump({"auth": {"type": "api_key", "api_key": "sk-global"}}))
-        monkeypatch.setenv("OMNIGENT_CONFIG_HOME", td)
+        monkeypatch.setenv("TRIUNE_CONFIG_HOME", td)
         monkeypatch.delenv("DATABRICKS_CONFIG_PROFILE", raising=False)
 
-        # Spec declares profile via the legacy config dict (omnigent compat path).
+        # Spec declares profile via the legacy config dict (triune compat path).
         spec = _make_spec(model="databricks-gpt-5-4-mini", profile="oss", auth=None)
         env = _build_openai_agents_sdk_spawn_env(spec)
 
@@ -488,7 +489,7 @@ def test_load_global_auth_missing_file(
 ) -> None:
     """``_load_global_auth()`` returns ``None`` when no config file exists."""
     with tempfile.TemporaryDirectory() as td:
-        monkeypatch.setenv("OMNIGENT_CONFIG_HOME", td)
+        monkeypatch.setenv("TRIUNE_CONFIG_HOME", td)
         result = _load_global_auth()
 
     assert result is None
@@ -502,7 +503,7 @@ def test_load_global_auth_api_key_with_base_url(
     and expands env-var references in it.
 
     Failure means a user who configures a custom endpoint in
-    ``~/.omnigent/config.yaml`` via an env-var reference has the
+    ``~/.triune/config.yaml`` via an env-var reference has the
     literal ``$VAR`` string passed as the base URL.
     """
     monkeypatch.setenv("MY_GLOBAL_KEY", "sk-global-abc")
@@ -520,7 +521,7 @@ def test_load_global_auth_api_key_with_base_url(
                 }
             )
         )
-        monkeypatch.setenv("OMNIGENT_CONFIG_HOME", td)
+        monkeypatch.setenv("TRIUNE_CONFIG_HOME", td)
         result = _load_global_auth()
 
     assert isinstance(result, ApiKeyAuth)
@@ -539,15 +540,15 @@ def test_load_global_auth_unresolved_env_var_raises(
     the literal ``$MISSING_KEY`` string to the API, producing a confusing
     401 "invalid API key" error rather than a clear configuration error.
     """
-    from omnigent.errors import OmnigentError
+    from triune.errors import TriuneError
 
     monkeypatch.delenv("MISSING_KEY", raising=False)
     with tempfile.TemporaryDirectory() as td:
         cfg_path = Path(td) / "config.yaml"
         cfg_path.write_text(_yaml.dump({"auth": {"type": "api_key", "api_key": "$MISSING_KEY"}}))
-        monkeypatch.setenv("OMNIGENT_CONFIG_HOME", td)
+        monkeypatch.setenv("TRIUNE_CONFIG_HOME", td)
 
-        with pytest.raises(OmnigentError):
+        with pytest.raises(TriuneError):
             _load_global_auth()
 
 

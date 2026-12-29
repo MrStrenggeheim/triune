@@ -1,4 +1,5 @@
-"""Unit tests for :mod:`omnigent.tools.builtins.list_models`."""
+# Modified for Triune.
+"""Unit tests for :mod:`triune.tools.builtins.list_models`."""
 
 from __future__ import annotations
 
@@ -10,10 +11,10 @@ from unittest.mock import patch
 
 import pytest
 
-from omnigent.spec.types import AgentSpec, ExecutorSpec, ProviderAuth
-from omnigent.tools.base import ToolContext
-from omnigent.tools.builtins.list_models import SysListModelsTool
 from tests._helpers.providers import isolate_provider_resolution
+from triune.spec.types import AgentSpec, ExecutorSpec, ProviderAuth
+from triune.tools.base import ToolContext
+from triune.tools.builtins.list_models import SysListModelsTool
 
 
 def _make_spec() -> AgentSpec:
@@ -72,7 +73,7 @@ def test_invoke_returns_catalog(
         },
     }
     with patch(
-        "omnigent.models.model_catalog.catalog_for_spec",
+        "triune.models.model_catalog.catalog_for_spec",
         return_value=fake_catalog,
     ) as mock_catalog:
         tool = SysListModelsTool(spec=_make_spec())
@@ -105,7 +106,7 @@ def test_invoke_lists_acp_curated_models_without_gateway_credentials(
         spec_version=1,
         name="acp_worker",
         executor=ExecutorSpec(
-            type="omnigent",
+            type="triune",
             config={"harness": "acp:custom"},
             auth=ProviderAuth(name="gateway"),
         ),

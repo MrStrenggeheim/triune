@@ -1,3 +1,4 @@
+// Modified for Triune.
 /**
  * Thin VS Code adapter for the pure `Settings` interface. This is the ONLY place
  * the config layer touches the vscode API; everything else is pure and testable
@@ -7,7 +8,7 @@ import * as vscode from "vscode";
 import type { Settings } from "./index";
 
 export function readSettings(): Settings {
-  const cfg = vscode.workspace.getConfiguration("omnigent");
+  const cfg = vscode.workspace.getConfiguration("triune");
   return {
     serverUrl: cfg.get<string>("serverUrl", ""),
   };

@@ -695,7 +695,7 @@ describe("ApprovalCard — Codex MCP persistence choices", () => {
     render(
       <ApprovalCard
         elicitationId="elic_codex_mcp"
-        message={'Allow the omnigent MCP server to run tool "sys_read_inbox"?'}
+        message={'Allow the triune MCP server to run tool "sys_read_inbox"?'}
         phase="codex_mcp_elicitation"
         policyName="codex_native_mcp_elicitation"
         contentPreview="{}"
@@ -1573,7 +1573,7 @@ describe("ApprovalCard — AskUserQuestion form (parsed from content_preview)", 
     expect(screen.getByTestId("ask-user-question-previews").textContent).toContain("[editor only]");
   });
 
-  it("renders 'Answered' with the original question and answer summary in the responded state", () => {
+  it("renders 'Answered' with the original category, question and answer summary", () => {
     // After submit the card retains the response so the user (and
     // anyone scrolling history) can see what was chosen rather than
     // a generic "Approved" pill. ``content`` is the flat MCP map.
@@ -1593,8 +1593,10 @@ describe("ApprovalCard — AskUserQuestion form (parsed from content_preview)", 
       />,
     );
 
-    expect(screen.getByText("Answered")).toBeDefined();
-    expect(screen.getByText(/Vue/)).toBeDefined();
+    expect(screen.getByText("Answered")).toBeVisible();
+    expect(screen.getByText("Framework")).toBeVisible();
+    expect(screen.getByText("Which framework?")).toBeVisible();
+    expect(screen.getByText("Vue")).toBeVisible();
     // The user already answered, so the pending-tense gating message
     // ("wants to call AskUserQuestion") would read as if the prompt
     // were still outstanding.

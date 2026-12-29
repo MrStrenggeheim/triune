@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the native Antigravity (agy) connect-RPC client.
 
 No live agy is launched here. The OS seams (``lsof`` / ``pgrep``) are
@@ -22,7 +23,7 @@ from unittest.mock import Mock
 import httpx
 import pytest
 
-import omnigent.harnesses.antigravity_native.rpc as rpc
+import triune.harnesses.antigravity_native.rpc as rpc
 
 # Realistic two-port agy ``lsof`` output: the LOWER (52548) is the TLS
 # connect-RPC port; the higher (52549) is plain HTTP. Mirrors the verified
@@ -1159,7 +1160,7 @@ def test_candidate_agy_rpc_ports_falls_back_to_proc_net_tcp(
     monkeypatch.setattr(rpc, "_list_agy_pids", lambda: [72753])
     monkeypatch.setattr(rpc, "_run_lsof_listen_ports", lambda pid: "")  # lsof attributes nothing
     monkeypatch.setattr(rpc, "_list_loopback_listen_ports", lambda: [6767, 44955, 37479])
-    # Only agy's TLS connect-RPC port answers Heartbeat (6767=omnigent, 37479=agy plain-HTTP).
+    # Only agy's TLS connect-RPC port answers Heartbeat (6767=triune, 37479=agy plain-HTTP).
     monkeypatch.setattr(rpc, "_heartbeat_ok", lambda port: port == 44955)
     assert rpc._candidate_agy_rpc_ports() == [44955]
 
@@ -1424,7 +1425,7 @@ def test_send_user_cascade_message_posts_exact_nested_body(
     rpc.send_user_cascade_message(
         52548,
         "conv-uuid",
-        "hello from omnigent",
+        "hello from triune",
         plan_model="gemini-2.5-pro",
     )
     assert seen["url"] == (
@@ -1434,7 +1435,7 @@ def test_send_user_cascade_message_posts_exact_nested_body(
     assert seen["content_type"] == "application/json"
     assert seen["body"] == {
         "cascadeId": "conv-uuid",
-        "items": [{"text": "hello from omnigent"}],
+        "items": [{"text": "hello from triune"}],
         "cascadeConfig": {"plannerConfig": {"planModel": "gemini-2.5-pro"}},
     }
 
@@ -2701,7 +2702,7 @@ def test_cold_start_port_no_pane_none_when_no_candidates(
 # Port attribution without lsof (psutil primary)
 # ---------------------------------------------------------------------------
 #
-# agy binds an ephemeral connect-RPC port and advertises it nowhere, so omnigent
+# agy binds an ephemeral connect-RPC port and advertises it nowhere, so triune
 # must reverse-discover it. Shelling out to ``lsof`` made that an undeclared
 # system dependency: absent it (minimal Debian, slim containers), attribution
 # silently failed and the cold-start bound a FOREIGN agy. psutil is already a

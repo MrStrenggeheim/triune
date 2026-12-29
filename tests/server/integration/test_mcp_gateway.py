@@ -8,13 +8,13 @@ from unittest.mock import AsyncMock
 import pytest
 from mcp.types import CallToolResult, TextContent, Tool
 
-from omnigent.policies.types import PolicyResult
-from omnigent.server.routes._sessions import orchestration
-from omnigent.spec.types import Phase, PolicyAction
 from tests.server.helpers import create_test_session
 from tests.server.integration.test_mcp_registry import app as app
 from tests.server.integration.test_mcp_registry import launch_registry as launch_registry
 from tests.server.routes.test_sessions_mcp_proxy_policy_retry import _FixedPolicyEngine
+from triune.policies.types import PolicyResult
+from triune.server.routes._sessions import orchestration
+from triune.spec.types import Phase, PolicyAction
 
 pytestmark = pytest.mark.asyncio
 
@@ -58,7 +58,7 @@ async def selected_session(client):
 async def rpc(client, session_id, method="tools/call", params=None, service="tracker"):
     return await client.post(
         f"/v1/mcp/{service}",
-        headers={"X-Omnigent-Session-Id": session_id},
+        headers={"X-Triune-Session-Id": session_id},
         json={
             "jsonrpc": "2.0",
             "id": 1,
@@ -180,8 +180,8 @@ async def test_gateway_requires_context_selection_and_allowed_tool(client, backe
 
 @pytest.mark.parametrize("backend", ["custom"], indirect=True)
 async def test_gateway_does_not_use_historical_turn_actor(client, backend):
-    from omnigent.runtime import get_conversation_store
-    from omnigent.server.routes._sessions.common import _TURN_ACTOR_LABEL
+    from triune.runtime import get_conversation_store
+    from triune.server.routes._sessions.common import _TURN_ACTOR_LABEL
 
     session_id = await selected_session(client)
     store = get_conversation_store()

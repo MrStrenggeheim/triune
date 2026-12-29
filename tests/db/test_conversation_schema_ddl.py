@@ -12,9 +12,9 @@ from unittest.mock import patch
 import pytest
 from sqlalchemy import Engine, ExecutableDDLElement, create_mock_engine
 
-from omnigent.db.db_models import ConversationBase
-from omnigent.db.sidebar_order import SIDEBAR_ORDER_INDEX
-from omnigent.db.utils import _ensure_conversation_tables
+from triune.db.db_models import ConversationBase
+from triune.db.sidebar_order import SIDEBAR_ORDER_INDEX
+from triune.db.utils import _ensure_conversation_tables
 
 _TITLE_INDEX = "ix_conversations_title_trgm"
 

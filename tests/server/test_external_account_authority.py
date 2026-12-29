@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Externally authenticated apps can write resources without an OSS users table."""
 
 from __future__ import annotations
@@ -13,19 +14,19 @@ from fastapi.testclient import TestClient
 from sqlalchemy.exc import DBAPIError
 from starlette.requests import HTTPConnection
 
-from omnigent.db.account_authority import account_authority_scope
-from omnigent.db.db_models import SqlUser
-from omnigent.db.utils import get_or_create_engine
-from omnigent.runtime.agent_cache import AgentCache
-from omnigent.server.app import create_app
-from omnigent.server.auth import AccountAuthorityMiddleware, AuthProvider, UnifiedAuthProvider
-from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
-from omnigent.stores.artifact_store.local import LocalArtifactStore
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
-from omnigent.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
-from omnigent.stores.host_store import HostStore
-from omnigent.stores.project_store.sqlalchemy_store import SqlAlchemyProjectStore
-from omnigent.stores.scheduled_task_store.sqlalchemy_store import SqlAlchemyScheduledTaskStore
+from triune.db.account_authority import account_authority_scope
+from triune.db.db_models import SqlUser
+from triune.db.utils import get_or_create_engine
+from triune.runtime.agent_cache import AgentCache
+from triune.server.app import create_app
+from triune.server.auth import AccountAuthorityMiddleware, AuthProvider, UnifiedAuthProvider
+from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
+from triune.stores.artifact_store.local import LocalArtifactStore
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
+from triune.stores.host_store import HostStore
+from triune.stores.project_store.sqlalchemy_store import SqlAlchemyProjectStore
+from triune.stores.scheduled_task_store.sqlalchemy_store import SqlAlchemyScheduledTaskStore
 
 
 class ExternalAuthProvider(AuthProvider):
@@ -47,7 +48,7 @@ async def test_custom_auth_project_routes_without_users(
     runtime_init, db_uri, tmp_path, monkeypatch, without_users
 ):
     # Embedders pass their provider directly, regardless of the environment default.
-    monkeypatch.setenv("OMNIGENT_AUTH_PROVIDER", "accounts")
+    monkeypatch.setenv("TRIUNE_AUTH_PROVIDER", "accounts")
     artifacts = LocalArtifactStore(str(tmp_path / "artifacts"))
     app = create_app(
         agent_store=SqlAlchemyAgentStore(db_uri),

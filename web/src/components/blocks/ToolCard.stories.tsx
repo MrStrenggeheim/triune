@@ -1,3 +1,4 @@
+// Modified for Triune.
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { userEvent, within } from "storybook/test";
 import { writeTerminalThemeMode } from "@/lib/terminalThemePreferences";
@@ -10,7 +11,7 @@ const longOutput = Array.from(
 
 const longCommand =
   '/bin/zsh -lc \'PATH="$HOME/.nvm/versions/node/v22.22.3/bin:$PATH" pnpm install ' +
-  "--lockfile-only --ignore-scripts --filter @omnigent/web --filter @omnigent/desktop " +
+  "--lockfile-only --ignore-scripts --filter @triune/web --filter @triune/desktop " +
   "--reporter=append-only > /tmp/install.log 2>&1'";
 
 const longLineOutput = [
@@ -104,7 +105,7 @@ export const FailedExpanded: Story = {
 export const ShellCompleted: Story = {
   args: {
     name: "shell",
-    arguments: { command: "/bin/zsh -lc 'git status --short'", cwd: "/home/dev/omnigent" },
+    arguments: { command: "/bin/zsh -lc 'git status --short'", cwd: "/home/dev/triune" },
     output: " M web/package.json\n M pnpm-workspace.yaml\n?? web/src/lib/newFile.ts",
     state: "output-available",
     startedAt: null,
@@ -132,7 +133,7 @@ export const ShellLongLinesWrapped: Story = {
     name: "shell",
     arguments: {
       command: longCommand,
-      cwd: "/home/dev/omnigent",
+      cwd: "/home/dev/triune",
     },
     output: longLineOutput,
     state: "output-available",
@@ -189,7 +190,7 @@ export const ShellSysOsShellResultCwd: Story = {
       stderr: "",
       exit_code: 0,
       timed_out: false,
-      cwd: "/home/dev/omnigent",
+      cwd: "/home/dev/triune",
     }),
     state: "output-available",
     startedAt: null,
@@ -260,7 +261,7 @@ export const ShellDarkTerminalInLightApp: Story = {
     name: "shell",
     arguments: {
       command: "/bin/zsh -lc 'git diff --stat --color=always origin/main'",
-      cwd: "/home/dev/omnigent",
+      cwd: "/home/dev/triune",
     },
     output: ShellAnsiColors.args.output,
     state: "output-available",
@@ -302,7 +303,7 @@ export const ShellNarrowWithCwd: Story = {
     name: "shell",
     arguments: {
       command: "/bin/zsh -lc 'git status --short'",
-      cwd: "/home/dev/omnigent/web/src/components",
+      cwd: "/home/dev/triune/web/src/components",
     },
     output: " M blocks/ToolCard.tsx\n?? blocks/NewCard.tsx",
     state: "output-available",

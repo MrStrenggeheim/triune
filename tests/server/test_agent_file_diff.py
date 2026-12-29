@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Recorded turn diffs remain distinct from current files and older turns."""
 
 import json
@@ -6,8 +7,8 @@ import uuid
 
 import pytest
 
-from omnigent.entities import ConversationItem
-from omnigent.server.agent_file_diff import (
+from triune.entities import ConversationItem
+from triune.server.agent_file_diff import (
     recorded_agent_changes,
     recorded_turn_file_diff,
     with_turn_initiating_messages,
@@ -150,7 +151,7 @@ def test_rename_only_patch_remains_available_for_the_new_path() -> None:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-36e9d97dac9440"
 )
 def test_persisted_choices_scope_and_explicit_previous_turn_selection() -> None:
-    from omnigent.server.agent_file_diff import recorded_agent_changes
+    from triune.server.agent_file_diff import recorded_agent_changes
 
     old_patch = (
         "diff --git a/inside/a b/inside/a\n--- a/inside/a\n+++ b/inside/a\n"
@@ -177,7 +178,7 @@ def test_persisted_choices_scope_and_explicit_previous_turn_selection() -> None:
 def test_persisted_history_pagination_is_bounded_and_follows_descending_cursor() -> None:
     from types import SimpleNamespace
 
-    from omnigent.server.agent_file_diff import read_recorded_turn_items
+    from triune.server.agent_file_diff import read_recorded_turn_items
 
     class Store:
         def __init__(self):
@@ -203,7 +204,7 @@ def test_persisted_history_pagination_is_bounded_and_follows_descending_cursor()
 def test_recorded_turns_stop_at_the_workspace_boundary_without_relabeling_old_patches():
     from types import SimpleNamespace
 
-    from omnigent.server.agent_file_diff import read_recorded_turn_items, recorded_agent_changes
+    from triune.server.agent_file_diff import read_recorded_turn_items, recorded_agent_changes
 
     patch = (
         "diff --git a/same.txt b/same.txt\n--- a/same.txt\n+++ b/same.txt\n"
@@ -292,7 +293,7 @@ def test_capture_item_id_resolves_only_visible_transcript_input():
 def test_native_capture_resolves_explicit_input_and_ignores_same_response_steering():
     response_id = "codex_turn"
     source_id = "thread:turn:source"
-    native_item_id = uuid.uuid5(uuid.NAMESPACE_URL, f"omnigent-external-item:chat:{source_id}").hex
+    native_item_id = uuid.uuid5(uuid.NAMESPACE_URL, f"triune-external-item:chat:{source_id}").hex
     pointer = _turn(response_id, "patch")[1]
     pointer.data = pointer.data.model_copy(
         update={

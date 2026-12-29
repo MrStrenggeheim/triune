@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Real local host/server/SDK and Codex processes; scripted model, no cloud sandbox."""
 
 import json
@@ -33,13 +34,13 @@ def test_private_manager_launch_send_read_and_sharing(
     base_env = {k: v for k, v in os.environ.items() if k in {"PATH", "LANG", "TMPDIR"}}
     with tempfile.TemporaryDirectory(prefix="orch-native-", dir="/tmp") as native_state:
         env = {
-            "OMNIGENT_FEATURES": "session_orchestration",
-            "OMNIGENT_CONFIG_HOME": str(config),
-            "OMNIGENT_CODEX_NATIVE_STATE_DIR": native_state,
-            "OMNIGENT_DISABLE_CATALOG_LOOKUP": "1",
-            "OMNIGENT_NO_UPDATE_CHECK": "1",
-            "OMNIGENT_AUTH_PROVIDER": "header",
-            "OMNIGENT_LOCAL_SINGLE_USER": "1",
+            "TRIUNE_FEATURES": "session_orchestration",
+            "TRIUNE_CONFIG_HOME": str(config),
+            "TRIUNE_CODEX_NATIVE_STATE_DIR": native_state,
+            "TRIUNE_DISABLE_CATALOG_LOOKUP": "1",
+            "TRIUNE_NO_UPDATE_CHECK": "1",
+            "TRIUNE_AUTH_PROVIDER": "header",
+            "TRIUNE_LOCAL_SINGLE_USER": "1",
         }
         with server_runner(
             tmp_path / "stack", server_cwd=_REPO, server_env=env, base_env=base_env
@@ -73,14 +74,14 @@ def test_private_manager_launch_send_read_and_sharing(
                         responses,
                         match=marker,
                         required_tools=[
-                            "mcp__omnigent" if harness == "codex-native" else "sys_session_message"
+                            "mcp__triune" if harness == "codex-native" else "sys_session_message"
                         ],
                     )
 
                 def tool(name, args, call_id):
                     result = {"name": name, "arguments": json.dumps(args), "call_id": call_id}
                     if harness == "codex-native":
-                        result["namespace"] = "mcp__omnigent"
+                        result["namespace"] = "mcp__triune"
                     return result
 
                 def items(session):

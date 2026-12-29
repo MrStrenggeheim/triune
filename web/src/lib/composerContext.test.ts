@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { describe, expect, it } from "vitest";
 
 import {
@@ -40,11 +41,11 @@ describe("composer context", () => {
   it.skip("round-trips session labels and ignores malformed metadata", () => {
     expect(
       composerContextFromLabels({
-        "omnigent.composer_context.v1": composerContextToLabel(state),
+        "triune.composer_context.v1": composerContextToLabel(state),
       }),
     ).toEqual(state);
     expect(composerContextFromLabels(composerContextToLabels(state))).toEqual(state);
-    expect(composerContextFromLabels({ "omnigent.composer_context.v1": "not-json" })).toEqual({
+    expect(composerContextFromLabels({ "triune.composer_context.v1": "not-json" })).toEqual({
       workingDirectory: { kind: "unset" },
       worktree: { kind: "none" },
     });

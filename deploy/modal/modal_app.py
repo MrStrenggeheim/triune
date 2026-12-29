@@ -1,40 +1,36 @@
-"""Modal deploy glue for the Omnigent server.
+# Modified for Triune.
+"""Modal deploy glue for the Triune server.
 
-Runs the standard server image (``ghcr.io/omnigent-ai/omnigent-server``)
-as a single always-on Modal web server, proxying HTTP / SSE / WebSocket
-traffic to the same Docker entrypoint every other container platform
-uses (``deploy/docker/entrypoint.py``). See README.md for the
-walkthrough.
+Modal runs the operator's TRIUNE_IMAGE as one always-on web server.
+It proxies HTTP, SSE and WebSocket traffic to deploy/docker/entrypoint.py.
 """
 
+import os
 import subprocess
 
 import modal
 
-# The CI-built server image — ships the gitignored web UI bundle that a
-# source build can't produce (same reason every other platform pulls it;
-# see deploy/docker/Dockerfile.prebuilt). Modal injects its client
-# runtime into the image's Python at image-build time.
-SERVER_IMAGE = "ghcr.io/omnigent-ai/omnigent-server:latest"
+SERVER_IMAGE = os.environ["TRIUNE_IMAGE"]
 # The image's uvicorn port (deploy/docker/Dockerfile: EXPOSE 8000).
 SERVER_PORT = 8000
 # First boot runs DB migrations over the network (~1 minute on Neon);
 # 300 s leaves comfortable headroom before Modal declares startup failed.
 STARTUP_TIMEOUT_S = 300
 
-app = modal.App("omnigent")
+app = modal.App("triune")
 
 # Persists uploaded agent bundles / artifacts across container restarts
 # and redeploys — unlike Heroku / Cloudflare Containers, the artifact
 # store is durable here.
-artifacts = modal.Volume.from_name("omnigent-artifacts", create_if_missing=True)
+artifacts = modal.Volume.from_name("triune-artifacts", create_if_missing=True)
 
 
 @app.function(
-    image=modal.Image.from_registry(SERVER_IMAGE),
-    # DATABASE_URL, OMNIGENT_ACCOUNTS_COOKIE_SECRET, and
-    # OMNIGENT_ACCOUNTS_BASE_URL — created in the README's step 1.
-    secrets=[modal.Secret.from_name("omnigent-deploy")],
+    # Modal imports this module again inside the container.
+    image=modal.Image.from_registry(SERVER_IMAGE).env({"TRIUNE_IMAGE": SERVER_IMAGE}),
+    # DATABASE_URL, TRIUNE_ACCOUNTS_COOKIE_SECRET, and
+    # TRIUNE_ACCOUNTS_BASE_URL — created in the README's step 1.
+    secrets=[modal.Secret.from_name("triune-deploy")],
     volumes={"/data/artifacts": artifacts},
     # One always-on container: the runner registry lives in server
     # memory, so traffic must not be spread across containers

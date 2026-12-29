@@ -189,7 +189,7 @@ def clipboard_browser(
     page: Page,
     browser_contract: BrowserContract,
 ) -> Iterator[_ClipboardBrowser]:
-    """Render two deterministic sessions without any Omnigent processes."""
+    """Render two deterministic sessions without any Triune processes."""
     session_ids = ("clipboard-session-a", "clipboard-session-b")
     sockets: dict[str, WebSocketRoute] = {}
     inputs: list[bytes] = []

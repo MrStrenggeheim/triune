@@ -1,8 +1,9 @@
-# repro-agent (local) — reproduce a bug live in YOUR running Omnigent app and
+# Modified for Triune; inherited notices remain applicable.
+# repro-agent (local) — reproduce a bug live in YOUR running Triune app and
 # identify the smallest reliable regression coverage.
 #
 # This is the local-dev variant of the repro-agent: it runs against whatever
-# Omnigent server you already have (the local server `omnigent run` spins up, or
+# Triune server you already have (the local server `triune run` spins up, or
 # one you pass with `--server`), driving the real user journey until the failure
 # happens, then reusing or adding reproduction coverage in THIS checkout.
 #
@@ -11,20 +12,20 @@
 # OUTPUTS it produces, not inputs. It always reproduces against the running
 # build (latest main), so there's no version to pass.
 #
-# Usage (run from the root of your omnigent-ai/omnigent checkout, so the agent's
+# Usage (run from the root of your MrStrenggeheim/triune checkout, so the agent's
 # working directory is this repo and it can author tests into tests/e2e_ui/ or
 # tests/e2e/):
 #
-#   # Against the local server omnigent run spins up:
-#   omnigent run dev/repro-agent \
-#     -p '{"bug_url":"https://github.com/omnigent-ai/omnigent/issues/1234"}'
+#   # Against the local server triune run spins up:
+#   triune run dev/repro-agent \
+#     -p '{"bug_url":"https://github.com/MrStrenggeheim/triune/issues/1234"}'
 #
 #   # Against a specific local/remote server you already run:
-#   omnigent run dev/repro-agent --server http://localhost:6767 \
-#     -p '{"bug_url":"https://linear.app/omnigent/issue/OMNI-1234"}'
+#   triune run dev/repro-agent --server http://localhost:6767 \
+#     -p '{"bug_url":"https://linear.app/example/issue/ENG-1234"}'
 #
 # The brain runs on the Claude Agent SDK, so configure a Claude provider first
-# (`omnigent setup` — an Anthropic key, a Claude subscription, an
+# (`triune setup` — an Anthropic key, a Claude subscription, an
 # OpenAI-compatible gateway, or a Databricks workspace). It drives the app via
 # Playwright for headless web UI journeys, the embedded-browser tools when a
 # desktop is connected locally, and sys_session_* / HTTP for backend journeys.
@@ -32,7 +33,7 @@
 spec_version: 1
 name: repro_agent
 description: >-
-  Reproduces a bug live in a running Omnigent app and identifies the smallest
+  Reproduces a bug live in a running Triune app and identifies the smallest
   reliable regression coverage. Given just the bug — a bug_url (a GitHub issue or Linear
   ticket link) — it reconstructs the user journey from the linked report, drives
   the app it is connected to (a local server, or one passed with --server)
@@ -52,7 +53,7 @@ description: >-
 # default model is used. The large context window holds the bug report, the app
 # interaction transcript, and the test it authors together.
 executor:
-  type: omnigent
+  type: triune
   context_window: 1000000
   reasoning_effort: xhigh
   config:
@@ -78,8 +79,8 @@ cancellable: true
 # issue) and to write reproduction tests into this checkout; it drives the app
 # via Playwright in headless runs, browser_* with a connected local desktop,
 # and sys_session_* / HTTP. `cwd: .`
-# runs in the caller's working directory — run `omnigent run dev/repro-agent`
-# from the root of your omnigent checkout so the agent lands in this repo.
+# runs in the caller's working directory — run `triune run dev/repro-agent`
+# from the root of your triune checkout so the agent lands in this repo.
 # `sandbox: none` runs unsandboxed with unrestricted network so it can reach the
 # app and the bug tracker.
 os_env:
@@ -97,6 +98,6 @@ guardrails:
       type: function
       on: [tool_call]
       function:
-        path: omnigent.inner.nessie.policies.blast_radius
+        path: triune.inner.nessie.policies.blast_radius
         arguments:
           gate_pushes: false

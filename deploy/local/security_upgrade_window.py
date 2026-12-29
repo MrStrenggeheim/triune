@@ -13,12 +13,12 @@ RETRY = 75
 DEADLINE_SECONDS = 72 * 60 * 60
 STATE_FILE = Path("/var/lib/triune-security-upgrade/first-deferral")
 APT_UPGRADE_STAMP = Path("/var/lib/apt/periodic/upgrade-stamp")
-AGENT_PYTHON = "/home/agent/apps/omnigent/current/venv/bin/python"
+AGENT_PYTHON = "/home/agent/apps/triune/current/venv/bin/python"
 APT_UPGRADE = ("/usr/lib/apt/apt.systemd.daily", "install")
 
 
 def fetch_sessions(params):
-    from omnigent.cli import _host_http_json
+    from triune.cli import _host_http_json
 
     response = _host_http_json(
         base_url="http://127.0.0.1:6767",

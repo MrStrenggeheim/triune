@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E regression: runner-less sessions stay ``running`` after a restart.
 
 Reproduces two live symptoms end-to-end, driving the real user
@@ -11,11 +12,11 @@ pokes, no hand-written session rows):
    to the persisted ``running`` value. A server recycle also leaves the
    runner's liveness lease (``runner_last_seen``) in place, because the
    replacement cannot tell a dead runner from one still reconnecting; once
-   that lease lapses (``RUNNER_LIVENESS_TTL_S``), ``omnigent host status
+   that lease lapses (``RUNNER_LIVENESS_TTL_S``), ``triune host status
    --sessions`` (which reads ``GET /v1/sessions``) must stop reporting the
    runner-less session as ``running``.
 
-2. **``stop-session`` falsely succeeds.** ``omnigent host stop-session`` POSTs
+2. **``stop-session`` falsely succeeds.** ``triune host stop-session`` POSTs
    a ``stop_session`` event to ``POST /v1/sessions/{id}/events``. On the
    replacement server no runner client resolves
    (``_stop_session_via_runner`` returns a no-op ``False``) and there is no
@@ -54,9 +55,6 @@ import httpx
 import pytest
 import yaml
 
-from omnigent.db.enum_codecs import SESSION_LIVE_STATUS
-from omnigent.runner.identity import token_bound_runner_id
-from omnigent.stores.conversation_store import RUNNER_LIVENESS_TTL_S
 from tests._helpers.compat import (
     apply_runner_env,
     apply_server_env,
@@ -76,6 +74,9 @@ from tests.e2e.conftest import (
 )
 from tests.e2e.helpers import HEALTH_TIMEOUT_S, POLL_INTERVAL_S
 from tests.e2e.test_host_e2e import _write_smoke_agent_yaml
+from triune.db.enum_codecs import SESSION_LIVE_STATUS
+from triune.runner.identity import token_bound_runner_id
+from triune.stores.conversation_store import RUNNER_LIVENESS_TTL_S
 
 # Persisted live_status codes that read as an active session on the wire.
 # ``_session_status_from_cache`` collapses running/waiting -> "running".
@@ -92,7 +93,7 @@ def _spawn_server(
     mock_llm_server_url: str,
     tunnel_token: str,
 ) -> tuple[subprocess.Popen[bytes], str]:
-    """Start an ``omnigent server`` subprocess on *db_path* and wait for health.
+    """Start an ``triune server`` subprocess on *db_path* and wait for health.
 
     Mirrors the ``live_server`` conftest fixture's spawn recipe (worktree
     PYTHONPATH via ``apply_server_env``, mock ``OPENAI_BASE_URL``, a
@@ -100,14 +101,14 @@ def _spawn_server(
     two servers in this test boot identically to the rest of the e2e suite —
     the only twist is that both point at the SAME sqlite database.
 
-    An isolated ``OMNIGENT_CONFIG_HOME`` keeps the server off any ambient
+    An isolated ``TRIUNE_CONFIG_HOME`` keeps the server off any ambient
     user/gateway config so the mock LLM is the only backend in play.
 
     :param port: TCP port to bind.
     :param db_path: Shared sqlite database path.
     :param artifact_dir: Per-server artifact location.
     :param log_path: File to capture the server's stdout/stderr.
-    :param config_home: Clean ``OMNIGENT_CONFIG_HOME`` directory.
+    :param config_home: Clean ``TRIUNE_CONFIG_HOME`` directory.
     :param mock_llm_server_url: Base URL of the mock LLM server.
     :param tunnel_token: Runner tunnel token for the server allowlist.
     :returns: The server process handle and its base URL.
@@ -115,7 +116,7 @@ def _spawn_server(
     """
     env = _base_env(config_home, mock_llm_server_url)
     apply_server_env(env, _REPO_ROOT)
-    env["OMNIGENT_RUNNER_TUNNEL_TOKEN"] = tunnel_token
+    env["TRIUNE_RUNNER_TUNNEL_TOKEN"] = tunnel_token
 
     server_cfg = log_path.parent / f"server-{port}.yaml"
     server_cfg.write_text(
@@ -134,7 +135,7 @@ def _spawn_server(
     args = [
         server_executable(),
         "-m",
-        "omnigent.cli",
+        "triune.cli",
         "server",
         "--port",
         str(port),
@@ -195,7 +196,7 @@ def _spawn_runner(
     :param runner_id: Token-bound runner id the server expects.
     :param tunnel_token: Shared binding token.
     :param log_path: File to capture the runner's output.
-    :param config_home: Clean ``OMNIGENT_CONFIG_HOME`` directory.
+    :param config_home: Clean ``TRIUNE_CONFIG_HOME`` directory.
     :param mock_llm_server_url: Base URL of the mock LLM server.
     :returns: The runner process handle.
     """
@@ -208,16 +209,16 @@ def _spawn_runner(
     runner_env = apply_runner_env(
         {
             **env,
-            "OMNIGENT_RUNNER_ID": runner_id,
-            "OMNIGENT_RUNNER_TUNNEL_BINDING_TOKEN": tunnel_token,
-            "OMNIGENT_RUNNER_PARENT_PID": str(os.getpid()),
+            "TRIUNE_RUNNER_ID": runner_id,
+            "TRIUNE_RUNNER_TUNNEL_BINDING_TOKEN": tunnel_token,
+            "TRIUNE_RUNNER_PARENT_PID": str(os.getpid()),
             "RUNNER_SERVER_URL": base_url,
         }
     )
     log_handle = open(log_path, "w")  # noqa: SIM115 — child inherits the descriptor
     try:
         proc = subprocess.Popen(
-            [runner_executable(), "-m", "omnigent.runner._entry"],
+            [runner_executable(), "-m", "triune.runner._entry"],
             env=runner_env,
             cwd=compat_runner_cwd(),
             stdout=log_handle,
@@ -233,7 +234,7 @@ def _spawn_runner(
 def _base_env(config_home: Path, mock_llm_server_url: str) -> dict[str, str]:
     """Build the shared subprocess environment (mock LLM + clean config home).
 
-    :param config_home: Clean ``OMNIGENT_CONFIG_HOME`` directory.
+    :param config_home: Clean ``TRIUNE_CONFIG_HOME`` directory.
     :param mock_llm_server_url: Base URL of the mock LLM server.
     :returns: A fresh environment dict.
     """
@@ -241,7 +242,7 @@ def _base_env(config_home: Path, mock_llm_server_url: str) -> dict[str, str]:
         **os.environ,
         "OPENAI_API_KEY": "mock-key",
         "OPENAI_BASE_URL": f"{mock_llm_server_url}/v1",
-        "OMNIGENT_CONFIG_HOME": str(config_home),
+        "TRIUNE_CONFIG_HOME": str(config_home),
     }
 
 
@@ -264,7 +265,7 @@ def _terminate(proc: subprocess.Popen[bytes] | None, *, timeout: float = 10.0) -
 def _list_session(client: httpx.Client, session_id: str) -> dict[str, object] | None:
     """Return the ``GET /v1/sessions`` list item for *session_id*, or ``None``.
 
-    This is exactly the surface ``omnigent host status --sessions`` reads:
+    This is exactly the surface ``triune host status --sessions`` reads:
     the paginated session list, whose ``status`` field carries the
     running/idle/failed rollup the CLI prints.
 
@@ -296,7 +297,7 @@ def _persisted_live_status(db_path: Path, session_id: str) -> int | None:
     conn = sqlite3.connect(str(db_path))
     try:
         row = conn.execute(
-            "SELECT live_status FROM omnigent_conversation_metadata WHERE id = ?",
+            "SELECT live_status FROM triune_conversation_metadata WHERE id = ?",
             (bytes.fromhex(session_id),),
         ).fetchone()
     finally:
@@ -318,7 +319,7 @@ def _expire_runner_lease(db_path: Path, runner_id: str) -> None:
     conn = sqlite3.connect(str(db_path))
     try:
         conn.execute(
-            "UPDATE omnigent_conversation_metadata SET runner_last_seen = ? WHERE runner_id = ?",
+            "UPDATE triune_conversation_metadata SET runner_last_seen = ? WHERE runner_id = ?",
             (int(time.time()) - RUNNER_LIVENESS_TTL_S - 1, runner_id),
         )
         conn.commit()

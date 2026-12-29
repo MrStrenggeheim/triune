@@ -9,7 +9,7 @@ main() {
   curl -fsSL \
     https://raw.githubusercontent.com/MrStrenggeheim/triune/main/scripts/install_oss.sh \
     -o "$installer"
-  sh "$installer" --no-databricks "$@"
+  sh "$installer" "$@"
 }
 
 main "$@"

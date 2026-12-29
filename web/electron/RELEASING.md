@@ -1,5 +1,7 @@
 # Triune desktop release
 
+<!-- Modified for Triune. -->
+
 Build all platforms from the same commit using the desktop version in `web/electron/package.json`.
 The GitHub update provider reads desktop assets from `MrStrenggeheim/triune`.
 The server's `triune-v<version>` release process packages different assets.
@@ -15,14 +17,17 @@ Run the following commands in `web/electron` on each target platform, using a fr
 | Windows  | `pnpm run build:overlay && pnpm exec electron-builder --win --publish never`   | NSIS installer, blockmap and `latest.yml`                     |
 | Linux    | `pnpm run build:overlay && pnpm exec electron-builder --linux --publish never` | AppImage, Debian package and `latest-linux.yml`               |
 
-For macOS, supply an authorized Developer ID identity and Apple notarization credentials.
-The manifest currently selects the inherited Databricks identity.
-A Triune distributor using its own identity must override `-c.mac.identity` on the release build and verify the resulting signer.
+For macOS, select Xcode 26 or newer for `xcrun actool` to compile the [shared icon](icons/README.md) before signing.
+Supply an authorized Developer ID identity and Apple notarization credentials.
+The manifest selects no publisher certificate.
+Choose your own signing identity with `CSC_NAME` or `-c.mac.identity` and verify the resulting signer before distribution.
 See the [signing instructions](README.md#macos-code-signing--notarization).
 
 ## Verify macOS artifacts
 
 Run from the repository root after signing and stapling.
+Mount each DMG and verify that the Triune icon and Applications link appear on a plain background.
+Check the three purple strokes on the app in Finder, the Dock and About in light and dark appearances.
 
 ```bash
 set -eu
@@ -30,6 +35,10 @@ version=$(node -p "require('./web/electron/package.json').version")
 for arch in x64 arm64; do
   app_dir=mac
   if [ "$arch" = arm64 ]; then app_dir=mac-arm64; fi
+  resources="web/electron/dist/$app_dir/Triune.app/Contents/Resources"
+  for file in Assets.car icon.icns legal/LICENSE legal/NOTICE legal/LICENSING.md legal/MODIFICATIONS.md legal/LICENSES/Apache-2.0.txt legal/LICENSES/PolyForm-Noncommercial-1.0.0.txt legal/LICENSES/Bundled-notices.txt legal/LICENSES/Triune-changes.txt; do
+    test -s "$resources/$file"
+  done
   spctl -a -vv "web/electron/dist/$app_dir/Triune.app"
   dmg="web/electron/dist/Triune-$version-$arch.dmg"
   codesign --verify --verbose=2 "$dmg"

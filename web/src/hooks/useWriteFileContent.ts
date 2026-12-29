@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { apiErrorFromResponse } from "@/lib/sessionsApi";
 import { useContext, useRef } from "react";
 import { FileViewerContext } from "@/shell/FileViewerContext";

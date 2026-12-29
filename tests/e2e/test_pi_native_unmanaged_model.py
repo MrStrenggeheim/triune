@@ -1,19 +1,20 @@
+# Modified for Triune.
 """E2E: pi-native pre-launch model options + spec model on the unmanaged-Pi
 fallback path.
 
 Both facets share one precondition: a host whose Pi is logged in from its
 own ``~/.pi/agent`` (``auth.json`` + ``models-store.json`` with a usable
-model) but which has **no** omnigent-configured provider, so
+model) but which has **no** triune-configured provider, so
 ``resolve_pi_native_provider()`` returns ``None``. Nothing about that state
 is unusual -- it is the default whenever a user logs into Pi directly and
-never runs ``omnigent setup``.
+never runs ``triune setup``.
 
 Facet 1 (empty picker, surface ``web``):
     ``GET /v1/hosts/{id}/harnesses/pi-native/model-options`` must offer the
     host's usable Pi models so the pre-launch model picker in the
     Configure-Pi dialog lists them. It currently returns ``{"models": []}``
     because ``pi_native_model_options()`` early-returns ``[]`` on a ``None``
-    provider (``omnigent/harnesses/pi_native/credentials.py``), so the picker shows
+    provider (``triune/harnesses/pi_native/credentials.py``), so the picker shows
     only "Default".
 
 Facet 2 (dropped pick, surface ``cli``):
@@ -21,7 +22,7 @@ Facet 2 (dropped pick, surface ``cli``):
     real ``pi`` CLI with ``--model <resolved>``. The launched argv currently
     LACKS ``--model`` because ``_auto_create_pi_terminal`` only appends the
     resolved launch args inside the ``if provider is not None`` branch
-    (``omnigent/runner/native/orchestration.py``), so the pinned model is
+    (``triune/runner/native/orchestration.py``), so the pinned model is
     silently dropped and Pi opens its own default.
 
 Facet 2 observes the launched argv through a test-owned Pi *user extension*
@@ -63,14 +64,14 @@ import psutil
 import pytest
 import yaml
 
-from omnigent.process_logging import PROCESS_LOG_FILE_ENV_VAR
 from tests._helpers.compat import apply_runner_env, compat_runner_cwd, runner_executable
 from tests.e2e._harness_probes import cli_unavailable_reason
 from tests.e2e.helpers import POLL_INTERVAL_S
+from triune.process_logging import PROCESS_LOG_FILE_ENV_VAR
 
 # Worktree root (this file lives at <worktree>/tests/e2e/). Used to build an
 # absolute PYTHONPATH for the daemon so the runner it spawns -- whose cwd is
-# the session workspace, not this worktree -- can still import omnigent.
+# the session workspace, not this worktree -- can still import triune.
 _WORKTREE = Path(__file__).resolve().parents[2]
 
 # The model the host's Pi is logged in with (seeded into models-store.json)
@@ -87,7 +88,7 @@ _CUSTOM_PICKER_MODEL = f"{_CUSTOM_PROVIDER_ID}/{_CUSTOM_MODEL_ID}"
 # Test-owned argv observer: a seeded Pi user extension records the real
 # process identity (pid, argv, cwd -- never environment) when the launched
 # CLI loads it. Mechanism details: the module docstring.
-_OBSERVER_EXTENSION_NAME = "omnigent-e2e-argv-observer.js"
+_OBSERVER_EXTENSION_NAME = "triune-e2e-argv-observer.js"
 _OBSERVER_OUTPUT_FILE = "e2e-argv-observation.json"
 _OBSERVER_EXTENSION_SOURCE = """\
 // Seeded by tests/e2e/test_pi_native_unmanaged_model.py and loaded through
@@ -139,7 +140,7 @@ def _bridge_digest(session_id: str) -> str:
     """Return the hashed bridge-dir segment for *session_id*.
 
     The harness writes a session's Pi bridge under
-    ``~/.omnigent/pi-native/<sha256(session_id)[:32]>``.
+    ``~/.triune/pi-native/<sha256(session_id)[:32]>``.
 
     :param session_id: The session/conversation id.
     :returns: The 32-hex digest segment.
@@ -152,9 +153,9 @@ def _bridge_dir(home: Path, session_id: str) -> Path:
 
     :param home: The spawned daemon's HOME.
     :param session_id: The session/conversation id.
-    :returns: ``<home>/.omnigent/pi-native/<digest>``.
+    :returns: ``<home>/.triune/pi-native/<digest>``.
     """
-    return home / ".omnigent" / "pi-native" / _bridge_digest(session_id)
+    return home / ".triune" / "pi-native" / _bridge_digest(session_id)
 
 
 def _bridge_marker(session_id: str) -> str:
@@ -256,11 +257,11 @@ def _capture_pane_diagnostics(marker: str, out_path: Path) -> None:
 
 
 class _UnmanagedPiHost:
-    """A spawned host daemon whose Pi is logged in but omnigent-unmanaged.
+    """A spawned host daemon whose Pi is logged in but triune-unmanaged.
 
     :param proc: The daemon subprocess handle.
     :param host_id: The registered host id.
-    :param home: The daemon's HOME (holds ``.pi/agent`` + ``.omnigent``).
+    :param home: The daemon's HOME (holds ``.pi/agent`` + ``.triune``).
     :param daemon_log: Captured daemon log path.
     """
 
@@ -283,7 +284,7 @@ def _seed_unmanaged_pi_home(home: Path) -> str:
     Writes ``.pi/agent/auth.json`` (an api-key login),
     ``.pi/agent/models-store.json`` (one usable model) and
     ``.pi/agent/models.json`` (one custom provider with its own key) so Pi
-    itself has models, while ``.omnigent/config.yaml`` carries only a host
+    itself has models, while ``.triune/config.yaml`` carries only a host
     block and NO provider setup -- exactly the state where
     ``resolve_pi_native_provider()`` returns ``None``. Also seeds
     ``.pi/agent/extensions/`` with the test-owned argv observer (see the
@@ -293,11 +294,11 @@ def _seed_unmanaged_pi_home(home: Path) -> str:
     :param home: The daemon HOME to populate.
     :returns: The host id written into ``config.yaml``.
     """
-    omni_dir = home / ".omnigent"
-    omni_dir.mkdir(parents=True, exist_ok=True)
+    triune_dir = home / ".triune"
+    triune_dir.mkdir(parents=True, exist_ok=True)
     host_id = uuid.uuid4().hex
     host_name = f"e2e-unmanaged-pi-{uuid.uuid4().hex[:12]}"
-    (omni_dir / "config.yaml").write_text(
+    (triune_dir / "config.yaml").write_text(
         yaml.safe_dump(
             {"host": {"host_id": host_id, "name": host_name}},
             default_flow_style=False,
@@ -388,9 +389,9 @@ def unmanaged_pi_host(
     home = tmp_path_factory.mktemp("unmanaged-pi-home")
     host_id = _seed_unmanaged_pi_home(home)
     daemon_log = home / "host-daemon.log"
-    # Pin BOTH HOME and OMNIGENT_CONFIG_HOME to the seeded dir so the daemon
-    # reads the seeded (provider-less) omnigent config and Pi login, not any
-    # ambient OMNIGENT_CONFIG_HOME the surrounding session exported. Without
+    # Pin BOTH HOME and TRIUNE_CONFIG_HOME to the seeded dir so the daemon
+    # reads the seeded (provider-less) triune config and Pi login, not any
+    # ambient TRIUNE_CONFIG_HOME the surrounding session exported. Without
     # this the daemon inherits the caller's provider config and
     # resolve_pi_native_provider() would be None for the wrong reason (an
     # unresolvable managed provider) instead of the reported one (no managed
@@ -398,15 +399,15 @@ def unmanaged_pi_host(
     env = {
         **os.environ,
         "HOME": str(home),
-        "OMNIGENT_CONFIG_HOME": str(home / ".omnigent"),
-        "OMNIGENT_DATA_DIR": str(home / ".omnigent"),
+        "TRIUNE_CONFIG_HOME": str(home / ".triune"),
+        "TRIUNE_DATA_DIR": str(home / ".triune"),
         PROCESS_LOG_FILE_ENV_VAR: str(daemon_log),
     }
     # Prepend ABSOLUTE worktree roots to PYTHONPATH. The runner the daemon
     # spawns runs with cwd=<workspace>, so any relative PYTHONPATH entry (the
     # ambient one here is ``sdks/python-client:sdks/ui``, and it omits the
     # worktree root) dangles and the runner fails with
-    # ``ModuleNotFoundError: omnigent``. Absolute paths resolve from any cwd;
+    # ``ModuleNotFoundError: triune``. Absolute paths resolve from any cwd;
     # in CI, where the checkout is the worktree, this is redundant-but-harmless.
     _existing = env.get("PYTHONPATH", "")
     env["PYTHONPATH"] = os.pathsep.join(
@@ -419,7 +420,7 @@ def unmanaged_pi_host(
     )
     with open(daemon_log, "w") as log_fh:
         proc = subprocess.Popen(
-            [runner_executable(), "-m", "omnigent.host._daemon_entry", "--server", live_server],
+            [runner_executable(), "-m", "triune.host._daemon_entry", "--server", live_server],
             env=apply_runner_env(env),
             cwd=compat_runner_cwd(),
             stdout=subprocess.DEVNULL,
@@ -444,7 +445,7 @@ def test_facet1_prelaunch_model_options_offer_the_hosts_pi_models(
     """Facet 1: the pre-launch picker must list the host's usable Pi models.
 
     A host with a logged-in Pi (one model in ``models-store.json``, one
-    custom provider in ``models.json``) but no omnigent-managed provider
+    custom provider in ``models.json``) but no triune-managed provider
     must still surface both models to the pre-launch picker: the endpoint
     returns the logged-in provider's cached models and the configured
     custom-provider models, never an empty ``{"models": []}``.
@@ -524,8 +525,8 @@ def test_facet2_spec_pinned_model_reaches_the_launched_pi(
                     "host_id": host.host_id,
                     "workspace": str(workspace),
                     "labels": {
-                        "omnigent.ui": "terminal",
-                        "omnigent.wrapper": "pi-native-ui",
+                        "triune.ui": "terminal",
+                        "triune.wrapper": "pi-native-ui",
                     },
                 }
             )

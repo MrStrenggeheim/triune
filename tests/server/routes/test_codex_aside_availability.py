@@ -10,19 +10,19 @@ from typing import Any
 import httpx
 import pytest
 
-from omnigent.entities import MessageData, NewConversationItem
-from omnigent.harnesses.codex_native.side_chat import (
+from tests.server.helpers import create_test_agent
+from triune.entities import MessageData, NewConversationItem
+from triune.harnesses.codex_native.side_chat import (
     SIDE_CHAT_DISPLAY_NAME,
     TERMINAL_ONLY_SIDE_CHAT_LABEL,
 )
-from omnigent.runner.identity import RUNNER_TUNNEL_TOKEN_HEADER, token_bound_runner_id
-from omnigent.runtime import session_stream
-from omnigent.server.routes._sessions.helpers import (
+from triune.runner.identity import RUNNER_TUNNEL_TOKEN_HEADER, token_bound_runner_id
+from triune.runtime import session_stream
+from triune.server.routes._sessions.helpers import (
     CODEX_SIDE_CHAT_OBSERVATION_LOST_LABEL,
     CODEX_SIDE_CHAT_ORIGIN_LABEL,
 )
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
-from tests.server.helpers import create_test_agent
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 
 
 @pytest.mark.asyncio
@@ -38,7 +38,7 @@ async def test_direct_aside_observation_loss_is_scoped_and_latched(
         store.create_conversation(
             agent_id=agent["id"],
             runner_id=runner_id,
-            labels={"omnigent.wrapper": "codex-native-ui"},
+            labels={"triune.wrapper": "codex-native-ui"},
         )
         for _ in range(2)
     ]

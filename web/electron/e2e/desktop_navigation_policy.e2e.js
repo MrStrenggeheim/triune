@@ -23,10 +23,10 @@ it(
     timeout: 180_000,
   },
   async () => {
-    const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "omni-navigation-"));
+    const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "triune-navigation-"));
     const recordDir =
-      process.env.OMNIGENT_DESKTOP_RECORD_DIR ||
-      fs.mkdtempSync(path.join(os.tmpdir(), "omni-navigation-recordings-"));
+      process.env.TRIUNE_DESKTOP_RECORD_DIR ||
+      fs.mkdtempSync(path.join(os.tmpdir(), "triune-navigation-recordings-"));
     const evidence = {};
     const fixture = http.createServer((req, res) => {
       if (req.url === "/redirect") {
@@ -111,7 +111,7 @@ it(
       const navigate = (id, url) =>
         electronApp.evaluate(
           async (_electron, args) => {
-            const registry = global.omnigentTestBrowserRegistries[0];
+            const registry = global.triuneTestBrowserRegistries[0];
             if (args.id !== "preview-fixture") {
               const verdict = await registry.checkAgentNavigation(args.id, args.url);
               if (!verdict.ok) return verdict;
@@ -214,7 +214,7 @@ it(
       const embeddedUrl = `http://lvh.me:${fixture.address().port}/embedded`;
       evidence.embedded = await electronApp.evaluate(
         async (_electron, { url, previewUrl }) => {
-          const entry = global.omnigentTestBrowserRegistries[0].get("preview-fixture");
+          const entry = global.triuneTestBrowserRegistries[0].get("preview-fixture");
           await entry.view.webContents.executeJavaScript(`
           for (const tag of ["iframe", "object"]) {
             const element = document.createElement(tag);
@@ -277,7 +277,7 @@ it(
       }
 
       const cancellation = await electronApp.evaluate(async (_electron, url) => {
-        const registry = global.omnigentTestBrowserRegistries[0];
+        const registry = global.triuneTestBrowserRegistries[0];
         registry.openOrNavigate("response-fixture", null);
         const entry = registry.get("response-fixture");
         entry.agentNavLocked = true;

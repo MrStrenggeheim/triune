@@ -136,7 +136,7 @@ function loadNavigationHarness({
   isPackaged = false,
   platform,
   env = {},
-  serverUrl = "https://host.example/ml/omnigents",
+  serverUrl = "https://host.example/ml/triune",
   savedServerUrl,
   registerFallbacks = true,
   databricksMode = "embedded",
@@ -159,7 +159,7 @@ function loadNavigationHarness({
   oidc = {},
   acceptedSessions = new Set(),
 } = {}) {
-  const userData = fs.mkdtempSync(path.join(os.tmpdir(), "omnigent-navigation-test-"));
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), "triune-navigation-test-"));
   if (savedServerUrl) {
     fs.writeFileSync(
       path.join(userData, "settings.json"),
@@ -448,7 +448,7 @@ function loadNavigationHarness({
       getManagedServerNames: () => managedServerNames,
     },
     "./deepLink": {
-      parseOmnigentDeepLink: () => null,
+      parseTriuneDeepLink: () => null,
       chooseDeepLinkStrategy: () => null,
     },
     "./workspace-chrome": { registerWorkspaceChromeHide: () => {} },
@@ -459,6 +459,7 @@ function loadNavigationHarness({
       },
     },
     "./databricks-oauth": {
+      hasOAuthClient: databricksMode === "browser",
       deleteStoredToken: (origin) => {
         deleteStoredToken?.(origin);
         calls.forgottenTokens = [...(calls.forgottenTokens ?? []), origin];
@@ -493,10 +494,6 @@ function loadNavigationHarness({
             status: acceptedSessions.has(init.headers.Cookie.split("=")[1]) ? 200 : 401,
           }),
         }),
-    },
-    "./databricks-auth": {
-      ...require("../src/databricks-auth"),
-      readDatabricksAuthMode: () => databricksMode,
     },
     // The bounce's behavior is unit-tested in workspace-root-bounce.test.js;
     // stubbed here because it would call into the stubbed ./url module. The
@@ -549,11 +546,11 @@ function loadNavigationHarness({
       stripCrossOriginOpenerHeaders: () => {},
       WEB_SCHEMES: new Set(),
     },
-    "./omnigent_cli": {
+    "./triune_cli": {
       isExecutableFile: () => false,
       resolveCliPath: () => (cliPath ? { path: cliPath } : null),
-      cliCommandParts: require("../src/omnigent_cli").cliCommandParts,
-      normalizeServerUrl: require("../src/omnigent_cli").normalizeServerUrl,
+      cliCommandParts: require("../src/triune_cli").cliCommandParts,
+      normalizeServerUrl: require("../src/triune_cli").normalizeServerUrl,
       localHostId: () => "host_test",
       getCliStatus: () => ({ installed: false }),
     },
@@ -589,7 +586,7 @@ function loadNavigationHarness({
     process: {
       ...process,
       platform: platform ?? (internalFeatures ? "darwin" : process.platform),
-      env: { ...process.env, OMNIGENT_SERVER_SELECTOR_V2: "", ...env },
+      env: { ...process.env, TRIUNE_SERVER_SELECTOR_V2: "", ...env },
     },
     require: (specifier) => {
       if (specifier === "electron") return electron;
@@ -649,7 +646,7 @@ function loadNavigationHarness({
 
 describe("desktop capabilities", () => {
   for (const [serverUrl, managed] of [
-    ["https://workspace.cloud.databricks.com/omnigent", true],
+    ["https://workspace.cloud.databricks.com/triune", true],
     ["http://localhost:6767", false],
   ]) {
     it(`scopes internal features to the connected server at ${serverUrl}`, (t) => {
@@ -657,7 +654,7 @@ describe("desktop capabilities", () => {
       t.after(h.cleanup);
       h.api.registerIpc();
       const event = { sender: h.webContents, senderFrame: { url: serverUrl } };
-      const features = h.ipc.get("omnigent:get-desktop-features");
+      const features = h.ipc.get("triune:get-desktop-features");
       assert.deepEqual(
         { ...features(event) },
         {
@@ -670,10 +667,10 @@ describe("desktop capabilities", () => {
 });
 
 describe("Databricks auth mode wiring", () => {
-  const workspace = "https://workspace.cloud.databricks.com/omnigent";
+  const workspace = "https://workspace.cloud.databricks.com/triune";
 
-  it("connects a pasted HTTP workspace URL using HTTPS auth and the Omnigent mount", async (t) => {
-    const target = "https://workspace.cloud.databricks.com/omnigent?o=123";
+  it("connects a pasted HTTP workspace URL using HTTPS auth and the Triune mount", async (t) => {
+    const target = "https://workspace.cloud.databricks.com/triune?o=123";
     const originalFetch = globalThis.fetch;
     globalThis.fetch = async () => ({ headers: new Headers({ server: "databricks" }) });
     t.after(() => {
@@ -687,9 +684,9 @@ describe("Databricks auth mode wiring", () => {
     });
     t.after(h.cleanup);
     h.api.registerIpc();
-    await h.ipc.get("omnigent:set-server-url")(
+    await h.ipc.get("triune:set-server-url")(
       { sender: h.webContents, senderFrame: { url: `file://${h.api.SETUP_PAGE}` } },
-      "http://workspace.cloud.databricks.com/omnigent?o=123",
+      "http://workspace.cloud.databricks.com/triune?o=123",
     );
     assert.deepEqual(h.calls.loadURL, [[target]]);
     assert.equal(h.calls.auth.length, 1);
@@ -795,7 +792,7 @@ describe("Databricks auth mode wiring", () => {
     await h.api.loadServerUrl(h.win, workspace, undefined, { interactive: true });
     h.setUrl(workspace);
     const pageEvent = { sender: h.webContents, senderFrame: { url: workspace } };
-    const picker = await h.ipc.get("omnigent:get-server-picker")(pageEvent);
+    const picker = await h.ipc.get("triune:get-server-picker")(pageEvent);
     assert.equal(picker.canSignOut, true);
 
     // A second window on the same workspace is signed out with it.
@@ -821,7 +818,7 @@ describe("Databricks auth mode wiring", () => {
       browserRegistry: { closeAll: () => {} },
     });
 
-    assert.equal(await h.ipc.get("omnigent:sign-out-of-server")(pageEvent), true);
+    assert.equal(await h.ipc.get("triune:sign-out-of-server")(pageEvent), true);
     await tick();
     const origin = new URL(workspace).origin;
     assert.deepEqual(h.calls.forgottenTokens, [origin]);
@@ -889,7 +886,7 @@ describe("Databricks auth mode wiring", () => {
     await tick();
     assert.equal(typeof release, "function", "no renewal started");
     const pageEvent = { sender: h.webContents, senderFrame: { url: workspace } };
-    const signingOut = h.ipc.get("omnigent:sign-out-of-server")(pageEvent);
+    const signingOut = h.ipc.get("triune:sign-out-of-server")(pageEvent);
     await tick();
     assert.equal(h.calls.forgottenTokens, undefined, "cleared before the renewal settled");
     release();
@@ -927,7 +924,7 @@ describe("Databricks auth mode wiring", () => {
     );
     await tick();
     const pageEvent = { sender: h.webContents, senderFrame: { url: workspace } };
-    const signingOut = h.ipc.get("omnigent:sign-out-of-server")(pageEvent);
+    const signingOut = h.ipc.get("triune:sign-out-of-server")(pageEvent);
     await tick();
     // A reconnect or New Window to the same workspace while sign-out waits.
     const reconnecting = h.api.loadServerUrl(h.win, workspace).catch(() => {});
@@ -998,7 +995,7 @@ describe("Databricks auth mode wiring", () => {
     await h.api.loadServerUrl(h.win, workspace, undefined, { interactive: true });
     h.setUrl(workspace);
     const pageEvent = { sender: h.webContents, senderFrame: { url: workspace } };
-    assert.equal(await h.ipc.get("omnigent:sign-out-of-server")(pageEvent), false);
+    assert.equal(await h.ipc.get("triune:sign-out-of-server")(pageEvent), false);
     await tick();
     assert.ok(h.calls.cookiesRemoved.some(([, name]) => name === "DBAUTH"));
     const params = new URLSearchParams(h.calls.loadFile.at(-1)[1].search);
@@ -1014,7 +1011,7 @@ describe("Databricks auth mode wiring", () => {
     h.api.registerIpc();
     h.setUrl("https://evil.example/");
     await assert.rejects(
-      h.ipc.get("omnigent:sign-out-of-server")({
+      h.ipc.get("triune:sign-out-of-server")({
         sender: h.webContents,
         senderFrame: { url: "https://evil.example/" },
       }),
@@ -1145,7 +1142,7 @@ describe("Databricks auth mode wiring", () => {
       });
       const h = loadNavigationHarness({
         isPackaged: true,
-        env: { OMNIGENT_SERVER_SELECTOR_V2: v2 ? "1" : "0" },
+        env: { TRIUNE_SERVER_SELECTOR_V2: v2 ? "1" : "0" },
         savedServerUrl: workspace,
         serverUrl: workspace,
         managedServers: v2 ? [workspace] : [],
@@ -1167,7 +1164,7 @@ describe("Databricks auth mode wiring", () => {
       assert.equal(workspaceNetwork.sessionCreates, 0);
       assert.equal(workspaceNetwork.browserSignIns, 0);
 
-      await h.ipc.get("omnigent:set-server-url")(
+      await h.ipc.get("triune:set-server-url")(
         { sender: h.webContents, senderFrame: { url: h.webContents.getURL() } },
         workspace,
       );
@@ -1179,7 +1176,7 @@ describe("Databricks auth mode wiring", () => {
   }
 
   it("upgrades a saved HTTP workspace before restoring authentication", async (t) => {
-    const target = "https://workspace.cloud.databricks.com/omnigent?o=123";
+    const target = "https://workspace.cloud.databricks.com/triune?o=123";
     const h = loadNavigationHarness({
       savedServerUrl: target.replace("https:", "http:"),
       serverUrl: target,
@@ -1193,7 +1190,7 @@ describe("Databricks auth mode wiring", () => {
     assert.equal(h.calls.auth[0][1], "https://workspace.cloud.databricks.com");
   });
 
-  it("never opens browser OAuth for the explicit embedded rollback or non-workspace servers", async (t) => {
+  it("skips browser OAuth without a client or outside a workspace", async (t) => {
     await Promise.all(
       [
         [workspace, "embedded"],
@@ -1317,12 +1314,12 @@ describe("Databricks auth mode wiring", () => {
       sender: h.webContents,
       senderFrame: { url: `file://${h.api.SETUP_PAGE}` },
     };
-    await h.ipc.get("omnigent:set-server-url")(setupEvent, workspace);
+    await h.ipc.get("triune:set-server-url")(setupEvent, workspace);
     assert.equal(h.calls.auth.length, 1);
     assert.equal(h.calls.auth[0][2].interactive, true);
     fs.writeFileSync(h.settingsPath, JSON.stringify({ recent_servers: [workspace] }));
     h.setUrl(workspace);
-    await h.ipc.get("omnigent:switch-server")(
+    await h.ipc.get("triune:switch-server")(
       { sender: h.webContents, senderFrame: { url: workspace } },
       workspace,
     );
@@ -1332,7 +1329,7 @@ describe("Databricks auth mode wiring", () => {
   });
 
   describe("server labels", () => {
-    const picked = "https://accounts.cloud.databricks.com/omnigent?o=123";
+    const picked = "https://accounts.cloud.databricks.com/triune?o=123";
     const pickedListed = "https://accounts.cloud.databricks.com/?o=123";
     const workspaceOrigin = new URL(workspace).origin;
     const setupEvent = (h) => ({
@@ -1354,7 +1351,7 @@ describe("Databricks auth mode wiring", () => {
       });
       t.after(h.cleanup);
       h.api.registerIpc();
-      await h.ipc.get("omnigent:set-server-url")(setupEvent(h), picked);
+      await h.ipc.get("triune:set-server-url")(setupEvent(h), picked);
       h.setUrl(workspace);
       return h;
     }
@@ -1364,11 +1361,11 @@ describe("Databricks auth mode wiring", () => {
       assert.equal(saved(h).server_url, workspace);
       assert.deepEqual(saved(h).recent_servers, [workspace]);
       assert.deepEqual(saved(h).server_labels, { [workspaceOrigin]: picked });
-      assert.deepEqual(plain(await h.ipc.get("omnigent:get-recent-servers")(setupEvent(h))), [
+      assert.deepEqual(plain(await h.ipc.get("triune:get-recent-servers")(setupEvent(h))), [
         pickedListed,
       ]);
-      assert.equal(await h.ipc.get("omnigent:get-server-url")(setupEvent(h)), picked);
-      const picker = plain(await h.ipc.get("omnigent:get-server-picker")(pageEvent(h)));
+      assert.equal(await h.ipc.get("triune:get-server-url")(setupEvent(h)), picked);
+      const picker = plain(await h.ipc.get("triune:get-server-picker")(pageEvent(h)));
       assert.equal(picker.currentOrigin, workspaceOrigin);
       assert.equal(picker.currentServer, picked);
       assert.deepEqual(picker.recentServers, [workspace]);
@@ -1377,12 +1374,12 @@ describe("Databricks auth mode wiring", () => {
 
     it("folds the workspace into the organization's server on the setup page", async (t) => {
       const h = await joinThroughAccount(t, { managedServers: [picked] });
-      assert.deepEqual(plain(await h.ipc.get("omnigent:get-recent-servers")(setupEvent(h))), []);
+      assert.deepEqual(plain(await h.ipc.get("triune:get-recent-servers")(setupEvent(h))), []);
     });
 
     it("lists the workspace once when the organization provides the workspace URL itself", async (t) => {
       const h = await joinThroughAccount(t, { managedServers: [`${workspaceOrigin}/`] });
-      assert.deepEqual(plain(await h.ipc.get("omnigent:get-recent-servers")(setupEvent(h))), []);
+      assert.deepEqual(plain(await h.ipc.get("triune:get-recent-servers")(setupEvent(h))), []);
     });
 
     it("forgets without adding labels to settings that had none", async (t) => {
@@ -1393,7 +1390,7 @@ describe("Databricks auth mode wiring", () => {
         h.settingsPath,
         JSON.stringify({ recent_servers: ["https://a.example.com/", "https://b.example.com/"] }),
       );
-      await h.ipc.get("omnigent:forget-recent-server")(setupEvent(h), "https://a.example.com/");
+      await h.ipc.get("triune:forget-recent-server")(setupEvent(h), "https://a.example.com/");
       assert.deepEqual(saved(h), { recent_servers: ["https://b.example.com/"] });
     });
 
@@ -1401,17 +1398,14 @@ describe("Databricks auth mode wiring", () => {
       const h = await joinThroughAccount(t, {
         managedServers: ["https://accounts.cloud.databricks.com/?o=456"],
       });
-      assert.deepEqual(plain(await h.ipc.get("omnigent:get-recent-servers")(setupEvent(h))), [
+      assert.deepEqual(plain(await h.ipc.get("triune:get-recent-servers")(setupEvent(h))), [
         pickedListed,
       ]);
     });
 
     it("forgets the workspace through the pick it's listed as", async (t) => {
       const h = await joinThroughAccount(t);
-      const remaining = await h.ipc.get("omnigent:forget-recent-server")(
-        setupEvent(h),
-        pickedListed,
-      );
+      const remaining = await h.ipc.get("triune:forget-recent-server")(setupEvent(h), pickedListed);
       assert.deepEqual(plain(remaining), []);
       assert.deepEqual(saved(h).recent_servers, []);
       assert.deepEqual(saved(h).server_labels, {});
@@ -1419,9 +1413,9 @@ describe("Databricks auth mode wiring", () => {
 
     it("drops the label when the workspace host is picked directly", async (t) => {
       const h = await joinThroughAccount(t);
-      await h.ipc.get("omnigent:set-server-url")(setupEvent(h), workspace);
+      await h.ipc.get("triune:set-server-url")(setupEvent(h), workspace);
       assert.deepEqual(saved(h).server_labels, {});
-      assert.deepEqual(plain(await h.ipc.get("omnigent:get-recent-servers")(setupEvent(h))), [
+      assert.deepEqual(plain(await h.ipc.get("triune:get-recent-servers")(setupEvent(h))), [
         `${workspaceOrigin}/`,
       ]);
     });
@@ -1436,13 +1430,13 @@ describe("Databricks auth mode wiring", () => {
       });
       t.after(h.cleanup);
       h.api.registerIpc();
-      await assert.rejects(h.ipc.get("omnigent:set-server-url")(setupEvent(h), picked));
+      await assert.rejects(h.ipc.get("triune:set-server-url")(setupEvent(h), picked));
       assert.equal(saved(h).server_labels, undefined);
     });
   });
 
   it("fetches the selected workspace's manifest after an account-first login", async (t) => {
-    const account = "https://accounts.cloud.databricks.com/omnigent";
+    const account = "https://accounts.cloud.databricks.com/triune";
     const h = loadNavigationHarness({
       serverUrl: account,
       databricksMode: "browser",
@@ -1460,7 +1454,7 @@ describe("Databricks auth mode wiring", () => {
     t.mock.method(require("../src/diagnostics").diagnostics, "record", (...args) =>
       events.push(args),
     );
-    const account = "https://accounts.cloud.databricks.com/omnigent";
+    const account = "https://accounts.cloud.databricks.com/triune";
     const h = loadNavigationHarness({
       serverUrl: account,
       databricksMode: "browser",
@@ -1498,7 +1492,7 @@ describe("Databricks auth mode wiring", () => {
     t.after(h.cleanup);
     h.api.registerIpc();
     const event = { sender: h.webContents, senderFrame: { url: `file://${h.api.SETUP_PAGE}` } };
-    const connecting = h.ipc.get("omnigent:set-server-url")(event, workspace, {
+    const connecting = h.ipc.get("triune:set-server-url")(event, workspace, {
       requestId: "login-1",
     });
     await tick();
@@ -1506,14 +1500,14 @@ describe("Databricks auth mode wiring", () => {
       h.calls.progress.map((p) => p.data.phase),
       ["connecting", "authenticating"],
     );
-    assert.equal(h.ipc.get("omnigent:cancel-server-connection")(event, "wrong-id"), false);
+    assert.equal(h.ipc.get("triune:cancel-server-connection")(event, "wrong-id"), false);
     assert.equal(
-      h.ipc.get("omnigent:cancel-server-connection")({ ...event, sender: {} }, "login-1"),
+      h.ipc.get("triune:cancel-server-connection")({ ...event, sender: {} }, "login-1"),
       false,
     );
     assert.throws(
       () =>
-        h.ipc.get("omnigent:cancel-server-connection")(
+        h.ipc.get("triune:cancel-server-connection")(
           {
             sender: h.webContents,
             senderFrame: { url: workspace },
@@ -1523,7 +1517,7 @@ describe("Databricks auth mode wiring", () => {
       /setup page/,
     );
     assert.equal(signal.aborted, false);
-    assert.equal(h.ipc.get("omnigent:cancel-server-connection")(event, "login-1"), true);
+    assert.equal(h.ipc.get("triune:cancel-server-connection")(event, "login-1"), true);
     assert.equal((await connecting).cancelled, true);
     assert.equal(signal.aborted, true);
     assert.deepEqual(h.calls.loadURL, []);
@@ -1546,10 +1540,10 @@ describe("Databricks auth mode wiring", () => {
     h.api.registerIpc();
     h.api.pinWindow(h.win, null);
     const event = { sender: h.webContents, senderFrame: { url: `file://${h.api.SETUP_PAGE}` } };
-    const connecting = h.ipc.get("omnigent:set-server-url")(event, workspace, {
+    const connecting = h.ipc.get("triune:set-server-url")(event, workspace, {
       requestId: "preflight",
     });
-    h.ipc.get("omnigent:cancel-server-connection")(event, "preflight");
+    h.ipc.get("triune:cancel-server-connection")(event, "preflight");
     assert.equal((await connecting).cancelled, true);
     assert.equal(signal.aborted, true);
     assert.deepEqual(h.calls.auth, []);
@@ -1573,12 +1567,12 @@ describe("Databricks auth mode wiring", () => {
     t.after(h.cleanup);
     h.api.registerIpc();
     const event = { sender: h.webContents, senderFrame: { url: `file://${h.api.SETUP_PAGE}` } };
-    const first = h.ipc.get("omnigent:set-server-url")(event, workspace, { requestId: "first" });
+    const first = h.ipc.get("triune:set-server-url")(event, workspace, { requestId: "first" });
     await tick();
-    h.ipc.get("omnigent:cancel-server-connection")(event, "first");
-    const second = h.ipc.get("omnigent:set-server-url")(event, workspace, { requestId: "second" });
+    h.ipc.get("triune:cancel-server-connection")(event, "first");
+    const second = h.ipc.get("triune:set-server-url")(event, workspace, { requestId: "second" });
     await tick();
-    assert.equal(h.ipc.get("omnigent:cancel-server-connection")(event, "first"), false);
+    assert.equal(h.ipc.get("triune:cancel-server-connection")(event, "first"), false);
     pending[0].resolve();
     assert.equal((await first).cancelled, true);
     assert.equal(pending[1].signal.aborted, false);
@@ -1630,7 +1624,7 @@ describe("Databricks auth mode wiring", () => {
 
 describe("browser permission wiring", () => {
   it("grants fullscreen only to the pinned server's top-level page", (t) => {
-    const serverUrl = "https://server.example/omnigent";
+    const serverUrl = "https://server.example/triune";
     const h = loadNavigationHarness({ serverUrl });
     t.after(h.cleanup);
     h.webContents.isDestroyed = () => false;
@@ -1847,14 +1841,14 @@ describe("setup clipboard IPC wiring", () => {
   it("exposes a narrow copy action through the setup bridge", () => {
     assert.match(
       preloadSource,
-      /copyText:\s*\(text\)\s*=>\s*ipcRenderer\.invoke\("omnigent:copy-setup-text",\s*text\)/,
+      /copyText:\s*\(text\)\s*=>\s*ipcRenderer\.invoke\("triune:copy-setup-text",\s*text\)/,
     );
   });
 
   it("checks the setup-page sender before writing to the clipboard", () => {
     assert.match(
       liveCode,
-      /ipcMain\.handle\("omnigent:copy-setup-text",[\s\S]{0,200}!isSetupPageSender\(event\)[\s\S]{0,300}clipboard\.writeText\(text\)/,
+      /ipcMain\.handle\("triune:copy-setup-text",[\s\S]{0,200}!isSetupPageSender\(event\)[\s\S]{0,300}clipboard\.writeText\(text\)/,
     );
   });
 });
@@ -1873,28 +1867,28 @@ describe("managed server preference wiring", () => {
   it("exposes managed servers only through the setup-page bridge", () => {
     assert.match(
       preloadSource,
-      /getManagedServers:\s*\(\)\s*=>\s*ipcRenderer\.invoke\("omnigent:get-managed-servers"\)/,
+      /getManagedServers:\s*\(\)\s*=>\s*ipcRenderer\.invoke\("triune:get-managed-servers"\)/,
     );
     assert.match(
       liveCode,
-      /ipcMain\.handle\("omnigent:get-managed-servers"[\s\S]{0,180}!isSetupPageSender\(event\)[\s\S]{0,180}return managedServerUrls\(\)/,
+      /ipcMain\.handle\("triune:get-managed-servers"[\s\S]{0,180}!isSetupPageSender\(event\)[\s\S]{0,180}return managedServerUrls\(\)/,
     );
   });
 
   it("exposes the onboarding launcher options to the setup page", () => {
     assert.match(
       preloadSource,
-      /getRunnerOptions:\s*\(url\)\s*=>\s*ipcRenderer\.invoke\("omnigent:get-runner-options",\s*url\)/,
+      /getRunnerOptions:\s*\(url\)\s*=>\s*ipcRenderer\.invoke\("triune:get-runner-options",\s*url\)/,
     );
   });
 
   it("wires the onboarding connect to the page, and signs in before connecting a laptop", () => {
     assert.match(
       preloadSource,
-      /connectRunner:\s*\(url, runner\)\s*=>\s*ipcRenderer\.invoke\("omnigent:connect-runner",\s*url,\s*runner\)/,
+      /connectRunner:\s*\(url, runner\)\s*=>\s*ipcRenderer\.invoke\("triune:connect-runner",\s*url,\s*runner\)/,
     );
-    const start = liveCode.indexOf('ipcMain.handle("omnigent:connect-runner"');
-    const end = liveCode.indexOf('ipcMain.handle("omnigent:copy-setup-text"');
+    const start = liveCode.indexOf('ipcMain.handle("triune:connect-runner"');
+    const end = liveCode.indexOf('ipcMain.handle("triune:copy-setup-text"');
     assert.ok(start >= 0 && end > start, "connect-runner handler not found before copy-setup-text");
     const handler = liveCode.slice(start, end);
     assert.match(
@@ -1906,7 +1900,7 @@ describe("managed server preference wiring", () => {
   it("exposes the onboarding runner handoff to the page", () => {
     assert.match(
       preloadSource,
-      /takeOnboardingRunner:\s*\(\)\s*=>\s*ipcRenderer\.invoke\("omnigent:take-onboarding-runner"\)/,
+      /takeOnboardingRunner:\s*\(\)\s*=>\s*ipcRenderer\.invoke\("triune:take-onboarding-runner"\)/,
     );
   });
 
@@ -1917,7 +1911,7 @@ describe("managed server preference wiring", () => {
     );
     assert.match(
       liveCode,
-      /ipcMain\.handle\("omnigent:set-server-url"[\s\S]{0,1200}await resolveConnectTarget\(url, \{ signal \}\)/,
+      /ipcMain\.handle\("triune:set-server-url"[\s\S]{0,1200}await resolveConnectTarget\(url, \{ signal \}\)/,
     );
   });
 
@@ -1932,9 +1926,9 @@ describe("managed server preference wiring", () => {
       h.api.registerIpc();
       fs.writeFileSync(
         h.settingsPath,
-        JSON.stringify({ recent_servers: ["https://host.example/", `${managed}omnigent`] }),
+        JSON.stringify({ recent_servers: ["https://host.example/", `${managed}triune`] }),
       );
-      const picker = h.ipc.get("omnigent:get-server-picker")({
+      const picker = h.ipc.get("triune:get-server-picker")({
         sender: h.webContents,
         senderFrame: { url: "https://host.example/" },
       });
@@ -1954,7 +1948,7 @@ describe("managed server preference wiring", () => {
     const h = loadNavigationHarness({ managedServerNames: { [managed]: "Team" } });
     try {
       h.api.registerIpc();
-      const names = h.ipc.get("omnigent:get-managed-server-names");
+      const names = h.ipc.get("triune:get-managed-server-names");
       const setup = { sender: h.webContents, senderFrame: { url: `file://${h.api.SETUP_PAGE}` } };
       assert.deepEqual(JSON.parse(JSON.stringify(names(setup))), { [managed]: "Team" });
       assert.throws(
@@ -1969,7 +1963,7 @@ describe("managed server preference wiring", () => {
   it("allows switching only to a recent or currently managed target", () => {
     assert.match(
       liveCode,
-      /ipcMain\.handle\("omnigent:switch-server"[\s\S]{0,500}knownRecent[\s\S]{0,200}managedServerUrls\(\)\.includes\(url\)[\s\S]{0,150}!knownRecent\s*&&\s*!knownManaged/,
+      /ipcMain\.handle\("triune:switch-server"[\s\S]{0,500}knownRecent[\s\S]{0,200}managedServerUrls\(\)\.includes\(url\)[\s\S]{0,150}!knownRecent\s*&&\s*!knownManaged/,
     );
   });
 
@@ -1980,10 +1974,10 @@ describe("managed server preference wiring", () => {
 });
 
 describe("Databricks-internal local-host CLI wiring", () => {
-  it("selects isaac omni only behind the internal flag and Databricks server gate", () => {
+  it("selects isaac triune only behind the internal flag and Databricks server gate", () => {
     assert.match(
       liveCode,
-      /function hostCliCommand\(serverUrl\)[\s\S]{0,300}databricksInternalFeaturesEnabled\(\)[\s\S]{0,120}isDatabricksManagedServerUrl\(serverUrl\)[\s\S]{0,300}prefixArgs:\s*\["omni"\]/,
+      /function hostCliCommand\(serverUrl\)[\s\S]{0,300}databricksInternalFeaturesEnabled\(\)[\s\S]{0,120}isDatabricksManagedServerUrl\(serverUrl\)[\s\S]{0,300}prefixArgs:\s*\["triune"\]/,
     );
   });
 
@@ -2001,15 +1995,15 @@ describe("Databricks-internal local-host CLI wiring", () => {
   it("disables CLI customization in main and explains managed policy in the setup dialog", () => {
     assert.match(
       liveCode,
-      /omnigent:set-cli-path[\s\S]{0,300}databricksInternalFeaturesEnabled\(\)[\s\S]{0,250}customizationDisabled:\s*true[\s\S]{0,80}accepted:\s*false/,
+      /triune:set-cli-path[\s\S]{0,300}databricksInternalFeaturesEnabled\(\)[\s\S]{0,250}customizationDisabled:\s*true[\s\S]{0,80}accepted:\s*false/,
     );
     assert.match(
       liveCode,
-      /omnigent:browse-cli-path[\s\S]{0,250}databricksInternalFeaturesEnabled\(\)\) return null/,
+      /triune:browse-cli-path[\s\S]{0,250}databricksInternalFeaturesEnabled\(\)\) return null/,
     );
     assert.match(
       liveCode,
-      /omnigent:cli-reset-path[\s\S]{0,250}databricksInternalFeaturesEnabled\(\)[\s\S]{0,250}customizationDisabled:\s*true/,
+      /triune:cli-reset-path[\s\S]{0,250}databricksInternalFeaturesEnabled\(\)[\s\S]{0,250}customizationDisabled:\s*true/,
     );
     assert.match(setupSource, /cliGear\.hidden = false/);
     assert.match(setupSource, /cliManaged\.hidden = !cliCustomizationDisabled/);
@@ -2082,7 +2076,7 @@ describe("return-to-server banner wiring (src/main.js)", () => {
     // option never reached the watch.
     const harness = loadNavigationHarness({ registerFallbacks: false });
     harness.api.setAwayBannerDelayMs(5);
-    harness.api.createWindow("https://host.example/ml/omnigents");
+    harness.api.createWindow("https://host.example/ml/triune");
     // The window's own load (after the manifest read) lands before any SSO hop.
     await waitForInitialLoad(harness);
 
@@ -2097,11 +2091,11 @@ describe("return-to-server banner wiring (src/main.js)", () => {
     // offer falls back to the stored server URL.
     assert.equal(harness.bannerCalls.show.length, 1);
     assert.equal(harness.bannerCalls.show[0].win, harness.win);
-    assert.equal(harness.bannerCalls.show[0].returnUrl, "https://host.example/ml/omnigents");
+    assert.equal(harness.bannerCalls.show[0].returnUrl, "https://host.example/ml/triune");
 
     // Coming back to the server hides the banner.
-    harness.setUrl("https://host.example/ml/omnigents");
-    harness.emit("did-navigate", "https://host.example/ml/omnigents", 200, "OK");
+    harness.setUrl("https://host.example/ml/triune");
+    harness.emit("did-navigate", "https://host.example/ml/triune", 200, "OK");
     assert.equal(harness.bannerCalls.hide, 1);
     harness.cleanup();
   });
@@ -2113,16 +2107,16 @@ describe("return-to-server banner wiring (src/main.js)", () => {
     // login page the user was stuck behind.
     const harness = loadNavigationHarness({ registerFallbacks: false });
     harness.api.setAwayBannerDelayMs(5);
-    harness.api.createWindow("https://host.example/ml/omnigents");
+    harness.api.createWindow("https://host.example/ml/triune");
     // The window's own load (after the manifest read) lands before any SSO hop.
     await waitForInitialLoad(harness);
 
-    harness.setUrl("https://host.example/ml/omnigents");
-    harness.emit("did-navigate", "https://host.example/ml/omnigents", 200, "OK");
-    harness.setUrl("https://host.example/login.html?next_url=%2Fml%2Fomnigents");
+    harness.setUrl("https://host.example/ml/triune");
+    harness.emit("did-navigate", "https://host.example/ml/triune", 200, "OK");
+    harness.setUrl("https://host.example/login.html?next_url=%2Fml%2Ftriune");
     harness.emit(
       "did-navigate",
-      "https://host.example/login.html?next_url=%2Fml%2Fomnigents",
+      "https://host.example/login.html?next_url=%2Fml%2Ftriune",
       200,
       "OK",
     );
@@ -2133,23 +2127,23 @@ describe("return-to-server banner wiring (src/main.js)", () => {
     });
 
     assert.equal(harness.bannerCalls.show.length, 1);
-    assert.equal(harness.bannerCalls.show[0].returnUrl, "https://host.example/ml/omnigents");
+    assert.equal(harness.bannerCalls.show[0].returnUrl, "https://host.example/ml/triune");
     // Clean up the episode (hides the banner, cancels any re-arm).
-    harness.setUrl("https://host.example/ml/omnigents");
-    harness.emit("did-navigate", "https://host.example/ml/omnigents", 200, "OK");
+    harness.setUrl("https://host.example/ml/triune");
+    harness.emit("did-navigate", "https://host.example/ml/triune", 200, "OK");
     harness.cleanup();
   });
 
   it("does not show the banner for a quick SSO round-trip", async () => {
     const harness = loadNavigationHarness({ registerFallbacks: false });
     harness.api.setAwayBannerDelayMs(50);
-    harness.api.createWindow("https://host.example/ml/omnigents");
+    harness.api.createWindow("https://host.example/ml/triune");
 
     harness.setUrl("https://company.okta.com/login");
     harness.emit("did-navigate", "https://company.okta.com/login", 200, "OK");
     // The flow hands back to the server before the delay elapses.
-    harness.setUrl("https://host.example/ml/omnigents");
-    harness.emit("did-navigate", "https://host.example/ml/omnigents", 200, "OK");
+    harness.setUrl("https://host.example/ml/triune");
+    harness.emit("did-navigate", "https://host.example/ml/triune", 200, "OK");
     await new Promise((resolve) => {
       setTimeout(resolve, 100);
     });
@@ -2169,7 +2163,7 @@ describe("workspace chrome injection wiring (src/main.js)", () => {
         "call (it was removed or commented out). That call wires the did-finish-load",
         "listener that injects WORKSPACE_CHROME_HIDE_CSS to hide the Databricks workspace",
         "top-nav/switcher in the desktop window. Without it the switcher reappears and users",
-        "can navigate out of Omnigent into other workspace apps. Re-add the call (the wiring",
+        "can navigate out of Triune into other workspace apps. Re-add the call (the wiring",
         "is defined in src/workspace-chrome.js); do not delete this test.",
       ].join(" "),
     );
@@ -2183,7 +2177,7 @@ describe("workspace chrome injection wiring (src/main.js)", () => {
         "A URL/path gate was reintroduced around the chrome-hide wiring. It must stay",
         "UNCONDITIONAL: the original bug gated on pathname.startsWith(WORKSPACE_UI_PATH),",
         "which skipped injection on auth redirects and path variants and left the workspace",
-        "switcher visible. The CSS targets .omnigent-app (workspace-embedded build only), so",
+        "switcher visible. The CSS targets .triune-app (workspace-embedded build only), so",
         "injecting on every load is a safe no-op elsewhere. See src/workspace-chrome.js.",
       ].join(" "),
     );
@@ -2231,7 +2225,7 @@ describe("server selector default", () => {
       const h = loadNavigationHarness({
         isPackaged: true,
         platform: "darwin",
-        env: { OMNIGENT_SERVER_SELECTOR_V2_DEV_URL: devUrl },
+        env: { TRIUNE_SERVER_SELECTOR_V2_DEV_URL: devUrl },
         ...options,
       });
       try {
@@ -2258,7 +2252,7 @@ describe("server selector default", () => {
   it("falls back to bundled V2 when the internal macOS dev server is unavailable", async () => {
     const h = loadNavigationHarness({
       internalFeatures: true,
-      env: { OMNIGENT_SERVER_SELECTOR_V2_DEV_URL: devUrl },
+      env: { TRIUNE_SERVER_SELECTOR_V2_DEV_URL: devUrl },
       loadURL: async () => {
         throw new Error("Dev server unavailable");
       },
@@ -2284,7 +2278,7 @@ describe("server selector default", () => {
         [true, h.api.SERVER_SELECTOR_V2_PAGE],
       ]) {
         const previousLoads = h.calls.loadFile.length;
-        h.ipc.get("omnigent:set-server-selector-v2")(
+        h.ipc.get("triune:set-server-selector-v2")(
           {
             sender: h.webContents,
             senderFrame: { url: h.webContents.getURL() },
@@ -2307,7 +2301,7 @@ describe("server selector default", () => {
   it("keeps the environment override above a legacy preference", async () => {
     const h = loadNavigationHarness({
       isPackaged: true,
-      env: { OMNIGENT_SERVER_SELECTOR_V2: "1" },
+      env: { TRIUNE_SERVER_SELECTOR_V2: "1" },
     });
     try {
       fs.writeFileSync(h.settingsPath, JSON.stringify({ server_selector_v2: false }));
@@ -2321,7 +2315,7 @@ describe("server selector default", () => {
 
 describe("navigation fallback wiring (src/main.js)", () => {
   it("boots a saved Databricks API URL on the UI mount without losing URL state", () => {
-    const saved = "https://workspace.cloud.databricks.com/api/2.0/omnigent/?o=123#conversation";
+    const saved = "https://workspace.cloud.databricks.com/api/2.0/triune/?o=123#conversation";
     const harness = loadNavigationHarness({
       savedServerUrl: saved,
       registerFallbacks: false,
@@ -2331,7 +2325,7 @@ describe("navigation fallback wiring (src/main.js)", () => {
 
     assert.equal(
       harness.calls.loadURL[0][0],
-      "https://workspace.cloud.databricks.com/omnigent?o=123#conversation",
+      "https://workspace.cloud.databricks.com/triune?o=123#conversation",
     );
     harness.cleanup();
   });
@@ -2339,8 +2333,8 @@ describe("navigation fallback wiring (src/main.js)", () => {
   it("registers navigation fallbacks when createWindow builds a window", async () => {
     const harness = loadNavigationHarness({ registerFallbacks: false });
 
-    const win = harness.api.createWindow("https://host.example/ml/omnigents");
-    harness.emit("did-navigate", "https://host.example/ml/omnigents/", 503, "Unavailable");
+    const win = harness.api.createWindow("https://host.example/ml/triune");
+    harness.emit("did-navigate", "https://host.example/ml/triune/", 503, "Unavailable");
     // loadSetupPage defers its navigation a tick (see main.js loadSetupPage).
     await new Promise((resolve) => {
       setTimeout(resolve, 0);
@@ -2363,12 +2357,12 @@ describe("browser view detach on main-frame navigation (src/main.js)", () => {
     // WebContentsView — it kept painting over the sign-in page, and over the
     // SPA after signing back in.
     const harness = loadNavigationHarness({ registerFallbacks: false });
-    harness.api.createWindow("https://host.example/ml/omnigents");
+    harness.api.createWindow("https://host.example/ml/triune");
 
-    harness.setUrl("https://host.example/login.html?next_url=%2Fml%2Fomnigents");
+    harness.setUrl("https://host.example/login.html?next_url=%2Fml%2Ftriune");
     harness.emit(
       "did-navigate",
-      "https://host.example/login.html?next_url=%2Fml%2Fomnigents",
+      "https://host.example/login.html?next_url=%2Fml%2Ftriune",
       200,
       "OK",
     );
@@ -2379,12 +2373,12 @@ describe("browser view detach on main-frame navigation (src/main.js)", () => {
 
   it("detaches again when the user signs back in (each committed document)", () => {
     const harness = loadNavigationHarness({ registerFallbacks: false });
-    harness.api.createWindow("https://host.example/ml/omnigents");
+    harness.api.createWindow("https://host.example/ml/triune");
 
     harness.setUrl("https://host.example/login.html");
     harness.emit("did-navigate", "https://host.example/login.html", 200, "OK");
-    harness.setUrl("https://host.example/ml/omnigents");
-    harness.emit("did-navigate", "https://host.example/ml/omnigents", 200, "OK");
+    harness.setUrl("https://host.example/ml/triune");
+    harness.emit("did-navigate", "https://host.example/ml/triune", 200, "OK");
 
     // One detach per committed main-frame document: the login page and the
     // re-signed-in SPA. A re-mounted BrowserPane re-attaches via
@@ -2518,13 +2512,13 @@ describe("recent-server startup wiring (src/main.js)", () => {
         h.settingsPath,
         JSON.stringify({
           recent_servers: [
-            "https://host.example/omnigent",
+            "https://host.example/triune",
             "https://host.example/",
-            "https://managed.example.com/omnigent",
+            "https://managed.example.com/triune",
           ],
         }),
       );
-      const recents = h.ipc.get("omnigent:get-recent-servers")({
+      const recents = h.ipc.get("triune:get-recent-servers")({
         sender: h.webContents,
         senderFrame: { url: `file://${h.api.SETUP_PAGE}` },
       });
@@ -2539,20 +2533,20 @@ describe("recent-server startup wiring (src/main.js)", () => {
     // Raw recents, NOT managed-excluded: a preset-only history is still returning.
     assert.match(
       liveCode,
-      /ipcMain\.handle\("omnigent:get-setup-capabilities"[\s\S]{0,400}connectedBefore:\s*normalizeRecentServers\(loadSettings\(\)\.recent_servers\)\.length > 0/,
+      /ipcMain\.handle\("triune:get-setup-capabilities"[\s\S]{0,400}connectedBefore:\s*normalizeRecentServers\(loadSettings\(\)\.recent_servers\)\.length > 0/,
     );
   });
 
   it("reports the local server as running only when start-local would reuse it", () => {
     assert.match(
       liveCode,
-      /ipcMain\.handle\("omnigent:get-cli-status"[\s\S]{0,300}Promise\.all\(\[[\s\S]{0,120}omnigentCli\.localServerHealthy\(\),[\s\S]{0,600}localServerRunning:\s*localUrl !== null/,
+      /ipcMain\.handle\("triune:get-cli-status"[\s\S]{0,300}Promise\.all\(\[[\s\S]{0,120}triuneCli\.localServerHealthy\(\),[\s\S]{0,600}localServerRunning:\s*localUrl !== null/,
     );
   });
 });
 
 // Guard for the deep-link path join in createWindow. A basename-less SPA path
-// (/c/<id>) lives UNDER the server's workspace mount (/omnigent), so it
+// (/c/<id>) lives UNDER the server's workspace mount (/triune), so it
 // must be string-concatenated (resolveServerPath) — NOT resolved with
 // `new URL(path, serverUrl)`, which would anchor against the ORIGIN and drop
 // the mount, opening the wrong URL for every workspace deep link. This catches
@@ -2564,7 +2558,7 @@ describe("deep-link path join wiring (src/main.js)", () => {
       /resolveServerPath\(serverUrl, opts\.path\)/,
       [
         "createWindow no longer joins opts.path onto opts.serverUrl via",
-        "resolveServerPath. A deep link to a workspace server (origin + /omnigent",
+        "resolveServerPath. A deep link to a workspace server (origin + /triune",
         "mount) would lose the mount and 404. Restore the mount-aware join (see",
         "resolveServerPath); do not replace it with `new URL(path, serverUrl)`.",
       ].join(" "),
@@ -2572,7 +2566,7 @@ describe("deep-link path join wiring (src/main.js)", () => {
   });
 
   it("stores the clean serverUrl (no conversation path) separately from loadUrl", () => {
-    // The window's server IDENTITY (for `omnigent host --server` etc.) must not
+    // The window's server IDENTITY (for `triune host --server` etc.) must not
     // carry the /c/<id> path. Guard that createWindow sets `serverUrl: serverUrl`
     // (the clean value), not `serverUrl: destination`/`loadUrl`.
     assert.match(
@@ -2580,7 +2574,7 @@ describe("deep-link path join wiring (src/main.js)", () => {
       /serverUrl:\s*destination\s*\?\s*serverUrl\s*:\s*null/,
       [
         "createWindow no longer stores the clean serverUrl as the window's server",
-        "identity — it must keep the /c/<id> path out of `omnigent host --server`.",
+        "identity — it must keep the /c/<id> path out of `triune host --server`.",
         "Restore `serverUrl: destination ? serverUrl : null` in the windows.set call.",
       ].join(" "),
     );
@@ -2607,25 +2601,25 @@ describe("deep-link ingestion wiring (src/main.js)", () => {
     );
   });
 
-  it("scans second-instance argv for omnigent:// and enqueues as live code", () => {
+  it("scans second-instance argv for triune:// and enqueues as live code", () => {
     assert.match(
       liveCode,
-      /app\.on\("second-instance"[\s\S]{0,220}startsWith\("omnigent:\/\/"\)[\s\S]{0,60}enqueueDeepLink\(/,
+      /app\.on\("second-instance"[\s\S]{0,220}startsWith\("triune:\/\/"\)[\s\S]{0,60}enqueueDeepLink\(/,
       [
-        "main.js no longer scans second-instance argv for omnigent://. Windows/Linux",
+        "main.js no longer scans second-instance argv for triune://. Windows/Linux",
         "warm-start deep links (a second launch funneled by the single-instance lock)",
         "would be ignored. Restore the argv scan → enqueueDeepLink inside second-instance.",
       ].join(" "),
     );
   });
 
-  it("registers the omnigent:// scheme as live code", () => {
+  it("registers the triune:// scheme as live code", () => {
     assert.match(
       liveCode,
-      /setAsDefaultProtocolClient\("omnigent"\)/,
+      /setAsDefaultProtocolClient\("triune"\)/,
       [
-        "main.js no longer calls app.setAsDefaultProtocolClient('omnigent'), so dev",
-        "(`electron .`) clicks on an omnigent:// link won't route to the running dev",
+        "main.js no longer calls app.setAsDefaultProtocolClient('triune'), so dev",
+        "(`electron .`) clicks on a triune:// link won't route to the running dev",
         "instance. The packaged build's manifest registration is separate (package.json",
         "build.protocols). Restore the runtime call.",
       ].join(" "),
@@ -2655,14 +2649,14 @@ describe("deep-link ingestion wiring (src/main.js)", () => {
     );
   });
 
-  it("routes in-place navigation through the omnigent:open-path channel", () => {
+  it("routes in-place navigation through the triune:open-path channel", () => {
     assert.match(
       liveCode,
-      /send\("omnigent:open-path"/,
+      /send\("triune:open-path"/,
       [
-        "main.js no longer sends omnigent:open-path to the SPA, so reuse-inplace deep",
+        "main.js no longer sends triune:open-path to the SPA, so reuse-inplace deep",
         "links would focus a window without navigating it. Restore sendOpenPath's",
-        "webContents.send('omnigent:open-path', path).",
+        "webContents.send('triune:open-path', path).",
       ].join(" "),
     );
   });
@@ -2738,35 +2732,35 @@ describe("HTTP error status fallback (src/main.js)", () => {
     const harness = loadNavigationHarness();
     t.after(harness.cleanup);
 
-    harness.emit("did-navigate", "https://host.example/ml/omnigents/health", 404, "Not Found");
+    harness.emit("did-navigate", "https://host.example/ml/triune/health", 404, "Not Found");
     await flush();
 
     assert.equal(harness.calls.loadFile.length, 1);
     assert.equal(harness.calls.loadFile[0][0], harness.api.SETUP_PAGE);
     const params = new URLSearchParams(harness.calls.loadFile[0][1].search);
     assert.equal(params.get("error"), "404 Not Found");
-    assert.equal(params.get("url"), "https://host.example/ml/omnigents");
+    assert.equal(params.get("url"), "https://host.example/ml/triune");
   });
 
   it("routes a 503 to the same setup error surface", async (t) => {
     const harness = loadNavigationHarness();
     t.after(harness.cleanup);
 
-    harness.emit("did-navigate", "https://host.example/ml/omnigents/", 503, "Service Unavailable");
+    harness.emit("did-navigate", "https://host.example/ml/triune/", 503, "Service Unavailable");
     await flush();
 
     assert.equal(harness.calls.loadFile.length, 1);
     const params = new URLSearchParams(harness.calls.loadFile[0][1].search);
     assert.equal(params.get("error"), "503 Service Unavailable");
-    assert.equal(params.get("url"), "https://host.example/ml/omnigents");
+    assert.equal(params.get("url"), "https://host.example/ml/triune");
   });
 
   it("does not fall back for successful or redirect navigations", async (t) => {
     const harness = loadNavigationHarness();
     t.after(harness.cleanup);
 
-    harness.emit("did-navigate", "https://host.example/ml/omnigents/", 200, "OK");
-    harness.emit("did-navigate", "https://host.example/ml/omnigents/login", 302, "Found");
+    harness.emit("did-navigate", "https://host.example/ml/triune/", 200, "OK");
+    harness.emit("did-navigate", "https://host.example/ml/triune/login", 302, "Found");
     await flush();
 
     assert.deepEqual(harness.calls.loadFile, []);
@@ -2776,7 +2770,7 @@ describe("HTTP error status fallback (src/main.js)", () => {
     const harness = loadNavigationHarness();
     t.after(harness.cleanup);
 
-    const failedUrl = "https://host.example/ml/omnigents/health";
+    const failedUrl = "https://host.example/ml/triune/health";
     harness.emit("did-navigate", failedUrl, 503, "Service Unavailable");
 
     assert.equal(harness.api.windows.get(harness.win).origin, null);
@@ -2787,7 +2781,7 @@ describe("HTTP error status fallback (src/main.js)", () => {
     assert.equal(harness.calls.loadFile.length, 1);
   });
 
-  const workspace = "https://workspace.cloud.databricks.com/omnigent";
+  const workspace = "https://workspace.cloud.databricks.com/triune";
   const page = `${workspace}/c/conv_1`;
   function workspaceHarness(t, delays, options = {}) {
     const h = loadNavigationHarness({
@@ -2851,7 +2845,7 @@ describe("HTTP error status fallback (src/main.js)", () => {
     const other = loadNavigationHarness();
     t.after(other.cleanup);
     other.api.setReconnectDelaysMs([20]);
-    other.emit("did-navigate", "https://host.example/ml/omnigents/", 503, "Service Unavailable");
+    other.emit("did-navigate", "https://host.example/ml/triune/", 503, "Service Unavailable");
     await wait(60);
     for (const [h, error] of [
       [notFound, "404 Not Found"],
@@ -2873,7 +2867,7 @@ describe("HTTP error status fallback (src/main.js)", () => {
       "did-fail-load",
       -105,
       "NAME_NOT_RESOLVED",
-      "https://host.example/ml/omnigents/",
+      "https://host.example/ml/triune/",
       true,
     );
     await flush();
@@ -2881,7 +2875,7 @@ describe("HTTP error status fallback (src/main.js)", () => {
 
     const aborted = loadNavigationHarness();
     t.after(aborted.cleanup);
-    aborted.emit("did-fail-load", -3, "ABORTED", "https://host.example/ml/omnigents/", true);
+    aborted.emit("did-fail-load", -3, "ABORTED", "https://host.example/ml/triune/", true);
     await flush();
     assert.deepEqual(aborted.calls.loadFile, []);
   });
@@ -2890,7 +2884,7 @@ describe("HTTP error status fallback (src/main.js)", () => {
 // While a Databricks workspace is unreachable (e.g. VPN reconnecting after wake),
 // browser-auth windows keep their page under an overlay and reconnect silently.
 describe("Databricks reconnect overlay (src/main.js)", () => {
-  const workspace = "https://workspace.cloud.databricks.com/omnigent";
+  const workspace = "https://workspace.cloud.databricks.com/triune";
   const origin = new URL(workspace).origin;
   const page = `${workspace}/c/conv_1?tab=chat`;
   const failLoad = (h, url = page, code = -105, desc = "ERR_NAME_NOT_RESOLVED") =>
@@ -2979,7 +2973,7 @@ describe("Databricks reconnect overlay (src/main.js)", () => {
     });
     h.api.registerIpc();
     h.setUrl(`file://${h.api.SETUP_PAGE}?url=${encodeURIComponent(workspace)}`);
-    const result = await h.ipc.get("omnigent:set-server-url")(setupEvent(h), workspace, {
+    const result = await h.ipc.get("triune:set-server-url")(setupEvent(h), workspace, {
       requestId: "connect",
     });
     // No raw error for the setup page to show: the overlay explains and retries.
@@ -3017,7 +3011,7 @@ describe("Databricks reconnect overlay (src/main.js)", () => {
     assert.equal(h.overlay.hint, null);
     assert.equal(setupParams(h).url, workspace);
     h.api.setReconnectDelaysMs([20]);
-    const result = await h.ipc.get("omnigent:set-server-url")(setupEvent(h), setupParams(h).url, {
+    const result = await h.ipc.get("triune:set-server-url")(setupEvent(h), setupParams(h).url, {
       requestId: "connect",
     });
     assert.equal(result.reconnecting, true);
@@ -3097,7 +3091,7 @@ describe("Databricks reconnect overlay (src/main.js)", () => {
     await wait(10);
     cancelled.overlay.cancel();
     changed.api.loadSetupPage(changed.win);
-    void connected.ipc.get("omnigent:set-server-url")(setupEvent(connected), "http://127.0.0.1:1/");
+    void connected.ipc.get("triune:set-server-url")(setupEvent(connected), "http://127.0.0.1:1/");
     closed.emitWindow("closed");
     await wait(70);
     for (const h of [cancelled, changed, connected, closed]) assert.equal(h.overlay.hint, null);
@@ -3163,7 +3157,7 @@ describe("Databricks reconnect overlay (src/main.js)", () => {
 // The real session bridge and renewal lifecycle against a faked workspace: off the
 // VPN, the workspace IP access list refuses session-create.
 describe("VPN drop and reconnect against faked workspace responses (src/main.js)", () => {
-  const workspace = "https://workspace.cloud.databricks.com/omnigent";
+  const workspace = "https://workspace.cloud.databricks.com/triune";
   const origin = new URL(workspace).origin;
   const blocked = "Databricks blocked this network. Check that you're connected to the VPN";
   const shown = (h) => Object.fromEntries(new URL(h.webContents.getURL()).searchParams);
@@ -3188,7 +3182,7 @@ describe("VPN drop and reconnect against faked workspace responses (src/main.js)
     h.webRequest.beforeRequest(
       {
         webContentsId: h.webContents.id,
-        url: `${origin}/login?next_url=%2Fomnigent`,
+        url: `${origin}/login?next_url=%2Ftriune`,
         resourceType: "mainFrame",
       },
       () => {},
@@ -3258,7 +3252,7 @@ describe("VPN drop and reconnect against faked workspace responses (src/main.js)
       sender: h.webContents,
       senderFrame: { url: `file://${h.api.SETUP_PAGE}` },
     };
-    const result = await h.ipc.get("omnigent:set-server-url")(setupEvent, workspace, {
+    const result = await h.ipc.get("triune:set-server-url")(setupEvent, workspace, {
       requestId: "connect",
     });
     assert.equal(result.reconnecting, true);
@@ -3305,7 +3299,7 @@ describe("VPN drop and reconnect against faked workspace responses (src/main.js)
     fs.writeFileSync(h.settingsPath, JSON.stringify({ server_labels: { [origin]: accountPick } }));
     h.api.registerIpc();
     const connect = () =>
-      h.ipc.get("omnigent:set-server-url")(
+      h.ipc.get("triune:set-server-url")(
         { sender: h.webContents, senderFrame: { url: `file://${h.api.SETUP_PAGE}` } },
         accountPick,
         { requestId: "connect" },
@@ -3399,7 +3393,7 @@ describe("VPN drop and reconnect against faked workspace responses (src/main.js)
 // changes — else the native WebContentsView dangles over the setup/welcome page.
 describe("browser-view teardown on server change (src/main.js)", () => {
   it("closes views on a workspace switch within the same origin", (t) => {
-    const serverUrl = "https://account.databricks.com/omnigent?o=123";
+    const serverUrl = "https://account.databricks.com/triune?o=123";
     const h = loadNavigationHarness({ serverUrl });
     t.after(h.cleanup);
     h.api.windows.get(h.win).browserRegistry = h.api.createBrowserRegistryForWindow(h.win);
@@ -3437,7 +3431,7 @@ describe("browser-view teardown on server change (src/main.js)", () => {
 });
 
 describe("onboarding runner IPC", () => {
-  const server = "https://host.example/ml/omnigents";
+  const server = "https://host.example/ml/triune";
   const setupFrame = (h) => ({ url: `file://${h.api.SETUP_PAGE}` });
   // main.js runs in its own VM context: compare its values structurally, and
   // match its errors by name (their classes differ from this realm's).
@@ -3465,7 +3459,7 @@ describe("onboarding runner IPC", () => {
 
   it("serves only the setup page, and rejects bad input", async (t) => {
     const h = harness(t);
-    const connect = h.ipc.get("omnigent:connect-runner");
+    const connect = h.ipc.get("triune:connect-runner");
     const sender = setupSender();
     await assert.rejects(
       connect({ sender, senderFrame: { url: server } }, server, "local"),
@@ -3477,17 +3471,17 @@ describe("onboarding runner IPC", () => {
     );
     await assert.rejects(connect({ sender, senderFrame: setupFrame(h) }, 42, "local"), typeError);
     assert.throws(
-      () => h.ipc.get("omnigent:get-runner-options")({ senderFrame: { url: server } }, server),
+      () => h.ipc.get("triune:get-runner-options")({ senderFrame: { url: server } }, server),
       /only available to the setup page/,
     );
   });
 
   it("skips CLI installation only for managed servers with internal features enabled", (t) => {
-    const managed = "https://workspace.cloud.databricks.com/omnigent";
+    const managed = "https://workspace.cloud.databricks.com/triune";
     for (const internalFeatures of [true, false]) {
       const h = harness(t, { internalFeatures });
       const event = { sender: setupSender(), senderFrame: setupFrame(h) };
-      const options = h.ipc.get("omnigent:get-runner-options");
+      const options = h.ipc.get("triune:get-runner-options");
       assert.deepEqual(plain(options(event, server)), { bundledCli: false });
       assert.deepEqual(plain(options(event, managed)), { bundledCli: internalFeatures });
     }
@@ -3496,16 +3490,16 @@ describe("onboarding runner IPC", () => {
   it("names the missing launcher when this laptop has no host CLI", async (t) => {
     const h = harness(t);
     const event = { sender: setupSender(), senderFrame: setupFrame(h) };
-    const result = await h.ipc.get("omnigent:connect-runner")(event, server, "local");
+    const result = await h.ipc.get("triune:connect-runner")(event, server, "local");
     assert.equal(result.ok, false);
-    assert.match(result.error, /omnigent CLI was not found/);
+    assert.match(result.error, /triune CLI was not found/);
   });
 
   it("records a local runner only after its connect succeeds", async (t) => {
     const recorded = (h) => JSON.parse(fs.readFileSync(h.settingsPath, "utf8")).onboarding_runner;
-    const options = { cliPath: "/usr/local/bin/omnigent" };
+    const options = { cliPath: "/usr/local/bin/triune" };
     const connect = (h) =>
-      h.ipc.get("omnigent:connect-runner")(
+      h.ipc.get("triune:connect-runner")(
         { sender: setupSender(), senderFrame: setupFrame(h) },
         server,
         "local",
@@ -3528,7 +3522,7 @@ describe("onboarding runner IPC", () => {
         }),
     });
     const sender = setupSender();
-    const pending = h.ipc.get("omnigent:connect-runner")(
+    const pending = h.ipc.get("triune:connect-runner")(
       { sender, senderFrame: setupFrame(h) },
       server,
       "local",
@@ -3547,7 +3541,7 @@ describe("onboarding runner IPC", () => {
     it("hands a fresh choice to its own server once", (t) => {
       const h = harness(t);
       record(h, { origin: new URL(server).origin, runner: "local", at: Date.now() });
-      const take = h.ipc.get("omnigent:take-onboarding-runner");
+      const take = h.ipc.get("triune:take-onboarding-runner");
       assert.equal(take(pageEvent(h)), "local");
       assert.equal(settings(h).onboarding_runner, undefined);
       assert.equal(take(pageEvent(h)), null);
@@ -3555,7 +3549,7 @@ describe("onboarding runner IPC", () => {
 
     it("keeps another server's choice, and drops a stale one", (t) => {
       const h = harness(t);
-      const take = h.ipc.get("omnigent:take-onboarding-runner");
+      const take = h.ipc.get("triune:take-onboarding-runner");
       record(h, { origin: "https://other.example", runner: "local", at: Date.now() });
       assert.equal(take(pageEvent(h)), null);
       assert.equal(settings(h).onboarding_runner.origin, "https://other.example");
@@ -3583,7 +3577,7 @@ it("keeps native feedback through cold authentication and the server document lo
   const load = new Promise((resolve) => {
     finishLoad = resolve;
   });
-  const target = "https://workspace.cloud.databricks.com/omnigent";
+  const target = "https://workspace.cloud.databricks.com/triune";
   const h = loadNavigationHarness({
     serverUrl: target,
     databricksMode: "browser",
@@ -3619,7 +3613,7 @@ it("dismisses native loading feedback when the server document fails", async (t)
 });
 
 describe("OIDC system-browser sign-in wiring", () => {
-  const server = "https://omni.example";
+  const server = "https://triune.example";
   const oidcManifest = {
     manifestVersion: 1,
     auth: { mode: "oidc", sessionCookie: "__Host-ap_session" },
@@ -3673,7 +3667,7 @@ describe("OIDC system-browser sign-in wiring", () => {
     assert.deepEqual(h.calls.loadURL, []);
     assert.equal(
       setupQuery(h).get("error"),
-      "Sign in to omni.example to continue. Select Connect to open your browser.",
+      "Sign in to triune.example to continue. Select Connect to open your browser.",
     );
     assert.equal(setupQuery(h).get("url"), server);
     assert.equal(h.api.windows.get(h.win).origin, null);
@@ -3693,7 +3687,7 @@ describe("OIDC system-browser sign-in wiring", () => {
     await settle();
     assert.equal(
       setupQuery(h).get("error"),
-      "Your sign-in to omni.example has expired. Select Connect to sign in again in your browser.",
+      "Your sign-in to triune.example has expired. Select Connect to sign in again in your browser.",
     );
   });
 
@@ -3754,8 +3748,8 @@ describe("OIDC system-browser sign-in wiring", () => {
     await h.api.loadServerUrl(h.win, server);
     h.setUrl(server);
     const pageEvent = { sender: h.webContents, senderFrame: { url: server } };
-    assert.equal((await h.ipc.get("omnigent:get-server-picker")(pageEvent)).canSignOut, true);
-    assert.equal(await h.ipc.get("omnigent:sign-out-of-server")(pageEvent), true);
+    assert.equal((await h.ipc.get("triune:get-server-picker")(pageEvent)).canSignOut, true);
+    assert.equal(await h.ipc.get("triune:sign-out-of-server")(pageEvent), true);
     await settle();
     assert.equal(h.calls.oidc.signOut, 1);
     assert.equal(setupQuery(h).get("url"), server);
@@ -3813,8 +3807,8 @@ describe("OIDC system-browser sign-in wiring", () => {
     await h.api.loadServerUrl(h.win, server);
     h.setUrl(server);
     const pageEvent = { sender: h.webContents, senderFrame: { url: server } };
-    assert.equal((await h.ipc.get("omnigent:get-server-picker")(pageEvent)).canSignOut, false);
-    assert.equal(await h.ipc.get("omnigent:sign-out-of-server")(pageEvent), false);
+    assert.equal((await h.ipc.get("triune:get-server-picker")(pageEvent)).canSignOut, false);
+    assert.equal(await h.ipc.get("triune:sign-out-of-server")(pageEvent), false);
     assert.equal(h.api.windows.get(h.win).origin, server);
   });
 
@@ -3881,9 +3875,9 @@ describe("OIDC system-browser sign-in wiring", () => {
   it("keeps Databricks detection URL-based, ignoring any manifest", async (t) => {
     /* oxlint-disable no-await-in-loop */
     for (const [url, mode] of [
-      ["https://ws.cloud.databricks.com/omnigent", "browser"],
+      ["https://ws.cloud.databricks.com/triune", "browser"],
       ["https://app-123.aws.databricksapps.com", "browser"],
-      ["https://ws.cloud.databricks.com/omnigent", "embedded"],
+      ["https://ws.cloud.databricks.com/triune", "embedded"],
     ]) {
       const h = loadNavigationHarness({
         serverUrl: url,
@@ -3932,12 +3926,12 @@ describe("find bar teardown (src/main.js)", () => {
 
 describe("completion notification lock state", () => {
   it("checks lock state on each request from the pinned server", (t) => {
-    const server = "https://omni.example";
+    const server = "https://triune.example";
     const h = loadNavigationHarness({ serverUrl: server, notificationsSupported: true });
     t.after(h.cleanup);
     h.api.registerIpc();
     const event = { sender: h.webContents, senderFrame: { url: server } };
-    const readLock = h.ipc.get("omnigent:is-desktop-unlocked");
+    const readLock = h.ipc.get("triune:is-desktop-unlocked");
 
     for (const state of ["active", "idle", "locked", "unknown"]) {
       h.powerMonitor.getSystemIdleState = () => state;
@@ -3948,7 +3942,7 @@ describe("completion notification lock state", () => {
     h.powerMonitor.getSystemIdleState = () => "active";
     assert.equal(readLock({ ...event, senderFrame: { url: "https://foreign.example" } }), false);
 
-    const notify = h.ipc.get("omnigent:notify");
+    const notify = h.ipc.get("triune:notify");
     h.powerMonitor.getSystemIdleState = () => "locked";
     assert.equal(notify(event, { title: "Done", completion: true }), false);
     assert.equal(notify(event, { title: "Input requested" }), true);
@@ -3958,7 +3952,7 @@ describe("completion notification lock state", () => {
 });
 
 describe("server names from the manifest", () => {
-  const server = "https://omni.example";
+  const server = "https://triune.example";
   const setupEvent = (h) => ({
     sender: h.webContents,
     senderFrame: { url: `file://${h.api.SETUP_PAGE}` },
@@ -3974,13 +3968,13 @@ describe("server names from the manifest", () => {
     });
     t.after(h.cleanup);
     h.api.registerIpc();
-    await h.ipc.get("omnigent:set-server-url")(setupEvent(h), server);
+    await h.ipc.get("triune:set-server-url")(setupEvent(h), server);
     assert.deepEqual(saved(h).server_names, { [server]: "Acme Eng" });
-    assert.deepEqual(plain(await h.ipc.get("omnigent:get-server-names")(setupEvent(h))), {
+    assert.deepEqual(plain(await h.ipc.get("triune:get-server-names")(setupEvent(h))), {
       [server]: "Acme Eng",
     });
     h.setUrl(server);
-    const picker = plain(await h.ipc.get("omnigent:get-server-picker")(pageEvent(h)));
+    const picker = plain(await h.ipc.get("triune:get-server-picker")(pageEvent(h)));
     assert.deepEqual(picker.serverNames, { [server]: "Acme Eng" });
   });
 
@@ -4006,7 +4000,7 @@ describe("server names from the manifest", () => {
         server_names: { [server]: "Acme Eng", "https://b.example": "B" },
       }),
     );
-    await h.ipc.get("omnigent:forget-recent-server")(setupEvent(h), `${server}/`);
+    await h.ipc.get("triune:forget-recent-server")(setupEvent(h), `${server}/`);
     assert.deepEqual(saved(h).server_names, { "https://b.example": "B" });
   });
 
@@ -4028,7 +4022,7 @@ describe("server names from the manifest", () => {
     const query = new URLSearchParams(h.calls.loadFile.at(-1)[1].search);
     assert.equal(
       query.get("error"),
-      "Sign in to Acme Eng (omni.example) to continue. Select Connect to open your browser.",
+      "Sign in to Acme Eng (triune.example) to continue. Select Connect to open your browser.",
     );
 
     const managed = loadNavigationHarness({
@@ -4067,8 +4061,8 @@ describe("server names from the manifest", () => {
     fs.writeFileSync(h.settingsPath, JSON.stringify({ server_names: { [server]: "Production" } }));
     h.api.windows.set({ isDestroyed: () => false }, { origin: "https://other.example" });
     h.setUrl(server);
-    await h.ipc.get("omnigent:notify")(pageEvent(h), { title: "Done" });
-    assert.equal(h.calls.notifications.at(-1).title, "[Production (omni.example)] Done");
+    await h.ipc.get("triune:notify")(pageEvent(h), { title: "Done" });
+    assert.equal(h.calls.notifications.at(-1).title, "[Production (triune.example)] Done");
   });
 
   it("drops the name of a server that falls off the recents", async (t) => {
@@ -4083,7 +4077,7 @@ describe("server names from the manifest", () => {
         server_names: { "https://s1.example": "One", "https://s5.example": "Five" },
       }),
     );
-    await h.ipc.get("omnigent:set-server-url")(setupEvent(h), server);
+    await h.ipc.get("triune:set-server-url")(setupEvent(h), server);
     assert.deepEqual(saved(h).server_names, { "https://s1.example": "One" });
   });
 
@@ -4091,7 +4085,7 @@ describe("server names from the manifest", () => {
     const h = loadNavigationHarness({ serverUrl: server });
     t.after(h.cleanup);
     h.api.registerIpc();
-    assert.throws(() => h.ipc.get("omnigent:get-server-names")(pageEvent(h)), /setup page/);
+    assert.throws(() => h.ipc.get("triune:get-server-names")(pageEvent(h)), /setup page/);
   });
 
   it("ignores malformed saved names", async (t) => {
@@ -4104,7 +4098,7 @@ describe("server names from the manifest", () => {
         server_names: { [server]: "Acme\u202e", "not an origin": "X", "https://b.example": 7 },
       }),
     );
-    assert.deepEqual(plain(await h.ipc.get("omnigent:get-server-names")(setupEvent(h))), {
+    assert.deepEqual(plain(await h.ipc.get("triune:get-server-names")(setupEvent(h))), {
       [server]: "Acme",
     });
   });

@@ -8,7 +8,7 @@ import os
 
 import pytest
 
-from omnigent.server.feature_flags import (
+from triune.server.feature_flags import (
     FEATURE_DEFINITIONS,
     FEATURES_ENV_VAR,
     Feature,
@@ -104,15 +104,15 @@ def test_default_off_features_can_also_be_explicitly_disabled() -> None:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-12b3822886a98f"
 )
 def test_removed_harness_install_variable_fails_with_migration_hint() -> None:
-    with pytest.raises(ValueError, match="OMNIGENT_FEATURES=harness_install"):
-        resolve_feature_flags({"OMNIGENT_HARNESS_INSTALL_ENABLED": "1"})
+    with pytest.raises(ValueError, match="TRIUNE_FEATURES=harness_install"):
+        resolve_feature_flags({"TRIUNE_HARNESS_INSTALL_ENABLED": "1"})
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-381c429bd5d777"
 )
 def test_removed_harness_install_variable_allows_explicit_off() -> None:
-    flags = resolve_feature_flags({"OMNIGENT_HARNESS_INSTALL_ENABLED": "0"})
+    flags = resolve_feature_flags({"TRIUNE_HARNESS_INSTALL_ENABLED": "0"})
 
     assert not flags.enabled(Feature.HARNESS_INSTALL)
 

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Browser e2e: forking a session whose worktree directory was deleted.
 
 When a session's git worktree has been deleted from disk (manual cleanup,
@@ -25,7 +26,7 @@ rather than surfacing the error and aborting.
 
 Test shape
 ----------
-No real ``omnigent host`` is needed — the host-side wire is stubbed at the
+No real ``triune host`` is needed — the host-side wire is stubbed at the
 network layer (same pattern as
 ``test_clone_worktree_source_prefills_repo_and_validates_directory``):
 

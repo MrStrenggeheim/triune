@@ -1,3 +1,4 @@
+// Modified for Triune.
 import type { HostWorktree } from "@/hooks/useHostWorktrees";
 import { copyText } from "@/lib/clipboard";
 import { relativeTime } from "@/lib/relativeTime";

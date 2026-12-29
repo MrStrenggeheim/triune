@@ -1,9 +1,10 @@
+# Modified for Triune.
 r"""Cancel a message sent while a real native model switch is pending.
 
 Run against an isolated server + host with Claude Code and real inference.
 No requests, application state, or model-switch timing are replaced::
 
-    OMNIGENT_E2E_ALLOW_DEV_BASE_URL=1 .venv/bin/python -m pytest \
+    TRIUNE_E2E_ALLOW_DEV_BASE_URL=1 .venv/bin/python -m pytest \
       tests/e2e_ui/chat/test_cancel_message_model_switch_live.py \
       --ui-base-url http://127.0.0.1:5173 --video=on --tracing=on \
       --output=/tmp/cancel-message-model-switch

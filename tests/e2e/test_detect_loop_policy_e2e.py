@@ -1,3 +1,4 @@
+# Modified for Triune.
 """End-to-end test for the ``detect_loop`` builtin policy.
 
 Exercises the full YAML → parser → PolicyEngine → evaluate path
@@ -12,12 +13,12 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.policies.types import EvaluationContext
-from omnigent.runtime.policies import build_policy_engine
-from omnigent.runtime.policies.engine import PolicyEngine
-from omnigent.spec.parser import parse
-from omnigent.spec.types import Phase, PolicyAction
-from omnigent.stores.conversation_store.sqlalchemy_store import (
+from triune.policies.types import EvaluationContext
+from triune.runtime.policies import build_policy_engine
+from triune.runtime.policies.engine import PolicyEngine
+from triune.spec.parser import parse
+from triune.spec.types import Phase, PolicyAction
+from triune.stores.conversation_store.sqlalchemy_store import (
     SqlAlchemyConversationStore,
 )
 
@@ -29,7 +30,7 @@ guardrails:
     loop_guard:
       type: function
       function:
-        path: omnigent.policies.builtins.safety.detect_loop
+        path: triune.policies.builtins.safety.detect_loop
         arguments:
           window: 5
           threshold: 3

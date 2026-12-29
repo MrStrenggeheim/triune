@@ -19,10 +19,11 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from starlette.testclient import TestClient
 
-from omnigent import harness_plugins
-from omnigent._wrapper_labels import CODEX_NATIVE_WRAPPER_VALUE, WRAPPER_LABEL_KEY
-from omnigent.db.utils import builtin_agent_id
-from omnigent.entities import (
+from tests.server.helpers import create_test_agent
+from triune import harness_plugins
+from triune._wrapper_labels import CODEX_NATIVE_WRAPPER_VALUE, WRAPPER_LABEL_KEY
+from triune.db.utils import builtin_agent_id
+from triune.entities import (
     Agent,
     CompactionData,
     Conversation,
@@ -32,29 +33,28 @@ from omnigent.entities import (
     PagedList,
     StoredFile,
 )
-from omnigent.entities.subchat import SUBCHAT_LABEL_KEYS
-from omnigent.errors import SESSION_AGENT_BUNDLE_MISSING_MESSAGE, OmnigentError
-from omnigent.native.native_coding_agents import native_coding_agent_for_wrapper_label
-from omnigent.server.auth import AuthProvider, UnifiedAuthProvider
-from omnigent.server.managed_hosts import (
+from triune.entities.subchat import SUBCHAT_LABEL_KEYS
+from triune.errors import SESSION_AGENT_BUNDLE_MISSING_MESSAGE, TriuneError
+from triune.native.native_coding_agents import native_coding_agent_for_wrapper_label
+from triune.server.auth import AuthProvider, UnifiedAuthProvider
+from triune.server.managed_hosts import (
     MANAGED_REPO_LABEL_KEY,
     REQUESTED_HOST_ID_LABEL_KEY,
     ManagedLaunchTracker,
     parse_sandbox_config,
     resolve_managed_agent_label,
 )
-from omnigent.server.routes import _session_create_validation as create_validation
-from omnigent.server.routes.sessions import create_sessions_router, routes_core
-from omnigent.server.session_harness_accounts import FORK_ACCOUNT_HOST_LABEL, HARNESS_ACCOUNT_LABEL
-from omnigent.stores.conversation_store import (
+from triune.server.routes import _session_create_validation as create_validation
+from triune.server.routes.sessions import create_sessions_router, routes_core
+from triune.server.session_harness_accounts import FORK_ACCOUNT_HOST_LABEL, HARNESS_ACCOUNT_LABEL
+from triune.stores.conversation_store import (
     _FORK_ONLY_DROPPED_LABEL_KEYS,
     FORK_SOURCE_LABEL_KEY,
     SIDE_CHAT_LABEL_KEY,
     SIDE_CHAT_SOURCE_LABEL_KEY,
     ForkCompactionBaseline,
 )
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
-from tests.server.helpers import create_test_agent
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 
 # ── Minimal store stubs ──────────────────────────────────────────
 
@@ -587,7 +587,7 @@ def _build_app(
     Build a FastAPI app with the sessions router and error handler.
 
     Mirrors the error-handler registration in ``create_app()`` so
-    that ``OmnigentError`` is translated into the correct HTTP
+    that ``TriuneError`` is translated into the correct HTTP
     status rather than surfacing as an unhandled 500.
 
     :param store: The conversation store stub.
@@ -621,12 +621,12 @@ def _build_app(
     )
     app = FastAPI()
 
-    @app.exception_handler(OmnigentError)
-    async def _handle_omnigent_error(
+    @app.exception_handler(TriuneError)
+    async def _handle_triune_error(
         request: Request,
-        exc: OmnigentError,
+        exc: TriuneError,
     ) -> JSONResponse:
-        """Translate OmnigentError to an HTTP error response."""
+        """Translate TriuneError to an HTTP error response."""
         del request
         return JSONResponse(
             status_code=exc.http_status,
@@ -793,8 +793,8 @@ async def test_fork_session_happy_path(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.asyncio
 async def test_durable_subchat_policy_is_explicit_and_old_markers_are_dropped() -> None:
-    from omnigent.entities.subchat import SUBCHAT_POLICY_LABEL
-    from omnigent.harnesses.codex_native.side_chat import TERMINAL_ONLY_SIDE_CHAT_LABEL
+    from triune.entities.subchat import SUBCHAT_POLICY_LABEL
+    from triune.harnesses.codex_native.side_chat import TERMINAL_ONLY_SIDE_CHAT_LABEL
 
     source_id = "e9f8f58523cec9a57d3bdf93be543e8c"
     store = _ConversationStore(
@@ -847,7 +847,7 @@ async def test_normal_fork_of_side_chat_drops_sidebar_hiding_label() -> None:
 @pytest.mark.asyncio
 @pytest.mark.parametrize("side_chat", [False, True])
 async def test_fork_does_not_inherit_peer_stop_fence(side_chat: bool) -> None:
-    from omnigent.server.session_orchestration import PEER_STOP_LABEL
+    from triune.server.session_orchestration import PEER_STOP_LABEL
 
     source_id = "e9f8f58523cec9a57d3bdf93be543e8c"
     labels = {PEER_STOP_LABEL: "1", "project-note": "keep"}
@@ -1024,7 +1024,7 @@ async def test_fork_session_run_config_overrides_pass_through() -> None:
     assert fork_call["override_terminal_launch_args"] == ["--permission-mode", "auto"]
     # Explicit launch args ⇒ drop the source's copied mode labels so a stale
     # permission-mode label can't shadow the freshly chosen mode.
-    assert "omnigent.claude_native.permission_mode" in fork_call["dropped_label_keys"]
+    assert "triune.claude_native.permission_mode" in fork_call["dropped_label_keys"]
 
 
 @pytest.mark.asyncio
@@ -1518,7 +1518,7 @@ async def test_fork_switch_drops_claude_permission_mode_label() -> None:
 
     assert resp.status_code == 201, f"got {resp.status_code}: {resp.text}"
     dropped = conv_store.fork_calls[0]["dropped_label_keys"]
-    assert "omnigent.claude_native.permission_mode" in dropped, (
+    assert "triune.claude_native.permission_mode" in dropped, (
         f"agent switch must drop the claude permission-mode label, got {dropped!r}"
     )
 
@@ -1531,7 +1531,7 @@ async def test_fork_same_agent_keeps_permission_mode_label() -> None:
     fork (same CLI), so it must carry over — the drop is gated on an agent
     switch or an explicit launch-args pick, neither of which applies here.
     """
-    mode_label = "omnigent.claude_native.permission_mode"
+    mode_label = "triune.claude_native.permission_mode"
     conv = _make_conversation(labels={mode_label: "plan"})
     conv_store = _ConversationStore(conversations={"e9f8f58523cec9a57d3bdf93be543e8c": conv})
     client = TestClient(_build_app(conv_store))
@@ -1568,7 +1568,7 @@ async def test_fork_codex_bypass_stamps_label_on_codex_target(
     )
     # The codex target (44b4…) must report codex-native so the route stamps.
     monkeypatch.setattr(
-        "omnigent.server.routes.sessions.get_agent_cache",
+        "triune.server.routes.sessions.get_agent_cache",
         lambda: _StubAgentCache(
             {
                 "087b7cb7ac30abf4debfaa578d052ec6": "claude_sdk",
@@ -1585,7 +1585,7 @@ async def test_fork_codex_bypass_stamps_label_on_codex_target(
 
     assert resp.status_code == 201, f"got {resp.status_code}: {resp.text}"
     extra = conv_store.fork_calls[0]["extra_labels"]
-    assert extra == {"omnigent.codex_native.bypass_sandbox": "1"}, (
+    assert extra == {"triune.codex_native.bypass_sandbox": "1"}, (
         f"bypass opt-in must stamp the codex bypass label, got {extra!r}"
     )
 
@@ -1609,7 +1609,7 @@ async def test_fork_codex_bypass_rejected_on_non_codex_target(
         },
     )
     monkeypatch.setattr(
-        "omnigent.server.routes.sessions.get_agent_cache",
+        "triune.server.routes.sessions.get_agent_cache",
         lambda: _StubAgentCache(
             {
                 "087b7cb7ac30abf4debfaa578d052ec6": "claude_sdk",
@@ -1684,11 +1684,11 @@ async def test_fork_switch_404_unknown_target() -> None:
             True,
             True,
             True,
-            {"omnigent.ui": "terminal", "omnigent.wrapper": "claude-code-native-ui"},
+            {"triune.ui": "terminal", "triune.wrapper": "claude-code-native-ui"},
         ),
         # cross-family into a native target: model id is meaningless across
         # providers → reset. History still carries — the runner rebuilds the
-        # native transcript from the copied Omnigent items — but the source's
+        # native transcript from the copied Triune items — but the source's
         # native session id must NOT be stamped (wrong transcript format for
         # the target; a doomed clone attempt would launch fresh instead).
         # Still terminal-first, but the codex wrapper.
@@ -1698,7 +1698,7 @@ async def test_fork_switch_404_unknown_target() -> None:
             False,
             True,
             False,
-            {"omnigent.ui": "terminal", "omnigent.wrapper": "codex-native-ui"},
+            {"triune.ui": "terminal", "triune.wrapper": "codex-native-ui"},
         ),
         # cursor target carries history via a text preamble (its conversation
         # is server-backed, so the runner can't seed a local store for --resume),
@@ -1710,10 +1710,10 @@ async def test_fork_switch_404_unknown_target() -> None:
             False,
             True,
             False,
-            {"omnigent.ui": "terminal", "omnigent.wrapper": "cursor-native-ui"},
+            {"triune.ui": "terminal", "triune.wrapper": "cursor-native-ui"},
         ),
         # pi-native CAN carry fork history: the runner rebuilds Pi's JSONL
-        # session file from the copied Omnigent items. Cross-family from a
+        # session file from the copied Triune items. Cross-family from a
         # claude SDK source, so model settings reset and the source's native
         # session id is NOT stamped (Pi rebuilds from items, not a source
         # file) — same shape as the codex-native cross-family case.
@@ -1723,10 +1723,10 @@ async def test_fork_switch_404_unknown_target() -> None:
             False,
             True,
             False,
-            {"omnigent.ui": "terminal", "omnigent.wrapper": "pi-native-ui"},
+            {"triune.ui": "terminal", "triune.wrapper": "pi-native-ui"},
         ),
         # qwen-native CAN carry fork history: the runner rebuilds qwen's on-disk
-        # chat recording (+ runtime/meta sidecars) from the copied Omnigent items
+        # chat recording (+ runtime/meta sidecars) from the copied Triune items
         # (see write_qwen_session_recording). Cross-family here (claude SDK source
         # is anthropic, qwen is openai-family), so model settings reset and the
         # source's native session id is NOT stamped — same shape as the pi-native
@@ -1737,7 +1737,7 @@ async def test_fork_switch_404_unknown_target() -> None:
             False,
             True,
             False,
-            {"omnigent.ui": "terminal", "omnigent.wrapper": "qwen-native-ui"},
+            {"triune.ui": "terminal", "triune.wrapper": "qwen-native-ui"},
         ),
         # native → SDK, same family: model carries, but an SDK target
         # replays the transcript itself so no native-rebuild marker is set.
@@ -1753,7 +1753,7 @@ async def test_fork_switch_404_unknown_target() -> None:
             False,
             True,
             False,
-            {"omnigent.ui": "terminal", "omnigent.wrapper": "claude-code-native-ui"},
+            {"triune.ui": "terminal", "triune.wrapper": "claude-code-native-ui"},
         ),
     ],
 )
@@ -1795,7 +1795,7 @@ async def test_fork_switch_model_and_carry_gating(
     # Target every switch at ag_claude_native; the stub cache, not the
     # bundle, dictates the harness each agent reports.
     monkeypatch.setattr(
-        "omnigent.server.routes.sessions.get_agent_cache",
+        "triune.server.routes.sessions.get_agent_cache",
         lambda: _StubAgentCache(
             {
                 "087b7cb7ac30abf4debfaa578d052ec6": source_harness,
@@ -1843,7 +1843,7 @@ def test_fork_compaction_is_unavailable_for_ordinary_native_compaction(
     conv = _make_conversation(labels={WRAPPER_LABEL_KEY: CODEX_NATIVE_WRAPPER_VALUE})
     store = _ConversationStore(conversations={conv.id: conv})
     monkeypatch.setattr(
-        "omnigent.server.routes.sessions.get_agent_cache",
+        "triune.server.routes.sessions.get_agent_cache",
         lambda: _StubAgentCache({"087b7cb7ac30abf4debfaa578d052ec6": "codex-native"}),
     )
     client = TestClient(_build_app(store))
@@ -1865,7 +1865,7 @@ def test_fork_compaction_is_unavailable_for_ordinary_native_compaction(
 async def test_fork_with_fixture_compaction_capability_uses_its_durable_receipt(
     client: httpx.AsyncClient, db_uri: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    from omnigent.harnesses.codex_native.main import _codex_rollout_records_from_session_items
+    from triune.harnesses.codex_native.main import _codex_rollout_records_from_session_items
 
     agent = await create_test_agent(client)
     store = SqlAlchemyConversationStore(db_uri)
@@ -1957,7 +1957,7 @@ async def test_fork_no_switch_native_source_carries_history(
         },
     )
     monkeypatch.setattr(
-        "omnigent.server.routes.sessions.get_agent_cache",
+        "triune.server.routes.sessions.get_agent_cache",
         lambda: _StubAgentCache({"087b7cb7ac30abf4debfaa578d052ec6": "claude-native"}),
     )
     client = TestClient(_build_app(conv_store))
@@ -1988,7 +1988,7 @@ async def test_fork_no_switch_native_source_carries_history(
         # first message (its conversation is server-backed, so no local store to
         # seed for --resume) — so a same-agent fork DOES mark native carry.
         ("cursor-native", True),
-        # pi rebuilds its JSONL session file from the copied Omnigent items
+        # pi rebuilds its JSONL session file from the copied Triune items
         # (it is in _FORK_HISTORY_NATIVE_HARNESSES), so a same-agent fork marks
         # native carry — parity with claude/codex.
         ("pi-native", True),
@@ -2004,7 +2004,7 @@ async def test_fork_cursor_pi_native_carry_gating(
 
     cursor carries fork history via a text preamble (its conversation is
     server-backed, so no local store to seed for --resume); pi rebuilds its
-    JSONL session file from the copied Omnigent items. Both therefore mark
+    JSONL session file from the copied Triune items. Both therefore mark
     ``carry_history_into_native``.
     """
     conv = _make_conversation()
@@ -2017,7 +2017,7 @@ async def test_fork_cursor_pi_native_carry_gating(
         },
     )
     monkeypatch.setattr(
-        "omnigent.server.routes.sessions.get_agent_cache",
+        "triune.server.routes.sessions.get_agent_cache",
         lambda: _StubAgentCache({"087b7cb7ac30abf4debfaa578d052ec6": harness}),
     )
     client = TestClient(_build_app(conv_store))
@@ -2069,7 +2069,7 @@ async def test_fork_reversed_native_spelling_carry_gating(
         },
     )
     monkeypatch.setattr(
-        "omnigent.server.routes.sessions.get_agent_cache",
+        "triune.server.routes.sessions.get_agent_cache",
         lambda: _StubAgentCache({"087b7cb7ac30abf4debfaa578d052ec6": harness}),
     )
     client = TestClient(_build_app(conv_store))
@@ -2216,7 +2216,7 @@ async def test_fork_managed_launch_classifies_like_a_fresh_builtin_session(
     """A fork into a built-in binds the built-in row itself, so its managed runner
     is classified exactly like a fresh session started from that built-in.
 
-    The ``omnigent.ai/agent`` label (which an admission policy uses to inject a
+    The ``triune.ai/agent`` label (which an admission policy uses to inject a
     credential) goes only to a genuine built-in. Forks no longer copy the agent,
     and a built-in row is read-only, so labeling the fork grants nothing a fresh
     session from the same built-in would not.
@@ -2804,7 +2804,7 @@ def _attachment_fork_client(
         file_id=file_id,
     )
     monkeypatch.setattr(
-        "omnigent.server.routes.sessions.get_agent_cache",
+        "triune.server.routes.sessions.get_agent_cache",
         lambda: _StubAgentCache(
             {
                 "087b7cb7ac30abf4debfaa578d052ec6": "claude-native",
@@ -2921,7 +2921,7 @@ def test_fork_attachment_checks_paginate_before_mutation(
         for index in range(1001)
     }
     file_store.files.update(original_files)
-    monkeypatch.setattr("omnigent.server.server_config.load_server_config", lambda: policy)
+    monkeypatch.setattr("triune.server.server_config.load_server_config", lambda: policy)
     response = client.post(
         f"/v1/sessions/{source_id}/fork",
         json={"agent_id": "280d725b404d2915f9e9d6cccce91303"},
@@ -2975,7 +2975,7 @@ def test_fork_enforces_current_policy_before_creating_destination(
         file_store.create(filename, bytes=size, session_id=source_id, file_id=f"{index:032x}")
         attached.data.content.append({"type": "input_file", "file_id": f"{index:032x}"})
     original_files = dict(file_store.files)
-    monkeypatch.setattr("omnigent.server.server_config.load_server_config", lambda: policy)
+    monkeypatch.setattr("triune.server.server_config.load_server_config", lambda: policy)
 
     response = client.post(
         f"/v1/sessions/{source_id}/fork",
@@ -3022,7 +3022,7 @@ def test_fork_counts_files_recorded_for_filesystem_delivery(
     attached = conv_store._items[source_id][-1]
     assert isinstance(attached.data, MessageData)
     attached.data.content.append({"type": "input_file", "file_id": "0" * 32})
-    monkeypatch.setattr("omnigent.server.server_config.load_server_config", lambda: policy)
+    monkeypatch.setattr("triune.server.server_config.load_server_config", lambda: policy)
 
     response = client.post(
         f"/v1/sessions/{source_id}/fork",
@@ -3075,7 +3075,7 @@ def test_fork_refuses_native_targets_without_snapshot_recovery(
     source = _make_conversation()
     store = _ConversationStore({source.id: source})
     monkeypatch.setattr(
-        "omnigent.server.routes.sessions.get_agent_cache",
+        "triune.server.routes.sessions.get_agent_cache",
         lambda: _StubAgentCache({source.agent_id: harness}),
     )
     client = TestClient(_build_app(store))

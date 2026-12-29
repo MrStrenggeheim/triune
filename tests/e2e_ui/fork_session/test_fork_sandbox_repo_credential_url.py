@@ -22,13 +22,13 @@ import re
 
 from playwright.sync_api import Page, Route, expect
 
-_SOURCE_REPO_URL = "https://github.com/omnigent-ai/fixture-repo"
+_SOURCE_REPO_URL = "https://github.com/example/fixture-repo"
 _SOURCE_REPO_BRANCH = "release-9.9"
 _SOURCE_REPO = f"{_SOURCE_REPO_URL}#{_SOURCE_REPO_BRANCH}"
 
 # Server label recording the source repository (MANAGED_REPO_LABEL_KEY,
 # mirrored in the web bundle as SANDBOX_REPO_LABEL_KEY).
-_SANDBOX_REPO_LABEL_KEY = "omnigent.sandbox.repo"
+_SANDBOX_REPO_LABEL_KEY = "triune.sandbox.repo"
 
 # In-sandbox workspace path; its presence makes the dialog treat the source as
 # a coding source and render the host section at all.

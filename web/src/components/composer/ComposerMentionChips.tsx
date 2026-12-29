@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { ComposerMentionChip } from "./ComposerMentionChip";
 import { mentionItemPath, type MentionItem } from "@/lib/composerMentions";
 import { cn } from "@/lib/utils";

@@ -9,8 +9,8 @@ from uuid import NAMESPACE_URL, uuid5
 
 import pytest
 
-from omnigent.entities.communication import MessageCommunication
-from omnigent.entities.conversation import (
+from triune.entities.communication import MessageCommunication
+from triune.entities.conversation import (
     Conversation,
     ConversationItem,
     ErrorData,
@@ -19,13 +19,13 @@ from omnigent.entities.conversation import (
     StartupInputReceipt,
     parse_item_data,
 )
-from omnigent.server.legacy_peer_delivery import (
+from triune.server.legacy_peer_delivery import (
     legacy_peer_delivery_markers,
     project_legacy_peer_delivery,
 )
-from omnigent.server.session_recovery import SessionRecovery
-from omnigent.server.sidebar_error import sidebar_latest_errors
-from omnigent.stores.conversation_store import (
+from triune.server.session_recovery import SessionRecovery
+from triune.server.sidebar_error import sidebar_latest_errors
+from triune.stores.conversation_store import (
     PENDING_INPUT_RESPONSE_ID,
     RETAINED_PEER_FAILURE_RESPONSE_ID,
     RETAINED_STARTUP_RESPONSE_ID,
@@ -46,7 +46,7 @@ def history():
         root_conversation_id=_PARENT,
         parent_conversation_id=_PARENT,
         kind="sub_agent",
-        labels={"omnigent.wrapper": "codex-native-ui-subagent"},
+        labels={"triune.wrapper": "codex-native-ui-subagent"},
     )
     error = ConversationItem(
         id=uuid5(NAMESPACE_URL, f"startup-failure:{_CHILD}:{_RECEIPT}").hex,
@@ -123,7 +123,7 @@ def test_invalid_legacy_error_candidate_needs_no_lookup(history, case):
     if case == "root":
         child = replace(child, parent_conversation_id=None)
     elif case == "claude_child":
-        child = replace(child, labels={"omnigent.wrapper": "claude-code-native-ui-subagent"})
+        child = replace(child, labels={"triune.wrapper": "claude-code-native-ui-subagent"})
     elif case == "fork_copy":
         child = replace(child, id="f" * 32)
     elif case == "nonhex":

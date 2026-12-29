@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Unit tests for GooseNativeExecutor — the harness-side tmux injector."""
 
 from __future__ import annotations
@@ -7,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.inner import goose_native_executor as gne
-from omnigent.inner.executor import ExecutorError, TurnComplete
+from triune.inner import goose_native_executor as gne
+from triune.inner.executor import ExecutorError, TurnComplete
 
 
 @pytest.mark.skipif(

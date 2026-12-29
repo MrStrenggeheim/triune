@@ -1,4 +1,5 @@
-"""Unit tests for small stateful and lookup helpers in ``omnigent.repl._repl``.
+# Modified for Triune.
+"""Unit tests for small stateful and lookup helpers in ``triune.repl._repl``.
 
 Covers the approval state machine, the ``/help`` listing, and the ``/model``
 provider-default and catalog-validation helpers.
@@ -12,7 +13,7 @@ from types import SimpleNamespace
 import pytest
 from rich.console import Console
 
-from omnigent.repl._repl import (
+from triune.repl._repl import (
     COMMANDS,
     _ApprovalState,
     _ApprovalVerdict,
@@ -255,7 +256,7 @@ def test_provider_default_model_is_none_without_pin_or_provider() -> None:
 def stub_catalog(monkeypatch: pytest.MonkeyPatch) -> None:
     """Serve a fixed anthropic catalog (tests disable the real catalog lookup)."""
     monkeypatch.setattr(
-        "omnigent.onboarding.providers.get_chat_models",
+        "triune.onboarding.providers.get_chat_models",
         lambda provider: [SimpleNamespace(name="claude-known")] if provider == "anthropic" else [],
     )
 

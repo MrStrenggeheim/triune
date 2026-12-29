@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Tests for the rendered-preview find bar (PreviewSearchBar).
 //
 // jsdom implements neither the CSS Custom Highlight API nor layout

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: Codex starts when launch-metadata HTTP reads fail.
 
 With a complete initialization envelope, every config GET raises ReadTimeout:
@@ -35,7 +36,7 @@ _http = httpx.Client(trust_env=False)
 # still use the real server, including initialization and terminal ensure.
 _RUNNER_BOOTSTRAP = """
 import httpx
-import omnigent.runner.native.orchestration as _orch
+import triune.runner.native.orchestration as _orch
 
 _orig_launch_config = _orch._codex_native_launch_config
 _USE_ENVELOPE = __USE_ENVELOPE__
@@ -69,7 +70,7 @@ async def _launch_config_with_fault(*, session_id, server_client, session_init=N
 
 _orch._codex_native_launch_config = _launch_config_with_fault
 
-from omnigent.runner._entry import main
+from triune.runner._entry import main
 
 main()
 """
@@ -97,7 +98,7 @@ def test_codex_native_launch_handles_config_fetch_timeouts(
 ) -> None:
     """Initialization avoids failing reads; legacy metadata reads still retry."""
     # Pin the runner's process log to a known file so the launch records are
-    # readable from the test without globbing ~/.omnigent/logs/runner/.
+    # readable from the test without globbing ~/.triune/logs/runner/.
     runner_log_file = tmp_path / "runner-process.log"
 
     with server_runner(tmp_path) as stack:
@@ -105,8 +106,8 @@ def test_codex_native_launch_handles_config_fetch_timeouts(
         stack.start_runner(
             bootstrap=_RUNNER_BOOTSTRAP.replace("__USE_ENVELOPE__", str(use_envelope)),
             env={
-                "OMNIGENT_PROCESS_LOG_FILE": str(runner_log_file),
-                "OMNIGENT_LOG_LEVEL": "INFO",
+                "TRIUNE_PROCESS_LOG_FILE": str(runner_log_file),
+                "TRIUNE_LOG_LEVEL": "INFO",
             },
         )
 

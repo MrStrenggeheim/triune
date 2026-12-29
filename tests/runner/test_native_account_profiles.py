@@ -10,19 +10,19 @@ from unittest.mock import AsyncMock, Mock
 import httpx
 import pytest
 
-from omnigent.harnesses.claude_native import main as claude
-from omnigent.harnesses.codex_native import main as codex
-from omnigent.harnesses.codex_native.app_server import (
+from triune.harnesses.claude_native import main as claude
+from triune.harnesses.codex_native import main as codex
+from triune.harnesses.codex_native.app_server import (
     _bridge_account_login,
     _codex_resume_permission_params,
     build_codex_remote_args,
 )
-from omnigent.harnesses.codex_native.bridge import (
+from triune.harnesses.codex_native.bridge import (
     bridge_dir_for_bridge_id,
     codex_home_for_bridge_dir,
 )
-from omnigent.runner.identity import RUNNER_ID_ENV_VAR
-from omnigent.runner.native.account_profiles import (
+from triune.runner.identity import RUNNER_ID_ENV_VAR
+from triune.runner.native.account_profiles import (
     account_auth_env_unset,
     account_codex_bridge_id,
     account_history_has_context,
@@ -39,7 +39,7 @@ from omnigent.runner.native.account_profiles import (
 )
 def test_runner_uses_only_the_host_bound_profile(monkeypatch, tmp_path, harness, config_env):
     account_id = "a" * 32
-    module = ModuleType("omnigent.host.harness_accounts")
+    module = ModuleType("triune.host.harness_accounts")
     profile_home = Mock(return_value=tmp_path)
     monkeypatch.setattr(module, "profile_home", profile_home, raising=False)
     monkeypatch.setitem(sys.modules, module.__name__, module)
@@ -79,7 +79,7 @@ def test_default_switch_requires_committed_history_after_named_launch(tmp_path):
 
 def test_codex_chat_homes_share_only_the_selected_login(tmp_path: Path, monkeypatch):
     monkeypatch.setenv(RUNNER_ID_ENV_VAR, "runner-first")
-    monkeypatch.setattr("omnigent.harnesses.codex_native.bridge._BRIDGE_ROOT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.codex_native.bridge._BRIDGE_ROOT", tmp_path)
     source = tmp_path / "account"
     source.mkdir()
     (source / "auth.json").touch()
@@ -166,14 +166,14 @@ def inline_resume_offloads(monkeypatch):
 async def test_profile_resume_rebuilds_both_native_histories_from_committed_items(
     monkeypatch, tmp_path, inline_resume_offloads
 ):
-    monkeypatch.setattr("omnigent.harnesses.replay_budget.ENCODINGS", {})
+    monkeypatch.setattr("triune.harnesses.replay_budget.ENCODINGS", {})
     native_id = "019e96aa-0be2-7343-8d3b-6f914d60936b"
     workspace = tmp_path / "same workspace"
     workspace.mkdir()
     workspace_file = workspace / "notes.txt"
     workspace_file.write_text("workspace content", encoding="utf-8")
     monkeypatch.setenv(RUNNER_ID_ENV_VAR, "runner-first")
-    monkeypatch.setattr("omnigent.harnesses.codex_native.bridge._BRIDGE_ROOT", tmp_path / "codex")
+    monkeypatch.setattr("triune.harnesses.codex_native.bridge._BRIDGE_ROOT", tmp_path / "codex")
     items = [
         {
             "id": "msg_fixture",

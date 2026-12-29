@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Shared fixtures for server integration tests.
 
 Uses real SqlAlchemyTaskStore + real DBOS workflow with a
@@ -23,8 +24,8 @@ import pytest
 import pytest_asyncio
 from fastapi import FastAPI
 
-from omnigent.db.utils import _engine_cache, _engine_lock, get_or_create_engine
-from omnigent.llms.types import (
+from triune.db.utils import _engine_cache, _engine_lock, get_or_create_engine
+from triune.llms.types import (
     FunctionCallOutput,
     MessageOutput,
     OutputText,
@@ -33,22 +34,22 @@ from omnigent.llms.types import (
     ResponseStreamEvent,
     ResponseTextDeltaEvent,
 )
-from omnigent.runner.identity import OMNIGENT_INTERNAL_WS_ORIGIN
-from omnigent.runtime import init as init_runtime
-from omnigent.runtime import pending_elicitations
-from omnigent.runtime.agent_cache import AgentCache
-from omnigent.server import _elicitation_registry, presence
-from omnigent.server.app import create_app
-from omnigent.server.routes import sessions as sessions_routes
-from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
-from omnigent.stores.artifact_store.local import LocalArtifactStore
-from omnigent.stores.comment_store.sqlalchemy_store import SqlAlchemyCommentStore
-from omnigent.stores.conversation_store.sqlalchemy_store import (
+from triune.runner.identity import TRIUNE_INTERNAL_WS_ORIGIN
+from triune.runtime import init as init_runtime
+from triune.runtime import pending_elicitations
+from triune.runtime.agent_cache import AgentCache
+from triune.server import _elicitation_registry, presence
+from triune.server.app import create_app
+from triune.server.routes import sessions as sessions_routes
+from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
+from triune.stores.artifact_store.local import LocalArtifactStore
+from triune.stores.comment_store.sqlalchemy_store import SqlAlchemyCommentStore
+from triune.stores.conversation_store.sqlalchemy_store import (
     SqlAlchemyConversationStore,
 )
-from omnigent.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
-from omnigent.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
-from omnigent.stores.policy_store.sqlalchemy_store import SqlAlchemyPolicyStore
+from triune.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
+from triune.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
+from triune.stores.policy_store.sqlalchemy_store import SqlAlchemyPolicyStore
 
 # ── Controllable mock LLM ─────────────────────────────
 
@@ -477,7 +478,7 @@ def pytest_runtest_teardown(item: pytest.Item) -> None:
     for name in leaked:
         setattr(sessions_routes, name, _GUARDED_SESSIONS_GLOBALS[name])
     raise RuntimeError(
-        f"omnigent.server.routes.sessions.{', '.join(leaked)} left monkeypatched "
+        f"triune.server.routes.sessions.{', '.join(leaked)} left monkeypatched "
         f"after {item.nodeid}: a fixture finalizer (monkeypatch undo) did not run. "
         "The original has been restored for subsequent tests. If no test in this "
         "file patches it, suspect rerun/fixture-teardown plugin breakage "
@@ -554,7 +555,7 @@ def runtime_init(
     )
     # Patch the LLM client so the mock is used everywhere.
     monkeypatch.setattr(
-        "omnigent.runtime.workflow._get_llm_client",
+        "triune.runtime.workflow._get_llm_client",
         lambda: mock_llm,
     )
     yield
@@ -595,7 +596,7 @@ def _first_party_origin_on_asgi(monkeypatch: pytest.MonkeyPatch) -> None:
         :returns: The app's response.
         """
         if "origin" not in request.headers:
-            request.headers["origin"] = OMNIGENT_INTERNAL_WS_ORIGIN
+            request.headers["origin"] = TRIUNE_INTERNAL_WS_ORIGIN
         return await original(self, request)
 
     monkeypatch.setattr(httpx.ASGITransport, "handle_async_request", _with_origin)
@@ -642,8 +643,8 @@ async def _app_client(
     """Serve a real app and drain its harness/relay work before the loop closes."""
     # Initialize the HarnessProcessManager for tests that hit the
     # fallback executor path (when _runner_client is not set).
-    from omnigent.runtime import set_harness_process_manager
-    from omnigent.runtime.harnesses.process_manager import HarnessProcessManager
+    from triune.runtime import set_harness_process_manager
+    from triune.runtime.harnesses.process_manager import HarnessProcessManager
 
     pm = HarnessProcessManager(tmp_parent=tmp_path / "harness_pm")
     await pm.start()
@@ -706,7 +707,7 @@ async def policy_client(
     monkeypatch: pytest.MonkeyPatch,
 ) -> AsyncIterator[httpx.AsyncClient]:
     """Serve policy routes and expose their database to runtime policy evaluation."""
-    from omnigent.runtime import _globals
+    from triune.runtime import _globals
 
     async with _app_client(policy_app, mock_llm, tmp_path) as client:
         monkeypatch.setattr(_globals, "_policy_store", SqlAlchemyPolicyStore(db_uri))
@@ -716,7 +717,7 @@ async def policy_client(
 @pytest.fixture()
 def auth_app(runtime_init: None, db_uri: str, tmp_path: Path) -> FastAPI:
     """App fixture with a permission store + auth provider enabled."""
-    from omnigent.server.auth import UnifiedAuthProvider
+    from triune.server.auth import UnifiedAuthProvider
 
     artifact_store = LocalArtifactStore(str(tmp_path / "artifacts"))
     return create_app(

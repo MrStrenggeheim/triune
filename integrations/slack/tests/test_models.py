@@ -1,7 +1,8 @@
+# Modified for Triune.
 import os
 
 import pytest
-from omnigent_slack.models import ThreadKey
+from triune_slack.models import ThreadKey
 
 
 @pytest.mark.skipif(

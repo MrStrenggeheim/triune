@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the shared native-executor attachment helpers."""
 
 from __future__ import annotations
@@ -12,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from omnigent.inner.native_attachments import (
+from triune.inner.native_attachments import (
     ATTACHMENT_MARKER_STRIP_PATTERN,
     CAP_FILESYSTEM_ATTACHMENT_DELIVERY,
     CAP_FILESYSTEM_ATTACHMENTS,
@@ -52,7 +53,7 @@ def test_resize_alias_copy_failure_leaves_no_partial_cache(
         raise OSError("disk full")
 
     with monkeypatch.context() as patch:
-        patch.setattr("omnigent.inner.native_attachments.shutil.copyfile", fail_copy)
+        patch.setattr("triune.inner.native_attachments.shutil.copyfile", fail_copy)
         assert codex_resize_metadata_path(path, dimensions) == path
     assert list(tmp_path.iterdir()) == [path]
     alias = codex_resize_metadata_path(path, dimensions)
@@ -188,7 +189,7 @@ def test_materialize_attachment_unresolved_file_id_logs_error(
     """
     block = {"type": "input_image", "file_id": "file_unresolved"}
 
-    with caplog.at_level(logging.ERROR, logger="omnigent.inner.native_attachments"):
+    with caplog.at_level(logging.ERROR, logger="triune.inner.native_attachments"):
         path = materialize_attachment(block, tmp_path)
 
     assert path is None
@@ -447,8 +448,8 @@ def test_attachment_cache_isolates_sessions_and_leaves_git_workspace_clean(
     """Uploads from two sessions stay separate and never dirty the checkout."""
     import subprocess
 
-    storage = tmp_path / "omnigent"
-    monkeypatch.setenv("OMNIGENT_DATA_DIR", str(storage))
+    storage = tmp_path / "triune"
+    monkeypatch.setenv("TRIUNE_DATA_DIR", str(storage))
     workspace = tmp_path / "repo"
     workspace.mkdir()
     subprocess.run(["git", "init", "--quiet", str(workspace)], check=True)
@@ -468,15 +469,13 @@ def test_attachment_cache_isolates_sessions_and_leaves_git_workspace_clean(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6e717f150a204d"
 )
-def test_attachment_cache_defaults_to_omnigent_folder(
+def test_attachment_cache_defaults_to_triune_folder(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The default storage location is independent of the working directory."""
-    monkeypatch.delenv("OMNIGENT_DATA_DIR")
+    monkeypatch.delenv("TRIUNE_DATA_DIR")
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
-    assert (
-        attachment_cache_dir(tmp_path / "bridge").parent == tmp_path / ".omnigent" / "attachments"
-    )
+    assert attachment_cache_dir(tmp_path / "bridge").parent == tmp_path / ".triune" / "attachments"
 
 
 @pytest.mark.parametrize(
@@ -673,7 +672,7 @@ async def test_re_resolution_carries_the_recorded_delivery(
 )
 def test_client_server_filesystem_extension_parity() -> None:
     """Client and server default to the same filesystem attachment extensions."""
-    from omnigent.inner.native_attachments import DEFAULT_FILESYSTEM_ATTACHMENT_EXTENSIONS
+    from triune.inner.native_attachments import DEFAULT_FILESYSTEM_ATTACHMENT_EXTENSIONS
 
     ts_path = Path(__file__).resolve().parents[2] / "web" / "src" / "lib" / "attachments.ts"
     if not ts_path.exists():

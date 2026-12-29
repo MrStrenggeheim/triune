@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Pi prompt settings survive YAML loading and CLI bundle transport."""
 
 from pathlib import Path
@@ -5,10 +6,10 @@ from pathlib import Path
 import pytest
 import yaml
 
-from omnigent.chat import _bundle_agent
-from omnigent.errors import OmnigentError
-from omnigent.spec import load
-from omnigent.spec.omnigent import agent_def_to_agent_spec, agent_spec_to_agent_def
+from triune.chat import _bundle_agent
+from triune.errors import TriuneError
+from triune.spec import load
+from triune.spec.triune import agent_def_to_agent_spec, agent_spec_to_agent_def
 
 
 def _write_agent(
@@ -26,7 +27,7 @@ def _write_agent(
         config = {
             "spec_version": 1,
             "name": "pi-context-files",
-            "executor": {"type": "omnigent", "model": model, "config": executor_config},
+            "executor": {"type": "triune", "model": model, "config": executor_config},
             "instructions": "AGENTS.md" if instructions is not None else None,
         }
         if instructions is not None:
@@ -70,7 +71,7 @@ def test_context_files_rejects_non_boolean_values(
         tmp_path, directory=directory, executor={"harness": "pi", "context_files": value}
     )
 
-    with pytest.raises((OmnigentError, ValueError), match=r"context_files.*must be a boolean"):
+    with pytest.raises((TriuneError, ValueError), match=r"context_files.*must be a boolean"):
         load(path)
 
 
@@ -80,7 +81,7 @@ def test_context_files_rejects_unsupported_harness(tmp_path: Path, harness: str)
         tmp_path, directory=False, executor={"harness": harness, "context_files": False}
     )
 
-    with pytest.raises(OmnigentError, match=r"context_files.*only supported.*pi"):
+    with pytest.raises(TriuneError, match=r"context_files.*only supported.*pi"):
         load(path)
 
 
@@ -109,7 +110,7 @@ def test_system_prompt_mode_rejects_invalid_values(
     path = _write_agent(
         tmp_path, directory=directory, executor={"harness": "pi", "system_prompt_mode": mode}
     )
-    with pytest.raises((OmnigentError, ValueError), match=r"system_prompt_mode.*append.*replace"):
+    with pytest.raises((TriuneError, ValueError), match=r"system_prompt_mode.*append.*replace"):
         load(path)
 
 
@@ -118,7 +119,7 @@ def test_system_prompt_mode_rejects_unsupported_harness(tmp_path: Path, harness:
     path = _write_agent(
         tmp_path, directory=False, executor={"harness": harness, "system_prompt_mode": "replace"}
     )
-    with pytest.raises(OmnigentError, match=r"system_prompt_mode.*only supported.*pi"):
+    with pytest.raises(TriuneError, match=r"system_prompt_mode.*only supported.*pi"):
         load(path)
 
 
@@ -190,7 +191,7 @@ def test_native_replacement_rejects_blank_instructions_at_load(
         executor={"harness": "pi-native", "system_prompt_mode": "replace"},
         instructions=instructions,
     )
-    with pytest.raises(OmnigentError, match="requires non-empty authored instructions"):
+    with pytest.raises(TriuneError, match="requires non-empty authored instructions"):
         load(_bundle_agent(path), dest=tmp_path / "uploaded")
 
 

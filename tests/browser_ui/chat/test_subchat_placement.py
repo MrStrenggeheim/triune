@@ -179,7 +179,7 @@ def test_pointer_promotion_and_keyboard_nesting(
     touch = gesture == "touch"
     original, destination = workspace_journey.chats
     child_id = "placement-child"
-    parent_label = "omnigent.sidebar.parent_id"
+    parent_label = "triune.sidebar.parent_id"
     parent: str | None = original.session_id
     writes: list[str | None] = []
 
@@ -188,7 +188,7 @@ def test_pointer_promotion_and_keyboard_nesting(
             **original.session_snapshot(),
             "id": child_id,
             "title": "Movable subchat",
-            "labels": {"omnigent.subchat.conversation_id": child_id, parent_label: parent or ""},
+            "labels": {"triune.subchat.conversation_id": child_id, parent_label: parent or ""},
             "branch": {
                 "source_conversation_id": original.session_id,
                 "reference_only": True,
@@ -206,7 +206,7 @@ def test_pointer_promotion_and_keyboard_nesting(
         ]
         if layout == "empty":
             for index, row in enumerate(roots):
-                row["labels"] = {"omnigent.pinned": str(index + 1)}
+                row["labels"] = {"triune.pinned": str(index + 1)}
         if "pinned=true" in request.url:
             return list_payload(roots if layout == "empty" else [])
         return list_payload(roots + ([child()] if parent is None else []))
@@ -216,7 +216,7 @@ def test_pointer_promotion_and_keyboard_nesting(
             "/v1/info", {"single_user": True, "features": {"sidebar_grouping_ui": True}}
         )
         page.add_init_script(
-            """localStorage.setItem('omnigent:sidebar-view', '{"grouping":"status"}')"""
+            """localStorage.setItem('triune:sidebar-view', '{"grouping":"status"}')"""
         )
 
     def place(route: Route):
@@ -237,7 +237,7 @@ def test_pointer_promotion_and_keyboard_nesting(
     browser_contract.route(f"{browser_contract.base_url}/v1/sessions/{child_id}/placement", place)
     if gesture == "mouse" and layout == "flat":
         # At the short viewport below, compact density still fits all primary actions.
-        page.add_init_script("localStorage.setItem('omnigent:list-density', 'comfortable')")
+        page.add_init_script("localStorage.setItem('triune:list-density', 'comfortable')")
     page.set_viewport_size({"width": 390 if touch else 1440, "height": 900})
     page.goto(original.url, wait_until="domcontentloaded")
 
@@ -406,7 +406,7 @@ def test_session_project_preview_cancel_and_drop(
 ) -> None:
     source, other = workspace_journey.chats
     if gesture == "mouse":
-        other.update_session(labels={"omnigent.pinned": "10"})
+        other.update_session(labels={"triune.pinned": "10"})
     project = {"id": "project-docs", "name": "Documentation"}
 
     def sessions(request: Request):
@@ -415,7 +415,7 @@ def test_session_project_preview_cancel_and_drop(
         if query.get("visibility") == ["shared"]:
             rows = []
         if query.get("pinned") == ["true"]:
-            rows = [row for row in rows if row["labels"].get("omnigent.pinned")]
+            rows = [row for row in rows if row["labels"].get("triune.pinned")]
         if query.get("project"):
             rows = [row for row in rows if row.get("project_id") == project["id"]]
         return list_payload(rows)
@@ -542,7 +542,7 @@ def test_keyboard_pin_order_previews_then_persists(
     page: Page, workspace_journey: WorkspaceJourney, browser_contract: BrowserContract
 ) -> None:
     first, second = workspace_journey.chats
-    label = "omnigent.pinned"
+    label = "triune.pinned"
     first.update_session(labels={label: "10"})
     second.update_session(labels={label: "20"})
     writes = []

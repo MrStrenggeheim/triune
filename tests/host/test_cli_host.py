@@ -20,10 +20,10 @@ import psutil
 import pytest
 from click.testing import CliRunner
 
-from omnigent import cli as cli_module
-from omnigent.cli import _add_daemon_host_status, _ensure_host_daemon, _host_daemon_alive, cli
-from omnigent.cli_diagnostics import suppresses_recovery_hint
-from omnigent.host.local_server import LocalServerStartup
+from triune import cli as cli_module
+from triune.cli import _add_daemon_host_status, _ensure_host_daemon, _host_daemon_alive, cli
+from triune.cli_diagnostics import suppresses_recovery_hint
+from triune.host.local_server import LocalServerStartup
 
 
 @dataclass(frozen=True)
@@ -42,7 +42,7 @@ class _HostRun:
     """
     One captured call to the (patched) foreground daemon loop.
 
-    :param server_url: Omnigent server URL the daemon was told to connect
+    :param server_url: Triune server URL the daemon was told to connect
         to, e.g. ``"https://from-arg.example.com"``.
     """
 
@@ -74,12 +74,12 @@ def _persist_fake_daemon_claim(
 
 
 def test_host_pid_path_honors_data_dir_at_import(tmp_path: Path) -> None:
-    env = {**os.environ, "OMNIGENT_DATA_DIR": str(tmp_path / "data")}
+    env = {**os.environ, "TRIUNE_DATA_DIR": str(tmp_path / "data")}
     result = subprocess.run(
         [
             sys.executable,
             "-c",
-            "from omnigent.cli import _HOST_PID_PATH; print(_HOST_PID_PATH)",
+            "from triune.cli import _HOST_PID_PATH; print(_HOST_PID_PATH)",
         ],
         env=env,
         check=True,
@@ -95,7 +95,7 @@ def test_host_command_registered() -> None:
     Verify that ``host`` is a registered subcommand.
 
     If the command is missing, the CLI wiring in cli.py is broken
-    and users can't run ``omnigent host``.
+    and users can't run ``triune host``.
     """
     runner = CliRunner()
     result = runner.invoke(cli, ["host", "--help"])
@@ -111,15 +111,15 @@ def test_host_no_server_starts_local_backend(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """
-    Verify that ``host`` with no --server starts a local Omnigent server.
+    Verify that ``host`` with no --server starts a local Triune server.
 
-    Under the daemon model, ``omnigent host`` (no URL, no config) is
-    valid: it starts (or reuses) a persistent local Omnigent server and connects
+    Under the daemon model, ``triune host`` (no URL, no config) is
+    valid: it starts (or reuses) a persistent local Triune server and connects
     the foreground daemon to it — it no longer errors. We mock the local
     server spawn and the (blocking) daemon loop so the command returns.
     """
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path))
-    monkeypatch.setattr("omnigent.cli._HOST_PID_PATH", tmp_path / "host.pid")
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setattr("triune.cli._HOST_PID_PATH", tmp_path / "host.pid")
     captured_url: list[str] = []
 
     def _fake_run(server_url: str, **kwargs: object) -> None:
@@ -129,10 +129,10 @@ def test_host_no_server_starts_local_backend(
         # spawned=False: this test only checks URL resolution; reused keeps
         # the Ctrl-C stop-server prompt out of the picture (it has its own tests).
         patch(
-            "omnigent.cli.ensure_local_omnigent_server",
+            "triune.cli.ensure_local_triune_server",
             lambda: LocalServerStartup(url="http://127.0.0.1:8123", spawned=False),
         ),
-        patch("omnigent.host.connect.run_host_process", _fake_run),
+        patch("triune.host.connect.run_host_process", _fake_run),
     ):
         runner = CliRunner()
         result = runner.invoke(cli, ["host"])
@@ -151,18 +151,18 @@ def test_host_reads_server_from_global_config(
     when --server is not passed on the CLI.
 
     If it doesn't, users must always pass --server even when
-    ``~/.omnigent/config.yaml`` has a ``server:`` key.
+    ``~/.triune/config.yaml`` has a ``server:`` key.
     """
     (tmp_path / "config.yaml").write_text("server: https://from-config.example.com\n")
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path))
-    monkeypatch.setattr("omnigent.cli._HOST_PID_PATH", tmp_path / "host.pid")
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setattr("triune.cli._HOST_PID_PATH", tmp_path / "host.pid")
 
     captured_url: list[str] = []
 
     def _fake_run(server_url: str, **kwargs: object) -> None:
         captured_url.append(server_url)
 
-    with patch("omnigent.host.connect.run_host_process", _fake_run):
+    with patch("triune.host.connect.run_host_process", _fake_run):
         runner = CliRunner()
         result = runner.invoke(cli, ["host"])
 
@@ -184,14 +184,14 @@ def test_host_accepts_server_as_positional(
     handling regresses, Click treats the URL as an unknown subcommand
     and the command exits non-zero — so this test fails loud.
     """
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path))
-    monkeypatch.setattr("omnigent.cli._HOST_PID_PATH", tmp_path / "host.pid")
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setattr("triune.cli._HOST_PID_PATH", tmp_path / "host.pid")
     runs: list[_HostRun] = []
 
     def _fake_run(server_url: str, **kwargs: object) -> None:
         runs.append(_HostRun(server_url=server_url))
 
-    with patch("omnigent.host.connect.run_host_process", _fake_run):
+    with patch("triune.host.connect.run_host_process", _fake_run):
         runner = CliRunner()
         result = runner.invoke(cli, ["host", "https://from-arg.example.com"])
 
@@ -212,19 +212,19 @@ def test_host_accepts_option_after_positional_server(
     Verify ``host <url> --non-interactive`` parses the trailing option.
 
     The positional-URL shorthand must not swallow options that follow the
-    URL: ``omnigent host https://… --non-interactive`` is the scripted/CI
+    URL: ``triune host https://… --non-interactive`` is the scripted/CI
     form (#1428). A regression here — the URL rewrite misclassifying the
     trailing option as an extra positional — makes the command exit
     non-zero with "Unexpected extra argument(s)".
     """
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path))
-    monkeypatch.setattr("omnigent.cli._HOST_PID_PATH", tmp_path / "host.pid")
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setattr("triune.cli._HOST_PID_PATH", tmp_path / "host.pid")
     runs: list[_HostRun] = []
 
     def _fake_run(server_url: str, **kwargs: object) -> None:
         runs.append(_HostRun(server_url=server_url))
 
-    with patch("omnigent.host.connect.run_host_process", _fake_run):
+    with patch("triune.host.connect.run_host_process", _fake_run):
         runner = CliRunner()
         result = runner.invoke(cli, ["host", "https://from-arg.example.com", "--non-interactive"])
 
@@ -243,11 +243,11 @@ def test_host_accepts_empty_positional_as_local_marker(
 
     The empty string is the only non-URL positional token allowed by the
     shorthand. It must bind as an explicit empty ``server`` value so it
-    overrides configured remote defaults and starts the local Omnigent server.
+    overrides configured remote defaults and starts the local Triune server.
     """
     (tmp_path / "config.yaml").write_text("server: https://from-config.example.com\n")
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path))
-    monkeypatch.setattr("omnigent.cli._HOST_PID_PATH", tmp_path / "host.pid")
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setattr("triune.cli._HOST_PID_PATH", tmp_path / "host.pid")
     runs: list[_HostRun] = []
 
     def _fake_run(server_url: str, **kwargs: object) -> None:
@@ -257,10 +257,10 @@ def test_host_accepts_empty_positional_as_local_marker(
         # spawned=False: this test only checks the empty-string local-mode URL
         # resolution; reused keeps the Ctrl-C stop-server prompt out of scope.
         patch(
-            "omnigent.cli.ensure_local_omnigent_server",
+            "triune.cli.ensure_local_triune_server",
             lambda: LocalServerStartup(url="http://127.0.0.1:8123", spawned=False),
         ),
-        patch("omnigent.host.connect.run_host_process", _fake_run),
+        patch("triune.host.connect.run_host_process", _fake_run),
     ):
         runner = CliRunner()
         result = runner.invoke(cli, ["host", ""])
@@ -283,8 +283,8 @@ def test_host_status_subcommand_still_dispatches(
     invoked with ``server_url="status"``; this test asserts the daemon
     loop is never called and the status path is taken instead.
     """
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path))
-    monkeypatch.setattr("omnigent.cli._HOST_PID_PATH", tmp_path / "host.pid")
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setattr("triune.cli._HOST_PID_PATH", tmp_path / "host.pid")
     runs: list[_HostRun] = []
     selected_calls: list[dict[str, object]] = []
 
@@ -296,8 +296,8 @@ def test_host_status_subcommand_still_dispatches(
         return []
 
     with (
-        patch("omnigent.host.connect.run_host_process", _fake_run),
-        patch("omnigent.cli._selected_daemon_records", _fake_selected),
+        patch("triune.host.connect.run_host_process", _fake_run),
+        patch("triune.cli._selected_daemon_records", _fake_selected),
     ):
         runner = CliRunner()
         result = runner.invoke(cli, ["host", "status"])
@@ -322,10 +322,10 @@ def test_host_enable_subcommand_installs_user_service(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Verify ``host enable`` resolves the target and installs its service."""
-    from omnigent.host.service import HostService
+    from triune.host.service import HostService
 
     captured: list[tuple[str | None, dict[str, str]]] = []
-    service_path = tmp_path / "omnigent-host.service"
+    service_path = tmp_path / "triune-host.service"
 
     def _enable(
         server_url: str | None,
@@ -335,12 +335,12 @@ def test_host_enable_subcommand_installs_user_service(
         captured.append((server_url, environment))
         return HostService(kind="systemd_user", path=service_path, label=service_path.name)
 
-    monkeypatch.setattr("omnigent.cli._find_daemon_record", lambda target: None)
+    monkeypatch.setattr("triune.cli._find_daemon_record", lambda target: None)
     monkeypatch.setattr(
-        "omnigent.cli._build_host_daemon_env",
+        "triune.cli._build_host_daemon_env",
         lambda *, server_url: {"HOME": str(tmp_path)},
     )
-    monkeypatch.setattr("omnigent.host.service.enable_user_host_service", _enable)
+    monkeypatch.setattr("triune.host.service.enable_user_host_service", _enable)
 
     result = CliRunner().invoke(cli, ["host", "enable", "--server", ""])
 
@@ -377,7 +377,7 @@ def test_host_enable_lets_running_turns_finish_before_replacing_the_host(
     waits: bool,
 ) -> None:
     """Re-enabling the service replaces a live daemon only once its turns finish."""
-    from omnigent.host.service import HostService
+    from triune.host.service import HostService
 
     target = "https://server.example.com"
     events: list[str] = []
@@ -407,21 +407,21 @@ def test_host_enable_lets_running_turns_finish_before_replacing_the_host(
     def _enable(server_url: str | None, *, environment: dict[str, str]) -> HostService:
         del environment
         events.append("enable")
-        service_path = tmp_path / "omnigent-host.service"
+        service_path = tmp_path / "triune-host.service"
         return HostService(kind="systemd_user", path=service_path, label=service_path.name)
 
-    monkeypatch.setattr("omnigent.cli._resolve_host_server", lambda server: target)
-    monkeypatch.setattr("omnigent.cli._ensure_databricks_server_auth", lambda *a, **k: None)
-    monkeypatch.setattr("omnigent.cli._find_daemon_record", _record_for)
-    monkeypatch.setattr("omnigent.cli._daemon_owner_is_live", lambda record: True)
-    monkeypatch.setattr("omnigent.cli._sessions_for_daemon", _sessions)
-    monkeypatch.setattr("omnigent.cli._terminate_daemon", _terminate)
-    monkeypatch.setattr("omnigent.cli._UPGRADE_DRAIN_POLL_S", 0.0)
+    monkeypatch.setattr("triune.cli._resolve_host_server", lambda server: target)
+    monkeypatch.setattr("triune.cli._ensure_databricks_server_auth", lambda *a, **k: None)
+    monkeypatch.setattr("triune.cli._find_daemon_record", _record_for)
+    monkeypatch.setattr("triune.cli._daemon_owner_is_live", lambda record: True)
+    monkeypatch.setattr("triune.cli._sessions_for_daemon", _sessions)
+    monkeypatch.setattr("triune.cli._terminate_daemon", _terminate)
+    monkeypatch.setattr("triune.cli._UPGRADE_DRAIN_POLL_S", 0.0)
     monkeypatch.setattr(
-        "omnigent.cli._build_host_daemon_env",
+        "triune.cli._build_host_daemon_env",
         lambda *, server_url: {"HOME": str(tmp_path)},
     )
-    monkeypatch.setattr("omnigent.host.service.enable_user_host_service", _enable)
+    monkeypatch.setattr("triune.host.service.enable_user_host_service", _enable)
 
     result = CliRunner().invoke(cli, ["host", "enable", "--server", target, *args])
 
@@ -443,29 +443,29 @@ def test_host_enable_does_not_wait_on_a_dead_daemon(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A dead daemon's stale running rows can't finish, so enable replaces it at once."""
-    from omnigent.host.service import HostService
+    from triune.host.service import HostService
 
     target = "https://server.example.com"
     terminated: list[str] = []
-    monkeypatch.setattr("omnigent.cli._resolve_host_server", lambda server: target)
-    monkeypatch.setattr("omnigent.cli._ensure_databricks_server_auth", lambda *a, **k: None)
-    monkeypatch.setattr("omnigent.cli._find_daemon_record", _record_for)
-    monkeypatch.setattr("omnigent.cli._daemon_owner_is_live", lambda record: False)
+    monkeypatch.setattr("triune.cli._resolve_host_server", lambda server: target)
+    monkeypatch.setattr("triune.cli._ensure_databricks_server_auth", lambda *a, **k: None)
+    monkeypatch.setattr("triune.cli._find_daemon_record", _record_for)
+    monkeypatch.setattr("triune.cli._daemon_owner_is_live", lambda record: False)
     monkeypatch.setattr(
-        "omnigent.cli._sessions_for_daemon",
+        "triune.cli._sessions_for_daemon",
         lambda record, *, connected_only=False: pytest.fail("listed a dead daemon's sessions"),
     )
     monkeypatch.setattr(
-        "omnigent.cli._terminate_daemon",
+        "triune.cli._terminate_daemon",
         lambda record, *, force: terminated.append(record.target) or cli_module._STOP_TERMINATED,
     )
     monkeypatch.setattr(
-        "omnigent.cli._build_host_daemon_env",
+        "triune.cli._build_host_daemon_env",
         lambda *, server_url: {"HOME": str(tmp_path)},
     )
-    service_path = tmp_path / "omnigent-host.service"
+    service_path = tmp_path / "triune-host.service"
     monkeypatch.setattr(
-        "omnigent.host.service.enable_user_host_service",
+        "triune.host.service.enable_user_host_service",
         lambda server_url, *, environment: HostService(
             kind="systemd_user", path=service_path, label=service_path.name
         ),
@@ -482,17 +482,17 @@ def test_host_disable_subcommand_removes_user_service(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Verify ``host disable`` dispatches to the service remover."""
-    from omnigent.host.service import HostService
+    from triune.host.service import HostService
 
-    service_path = tmp_path / "omnigent-host.service"
+    service_path = tmp_path / "triune-host.service"
     removed: list[bool] = []
 
     def _disable() -> HostService:
         removed.append(True)
         return HostService(kind="systemd_user", path=service_path, label=service_path.name)
 
-    monkeypatch.setattr("omnigent.host.service.disable_user_host_service", _disable)
-    monkeypatch.setattr("omnigent.cli._list_daemon_records", list)
+    monkeypatch.setattr("triune.host.service.disable_user_host_service", _disable)
+    monkeypatch.setattr("triune.cli._list_daemon_records", list)
 
     result = CliRunner().invoke(cli, ["host", "disable"])
 
@@ -513,14 +513,14 @@ def test_host_rejects_unknown_plain_token_as_subcommand(
     subcommand, so Click must report it as an unknown command instead of
     starting the foreground daemon with ``server_url="sessions"``.
     """
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path))
-    monkeypatch.setattr("omnigent.cli._HOST_PID_PATH", tmp_path / "host.pid")
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setattr("triune.cli._HOST_PID_PATH", tmp_path / "host.pid")
     runs: list[_HostRun] = []
 
     def _fake_run(server_url: str, **kwargs: object) -> None:
         runs.append(_HostRun(server_url=server_url))
 
-    with patch("omnigent.host.connect.run_host_process", _fake_run):
+    with patch("triune.host.connect.run_host_process", _fake_run):
         runner = CliRunner()
         result = runner.invoke(cli, ["host", "sessions"])
 
@@ -540,14 +540,14 @@ def test_host_rejects_positional_and_server_option_together(
     a usage error rather than silently picking one. If the guard
     regresses, one value would silently win and this test fails.
     """
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path))
-    monkeypatch.setattr("omnigent.cli._HOST_PID_PATH", tmp_path / "host.pid")
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setattr("triune.cli._HOST_PID_PATH", tmp_path / "host.pid")
     runs: list[_HostRun] = []
 
     def _fake_run(server_url: str, **kwargs: object) -> None:
         runs.append(_HostRun(server_url=server_url))
 
-    with patch("omnigent.host.connect.run_host_process", _fake_run):
+    with patch("triune.host.connect.run_host_process", _fake_run):
         runner = CliRunner()
         result = runner.invoke(
             cli,
@@ -571,7 +571,7 @@ def test_host_daemon_alive_returns_false_when_no_pid_file(
     If it returns True, the auto-launch would skip spawning a
     daemon even on a fresh machine.
     """
-    with patch("omnigent.cli._HOST_PID_PATH", tmp_path / "host.pid"):
+    with patch("triune.cli._HOST_PID_PATH", tmp_path / "host.pid"):
         assert _host_daemon_alive() is False
 
 
@@ -588,7 +588,7 @@ def test_host_daemon_alive_returns_false_for_dead_pid(
     pid_path = tmp_path / "host.pid"
     # PID 99999999 almost certainly doesn't exist.
     pid_path.write_text("99999999\nhttp://localhost:8000\n")
-    with patch("omnigent.cli._HOST_PID_PATH", pid_path):
+    with patch("triune.cli._HOST_PID_PATH", pid_path):
         assert _host_daemon_alive() is False
 
 
@@ -626,9 +626,9 @@ def test_ensure_host_daemon_writes_pid_file(
         return proc
 
     with (
-        patch("omnigent.cli._HOST_PID_PATH", pid_path),
-        patch("omnigent.cli.subprocess.Popen", side_effect=_fake_popen),
-        patch("omnigent.cli._wait_for_daemon_claim", side_effect=_persist_fake_daemon_claim),
+        patch("triune.cli._HOST_PID_PATH", pid_path),
+        patch("triune.cli.subprocess.Popen", side_effect=_fake_popen),
+        patch("triune.cli._wait_for_daemon_claim", side_effect=_persist_fake_daemon_claim),
     ):
         _ensure_host_daemon("http://localhost:8000")
 
@@ -678,12 +678,12 @@ def test_ensure_host_daemon_keeps_old_for_different_server(
         return _SpawnedDaemon(pid=spawned_pids.pop(0))
 
     with (
-        patch("omnigent.cli._HOST_PID_PATH", pid_path),
-        patch("omnigent.cli._pid_is_recorded_daemon", lambda record: True),
-        patch("omnigent.cli._pid_alive", lambda pid: pid in {4242, 4243}),
-        patch("omnigent.cli.os.kill", lambda pid, sig: killed.append(pid)),
-        patch("omnigent.cli.subprocess.Popen", side_effect=_fake_popen),
-        patch("omnigent.cli._wait_for_daemon_claim", side_effect=_persist_fake_daemon_claim),
+        patch("triune.cli._HOST_PID_PATH", pid_path),
+        patch("triune.cli._pid_is_recorded_daemon", lambda record: True),
+        patch("triune.cli._pid_alive", lambda pid: pid in {4242, 4243}),
+        patch("triune.cli.os.kill", lambda pid, sig: killed.append(pid)),
+        patch("triune.cli.subprocess.Popen", side_effect=_fake_popen),
+        patch("triune.cli._wait_for_daemon_claim", side_effect=_persist_fake_daemon_claim),
     ):
         _ensure_host_daemon("http://old-server:8000")
         _ensure_host_daemon("http://new-server:9000")
@@ -734,8 +734,8 @@ def test_ensure_host_daemon_skips_if_alive(
         return original_popen(args, **kwargs)
 
     with (
-        patch("omnigent.cli._HOST_PID_PATH", pid_path),
-        patch("omnigent.cli.subprocess.Popen", side_effect=_counting_popen),
+        patch("triune.cli._HOST_PID_PATH", pid_path),
+        patch("triune.cli.subprocess.Popen", side_effect=_counting_popen),
     ):
         _ensure_host_daemon("http://localhost:8000")
 
@@ -756,7 +756,7 @@ def test_host_stop_treats_zombie_daemon_as_dead(
     with ``--force``) fail forever with "did not exit" and blocks every
     subsequent ``host`` start with "already running".
     """
-    monkeypatch.setattr("omnigent.cli._HOST_PID_PATH", tmp_path / "host.pid")
+    monkeypatch.setattr("triune.cli._HOST_PID_PATH", tmp_path / "host.pid")
 
     zombie_pid = os.fork()
     if zombie_pid == 0:
@@ -827,7 +827,7 @@ def test_host_stop_drops_stale_foreign_daemon_record(
     raises ``PermissionError``. Stop must treat the record as stale — warn
     and delete it — instead of crashing on the EPERM, even with ``--force``.
     """
-    monkeypatch.setattr("omnigent.cli._HOST_PID_PATH", tmp_path / "host.pid")
+    monkeypatch.setattr("triune.cli._HOST_PID_PATH", tmp_path / "host.pid")
 
     daemons_dir = tmp_path / "daemons"
     daemons_dir.mkdir()
@@ -855,10 +855,10 @@ def test_host_stop_drops_stale_foreign_daemon_record(
         """Simulate signalling a pid owned by another user (EPERM)."""
         raise PermissionError(1, "Operation not permitted")
 
-    monkeypatch.setattr("omnigent.cli._pid_alive", lambda pid: True)
+    monkeypatch.setattr("triune.cli._pid_alive", lambda pid: True)
     # Identity is not what this test exercises — force the os.kill EPERM path.
-    monkeypatch.setattr("omnigent.cli._pid_is_recorded_daemon", lambda record: True)
-    monkeypatch.setattr("omnigent.cli.os.kill", _eperm_kill)
+    monkeypatch.setattr("triune.cli._pid_is_recorded_daemon", lambda record: True)
+    monkeypatch.setattr("triune.cli.os.kill", _eperm_kill)
 
     runner = CliRunner()
     result = runner.invoke(cli, ["host", "stop", "--all", "--daemon-only", "--force"])
@@ -880,7 +880,7 @@ def test_add_daemon_host_status_skips_http_for_dead_process() -> None:
     ``_add_daemon_host_status`` is called for every daemon record, including
     the many stale records accumulated over development sessions. Before this
     fix each dead record caused a ``GET /v1/hosts/{id}`` call that hit
-    ConnectError or a remote timeout, making ``omni host status`` slow.
+    ConnectError or a remote timeout, making ``triune host status`` slow.
     A dead process cannot have an online tunnel, so the correct answer is
     ``host_status = "offline"`` with no HTTP request made.
     """
@@ -897,7 +897,7 @@ def test_add_daemon_host_status_skips_http_for_dead_process() -> None:
         "host_status": None,
         "error": None,
     }
-    with patch("omnigent.cli._host_http_json", _fake_http):
+    with patch("triune.cli._host_http_json", _fake_http):
         _add_daemon_host_status(payload)
 
     assert payload["host_status"] == "offline"
@@ -915,7 +915,7 @@ def test_host_http_json_handles_remote_headers_oserror() -> None:
     converted to a graceful _HostHttpResult(status_code=0) like any other
     transport failure.
     """
-    from omnigent.cli import _host_http_headers_cache, _host_http_json
+    from triune.cli import _host_http_headers_cache, _host_http_json
 
     # Clear cache so the resolution path is exercised.
     url = "https://oserror-test.example.com"
@@ -924,7 +924,7 @@ def test_host_http_json_handles_remote_headers_oserror() -> None:
     def _raise_oserror(*_args: object, **_kwargs: object) -> object:
         raise OSError("credential file not found")
 
-    with patch("omnigent.chat._remote_headers", _raise_oserror):
+    with patch("triune.chat._remote_headers", _raise_oserror):
         result = _host_http_json(base_url=url, method="GET", path="/v1/test")
 
     assert result.status_code == 0
@@ -950,28 +950,28 @@ def _patch_background_host_spawn(
     :param pid: Fake pid the stub spawn reports, e.g. ``4242``.
     :returns: The recorded spawn argv list and the fake daemon log path.
     """
-    from omnigent.cli import _SpawnedDaemonProcess
+    from triune.cli import _SpawnedDaemonProcess
 
-    monkeypatch.delenv("OMNIGENT_WRAPPER_COMMAND", raising=False)
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path))
-    monkeypatch.setattr("omnigent.cli._HOST_PID_PATH", tmp_path / "host.pid")
+    monkeypatch.delenv("TRIUNE_WRAPPER_COMMAND", raising=False)
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setattr("triune.cli._HOST_PID_PATH", tmp_path / "host.pid")
     # No fixed grace: the stubbed pid is trivially "alive", so waiting for it
     # only slows the test down.
-    monkeypatch.setattr("omnigent.cli._BACKGROUND_HOST_GRACE_S", 0.0)
+    monkeypatch.setattr("triune.cli._BACKGROUND_HOST_GRACE_S", 0.0)
     monkeypatch.setattr(
-        "omnigent.cli._pid_is_recorded_daemon",
+        "triune.cli._pid_is_recorded_daemon",
         lambda record: cli_module._pid_alive(record.pid),
     )
-    monkeypatch.setattr("omnigent.cli._pid_alive", lambda checked: checked == pid)
-    monkeypatch.setattr("omnigent.cli._daemon_host_online", lambda record, **kwargs: True)
+    monkeypatch.setattr("triune.cli._pid_alive", lambda checked: checked == pid)
+    monkeypatch.setattr("triune.cli._daemon_host_online", lambda record, **kwargs: True)
     monkeypatch.setattr(
-        "omnigent.cli._daemon_host_status_probe",
+        "triune.cli._daemon_host_status_probe",
         lambda record, **kwargs: cli_module._HostHttpResult(
             status_code=200, body={"status": "online"}
         ),
     )
     # Local mode waits for the server the daemon owns; no real server here.
-    monkeypatch.setattr("omnigent.cli._discover_local_server_url", lambda: "http://127.0.0.1:6767")
+    monkeypatch.setattr("triune.cli._discover_local_server_url", lambda: "http://127.0.0.1:6767")
     log_path = tmp_path / "host-test.log"
     log_path.write_text("")
     spawned_args: list[list[str]] = []
@@ -987,8 +987,8 @@ def _patch_background_host_spawn(
         spawned_args.append(args)
         return _SpawnedDaemonProcess(pid=pid, log_path=str(log_path))
 
-    monkeypatch.setattr("omnigent.cli._spawn_host_daemon_process", _fake_spawn)
-    monkeypatch.setattr("omnigent.cli._wait_for_daemon_claim", _persist_fake_daemon_claim)
+    monkeypatch.setattr("triune.cli._spawn_host_daemon_process", _fake_spawn)
+    monkeypatch.setattr("triune.cli._wait_for_daemon_claim", _persist_fake_daemon_claim)
     return spawned_args, log_path
 
 
@@ -1026,22 +1026,20 @@ def test_host_background_fails_when_daemon_never_registers(
     """A live PID without a registered channel must not be reported as started."""
     _spawned, log_path = _patch_background_host_spawn(monkeypatch, tmp_path)
     log_path.write_text("Host registration failed: database unavailable\n")
-    monkeypatch.setattr("omnigent.cli._daemon_host_online", lambda record, **kwargs: False)
+    monkeypatch.setattr("triune.cli._daemon_host_online", lambda record, **kwargs: False)
     # The server answers (host row offline), so the failure is the generic
     # registration timeout rather than the unreachable-server error.
     monkeypatch.setattr(
-        "omnigent.cli._daemon_host_status_probe",
+        "triune.cli._daemon_host_status_probe",
         lambda record, **kwargs: cli_module._HostHttpResult(
             status_code=200, body={"status": "offline"}
         ),
     )
-    monkeypatch.setattr("omnigent.cli._BACKGROUND_HOST_REGISTRATION_GRACE_S", 0.0)
-    monkeypatch.setattr(
-        "omnigent.cli._ensure_databricks_server_auth", lambda *args, **kwargs: None
-    )
+    monkeypatch.setattr("triune.cli._BACKGROUND_HOST_REGISTRATION_GRACE_S", 0.0)
+    monkeypatch.setattr("triune.cli._ensure_databricks_server_auth", lambda *args, **kwargs: None)
     terminated: list[int] = []
     monkeypatch.setattr(
-        "omnigent.cli._terminate_daemon",
+        "triune.cli._terminate_daemon",
         lambda record, *, force: terminated.append(record.pid),
     )
 
@@ -1076,10 +1074,10 @@ def test_host_background_does_not_block(
 
     with (
         patch(
-            "omnigent.host.connect.run_host_process",
+            "triune.host.connect.run_host_process",
             lambda server_url, **kwargs: foreground_runs.append(server_url),
         ),
-        patch("omnigent.cli.ensure_local_omnigent_server", _fail_local_server),
+        patch("triune.cli.ensure_local_triune_server", _fail_local_server),
     ):
         result = CliRunner().invoke(cli, ["host", "--background"])
 
@@ -1097,7 +1095,7 @@ def test_host_background_reuses_running_daemon(
     Two daemons for one target would register the same machine twice; the
     command reports the existing pid and returns.
     """
-    from omnigent.cli import (
+    from triune.cli import (
         _LOCAL_DAEMON_MARKER,
         _HostDaemonRecord,
         _write_daemon_record,
@@ -1106,10 +1104,10 @@ def test_host_background_reuses_running_daemon(
 
     spawned_args, _ = _patch_background_host_spawn(monkeypatch, tmp_path)
     monkeypatch.setattr(
-        "omnigent.cli._pid_is_recorded_daemon",
+        "triune.cli._pid_is_recorded_daemon",
         lambda record: cli_module._pid_alive(record.pid),
     )
-    monkeypatch.setattr("omnigent.cli._pid_alive", lambda checked: checked in {4242, 5150})
+    monkeypatch.setattr("triune.cli._pid_alive", lambda checked: checked in {4242, 5150})
     _write_daemon_record(
         _HostDaemonRecord(
             pid=5150,
@@ -1148,7 +1146,7 @@ def test_recycled_pid_record_is_pruned_and_host_claims(
     wifianalyticsd. With identity validation the record is pruned and the
     foreground host claims its target normally.
     """
-    from omnigent.cli import (
+    from triune.cli import (
         _claim_foreground_daemon_record,
         _daemon_record_path,
         _HostDaemonRecord,
@@ -1157,16 +1155,16 @@ def test_recycled_pid_record_is_pruned_and_host_claims(
         server_config_signature,
     )
 
-    monkeypatch.setattr("omnigent.cli._HOST_PID_PATH", tmp_path / "host.pid")
-    monkeypatch.setattr("omnigent.cli._pid_alive", lambda pid: True)
+    monkeypatch.setattr("triune.cli._HOST_PID_PATH", tmp_path / "host.pid")
+    monkeypatch.setattr("triune.cli._pid_alive", lambda pid: True)
     # Alive but NOT the daemon we recorded: the recycled-pid signature.
-    monkeypatch.setattr("omnigent.cli._pid_is_recorded_daemon", lambda record: False)
+    monkeypatch.setattr("triune.cli._pid_is_recorded_daemon", lambda record: False)
 
     stale = _HostDaemonRecord(
         pid=724,
-        target="https://omnigent.example.com",
+        target="https://triune.example.com",
         mode="server",
-        server_url="https://omnigent.example.com",
+        server_url="https://triune.example.com",
         log_path=str(tmp_path / "old.log"),
         started_at=1_787_152_783,
         host_id=None,
@@ -1176,9 +1174,9 @@ def test_recycled_pid_record_is_pruned_and_host_claims(
 
     fresh = _HostDaemonRecord(
         pid=os.getpid(),
-        target="https://omnigent.example.com",
+        target="https://triune.example.com",
         mode="server",
-        server_url="https://omnigent.example.com",
+        server_url="https://triune.example.com",
         log_path=str(tmp_path / "new.log"),
         started_at=int(time.time()),
         host_id=None,
@@ -1221,7 +1219,7 @@ def test_installation_stop_prunes_only_recycled_registration(
 def test_installation_stop_preserves_protected_registration(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str
 ) -> None:
-    from omnigent.host.daemon_lifecycle import DaemonLifecycleLock
+    from triune.host.daemon_lifecycle import DaemonLifecycleLock
 
     pidfile = tmp_path / "host.pid"
     monkeypatch.setattr(cli_module, "_HOST_PID_PATH", pidfile)
@@ -1261,7 +1259,7 @@ def test_terminate_daemon_recycled_pid_discards_record_without_signalling(
     by this user, which os.kill WOULD terminate). Stop must warn, drop the
     stale record, and continue — killing nothing and not crashing.
     """
-    from omnigent.cli import (
+    from triune.cli import (
         _daemon_record_path,
         _HostDaemonRecord,
         _read_daemon_record,
@@ -1272,24 +1270,24 @@ def test_terminate_daemon_recycled_pid_discards_record_without_signalling(
 
     record = _HostDaemonRecord(
         pid=724,
-        target="https://omnigent.example.com",
+        target="https://triune.example.com",
         mode="server",
-        server_url="https://omnigent.example.com",
+        server_url="https://triune.example.com",
         log_path=str(tmp_path / "log"),
         started_at=1_787_152_783,
         host_id=None,
         config_sig=server_config_signature(),
     )
-    monkeypatch.setattr("omnigent.cli._HOST_PID_PATH", tmp_path / "host.pid")
+    monkeypatch.setattr("triune.cli._HOST_PID_PATH", tmp_path / "host.pid")
     _write_daemon_record(record)
 
-    monkeypatch.setattr("omnigent.cli._pid_alive", lambda pid: True)
-    monkeypatch.setattr("omnigent.cli._pid_is_recorded_daemon", lambda rec: False)
+    monkeypatch.setattr("triune.cli._pid_alive", lambda pid: True)
+    monkeypatch.setattr("triune.cli._pid_is_recorded_daemon", lambda rec: False)
 
     def _forbidden_kill(pid: int, sig: int) -> None:
         raise AssertionError(f"os.kill({pid}, {sig}) reached for a recycled pid")
 
-    monkeypatch.setattr("omnigent.cli.os.kill", _forbidden_kill)
+    monkeypatch.setattr("triune.cli.os.kill", _forbidden_kill)
 
     _terminate_daemon(record, force=False)
 
@@ -1308,7 +1306,7 @@ def test_terminate_daemon_permission_error_discards_record(
     Last-resort guard for when identity validation can't rule the pid out
     (e.g. an unreadable creation time) but the signal is refused.
     """
-    from omnigent.cli import (
+    from triune.cli import (
         _daemon_record_path,
         _HostDaemonRecord,
         _read_daemon_record,
@@ -1319,24 +1317,24 @@ def test_terminate_daemon_permission_error_discards_record(
 
     record = _HostDaemonRecord(
         pid=4242,
-        target="https://omnigent.example.com",
+        target="https://triune.example.com",
         mode="server",
-        server_url="https://omnigent.example.com",
+        server_url="https://triune.example.com",
         log_path=str(tmp_path / "log"),
         started_at=1_787_152_783,
         host_id=None,
         config_sig=server_config_signature(),
     )
-    monkeypatch.setattr("omnigent.cli._HOST_PID_PATH", tmp_path / "host.pid")
+    monkeypatch.setattr("triune.cli._HOST_PID_PATH", tmp_path / "host.pid")
     _write_daemon_record(record)
 
-    monkeypatch.setattr("omnigent.cli._pid_alive", lambda pid: True)
-    monkeypatch.setattr("omnigent.cli._pid_is_recorded_daemon", lambda rec: True)
+    monkeypatch.setattr("triune.cli._pid_alive", lambda pid: True)
+    monkeypatch.setattr("triune.cli._pid_is_recorded_daemon", lambda rec: True)
 
     def _eperm_kill(pid: int, sig: int) -> None:
         raise PermissionError(1, "Operation not permitted")
 
-    monkeypatch.setattr("omnigent.cli.os.kill", _eperm_kill)
+    monkeypatch.setattr("triune.cli.os.kill", _eperm_kill)
 
     _terminate_daemon(record, force=False)
 
@@ -1355,7 +1353,7 @@ def test_pid_identity_survives_slow_daemon_startup() -> None:
     identity check must be one-sided: creation before ``started_at`` is
     always ours, no matter how much earlier.
     """
-    from omnigent.cli import _HostDaemonRecord, _pid_is_recorded_daemon
+    from triune.cli import _HostDaemonRecord, _pid_is_recorded_daemon
 
     created = psutil.Process(os.getpid()).create_time()
     record = _HostDaemonRecord(
@@ -1378,7 +1376,7 @@ def test_pid_identity_rejects_pid_created_after_record() -> None:
     predates it — the post-reboot signature, where the original daemon died
     and the kernel handed its pid to a fresh process.
     """
-    from omnigent.cli import _HostDaemonRecord, _pid_is_recorded_daemon
+    from triune.cli import _HostDaemonRecord, _pid_is_recorded_daemon
 
     created = psutil.Process(os.getpid()).create_time()
     record = _HostDaemonRecord(
@@ -1396,7 +1394,7 @@ def test_pid_identity_rejects_pid_created_after_record() -> None:
 
 def test_pid_identity_legacy_record_without_start_time_is_alive_only() -> None:
     """Records lacking a real ``started_at`` fall back to bare liveness."""
-    from omnigent.cli import _HostDaemonRecord, _pid_is_recorded_daemon
+    from triune.cli import _HostDaemonRecord, _pid_is_recorded_daemon
 
     record = _HostDaemonRecord(
         pid=os.getpid(),
@@ -1415,15 +1413,15 @@ def test_host_status_reports_recycled_pid_daemon_offline(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Status must not call a recycled pid an online daemon process."""
-    from omnigent.cli import _base_daemon_status_payload, _HostDaemonRecord
+    from triune.cli import _base_daemon_status_payload, _HostDaemonRecord
 
-    monkeypatch.setattr("omnigent.cli._pid_alive", lambda pid: True)
-    monkeypatch.setattr("omnigent.cli._pid_is_recorded_daemon", lambda record: False)
+    monkeypatch.setattr("triune.cli._pid_alive", lambda pid: True)
+    monkeypatch.setattr("triune.cli._pid_is_recorded_daemon", lambda record: False)
     record = _HostDaemonRecord(
         pid=724,
-        target="https://omnigent.example.com",
+        target="https://triune.example.com",
         mode="server",
-        server_url="https://omnigent.example.com",
+        server_url="https://triune.example.com",
         log_path=None,
         started_at=1_787_152_783,
         host_id="host_abc",
@@ -1455,7 +1453,7 @@ def test_host_background_signs_in_before_spawning(
         assert spawned_args == [], "sign-in must precede the daemon spawn"
         auth_calls.append((server, non_interactive))
 
-    monkeypatch.setattr("omnigent.cli._ensure_databricks_server_auth", _fake_auth)
+    monkeypatch.setattr("triune.cli._ensure_databricks_server_auth", _fake_auth)
 
     result = CliRunner().invoke(
         cli, ["host", "--background", "--server", "https://example.databricksapps.com"]
@@ -1471,8 +1469,8 @@ def test_host_background_signs_in_before_spawning(
     assert "triune host stop --server https://example.databricksapps.com" in result.output
 
 
-_VANITY_API = "https://vanity.databricks.com/api/2.0/omnigent"
-_WORKSPACE_API = "https://dbc-1.cloud.databricks.com/api/2.0/omnigent"
+_VANITY_API = "https://vanity.databricks.com/api/2.0/triune"
+_WORKSPACE_API = "https://dbc-1.cloud.databricks.com/api/2.0/triune"
 _SAME_WORKSPACE_PID = 5150
 
 
@@ -1493,18 +1491,14 @@ def _seed_same_workspace_daemon(
     :param age_s: How long ago the daemon started, e.g. ``60``. ``0`` is
         within the startup grace, so its host status isn't checked.
     """
-    from omnigent.cli_auth import store_databricks_auth
+    from triune.cli_auth import store_databricks_auth
 
-    monkeypatch.setenv("OMNIGENT_HOST_ID", "a" * 32)
-    monkeypatch.setenv("OMNIGENT_HOST_NAME", "test-host")
-    monkeypatch.setattr(
-        "omnigent.cli_auth._token_file_path", lambda: tmp_path / "auth_tokens.json"
-    )
+    monkeypatch.setenv("TRIUNE_HOST_ID", "a" * 32)
+    monkeypatch.setenv("TRIUNE_HOST_NAME", "test-host")
+    monkeypatch.setattr("triune.cli_auth._token_file_path", lambda: tmp_path / "auth_tokens.json")
     store_databricks_auth(_WORKSPACE_API, "https://dbc-1.cloud.databricks.com", org_id="1")
     store_databricks_auth(_VANITY_API, "https://dbc-1.cloud.databricks.com", org_id=vanity_org_id)
-    monkeypatch.setattr(
-        "omnigent.cli._ensure_databricks_server_auth", lambda *args, **kwargs: None
-    )
+    monkeypatch.setattr("triune.cli._ensure_databricks_server_auth", lambda *args, **kwargs: None)
     cli_module._write_daemon_record(
         cli_module._HostDaemonRecord(
             pid=_SAME_WORKSPACE_PID,
@@ -1540,9 +1534,9 @@ def _stub_host_status_by_url(
     :param statuses: Probe result per server URL, e.g.
         ``{_VANITY_API: _HOST_ONLINE}``.
     """
-    monkeypatch.setattr("omnigent.cli._DAEMON_RECONNECT_GRACE_S", 0.0)
+    monkeypatch.setattr("triune.cli._DAEMON_RECONNECT_GRACE_S", 0.0)
     monkeypatch.setattr(
-        "omnigent.cli._daemon_host_status_probe",
+        "triune.cli._daemon_host_status_probe",
         lambda record, **kwargs: statuses[record.server_url],
     )
 
@@ -1627,7 +1621,7 @@ def test_same_workspace_daemon_offline_reason_waits_out_a_reconnect(
         "time",
         SimpleNamespace(time=time.time, monotonic=lambda: clock[0], sleep=_advance),
     )
-    monkeypatch.setattr("omnigent.cli._DAEMON_RECONNECT_GRACE_S", 5.0)
+    monkeypatch.setattr("triune.cli._DAEMON_RECONNECT_GRACE_S", 5.0)
     replies = iter(requested_url_replies)
     probed: list[str | None] = []
 
@@ -1638,7 +1632,7 @@ def test_same_workspace_daemon_offline_reason_waits_out_a_reconnect(
         # The sibling's own sign-in stays rejected throughout.
         return _HOST_REJECTED if record.server_url == _WORKSPACE_API else next(replies)
 
-    monkeypatch.setattr("omnigent.cli._daemon_host_status_probe", _probe)
+    monkeypatch.setattr("triune.cli._daemon_host_status_probe", _probe)
 
     assert (
         cli_module._same_workspace_daemon_offline_reason(_same_workspace_sibling(), _VANITY_API)
@@ -1649,7 +1643,7 @@ def test_same_workspace_daemon_offline_reason_waits_out_a_reconnect(
 
 def test_offline_same_workspace_daemon_error_drops_url_credentials() -> None:
     """The refusal reaches terminal output and logs, so recorded userinfo is dropped."""
-    target = "https://user:secret-token@omnigent.example.com"
+    target = "https://user:secret-token@triune.example.com"
     sibling = replace(_same_workspace_sibling(), target=target, server_url=target)
 
     message = cli_module._offline_same_workspace_daemon_error(
@@ -1658,8 +1652,8 @@ def test_offline_same_workspace_daemon_error_drops_url_credentials() -> None:
 
     assert "secret-token" not in message
     assert "user:" not in message
-    assert "login https://omnigent.example.com`" in message
-    assert "host stop --server https://omnigent.example.com`" in message
+    assert "login https://triune.example.com`" in message
+    assert "host stop --server https://triune.example.com`" in message
 
 
 def _same_workspace_sibling(*, age_s: int = 60) -> cli_module._HostDaemonRecord:
@@ -1706,7 +1700,7 @@ def test_host_background_reuses_same_workspace_daemon_only_when_online(
     """
     spawned_args, _ = _patch_background_host_spawn(monkeypatch, tmp_path)
     monkeypatch.setattr(
-        "omnigent.cli._pid_alive", lambda checked: checked in {4242, _SAME_WORKSPACE_PID}
+        "triune.cli._pid_alive", lambda checked: checked in {4242, _SAME_WORKSPACE_PID}
     )
     _seed_same_workspace_daemon(monkeypatch, tmp_path, age_s=60)
     _stub_host_status_by_url(
@@ -1714,7 +1708,7 @@ def test_host_background_reuses_same_workspace_daemon_only_when_online(
     )
     terminated: list[int] = []
     monkeypatch.setattr(
-        "omnigent.cli._terminate_daemon",
+        "triune.cli._terminate_daemon",
         lambda record, *, force: terminated.append(record.pid),
     )
 
@@ -1728,8 +1722,8 @@ def test_host_background_reuses_same_workspace_daemon_only_when_online(
         return
     assert result.exit_code == 1, result.output
     assert refusal in result.output
-    assert "login https://dbc-1.cloud.databricks.com/omnigent?o=1" in result.output
-    assert "host stop --server https://dbc-1.cloud.databricks.com/omnigent?o=1" in result.output
+    assert "login https://dbc-1.cloud.databricks.com/triune?o=1" in result.output
+    assert "host stop --server https://dbc-1.cloud.databricks.com/triune?o=1" in result.output
 
 
 def test_host_background_reuses_daemon_on_another_url_for_the_workspace(
@@ -1744,7 +1738,7 @@ def test_host_background_reuses_daemon_on_another_url_for_the_workspace(
     """
     spawned_args, _ = _patch_background_host_spawn(monkeypatch, tmp_path)
     monkeypatch.setattr(
-        "omnigent.cli._pid_alive", lambda checked: checked in {4242, _SAME_WORKSPACE_PID}
+        "triune.cli._pid_alive", lambda checked: checked in {4242, _SAME_WORKSPACE_PID}
     )
     _seed_same_workspace_daemon(monkeypatch, tmp_path)
 
@@ -1756,7 +1750,7 @@ def test_host_background_reuses_daemon_on_another_url_for_the_workspace(
     assert "same workspace through another URL" in result.output
     # Reported under the daemon's own URL, not the one requested.
     server_lines = [line.split() for line in result.output.splitlines() if "server:" in line]
-    assert server_lines == [["server:", "https://dbc-1.cloud.databricks.com/omnigent?o=1"]]
+    assert server_lines == [["server:", "https://dbc-1.cloud.databricks.com/triune?o=1"]]
 
 
 def test_host_background_spawns_for_another_workspace(
@@ -1766,7 +1760,7 @@ def test_host_background_spawns_for_another_workspace(
     """A different workspace id keeps its own daemon."""
     spawned_args, _ = _patch_background_host_spawn(monkeypatch, tmp_path)
     monkeypatch.setattr(
-        "omnigent.cli._pid_alive", lambda checked: checked in {4242, _SAME_WORKSPACE_PID}
+        "triune.cli._pid_alive", lambda checked: checked in {4242, _SAME_WORKSPACE_PID}
     )
     _seed_same_workspace_daemon(monkeypatch, tmp_path, vanity_org_id="2")
 
@@ -1782,17 +1776,17 @@ def test_foreground_host_refuses_another_url_for_the_workspace(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A foreground host can't reuse a daemon, so it refuses and names it."""
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path))
-    monkeypatch.setattr("omnigent.cli._HOST_PID_PATH", tmp_path / "host.pid")
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setattr("triune.cli._HOST_PID_PATH", tmp_path / "host.pid")
     monkeypatch.setattr(
-        "omnigent.cli._pid_is_recorded_daemon",
+        "triune.cli._pid_is_recorded_daemon",
         lambda record: record.pid in {os.getpid(), _SAME_WORKSPACE_PID},
     )
     _seed_same_workspace_daemon(monkeypatch, tmp_path)
     runs: list[str] = []
 
     with patch(
-        "omnigent.host.connect.run_host_process",
+        "triune.host.connect.run_host_process",
         lambda server_url, **kwargs: runs.append(server_url),
     ):
         result = CliRunner().invoke(
@@ -1817,10 +1811,10 @@ def test_foreground_host_points_at_fixing_an_offline_daemon_for_the_workspace(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """An offline same-workspace daemon is the thing to fix, so the refusal says how."""
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path))
-    monkeypatch.setattr("omnigent.cli._HOST_PID_PATH", tmp_path / "host.pid")
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setattr("triune.cli._HOST_PID_PATH", tmp_path / "host.pid")
     monkeypatch.setattr(
-        "omnigent.cli._pid_is_recorded_daemon",
+        "triune.cli._pid_is_recorded_daemon",
         lambda record: record.pid in {os.getpid(), _SAME_WORKSPACE_PID},
     )
     _seed_same_workspace_daemon(monkeypatch, tmp_path, age_s=60)
@@ -1830,7 +1824,7 @@ def test_foreground_host_points_at_fixing_an_offline_daemon_for_the_workspace(
     runs: list[str] = []
 
     with patch(
-        "omnigent.host.connect.run_host_process",
+        "triune.host.connect.run_host_process",
         lambda server_url, **kwargs: runs.append(server_url),
     ):
         result = CliRunner().invoke(
@@ -1841,7 +1835,7 @@ def test_foreground_host_points_at_fixing_an_offline_daemon_for_the_workspace(
     message = result.exception.format_message()
     assert "rejected its sign-in (HTTP 401)" in message
     assert "nothing more to do" not in message
-    assert "host stop --server https://dbc-1.cloud.databricks.com/omnigent?o=1" in message
+    assert "host stop --server https://dbc-1.cloud.databricks.com/triune?o=1" in message
     assert not suppresses_recovery_hint(result.exception)
     assert runs == []
     assert cli_module._find_daemon_record(_VANITY_API) is None
@@ -1849,21 +1843,17 @@ def test_foreground_host_points_at_fixing_an_offline_daemon_for_the_workspace(
 
 def _foreground_workspace_setup(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Run a foreground host on ``_VANITY_API`` whose server names workspace ``1``."""
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path))
-    monkeypatch.setenv("OMNIGENT_HOST_ID", "a" * 32)
-    monkeypatch.setenv("OMNIGENT_HOST_NAME", "test-host")
-    monkeypatch.setattr("omnigent.cli._HOST_PID_PATH", tmp_path / "host.pid")
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_HOST_ID", "a" * 32)
+    monkeypatch.setenv("TRIUNE_HOST_NAME", "test-host")
+    monkeypatch.setattr("triune.cli._HOST_PID_PATH", tmp_path / "host.pid")
+    monkeypatch.setattr("triune.cli_auth._token_file_path", lambda: tmp_path / "auth_tokens.json")
     monkeypatch.setattr(
-        "omnigent.cli_auth._token_file_path", lambda: tmp_path / "auth_tokens.json"
+        "triune.cli._pid_is_recorded_daemon", lambda record: record.pid == os.getpid()
     )
+    monkeypatch.setattr("triune.cli._ensure_databricks_server_auth", lambda *args, **kwargs: None)
     monkeypatch.setattr(
-        "omnigent.cli._pid_is_recorded_daemon", lambda record: record.pid == os.getpid()
-    )
-    monkeypatch.setattr(
-        "omnigent.cli._ensure_databricks_server_auth", lambda *args, **kwargs: None
-    )
-    monkeypatch.setattr(
-        "omnigent.host.daemon_lifecycle.probe_workspace_id", lambda url, **_kwargs: "1"
+        "triune.host.daemon_lifecycle.probe_workspace_id", lambda url, **_kwargs: "1"
     )
 
 
@@ -1872,7 +1862,7 @@ def test_foreground_host_holds_the_workspace_lock_while_connected(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The foreground host records its workspace and owns it until it exits."""
-    from omnigent.host.daemon_lifecycle import DaemonLifecycleLock
+    from triune.host.daemon_lifecycle import DaemonLifecycleLock
 
     _foreground_workspace_setup(monkeypatch, tmp_path)
     seen: list[str | None] = []
@@ -1883,7 +1873,7 @@ def test_foreground_host_holds_the_workspace_lock_while_connected(
         record = cli_module._find_daemon_record(_VANITY_API)
         seen.append(record.workspace_id if record is not None else None)
 
-    with patch("omnigent.host.connect.run_host_process", _run):
+    with patch("triune.host.connect.run_host_process", _run):
         result = CliRunner().invoke(cli, ["host", "--server", _VANITY_API, "--no-open"])
 
     assert result.exit_code == 0, result.output
@@ -1898,16 +1888,16 @@ def test_foreground_host_exits_before_connecting_when_the_workspace_is_held(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Another daemon holding the workspace lock stops a foreground host before it connects."""
-    from omnigent.host.daemon_lifecycle import DaemonLifecycleLock
+    from triune.host.daemon_lifecycle import DaemonLifecycleLock
 
     _foreground_workspace_setup(monkeypatch, tmp_path)
-    monkeypatch.setattr("omnigent.cli._FOREGROUND_WORKSPACE_LOCK_WAIT_S", 0.0)
+    monkeypatch.setattr("triune.cli._FOREGROUND_WORKSPACE_LOCK_WAIT_S", 0.0)
     holder = DaemonLifecycleLock.for_workspace("a" * 32, "1", base_dir=tmp_path)
     assert holder.try_acquire() is True
     runs: list[str] = []
     try:
         with patch(
-            "omnigent.host.connect.run_host_process",
+            "triune.host.connect.run_host_process",
             lambda server_url, **kwargs: runs.append(server_url),
         ):
             result = CliRunner().invoke(
@@ -1932,19 +1922,19 @@ def test_foreground_host_connects_once_a_starting_daemon_yields_the_workspace(
     That daemon can yield to the host's own record, so refusing at once would
     leave the workspace with no host.
     """
-    from omnigent.host.daemon_lifecycle import DaemonLifecycleLock
+    from triune.host.daemon_lifecycle import DaemonLifecycleLock
 
     _foreground_workspace_setup(monkeypatch, tmp_path)
     starting = DaemonLifecycleLock.for_workspace("a" * 32, "1", base_dir=tmp_path)
     assert starting.try_acquire() is True
-    monkeypatch.setattr("omnigent.cli.time.sleep", lambda _seconds: starting.release())
+    monkeypatch.setattr("triune.cli.time.sleep", lambda _seconds: starting.release())
     seen: list[str | None] = []
 
     def _run(server_url: str, **kwargs: object) -> None:
         record = cli_module._find_daemon_record(_VANITY_API)
         seen.append(record.workspace_id if record is not None else None)
 
-    with patch("omnigent.host.connect.run_host_process", _run):
+    with patch("triune.host.connect.run_host_process", _run):
         result = CliRunner().invoke(cli, ["host", "--server", _VANITY_API, "--no-open"])
 
     assert result.exit_code == 0, result.output
@@ -1956,7 +1946,7 @@ def test_claim_foreground_workspace_names_the_daemon_holding_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A daemon that claimed the workspace under another URL is named in the refusal."""
-    from omnigent.host.daemon_lifecycle import DaemonLifecycleLock
+    from triune.host.daemon_lifecycle import DaemonLifecycleLock
 
     _foreground_workspace_setup(monkeypatch, tmp_path)
     holder_lock = DaemonLifecycleLock.for_workspace("a" * 32, "1", base_dir=tmp_path)
@@ -1994,14 +1984,14 @@ def test_host_status_selects_daemon_on_another_url_for_the_workspace(
     """
     ``host status --server`` reports the workspace's daemon and names the request.
     """
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path))
-    monkeypatch.setattr("omnigent.cli._HOST_PID_PATH", tmp_path / "host.pid")
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setattr("triune.cli._HOST_PID_PATH", tmp_path / "host.pid")
     monkeypatch.setattr(
-        "omnigent.cli._pid_is_recorded_daemon",
+        "triune.cli._pid_is_recorded_daemon",
         lambda record: record.pid == _SAME_WORKSPACE_PID,
     )
     monkeypatch.setattr(
-        "omnigent.cli._daemon_status_payload",
+        "triune.cli._daemon_status_payload",
         lambda record, **kwargs: cli_module._base_daemon_status_payload(record),
     )
     _seed_same_workspace_daemon(monkeypatch, tmp_path)
@@ -2040,25 +2030,23 @@ def _seed_yielding_spawn(
         old spelling of the requested URL.
     :returns: The URLs probed, in order.
     """
-    from omnigent.cli import _SpawnedDaemonProcess
-    from omnigent.cli_auth import store_databricks_auth
+    from triune.cli import _SpawnedDaemonProcess
+    from triune.cli_auth import store_databricks_auth
 
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path))
-    monkeypatch.setenv("OMNIGENT_HOST_ID", "a" * 32)
-    monkeypatch.setenv("OMNIGENT_HOST_NAME", "test-host")
-    monkeypatch.setattr("omnigent.cli._HOST_PID_PATH", tmp_path / "host.pid")
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_HOST_ID", "a" * 32)
+    monkeypatch.setenv("TRIUNE_HOST_NAME", "test-host")
+    monkeypatch.setattr("triune.cli._HOST_PID_PATH", tmp_path / "host.pid")
+    monkeypatch.setattr("triune.cli_auth._token_file_path", lambda: tmp_path / "auth_tokens.json")
     monkeypatch.setattr(
-        "omnigent.cli_auth._token_file_path", lambda: tmp_path / "auth_tokens.json"
-    )
-    monkeypatch.setattr(
-        "omnigent.cli._pid_is_recorded_daemon",
+        "triune.cli._pid_is_recorded_daemon",
         lambda record: record.pid == _SAME_WORKSPACE_PID,
     )
     store_databricks_auth(_WORKSPACE_API, "https://dbc-1.cloud.databricks.com", org_id="1")
     if requested_login:
         store_databricks_auth(_VANITY_API, "https://dbc-1.cloud.databricks.com", org_id="1")
     monkeypatch.setattr(
-        "omnigent.cli._stop_spawned_host_daemon_process",
+        "triune.cli._stop_spawned_host_daemon_process",
         lambda spawned: pytest.fail("the yielded-to daemon must not be stopped"),
     )
 
@@ -2070,7 +2058,7 @@ def _seed_yielding_spawn(
             return None
         return "1"
 
-    monkeypatch.setattr("omnigent.host.daemon_lifecycle.probe_workspace_id", _probe)
+    monkeypatch.setattr("triune.host.daemon_lifecycle.probe_workspace_id", _probe)
 
     class _ExitedChild:
         def poll(self) -> int:
@@ -2097,7 +2085,7 @@ def _seed_yielding_spawn(
         if registered_late and len(sleeps) == 3:
             _register_winner()
 
-    monkeypatch.setattr("omnigent.cli.time.sleep", _sleep)
+    monkeypatch.setattr("triune.cli.time.sleep", _sleep)
 
     def _spawn(*, args: list[str], env: dict[str, str]) -> _SpawnedDaemonProcess:
         # The workspace's daemon registered after the pre-spawn check ran.
@@ -2109,7 +2097,7 @@ def _seed_yielding_spawn(
             process=_ExitedChild(),  # type: ignore[arg-type]
         )
 
-    monkeypatch.setattr("omnigent.cli._spawn_host_daemon_process", _spawn)
+    monkeypatch.setattr("triune.cli._spawn_host_daemon_process", _spawn)
     return probed
 
 
@@ -2159,7 +2147,7 @@ def test_ensure_host_daemon_refuses_an_offline_daemon_a_spawned_daemon_yielded_t
 ) -> None:
     """Yielding to an offline daemon gets the refusal a launch gets before spawning."""
     _seed_yielding_spawn(monkeypatch, tmp_path)
-    monkeypatch.setattr("omnigent.cli._DAEMON_REUSE_MIN_AGE_S", 0.0)
+    monkeypatch.setattr("triune.cli._DAEMON_REUSE_MIN_AGE_S", 0.0)
     _stub_host_status_by_url(
         monkeypatch, {_VANITY_API: _HOST_OFFLINE, _WORKSPACE_API: _HOST_REJECTED}
     )
@@ -2169,7 +2157,7 @@ def test_ensure_host_daemon_refuses_an_offline_daemon_a_spawned_daemon_yielded_t
 
     message = raised.value.format_message()
     assert "rejected its sign-in (HTTP 401)" in message
-    assert "host stop --server https://dbc-1.cloud.databricks.com/omnigent?o=1" in message
+    assert "host stop --server https://dbc-1.cloud.databricks.com/triune?o=1" in message
 
 
 @pytest.mark.parametrize(("exit_code", "reused"), [(0, True), (1, False)])
@@ -2204,7 +2192,7 @@ def test_ensure_host_daemon_reports_a_config_change_when_another_url_serves(
     """
     _seed_yielding_spawn(monkeypatch, tmp_path)
     monkeypatch.setattr(
-        "omnigent.cli._reuse_existing_daemon_record",
+        "triune.cli._reuse_existing_daemon_record",
         lambda target: cli_module._DaemonReuseDecision(reuse=False, config_changed=True),
     )
     if before_spawn:
@@ -2221,7 +2209,7 @@ def test_ensure_host_daemon_reports_a_config_change_when_another_url_serves(
             )
         )
         monkeypatch.setattr(
-            "omnigent.cli._spawn_host_daemon_process",
+            "triune.cli._spawn_host_daemon_process",
             lambda **_kwargs: pytest.fail("the workspace's daemon is reused before spawning"),
         )
 
@@ -2236,9 +2224,9 @@ def test_wait_for_daemon_claim_paces_failed_probes_within_its_deadline(
     _seed_yielding_spawn(monkeypatch, tmp_path, requested_login=False)
     spawned = cli_module._spawn_host_daemon_process(args=[], env={})
     clock = [0.0]
-    monkeypatch.setattr("omnigent.cli.time.monotonic", lambda: clock[0])
+    monkeypatch.setattr("triune.cli.time.monotonic", lambda: clock[0])
     monkeypatch.setattr(
-        "omnigent.cli.time.sleep", lambda seconds: clock.__setitem__(0, clock[0] + seconds)
+        "triune.cli.time.sleep", lambda seconds: clock.__setitem__(0, clock[0] + seconds)
     )
     probe_ends: list[float] = []
 
@@ -2246,7 +2234,7 @@ def test_wait_for_daemon_claim_paces_failed_probes_within_its_deadline(
         probe_ends.append(clock[0] + timeout_s)
         return None
 
-    monkeypatch.setattr("omnigent.host.daemon_lifecycle.probe_workspace_id", _probe)
+    monkeypatch.setattr("triune.host.daemon_lifecycle.probe_workspace_id", _probe)
 
     claimed = cli_module._wait_for_daemon_claim(
         _VANITY_API, spawned, timeout_s=2.0, server_url=_VANITY_API
@@ -2264,7 +2252,7 @@ def test_ensure_host_daemon_treats_an_old_spelling_of_its_url_as_its_own_daemon(
 ) -> None:
     """A record under an old spelling of the requested URL is not another URL's daemon."""
     _seed_yielding_spawn(
-        monkeypatch, tmp_path, winner_target="https://VANITY.databricks.com:443/api/2.0/omnigent"
+        monkeypatch, tmp_path, winner_target="https://VANITY.databricks.com:443/api/2.0/triune"
     )
     actions: list[str] = []
 
@@ -2272,7 +2260,7 @@ def test_ensure_host_daemon_treats_an_old_spelling_of_its_url_as_its_own_daemon(
         if event == "host_state_observed":
             actions.append(str(details["host_process_action"]))
 
-    monkeypatch.setattr("omnigent.cli.record_startup_event", _record)
+    monkeypatch.setattr("triune.cli.record_startup_event", _record)
 
     assert _ensure_host_daemon(_VANITY_API) is False
     assert actions[-1] == "started_concurrently_during_launch"
@@ -2292,11 +2280,9 @@ def test_background_commands_report_reuse_when_the_spawned_daemon_yields(
 ) -> None:
     """``host --background`` and ``start`` report the daemon the spawned one yielded to."""
     _seed_yielding_spawn(monkeypatch, tmp_path)
+    monkeypatch.setattr("triune.cli._ensure_databricks_server_auth", lambda *args, **kwargs: None)
     monkeypatch.setattr(
-        "omnigent.cli._ensure_databricks_server_auth", lambda *args, **kwargs: None
-    )
-    monkeypatch.setattr(
-        "omnigent.cli._confirm_background_host_registered", lambda record, **_kwargs: None
+        "triune.cli._confirm_background_host_registered", lambda record, **_kwargs: None
     )
 
     result = CliRunner().invoke(cli, command)
@@ -2306,7 +2292,7 @@ def test_background_commands_report_reuse_when_the_spawned_daemon_yields(
     assert "same workspace through another URL" in result.output
 
 
-# ── omnigent start ────────────────────────────────────────────────
+# ── triune start ────────────────────────────────────────────────
 
 
 def test_start_spawns_background_host_and_suggests_stop(
@@ -2323,7 +2309,7 @@ def test_start_spawns_background_host_and_suggests_stop(
     foreground_runs: list[str] = []
 
     with patch(
-        "omnigent.host.connect.run_host_process",
+        "triune.host.connect.run_host_process",
         lambda server_url, **kwargs: foreground_runs.append(server_url),
     ):
         result = CliRunner().invoke(cli, ["start"])
@@ -2358,7 +2344,7 @@ def test_start_hosts_on_explicit_server(
         """
         auth_calls.append((server, non_interactive))
 
-    monkeypatch.setattr("omnigent.cli._ensure_databricks_server_auth", _fake_auth)
+    monkeypatch.setattr("triune.cli._ensure_databricks_server_auth", _fake_auth)
 
     result = CliRunner().invoke(
         cli, ["start", "--server", "https://example.databricksapps.com", "--non-interactive"]
@@ -2372,7 +2358,7 @@ def test_start_hosts_on_explicit_server(
             sys.executable,
             "-P",
             "-m",
-            "omnigent.host._daemon_entry",
+            "triune.host._daemon_entry",
             "--server",
             "https://example.databricksapps.com",
         ]
@@ -2416,24 +2402,24 @@ def test_host_web_ui_open_gates(
     """Open the host web UI only when interactive and enabled."""
     if config_content is not None:
         (tmp_path / "config.yaml").write_text(config_content)
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path))
-    monkeypatch.setattr("omnigent.cli._HOST_PID_PATH", tmp_path / "host.pid")
-    monkeypatch.setattr("omnigent.cli._stdin_is_tty", lambda: is_tty)
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setattr("triune.cli._HOST_PID_PATH", tmp_path / "host.pid")
+    monkeypatch.setattr("triune.cli._stdin_is_tty", lambda: is_tty)
     opened: list[str] = []
 
     with (
         patch(
-            "omnigent.cli.ensure_local_omnigent_server",
+            "triune.cli.ensure_local_triune_server",
             lambda: LocalServerStartup(url="http://127.0.0.1:8123", spawned=False),
         ),
-        patch("omnigent.host.connect.run_host_process", lambda server_url, **kwargs: None),
+        patch("triune.host.connect.run_host_process", lambda server_url, **kwargs: None),
         patch(
-            "omnigent.conversation_browser.open_conversation_url",
+            "triune.conversation_browser.open_conversation_url",
             lambda url: opened.append(url) or True,
         ),
     ):
         result = CliRunner().invoke(
-            cli, ["host", *extra_args], env={"OMNIGENT_HOST_NO_OPEN": no_open_env}
+            cli, ["host", *extra_args], env={"TRIUNE_HOST_NO_OPEN": no_open_env}
         )
 
     assert result.exit_code == 0, result.output
@@ -2447,16 +2433,16 @@ def test_host_remote_web_ui_open_preference(
     no_open: bool,
 ) -> None:
     """Honor the browser preference on remote hosts while preserving sign-in."""
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path))
-    monkeypatch.setattr("omnigent.cli._HOST_PID_PATH", tmp_path / "host.pid")
-    monkeypatch.setattr("omnigent.cli._stdin_is_tty", lambda: True)
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setattr("triune.cli._HOST_PID_PATH", tmp_path / "host.pid")
+    monkeypatch.setattr("triune.cli._stdin_is_tty", lambda: True)
     opened: list[str] = []
 
     with (
-        patch("omnigent.cli._ensure_databricks_server_auth") as auth,
-        patch("omnigent.host.connect.run_host_process", lambda server_url, **kwargs: None),
+        patch("triune.cli._ensure_databricks_server_auth") as auth,
+        patch("triune.host.connect.run_host_process", lambda server_url, **kwargs: None),
         patch(
-            "omnigent.conversation_browser.open_conversation_url",
+            "triune.conversation_browser.open_conversation_url",
             lambda url: opened.append(url) or True,
         ),
     ):
@@ -2464,16 +2450,16 @@ def test_host_remote_web_ui_open_preference(
             cli,
             [
                 "host",
-                "https://example.databricks.com/api/2.0/omnigent",
+                "https://example.databricks.com/api/2.0/triune",
                 *(["--no-open"] if no_open else []),
             ],
-            env={"OMNIGENT_HOST_NO_OPEN": None},
+            env={"TRIUNE_HOST_NO_OPEN": None},
         )
 
     assert result.exit_code == 0, result.output
-    assert opened == ([] if no_open else ["https://example.databricks.com/omnigent"])
+    assert opened == ([] if no_open else ["https://example.databricks.com/triune"])
     auth.assert_called_once_with(
-        "https://example.databricks.com/api/2.0/omnigent", non_interactive=False
+        "https://example.databricks.com/api/2.0/triune", non_interactive=False
     )
 
 
@@ -2498,15 +2484,15 @@ def test_background_host_web_ui_open_preference(
 ) -> None:
     """Both background entry points honor the flag and environment preference."""
     _patch_background_host_spawn(monkeypatch, tmp_path)
-    monkeypatch.setattr("omnigent.cli._stdin_is_tty", lambda: True)
+    monkeypatch.setattr("triune.cli._stdin_is_tty", lambda: True)
     opened: list[str] = []
 
     with patch(
-        "omnigent.conversation_browser.open_conversation_url",
+        "triune.conversation_browser.open_conversation_url",
         lambda url: opened.append(url) or True,
     ):
         result = CliRunner().invoke(
-            cli, [*command, *extra_args], env={"OMNIGENT_HOST_NO_OPEN": no_open_env}
+            cli, [*command, *extra_args], env={"TRIUNE_HOST_NO_OPEN": no_open_env}
         )
 
     assert result.exit_code == 0, result.output

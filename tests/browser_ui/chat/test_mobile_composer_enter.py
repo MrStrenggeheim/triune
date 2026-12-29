@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Browser-only touch-viewport contract for composer Enter behavior."""
 
 import pytest
@@ -17,7 +18,8 @@ def browser_context_args(browser_context_args):
 def test_mobile_enter_inserts_newline_and_send_submits_once(
     page: Page, chat_session_contract
 ) -> None:
-    page.goto(chat_session_contract.url)
+    chat = chat_session_contract
+    page.goto(chat.url)
     composer = page.get_by_label("Message the agent")
     expect(composer).to_be_visible()
     assert page.evaluate("matchMedia('(pointer: coarse)').matches")
@@ -28,14 +30,17 @@ def test_mobile_enter_inserts_newline_and_send_submits_once(
 
     prompt = "first line\nsecond line"
     expect(composer).to_have_value(prompt)
-    assert chat_session_contract.event_posts == []
+    assert chat.event_posts == []
 
-    page.get_by_role("button", name="Send", exact=True).click()
+    events = f"{chat.base_url}/v1/sessions/{chat.session_id}/events"
+    with page.expect_response(events, timeout=5000) as submitted:
+        page.get_by_role("button", name="Send", exact=True).tap()
+    assert submitted.value.ok
     expect(composer).to_have_value("")
     expect(
         page.locator('[data-testid="message-bubble"][data-role="user"]', has_text="first line")
     ).to_have_count(1)
-    assert len(chat_session_contract.event_posts) == 1
-    event = chat_session_contract.event_posts[0]["body"]
+    assert len(chat.event_posts) == 1
+    event = chat.event_posts[0]["body"]
     assert event["type"] == "message"
     assert event["data"]["content"] == [{"type": "input_text", "text": prompt}]

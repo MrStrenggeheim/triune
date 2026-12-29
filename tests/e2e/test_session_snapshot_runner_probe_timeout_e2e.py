@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: the session-snapshot live-status probe is bounded and not repeated.
 
 ``GET /v1/sessions/{id}`` builds the session snapshot in
@@ -14,7 +15,7 @@ on every load.
 
 This drives the REAL user journey against real processes:
 
-* a real ``omnigent server`` subprocess and a real runner subprocess bound over
+* a real ``triune server`` subprocess and a real runner subprocess bound over
   the WebSocket tunnel (the production ``WSTunnelTransport`` code path);
 * the runner is made "online but slow": its ``GET /v1/sessions/{id}`` handler
   sleeps well past any probe deadline, then returns a non-200 -- exactly the
@@ -77,11 +78,11 @@ import asyncio
 import os
 import re
 
-import omnigent.runner.transports.ws_tunnel.serve as _serve
+import triune.runner.transports.ws_tunnel.serve as _serve
 
 _ORIG_DISPATCH = _serve.dispatch_via_asgi
 _SNAPSHOT_RE = re.compile(r"^/v1/sessions/[^/]+$")
-_ARM_FILE = os.environ["OMNIGENT_TEST_SLOW_PROBE_ARM_FILE"]
+_ARM_FILE = os.environ["TRIUNE_TEST_SLOW_PROBE_ARM_FILE"]
 _SLEEP_S = {_RUNNER_SLEEP_S!r}
 
 
@@ -112,7 +113,7 @@ async def _dispatch_with_slow_snapshot(app, frame, send_text):
 
 _serve.dispatch_via_asgi = _dispatch_with_slow_snapshot
 
-from omnigent.runner._entry import main
+from triune.runner._entry import main
 
 main()
 """
@@ -154,9 +155,9 @@ def test_session_snapshot_probe_is_bounded_and_not_repeated(tmp_path: Path) -> N
         stack.start_runner(
             bootstrap=_RUNNER_BOOTSTRAP,
             env={
-                "OMNIGENT_PROCESS_LOG_FILE": str(tmp_path / "runner-process.log"),
-                "OMNIGENT_LOG_LEVEL": "INFO",
-                "OMNIGENT_TEST_SLOW_PROBE_ARM_FILE": str(arm_file),
+                "TRIUNE_PROCESS_LOG_FILE": str(tmp_path / "runner-process.log"),
+                "TRIUNE_LOG_LEVEL": "INFO",
+                "TRIUNE_TEST_SLOW_PROBE_ARM_FILE": str(arm_file),
             },
         )
 

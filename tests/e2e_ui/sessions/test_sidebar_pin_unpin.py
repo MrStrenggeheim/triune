@@ -1,7 +1,8 @@
+# Modified for Triune.
 """Browser e2e for the sidebar's pin / unpin quick action.
 
 Pinning is a client-side navigation preference (persisted to
-``localStorage`` under ``omnigent:pinned-conversation-ids`` — see
+``localStorage`` under ``triune:pinned-conversation-ids`` — see
 ``sidebarNav.ts``), surfaced as a hover/focus-revealed button on every
 conversation row (``data-testid="quick-pin-conversation"``). Toggling it
 moves the row between the sidebar's grouped sections:
@@ -319,7 +320,7 @@ def test_drag_reorders_pinned_sessions(
     for index, session_id in enumerate((session_a, session_b), start=1):
         httpx.patch(
             f"{base_url}/v1/sessions/{session_id}",
-            json={"labels": {"omnigent.pinned": str(index)}},
+            json={"labels": {"triune.pinned": str(index)}},
         ).raise_for_status()
     page.goto(f"{base_url}/c/{session_a}")
     expect(_section(page, "Pinned").locator(f'a[href="/c/{session_b}"]')).to_be_visible()

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E tests for changed-files tracking in a non-git workspace.
 
 Verifies that :class:`AgentEditFilesystemRegistry` (the non-git path)
@@ -89,13 +90,13 @@ def non_git_workspace() -> Iterator[Path]:
     """A temporary directory guaranteed to be outside any git repository.
 
     Created under the OS temp root so it is never inside the repo
-    checkout.  The ``omnigent server`` subprocess is started with this
+    checkout.  The ``triune server`` subprocess is started with this
     directory as its CWD so the runner adopts it as its workspace root
     via ``Path.cwd()`` — no env-var override of the server is needed.
 
     :returns: Path to the empty temp workspace.
     """
-    tmp = Path(tempfile.mkdtemp(prefix="omnigent_e2e_ng_"))
+    tmp = Path(tempfile.mkdtemp(prefix="triune_e2e_ng_"))
     yield tmp
     import shutil
 
@@ -113,8 +114,8 @@ def non_git_stack(
     env = {
         "OPENAI_API_KEY": llm_api_key,
         "OPENAI_BASE_URL": f"{mock_llm_server_url}/v1",
-        "OMNIGENT_SKIP_ONBOARD": "1",
-        "OMNIGENT_NO_UPDATE_CHECK": "1",
+        "TRIUNE_SKIP_ONBOARD": "1",
+        "TRIUNE_NO_UPDATE_CHECK": "1",
     }
     with server_runner(
         tmp_path_factory.mktemp("non_git_stack"),

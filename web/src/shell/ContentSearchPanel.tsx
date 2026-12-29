@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { getNotificationSnapshot, removeNotification } from "@/lib/notifications";
 import { useExplorerNotice } from "./useExplorerNotice";
 import { createPortal } from "react-dom";

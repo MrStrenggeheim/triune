@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Server database copies isolate both data and schema changes."""
 
 from __future__ import annotations
@@ -10,8 +11,8 @@ from pathlib import Path
 import pytest
 import sqlalchemy as sa
 
-from omnigent.db.utils import get_or_create_engine
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.db.utils import get_or_create_engine
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 
 
 @pytest.mark.parametrize("copy_number", [0, 1])

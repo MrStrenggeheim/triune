@@ -1,3 +1,4 @@
+# Modified for Triune.
 """REPL agent lookup on a remote server: an unknown agent name is reported safely."""
 
 from __future__ import annotations
@@ -11,15 +12,15 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
-from omnigent_client import OmnigentError, RegisteredAgent, SessionsNamespace
-from omnigent_client._sessions import Session
-from omnigent_ui_sdk import TerminalHost
+from triune_client import RegisteredAgent, SessionsNamespace, TriuneError
+from triune_client._sessions import Session
+from triune_ui_sdk import TerminalHost
 
-import omnigent.host.identity as identity
-from omnigent import session_host
-from omnigent.cli_auth import OMNIGENT_SLICE_KEY_HEADER
-from omnigent.repl._repl import _SessionsChatReplAdapter
-from omnigent.session_host import route_session_request
+import triune.host.identity as identity
+from triune import session_host
+from triune.cli_auth import TRIUNE_SLICE_KEY_HEADER
+from triune.repl._repl import _SessionsChatReplAdapter
+from triune.session_host import route_session_request
 
 
 @pytest.mark.asyncio
@@ -190,7 +191,7 @@ async def test_remote_repl_runner_startup_uses_sdk_host_policy(
             assert requests == ["GET /v1/runners", "GET /v1/hosts"]
             assert adapter.session_id is None
         elif scenario == "launch-error":
-            with pytest.raises(OmnigentError, match="Host launch refused"):
+            with pytest.raises(TriuneError, match="Host launch refused"):
                 await adapter._ensure_session()
             assert adapter.session_id is None
         else:
@@ -272,8 +273,8 @@ async def test_new_session_does_not_inherit_previous_launch_routing(
     monkeypatch.setattr(
         identity, "load_host_identity_if_present", lambda: SimpleNamespace(host_id="host_local")
     )
-    monkeypatch.setenv("OMNIGENT_HOST_SLICE_KEY_ENABLED", "1")
-    monkeypatch.setenv("OMNIGENT_RUNNER_SLICE_KEY", "host_unrelated")
+    monkeypatch.setenv("TRIUNE_HOST_SLICE_KEY_ENABLED", "1")
+    monkeypatch.setenv("TRIUNE_RUNNER_SLICE_KEY", "host_unrelated")
     first = {
         "id": "conv_first",
         "agent_id": "ag_selected",
@@ -299,7 +300,7 @@ async def test_new_session_does_not_inherit_previous_launch_routing(
     def handler(request: httpx.Request) -> httpx.Response:
         method, path, host, body = next(responses)
         assert (request.method, request.url.path) == (method, path)
-        assert request.headers.get(OMNIGENT_SLICE_KEY_HEADER) == host
+        assert request.headers.get(TRIUNE_SLICE_KEY_HEADER) == host
         if method == "POST":
             created.append(json.loads(request.content))
         if method == "PATCH":

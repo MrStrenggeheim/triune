@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Failed or cancelled native turns must not reuse a previous assistant reply."""
 
 from __future__ import annotations
@@ -7,11 +8,11 @@ from unittest.mock import Mock
 
 import pytest
 
-from omnigent.entities import ConversationItem, MessageData, PagedList
-from omnigent.server.routes._sessions.orchestration import (
+from triune.entities import ConversationItem, MessageData, PagedList
+from triune.server.routes._sessions.orchestration import (
     _enrich_terminal_status_with_subagent_output,
 )
-from omnigent.stores.conversation_store import ConversationStore
+from triune.stores.conversation_store import ConversationStore
 
 
 def _message(role: str, text: str, response_id: str, *, is_meta: bool = False) -> ConversationItem:

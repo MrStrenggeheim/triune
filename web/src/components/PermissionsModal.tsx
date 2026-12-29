@@ -50,7 +50,7 @@ import { useUserSearch } from "@/hooks/useUserSearch";
 import { useServerInfo } from "@/lib/CapabilitiesContext";
 import { copySessionLink, getShareableLink } from "@/lib/sessionShareLink";
 import { updateSession } from "@/lib/sessionsApi";
-import { getOmnigentUserSearch } from "@/lib/host";
+import { getTriuneUserSearch } from "@/lib/host";
 import { workspaceSharingBlocked } from "@/lib/permissionsApi";
 import { useRebasePath } from "@/lib/routing";
 import { cn } from "@/lib/utils";
@@ -411,7 +411,7 @@ interface AddUserFieldProps {
 function AddUserField({ value, onChange, disabled }: AddUserFieldProps) {
   // Read once: the host installs config eagerly before first render, so the
   // branch is stable for the lifetime of the modal.
-  const searchUsers = getOmnigentUserSearch();
+  const searchUsers = getTriuneUserSearch();
   if (!searchUsers) {
     return (
       <Input
@@ -575,7 +575,7 @@ function AddUserCombobox({ value, onChange, disabled }: AddUserFieldProps) {
 }
 
 /**
- * The `omnigent://<host>/c/<session_id>` deep link encoded into the share QR
+ * The `triune://<host>/c/<session_id>` deep link encoded into the share QR
  * code. The host (with port when non-default) is parsed from the same shareable
  * URL `getShareableLink` resolves — so standalone and embedded (host-transformed)
  * origins agree on the same server the desktop shell's deep-link handler keys
@@ -586,10 +586,10 @@ function getDeepLink(sessionId: string, rebasePath: (path: string) => string): s
   const url = getShareableLink(sessionId, rebasePath);
   try {
     const { host } = new URL(url);
-    return `omnigent://${host}/c/${sessionId}`;
+    return `triune://${host}/c/${sessionId}`;
   } catch {
     // Unparseable transform output: fall back to the current origin's host.
-    return `omnigent://${window.location.host}/c/${sessionId}`;
+    return `triune://${window.location.host}/c/${sessionId}`;
   }
 }
 
@@ -627,8 +627,8 @@ function CopyLinkButton({ sessionId }: { sessionId: string }) {
 
 /**
  * A separate modal showing a QR code encoding the session's
- * `omnigent://<host>/c/<id>` deep link so a user can scan it with their phone
- * to open the session in the Omnigent app. The code is rendered on a fixed
+ * `triune://<host>/c/<id>` deep link so a user can scan it with their phone
+ * to open the session in the Triune app. The code is rendered on a fixed
  * white tile so it stays scannable regardless of the app's dark/light theme
  * (a dark-on-dark QR won't read). Error correction is bumped to M for
  * resilience against partial occlusion.

@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Removable "@"-mention chips: file vs folder icon and label, full-path title
 // behind the truncating label, optional line-range display, and removal by
 // list index through the chip's accessibly-named button.

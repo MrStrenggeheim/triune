@@ -16,7 +16,7 @@ import json
 import sqlite3
 from pathlib import Path
 
-from omnigent.harnesses.devin_native.subagents import (
+from triune.harnesses.devin_native.subagents import (
     SUBAGENT_ROOT_PREFIX,
     chain_index_for_report,
     completed_agent_ids,
@@ -150,7 +150,7 @@ class TestTranscriptItems:
         # leaving the child with only the (repeated) task. A reasoning node is
         # included because ReasoningData requires `summary` — a content-only
         # reasoning item is exactly the bug this guards.
-        from omnigent.entities.conversation import parse_item_data
+        from triune.entities.conversation import parse_item_data
 
         chain = [
             {"chat_message": {"role": "user", "content": "do the thing"}},
@@ -197,7 +197,7 @@ class TestLoadMessageNodes:
         assert load_message_nodes(tmp_path / "absent.db", "s1") == []
 
     def test_resume_requires_exact_unbranched_history(self, tmp_path: Path) -> None:
-        from omnigent.runner.native.text_resume import verified_devin
+        from triune.runner.native.text_resume import verified_devin
 
         db = tmp_path / "sessions.db"
         history: list[dict[str, object]] = [

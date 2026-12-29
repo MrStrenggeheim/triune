@@ -1,10 +1,11 @@
+# Modified for Triune.
 """Stub of the optional ``kubernetes`` client for the sandbox disk-bounds e2e.
 
 Materialized onto the server subprocess's PYTHONPATH by the kubernetes-sandbox
 e2e tests. It satisfies the SDK surface the launcher touches and records every
 Job manifest passed to ``create_namespaced_job`` (and every launch-token Secret
 passed to ``create_namespaced_secret``) into
-``$OMNIGENT_TEST_K8S_CAPTURE_FILE``. The pod
+``$TRIUNE_TEST_K8S_CAPTURE_FILE``. The pod
 listing stays empty so the pod-ready wait gives up after the configured
 ``pod_ready_timeout_s`` — the manifest is captured before that wait.
 
@@ -16,7 +17,7 @@ next to the test's real HTTP client.
 from __future__ import annotations
 
 # Env var naming the JSON file the stub SDK appends captured API calls to.
-CAPTURE_ENV_VAR = "OMNIGENT_TEST_K8S_CAPTURE_FILE"
+CAPTURE_ENV_VAR = "TRIUNE_TEST_K8S_CAPTURE_FILE"
 
 # Relative path -> source for each stub module written under the PYTHONPATH root.
 STUB_FILES: dict[str, str] = {

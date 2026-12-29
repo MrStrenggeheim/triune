@@ -130,7 +130,7 @@ export function ArtifactFrame({
   const activeRef = useRef(active);
   activeRef.current = active;
   const storageKey = viewerId
-    ? `omnigent:artifact-state:1:${JSON.stringify([location.origin, withBasePath("/"), viewerId, identity])}`
+    ? `triune:artifact-state:1:${JSON.stringify([location.origin, withBasePath("/"), viewerId, identity])}`
     : null;
   const persistenceWarning = useRef(false);
 

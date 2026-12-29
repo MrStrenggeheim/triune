@@ -1,13 +1,14 @@
+# Modified for Triune.
 """A minimal, real HTTP OIDC identity provider for e2e login-flow recordings.
 
 The OIDC login journey can't be filmed today because an unauthenticated
 Playwright navigation is bounced to the deployment's *real* SSO provider. This
 stands up a fake IdP the recorder can drive headlessly instead: a genuine HTTP
-server (not an in-process mock) so a spawned ``omnigent server`` subprocess can
+server (not an in-process mock) so a spawned ``triune server`` subprocess can
 reach it over the network, exactly as it would a real issuer.
 
 It serves the endpoints stock OIDC mode expects (see
-``omnigent/server/oidc.py::OIDCConfig.from_env`` and
+``triune/server/oidc.py::OIDCConfig.from_env`` and
 ``routes/auth.py::_resolve_oidc_email``). Explicit-endpoint mode disables
 discovery and can use an issuer on a different host:
 
@@ -44,8 +45,8 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 
-from omnigent.server.oidc import derive_code_challenge
 from tests.e2e_ui.conftest import _find_free_port
+from triune.server.oidc import derive_code_challenge
 
 # The email the fake IdP asserts. Admission is unrestricted by default (empty
 # allowlist admits any IdP user), so any address works; a stable one keeps the
@@ -59,7 +60,7 @@ class FakeIdP:
     """A running fake OIDC IdP.
 
     :param issuer: The issuer URL (also the discovery base) — feed this to
-        ``OMNIGENT_OIDC_ISSUER``.
+        ``TRIUNE_OIDC_ISSUER``.
     :param client_id: The client id the server must present (and that the
         signed ``id_token`` carries as its audience).
     :param client_secret: The client secret the server presents at ``/token``.

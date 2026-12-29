@@ -58,7 +58,7 @@ import {
   setSessionDraft,
   waitForSessionDraftSave,
 } from "@/lib/sessionDrafts";
-import { setOmnigentHostConfig } from "@/lib/host";
+import { setTriuneHostConfig } from "@/lib/host";
 import { CapabilitiesProvider } from "@/lib/CapabilitiesContext";
 import { FALLBACK_SERVER_INFO } from "@/lib/capabilities";
 import * as capabilities from "@/lib/capabilities";
@@ -115,7 +115,7 @@ const { composerGitStatusArgsSpy, composerGitStatusSnapshot } = vi.hoisted(() =>
     isWorktree: null as boolean | null,
     worktreePath: null as string | null,
     creationBranch: null as string | null,
-    repoNameWithOwner: "omnigent-ai/omnigent" as string | null,
+    repoNameWithOwner: "MrStrenggeheim/triune" as string | null,
     githubState: "ready" as "loading" | "ready" | "unknown",
     prCount: 0,
     prNumber: null as number | null,
@@ -145,7 +145,7 @@ function setComposerGitStatus(overrides: Record<string, unknown> = {}) {
       isWorktree: null,
       worktreePath: null,
       creationBranch: null,
-      repoNameWithOwner: "omnigent-ai/omnigent",
+      repoNameWithOwner: "MrStrenggeheim/triune",
       githubState: "ready",
       prCount: 0,
       prNumber: null,
@@ -955,7 +955,7 @@ describe("Composer slash-command menu", () => {
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
-    setOmnigentHostConfig({});
+    setTriuneHostConfig({});
   });
 
   it("completes /new with Tab and navigates on Enter without sending", () => {
@@ -1171,7 +1171,7 @@ describe("Composer slash-command menu", () => {
   it("Enter sends a normal (non-slash) message and reports the send to analytics", () => {
     const onSend = vi.fn();
     const analytics = vi.fn();
-    setOmnigentHostConfig({ analytics });
+    setTriuneHostConfig({ analytics });
     render(<Composer {...composerProps({ onSend })} />);
     const ta = textarea();
     fireEvent.change(ta, { target: { value: "hello there" } });
@@ -1189,7 +1189,7 @@ describe("Composer slash-command menu", () => {
   it("Enter on an empty composer neither sends nor reports a send", () => {
     const onSend = vi.fn();
     const analytics = vi.fn();
-    setOmnigentHostConfig({ analytics });
+    setTriuneHostConfig({ analytics });
     render(<Composer {...composerProps({ onSend })} />);
 
     // Empty draft: the Send button is disabled, so a click can't fire the
@@ -1218,13 +1218,13 @@ describe("Composer slash-command menu", () => {
     const onSend = vi.fn();
     render(<Composer {...composerProps({ onSend })} />);
     const ta = textarea();
-    fireEvent.change(ta, { target: { value: "omnigent" } });
+    fireEvent.change(ta, { target: { value: "triune" } });
 
     fireEvent.keyDown(ta, { key: "Enter", keyCode: 229 });
     expect(onSend).not.toHaveBeenCalled();
 
     fireEvent.keyDown(ta, { key: "Enter" });
-    expect(onSend).toHaveBeenCalledWith("omnigent", undefined);
+    expect(onSend).toHaveBeenCalledWith("triune", undefined);
   });
 
   // TRIUNE-FULL-AUDIT-b686708bed9149
@@ -1552,7 +1552,7 @@ describe("Composer slash-command submit routing", () => {
     // isNativeWrapper without showModels → showModel false: native wrappers
     // need an explicit picker-backed propagation path. Without one, /model
     // must NOT fire setModel — it falls through to a plaintext message.
-    // Terminal-first SDK sessions (embedded Omnigent REPL terminal) keep the
+    // Terminal-first SDK sessions (embedded Triune REPL terminal) keep the
     // in-process routing.
     const setModel = vi.fn().mockResolvedValue(undefined);
     useChatStore.setState({ setModel });
@@ -1949,7 +1949,7 @@ describe("Composer cached model labels", () => {
   beforeEach(() => {
     localStorage.clear();
     composerSessionSnapshot.hostId = scope.hostId;
-    vi.spyOn(host, "getOmnigentServerIdentity").mockReturnValue("server-a");
+    vi.spyOn(host, "getTriuneServerIdentity").mockReturnValue("server-a");
     vi.spyOn(identity, "getCurrentUserId").mockReturnValue("user-a");
     setComposerState({
       conversationId: scope.sessionId,
@@ -2744,7 +2744,7 @@ describe("Composer shared visible controls", () => {
       isWorktree: true,
       worktreePath: "/home/alice/repo-wt/feature",
       githubState: "ready",
-      repoNameWithOwner: "omnigent-ai/omnigent",
+      repoNameWithOwner: "MrStrenggeheim/triune",
       prCount: 1,
       prNumber: 42,
     });
@@ -2758,7 +2758,7 @@ describe("Composer shared visible controls", () => {
       isWorktree: true,
       worktreePath: "/home/alice/repo-wt/feature",
       githubState: "ready",
-      repoNameWithOwner: "omnigent-ai/omnigent",
+      repoNameWithOwner: "MrStrenggeheim/triune",
       prCount: 0,
       prNumber: null,
     });
@@ -2805,7 +2805,7 @@ describe("Composer shared visible controls", () => {
       isWorktree: true,
       worktreePath: "/home/alice/repo-wt/feature",
       githubState: "ready",
-      repoNameWithOwner: "omnigent-ai/omnigent",
+      repoNameWithOwner: "MrStrenggeheim/triune",
       prCount: 1,
       prNumber: 42,
     });
@@ -3598,7 +3598,7 @@ describe("Composer effort slash-command visibility", () => {
     expect(screen.getByTestId("slash-menu-item-model")).toBeInTheDocument();
     unmount();
 
-    // Terminal-first SDK session (embedded Omnigent REPL terminal, no
+    // Terminal-first SDK session (embedded Triune REPL terminal, no
     // native wrapper) → still an in-process harness, /model stays offered.
     const { unmount: unmountSdk } = render(
       <Composer {...composerProps({ isTerminalFirst: true })} />,
@@ -5466,7 +5466,7 @@ describe("Composer reply quotes", () => {
       text: "Answer to keep",
     };
     localStorage.setItem(
-      "omnigent:prompt-history:conv_test",
+      "triune:prompt-history:conv_test",
       JSON.stringify([{ text: serializeReplyDraft(replyDraft), replyDraft }]),
     );
     render(<Composer {...composerProps()} />);
@@ -5481,7 +5481,7 @@ describe("Composer reply quotes", () => {
   });
 
   it("exits history recall on the first manual text edit", () => {
-    localStorage.setItem("omnigent:prompt-history:conv_test", JSON.stringify(["Older prompt"]));
+    localStorage.setItem("triune:prompt-history:conv_test", JSON.stringify(["Older prompt"]));
     render(<Composer {...composerProps()} />);
     fireEvent.keyDown(textarea(), { key: "ArrowUp" });
     expect(textarea()).toHaveValue("Older prompt");
@@ -6815,7 +6815,7 @@ describe("Composer — safe Up Arrow recall", () => {
   const conversationId = "conv_safe_recall";
   beforeEach(() => {
     clearSessionDrafts();
-    localStorage.removeItem(`omnigent:prompt-history:${conversationId}`);
+    localStorage.removeItem(`triune:prompt-history:${conversationId}`);
     useChatStore.setState({
       conversationId,
       queuedMessages: [],
@@ -6828,7 +6828,7 @@ describe("Composer — safe Up Arrow recall", () => {
   afterEach(() => {
     cleanup();
     clearSessionDrafts();
-    localStorage.removeItem(`omnigent:prompt-history:${conversationId}`);
+    localStorage.removeItem(`triune:prompt-history:${conversationId}`);
   });
 
   it.each([
@@ -6896,7 +6896,7 @@ describe("Composer — editing queued messages", () => {
     // Drop the prompt-history keys these tests seeded.
     for (let i = window.localStorage.length - 1; i >= 0; i--) {
       const key = window.localStorage.key(i);
-      if (key?.startsWith("omnigent:prompt-history")) window.localStorage.removeItem(key);
+      if (key?.startsWith("triune:prompt-history")) window.localStorage.removeItem(key);
     }
   });
 
@@ -7511,7 +7511,7 @@ describe("Composer config gear", () => {
       id,
       agentId: "claude",
       agentName: "claude-native-ui",
-      labels: { "omnigent.wrapper": "claude-code-native-ui" },
+      labels: { "triune.wrapper": "claude-code-native-ui" },
       status: "running",
       createdAt: 1,
       title: id,
@@ -7690,7 +7690,7 @@ describe("Composer config gear", () => {
       mode: "acceptEdits",
       asks: "Codex’s closest mode edits files and runs commands inside the workspace",
       model: "opus",
-      labels: { "omnigent.mcp_service.mail": "1" },
+      labels: { "triune.mcp_service.mail": "1" },
       refuseEffort: true,
       notice:
         "Not carried over: model Opus, connector accounts, reasoning High. Codex uses its own defaults for these.",
@@ -7705,7 +7705,7 @@ describe("Composer config gear", () => {
     },
   ])("switches harness in place: $name", async (scenario) => {
     const { id, accountId, codexPath, bindingPath } = chatWithAccounts({
-      labels: { "omnigent.wrapper": "claude-code-native-ui", ...scenario.labels },
+      labels: { "triune.wrapper": "claude-code-native-ui", ...scenario.labels },
     });
     const setEffort = vi.fn(async () => {
       if (scenario.refuseEffort) throw new Error("Refused");
@@ -9121,7 +9121,7 @@ describe("full composer in independent conversation panes", () => {
         hostId: `host-${id}`,
         harness: "claude-native",
         permissionLevel: 4,
-        labels: { "omnigent.wrapper": "claude-code-native-ui" },
+        labels: { "triune.wrapper": "claude-code-native-ui" },
       });
     }
   });

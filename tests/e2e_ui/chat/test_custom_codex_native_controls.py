@@ -1,7 +1,8 @@
+# Modified for Triune.
 """E2E: custom codex-native agents keep the Web Model / Effort controls.
 
 Regression test: a top-level CUSTOM agent whose resolved harness is
-``codex-native`` carries no ``omnigent.wrapper`` presentation label (it is
+``codex-native`` carries no ``triune.wrapper`` presentation label (it is
 chat-first on purpose — see ``nativeCodingAgents.ts`` and the server's
 wrapper-label-or-resolved-harness rule), but the composer's capability gates
 (``supportsEffortControl`` / ``modelPickerKindForConv`` /
@@ -11,7 +12,7 @@ correctly reports ``harness: "codex-native"`` and a persisted
 controls — never renders.
 
 The journey is the reporter's: define a custom agent with a native Codex
-executor, start it as a top-level session, open it in Omnigent Web, and look
+executor, start it as a top-level session, open it in Triune Web, and look
 for the composer's configuration gear. The agent registration, session
 create, harness resolution, and label shape are all real server behavior;
 only the runner's async Codex ``model/list`` catalog report is stubbed into
@@ -46,7 +47,7 @@ spec_version: 1
 name: custom-codex-orchestrator
 
 executor:
-  type: omnigent
+  type: triune
   model: gpt-5.6-sol
   config:
     harness: codex-native
@@ -88,9 +89,9 @@ def _create_custom_codex_session(base_url: str, runner_id: str) -> str:
     Mirrors ``_create_bundled_session`` but pins a per-session workspace in
     the create metadata: runner-owned Codex terminals hard-require one
     (``_codex_session_workspace`` raises when neither the session workspace
-    nor ``OMNIGENT_RUNNER_WORKSPACE`` is set). Crucially, NO labels are
+    nor ``TRIUNE_RUNNER_WORKSPACE`` is set). Crucially, NO labels are
     passed — a custom agent bound to a native harness gets no
-    ``omnigent.wrapper`` label, which is the exact shape under test.
+    ``triune.wrapper`` label, which is the exact shape under test.
 
     :param base_url: Spawned server base URL.
     :param runner_id: The token-bound runner id to bind.
@@ -152,7 +153,7 @@ def test_custom_codex_native_session_shows_model_and_effort_controls(
     """A label-less codex-native session exposes the Model / Effort controls.
 
     Journey (from the bug report): define a custom agent with a native Codex
-    executor → start it as a top-level session → open it in Omnigent Web →
+    executor → start it as a top-level session → open it in Triune Web →
     the composer must show the configuration gear with the Codex model picker
     and the model-derived reasoning-effort selector, exactly as the built-in
     Codex wrapper session does.
@@ -176,7 +177,7 @@ def test_custom_codex_native_session_shows_model_and_effort_controls(
         # not on the capability gate under test.
         snapshot = httpx.get(f"{live_server}/v1/sessions/{session_id}", timeout=10.0).json()
         assert snapshot["harness"] == "codex-native", snapshot["harness"]
-        assert "omnigent.wrapper" not in (snapshot.get("labels") or {})
+        assert "triune.wrapper" not in (snapshot.get("labels") or {})
 
         _patch_codex_catalog_report(page, session_id)
         page.goto(f"{live_server}/c/{session_id}")

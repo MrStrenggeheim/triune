@@ -200,9 +200,10 @@ import {
   subscribeIdentity,
 } from "@/lib/identity";
 import {
-  getOmnigentHostConfig,
-  getOmnigentServerIdentity,
+  getTriuneHostConfig,
+  getTriuneServerIdentity,
   isDatabricksWorkspace,
+  mobileChatAllowed,
 } from "@/lib/host";
 // Routing-free emit primitive (not "@/lib/analytics", which pulls in useLocation
 // and would form a routing↔store import cycle).
@@ -861,7 +862,7 @@ export interface ConversationState {
   blockedOn: string | null;
   /**
    * Whether the active session is a native-terminal wrapper
-   * (claude-native / codex-native), derived from the `omnigent.wrapper`
+   * (claude-native / codex-native), derived from the `triune.wrapper`
    * label on bind. Web messages on these sessions are NOT persisted at
    * POST time — they round-trip through the vendor TUI and reconcile via
    * the transcript forwarder's `session.input.consumed` event, which can
@@ -873,11 +874,11 @@ export interface ConversationState {
   isNativeTerminalSession: boolean;
   /**
    * Whether this is a native-terminal wrapper whose model is chosen inside the
-   * vendor TUI (qwen/goose/cursor/pi/opencode) rather than through an Omnigent
+   * vendor TUI (qwen/goose/cursor/pi/opencode) rather than through a Triune
    * model picker. The composer status line hides its model/effort label for
-   * these — Omnigent's bound `llmModel` is just an unused default (it would
+   * these — Triune's bound `llmModel` is just an unused default (it would
    * otherwise read e.g. "claude-sonnet-4-6" on a Qwen session). claude-/codex-
-   * native DO expose an Omnigent picker, so they keep the label. `false` on
+   * native DO expose a Triune picker, so they keep the label. `false` on
    * `/`, before the snapshot resolves, and for non-native sessions.
    */
   nativeVendorOwnsModel: boolean;
@@ -942,13 +943,13 @@ export interface ConversationState {
   subagentRoutingOverride: "on" | "off" | null;
   /**
    * Per-session Codex collaboration-mode flag. Hydrated from
-   * ``omnigent.codex_native.collaboration_mode`` on bind and updated by the
+   * ``triune.codex_native.collaboration_mode`` on bind and updated by the
    * web toggle or native Codex TUI events. False for non-Codex sessions.
    */
   codexPlanMode: boolean;
   /**
    * Permission mode of a running claude-native session, e.g. ``"auto"``.
-   * Hydrated from ``omnigent.claude_native.permission_mode`` on bind
+   * Hydrated from ``triune.claude_native.permission_mode`` on bind
    * (falling back to the launch flag) and updated by the composer's mode
    * picker. Empty string when unknown — a non-Claude session, or a mode set
    * via ``permissions.defaultMode`` that never reaches the launch args. The
@@ -957,7 +958,7 @@ export interface ConversationState {
   claudePermissionMode: string;
   /**
    * Last native-observed subsequent-turn permission preset.
-   * Hydrated only from ``omnigent.codex_native.next_turn_permissions_v1``
+   * Hydrated only from ``triune.codex_native.next_turn_permissions_v1``
    * and validated ``session.codex_next_turn_permissions_v1`` events.
    * Legacy current-scope labels/events and mutation acknowledgements do not set it.
    * Empty means custom, unknown, or not yet observed.
@@ -1129,7 +1130,7 @@ export interface ConversationState {
    */
   gitBranch: string | null;
   /**
-   * Current Claude Code todo list for `omnigent claude` sessions.
+   * Current Claude Code todo list for `triune claude` sessions.
    * Populated from the session snapshot on bind and updated by
    * `session.todos` SSE events. Empty array for non-claude-native
    * sessions or before the first poll tick from the forwarder.
@@ -1588,7 +1589,7 @@ interface SessionUsageRead {
   promise: Promise<void>;
   scope: string;
   authority: string;
-  fetcher: ReturnType<typeof getOmnigentHostConfig>["fetcher"];
+  fetcher: ReturnType<typeof getTriuneHostConfig>["fetcher"];
 }
 const sessionUsageHydrations = new Map<string, SessionUsageRead>();
 const sessionUsageHydrationTimes = new WeakMap<
@@ -2321,7 +2322,7 @@ export function bindConversationForTest(
  */
 function draftPersistenceScope(): string | null {
   const user = getCurrentUserId();
-  const server = getOmnigentServerIdentity();
+  const server = getTriuneServerIdentity();
   return user?.trim() && server?.trim() ? JSON.stringify([server, getBasePath(), user]) : null;
 }
 
@@ -2331,6 +2332,7 @@ export function serverOwnsMessageQueue(): boolean {
 
 let waitingForQueueProbe = false;
 function deferQueueFlush(): boolean {
+  if (!mobileChatAllowed()) return true;
   const probe = pendingServerInfoProbe();
   if (!probe) return false;
   if (!waitingForQueueProbe) {
@@ -2674,6 +2676,7 @@ function acceptServerQueuedMessage(message: QueuedMessage, holdForReview = false
 
 /** Only local inputs that have never been submitted are eligible for automatic handoff. */
 function submitLocalQueue(conversationId: string) {
+  if (!mobileChatAllowed()) return;
   if (isTempConvId(conversationId)) return;
   const state = setterForState(conversationId);
   if (state && (holdsInitialDraft(state) || state.workspaceSwitching)) return;
@@ -6381,7 +6384,7 @@ type NativeModelFamily = "claude" | "codex";
 function nativeModelFamilyForSession(
   session: Pick<Session, "labels" | "harness">,
 ): NativeModelFamily | null {
-  const wrapper = session.labels?.["omnigent.wrapper"];
+  const wrapper = session.labels?.["triune.wrapper"];
   switch (wrapper) {
     case "claude-code-native-ui":
       return "claude";
@@ -6752,8 +6755,8 @@ function mcpStartupSnapshotPatch(
  */
 function sessionStartupPending(session: Session): boolean {
   return (
-    session.labels?.["omnigent.startup"] === "pending" ||
-    (session.labels?.["omnigent.startup"] === "ready" &&
+    session.labels?.["triune.startup"] === "pending" ||
+    (session.labels?.["triune.startup"] === "ready" &&
       (session.pendingInputs ?? []).some(
         (input) =>
           !input.handedOver &&
@@ -6766,8 +6769,8 @@ function sessionStartupPending(session: Session): boolean {
 
 function sessionHasRetainedInputs(session: Session): boolean {
   return (
-    session.labels?.["omnigent.startup_inputs_retained"] === "true" ||
-    session.labels?.["omnigent.peer_failures_retained"] === "true"
+    session.labels?.["triune.startup_inputs_retained"] === "true" ||
+    session.labels?.["triune.peer_failures_retained"] === "true"
   );
 }
 
@@ -6817,7 +6820,7 @@ function sessionBindingPatch(
   return {
     ...sessionWorkspacePatch(state, session),
     isNativeTerminalSession: isNativeTerminalSessionFn(session),
-    // Native wrapper whose model lives in the vendor TUI (no Omnigent picker):
+    // Native wrapper whose model lives in the vendor TUI (no Triune picker):
     // qwen/goose/cursor/pi/opencode. nativeModelFamilyForSession is non-null
     // only for claude-/codex-native, which keep the composer model label.
     nativeVendorOwnsModel:
@@ -6902,7 +6905,7 @@ function snapshotTranscriptBlocks(
   items: ConversationItem[],
   session: Session,
 ): AnyBlock[] {
-  const server = getOmnigentServerIdentity();
+  const server = getTriuneServerIdentity();
   const viewer = getCurrentUserId();
   if (!server || !viewer) return itemsToBlocks(items);
   const scope = { server, viewer, conversationId: id };
@@ -6952,7 +6955,7 @@ function updatePeerDelivery(
 
 async function refreshIncomingPeerReceipt(id: string, messageId: string): Promise<void> {
   const entry = conversationRegistry.peek(id);
-  const server = getOmnigentServerIdentity();
+  const server = getTriuneServerIdentity();
   const viewer = getCurrentUserId();
   if (!entry || !server || !viewer) return;
   const generation = entry.getState().historyGeneration;
@@ -6969,7 +6972,7 @@ async function refreshIncomingPeerReceipt(id: string, messageId: string): Promis
     signal?.aborted ||
     conversationRegistry.peek(id) !== entry ||
     entry.getState().historyGeneration !== generation ||
-    getOmnigentServerIdentity() !== server ||
+    getTriuneServerIdentity() !== server ||
     getCurrentUserId() !== viewer
   )
     return;
@@ -7026,7 +7029,7 @@ async function bindStream(
 ): Promise<void> {
   const readerScope = transcriptReaderScope();
   const authority = sessionMetadataAuthority();
-  const fetcher = getOmnigentHostConfig().fetcher;
+  const fetcher = getTriuneHostConfig().fetcher;
   let expectedRouting = sessionRoutingSnapshot(id);
   const boundEntry = conversationRegistry.peek(id);
   racedNativeModelOptions.delete(id);
@@ -7043,7 +7046,7 @@ async function bindStream(
   const sameAuthority = () =>
     transcriptReaderScope() === readerScope &&
     sessionMetadataAuthority() === authority &&
-    getOmnigentHostConfig().fetcher === fetcher;
+    getTriuneHostConfig().fetcher === fetcher;
   const current = () => !controller.signal.aborted && ownsBinding() && sameAuthority();
   // Routing fences bootstrap publication; established attempts own live routing.
   const bootstrapCurrent = () => current() && sessionRoutingSnapshot(id) === expectedRouting;
@@ -7501,7 +7504,7 @@ async function hydrateSessionUsage(
     return;
   const scope = transcriptReaderScope();
   const authority = sessionMetadataAuthority();
-  const fetcher = getOmnigentHostConfig().fetcher;
+  const fetcher = getTriuneHostConfig().fetcher;
   const sameScope = (read: Pick<SessionUsageRead, "scope" | "authority" | "fetcher">) =>
     read.scope === scope && read.authority === authority && read.fetcher === fetcher;
   const existing = sessionUsageHydrations.get(id);
@@ -7527,7 +7530,7 @@ async function hydrateSessionUsage(
     conversationRegistry.peek(id) === entry &&
     transcriptReaderScope() === scope &&
     sessionMetadataAuthority() === authority &&
-    getOmnigentHostConfig().fetcher === fetcher &&
+    getTriuneHostConfig().fetcher === fetcher &&
     (reportFailure || entry.getState().abortController === binding);
   const promise = Promise.resolve().then(async () => {
     try {
@@ -8951,7 +8954,7 @@ const multiplexedAttempts = new WeakSet<AbortController>();
 
 function transcriptCursorScope(id: string): string {
   return JSON.stringify([
-    getOmnigentServerIdentity(),
+    getTriuneServerIdentity(),
     getBasePath(),
     getCurrentUserId(),
     id,
@@ -9823,7 +9826,7 @@ export async function startStreamPump(
 
         const reconnecting = hasConnected || hostReaddressed || reconcileAfterSlotWait;
         reconcileAfterSlotWait = false;
-        const streamEpoch = streamRes.headers.get("x-omnigent-stream-epoch");
+        const streamEpoch = streamRes.headers.get("x-triune-stream-epoch");
         const replayPrefixes = new Map<string, string>();
         if (reconnecting && previousStreamEpoch && streamEpoch) {
           for (const block of get().blocks) {
@@ -12073,9 +12076,9 @@ async function recoverMissingUpdatedResourceItem(
     return;
 
   const scopeNow = () =>
-    JSON.stringify([getOmnigentServerIdentity(), getBasePath(), getCurrentUserId()]);
+    JSON.stringify([getTriuneServerIdentity(), getBasePath(), getCurrentUserId()]);
   const scope = scopeNow();
-  const fetcher = getOmnigentHostConfig().fetcher;
+  const fetcher = getTriuneHostConfig().fetcher;
   const binding = initial.abortController;
   const current = () =>
     conversationRegistry.peek(conversationId) === entry &&
@@ -12084,7 +12087,7 @@ async function recoverMissingUpdatedResourceItem(
     entry.getState().abortController === binding &&
     binding?.signal.aborted !== true &&
     scopeNow() === scope &&
-    getOmnigentHostConfig().fetcher === fetcher;
+    getTriuneHostConfig().fetcher === fetcher;
   if (!current()) return;
   const key = JSON.stringify([scope, conversationId, generation, itemId]);
   const pending = resourceItemRecoveries.get(entry) ?? new Set<string>();
@@ -12368,7 +12371,7 @@ export function handleSessionEvent(event: StreamEvent, streamConversationId?: st
       const { conversationId, messageId, deliveryState } = event;
       if (conversationId !== sourceConversationId) return;
       const viewer = getCurrentUserId();
-      const server = getOmnigentServerIdentity();
+      const server = getTriuneServerIdentity();
       void queryClient?.invalidateQueries({
         queryKey: ["peer-messages", viewer, server, conversationId],
         exact: true,
@@ -13445,7 +13448,7 @@ export function handleSessionEvent(event: StreamEvent, streamConversationId?: st
       // Claude-native: a `/skill-name` or surfaced CLI command typed
       // in the web composer round-trips through tmux → Claude TUI →
       // transcript → `external_conversation_item` (type=slash_command)
-      // → `response.output_item.done`. The Omnigent server bypasses
+      // → `response.output_item.done`. The Triune server bypasses
       // persistence for these (no `session.input.consumed` fires),
       // so the optimistic bubble in `pendingUserMessages` would
       // otherwise linger next to the rendered SlashCommandBlock
@@ -14027,7 +14030,7 @@ function failUnavailableStream(set: Setter, error: string, message?: string): vo
   });
 }
 
-// Mirrors the server's ErrorCode.RUNNER_UNAVAILABLE (omnigent/errors.py) —
+// Mirrors the server's ErrorCode.RUNNER_UNAVAILABLE (triune/errors.py) —
 // the 503 returned by POST /events when a host-bound runner never connects
 // within the connect-grace + relaunch window.
 const RUNNER_UNAVAILABLE_CODE = "runner_unavailable";

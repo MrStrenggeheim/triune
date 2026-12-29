@@ -10,7 +10,7 @@ description: Cursor coding sub-agent — implements, cross-vendor reviews, or ex
 # DENYs the catastrophic set. Opt out with ``yolo: false``; or set
 # ``permission_mode: auto`` for Smart Auto (``--auto-review``) instead.
 executor:
-  type: omnigent
+  type: triune
   # Faster default for Polly Cursor workers; override per-session with ``/model``.
   # Use the base id from Cursor's model list / SDK (``grok-4.5``). The compound
   # ``cursor-grok-4.5-high`` also works on cursor-agent, but the SDK catalog
@@ -35,9 +35,6 @@ prompt: |
     typecheck for the code you touched.
   - When you report test results, include the exact command and file set. If
     you mention counts, distinguish collected test cases from test functions.
-  - Co-sign every commit you author: end each commit message with a blank line
-    followed by this exact trailer as its final line —
-    `Co-authored-by: omnigent <noreply@omnigent.ai>`
   - When green, push your task branch and open a PR with `gh pr create` (clear
     title, what changed, how you verified). Never push to a protected branch
     (e.g. main) or force-push — open a PR and let it be reviewed/merged.
@@ -71,6 +68,6 @@ guardrails:
       type: function
       on: [tool_call]
       function:
-        path: omnigent.inner.nessie.policies.blast_radius
+        path: triune.inner.nessie.policies.blast_radius
         arguments:
           gate_pushes: false

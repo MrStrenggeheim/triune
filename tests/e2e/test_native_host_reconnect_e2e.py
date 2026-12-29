@@ -1,3 +1,4 @@
+# Modified for Triune.
 """A single native send survives the real host daemon dying and restarting.
 
 Owns a real server, host daemon, host-launched runners, and Codex CLI. Requires
@@ -6,8 +7,8 @@ The first turn proves actual tool execution before the host is SIGKILLed. A
 second send stays in flight while the host is absent beyond the old-runner
 connect grace. Restarting the same host must execute that input without resend.
 
-Run with OMNIGENT_E2E_CODEX_NATIVE=1 and the E2E suite's --llm-api-key and
-optional --profile arguments. OMNIGENT_E2E_CODEX_MODEL overrides the live model.
+Run with TRIUNE_E2E_CODEX_NATIVE=1 and the E2E suite's --llm-api-key and
+optional --profile arguments. TRIUNE_E2E_CODEX_MODEL overrides the live model.
 """
 
 from __future__ import annotations
@@ -29,9 +30,9 @@ from typing import TypeVar
 import httpx
 import pytest
 
-from omnigent.native.native_coding_agents import CODEX_NATIVE_AGENT_NAME
 from tests._helpers.live_server import local_server_env, terminate_process
 from tests._helpers.server_runner import server_runner
+from triune.native.native_coding_agents import CODEX_NATIVE_AGENT_NAME
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _T = TypeVar("_T")
@@ -39,9 +40,9 @@ _T = TypeVar("_T")
 pytestmark = [
     pytest.mark.timeout(600),
     pytest.mark.skipif(
-        os.environ.get("OMNIGENT_E2E_CODEX_NATIVE") != "1"
+        os.environ.get("TRIUNE_E2E_CODEX_NATIVE") != "1"
         or any(shutil.which(binary) is None for binary in ("codex", "tmux")),
-        reason="requires Codex, tmux, and OMNIGENT_E2E_CODEX_NATIVE=1",
+        reason="requires Codex, tmux, and TRIUNE_E2E_CODEX_NATIVE=1",
     ),
 ]
 
@@ -123,7 +124,7 @@ def test_native_message_survives_host_restart(
     (workspace / "challenge.txt").write_text(nonce)
     config_root = tmp_path / "config"
     config_root.mkdir()
-    model = os.environ.get("OMNIGENT_E2E_CODEX_MODEL") or (
+    model = os.environ.get("TRIUNE_E2E_CODEX_MODEL") or (
         "databricks-gpt-5-4-mini" if databricks_workspace_host else "gpt-5.4-mini"
     )
     base_url = (
@@ -157,9 +158,9 @@ def test_native_message_survives_host_restart(
     }
     (tmp_path / "codex-config").mkdir()
     native_env = {
-        "OMNIGENT_CONFIG_HOME": str(config_root),
+        "TRIUNE_CONFIG_HOME": str(config_root),
         "CODEX_HOME": str(tmp_path / "codex-config"),
-        "OMNIGENT_CODEX_NATIVE_STATE_DIR": str(tmp_path / "codex-state"),
+        "TRIUNE_CODEX_NATIVE_STATE_DIR": str(tmp_path / "codex-state"),
         "OPENAI_BASE_URL": base_url,
         "OPENAI_API_KEY": llm_api_key,
     }
@@ -181,7 +182,7 @@ def test_native_message_survives_host_restart(
                 tmp_path,
                 base_env=base_env,
                 server_cwd=_REPO_ROOT,
-                server_env={**native_env, "OMNIGENT_RUNNER_TUNNEL_TOKEN": None},
+                server_env={**native_env, "TRIUNE_RUNNER_TUNNEL_TOKEN": None},
                 workspace=workspace,
                 poll_interval=0.1,
             )
@@ -191,21 +192,21 @@ def test_native_message_survives_host_restart(
                 base_url=stack.base_url,
                 trust_env=False,
                 timeout=10,
-                headers={"x-omnigent-background-session-titles": "off"},
+                headers={"x-triune-background-session-titles": "off"},
             )
         )
 
         def spawn_host(generation: int) -> subprocess.Popen[bytes]:
             log = resources.enter_context((tmp_path / f"host-{generation}.log").open("wb"))
             process = subprocess.Popen(
-                [sys.executable, "-m", "omnigent.host._daemon_entry", "--server", stack.base_url],
+                [sys.executable, "-m", "triune.host._daemon_entry", "--server", stack.base_url],
                 cwd=_REPO_ROOT,
                 env=local_server_env(
                     {
                         **native_env,
                         "HOME": str(stack.runner_home),
-                        "OMNIGENT_DATA_DIR": str(stack.runner_home / ".omnigent"),
-                        "OMNIGENT_DISABLE_CATALOG_LOOKUP": "1",
+                        "TRIUNE_DATA_DIR": str(stack.runner_home / ".triune"),
+                        "TRIUNE_DISABLE_CATALOG_LOOKUP": "1",
                     },
                     base_env=base_env,
                 ),

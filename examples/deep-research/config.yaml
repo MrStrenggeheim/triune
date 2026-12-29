@@ -11,7 +11,7 @@ description: >-
 # Claude provider is configured as the default (`triune setup`), and on
 # whichever model that provider's catalog resolves as its default.
 executor:
-  type: omnigent
+  type: triune
   config:
     harness: claude-sdk
 

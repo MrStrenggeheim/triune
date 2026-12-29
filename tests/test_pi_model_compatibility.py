@@ -1,4 +1,5 @@
-"""Tests for omnigent.models.pi_model_compatibility (Pi ``models.json`` entries)."""
+# Modified for Triune.
+"""Tests for triune.models.pi_model_compatibility (Pi ``models.json`` entries)."""
 
 from __future__ import annotations
 
@@ -6,18 +7,18 @@ import os
 
 import pytest
 
-from omnigent.models.model_catalog import ModelEntry
-from omnigent.models.model_metadata import (
+from triune.models.model_catalog import ModelEntry
+from triune.models.model_metadata import (
     ModelCapability,
     ModelMetadata,
     ModelReasoningMetadata,
     ModelWireAPI,
 )
-from omnigent.models.pi_model_compatibility import (
+from triune.models.pi_model_compatibility import (
     enrich_databricks_model_catalog,
     pi_model_json_entry,
 )
-from omnigent.onboarding.providers import ModelInfo
+from triune.onboarding.providers import ModelInfo
 
 _REASONING = frozenset({ModelCapability.REASONING})
 
@@ -152,7 +153,7 @@ def test_gateway_catalog_falls_back_to_vendor_metadata(
     monkeypatch, live_reasoning, catalog_reasoning
 ):
     monkeypatch.setattr(
-        "omnigent.onboarding.providers.get_models",
+        "triune.onboarding.providers.get_models",
         lambda provider: (
             [
                 ModelInfo(
@@ -183,7 +184,7 @@ def test_gateway_catalog_falls_back_to_vendor_metadata(
 def test_generic_model_metadata_preserves_capability_and_limit_precedence(
     monkeypatch: pytest.MonkeyPatch, reasoning: bool | None, configured_limits: bool
 ) -> None:
-    from omnigent.models.pi_model_compatibility import pi_generic_model_json_entry
+    from triune.models.pi_model_compatibility import pi_generic_model_json_entry
 
     catalog = ModelInfo(
         name="custom-reasoning-model",
@@ -192,7 +193,7 @@ def test_generic_model_metadata_preserves_capability_and_limit_precedence(
         max_input_tokens=200_000,
         max_output_tokens=16_000,
     )
-    monkeypatch.setattr("omnigent.onboarding.providers.find_catalog_models", lambda _: [catalog])
+    monkeypatch.setattr("triune.onboarding.providers.find_catalog_models", lambda _: [catalog])
     entry = pi_generic_model_json_entry(
         catalog.name,
         configured_context_window=123_000 if configured_limits else None,
@@ -207,12 +208,12 @@ def test_generic_model_metadata_preserves_capability_and_limit_precedence(
 def test_generic_model_catalog_outage_keeps_existing_fallbacks(
     monkeypatch: pytest.MonkeyPatch, model: str
 ) -> None:
-    from omnigent.models.pi_model_compatibility import pi_generic_model_json_entry
+    from triune.models.pi_model_compatibility import pi_generic_model_json_entry
 
     def unavailable(_):
         raise OSError("catalog unavailable")
 
-    monkeypatch.setattr("omnigent.onboarding.providers.find_catalog_models", unavailable)
+    monkeypatch.setattr("triune.onboarding.providers.find_catalog_models", unavailable)
     entry = pi_generic_model_json_entry(model)
     assert entry["id"] == model
     assert (entry.get("reasoning") is True) is (model != "unknown-model")
@@ -220,22 +221,22 @@ def test_generic_model_catalog_outage_keeps_existing_fallbacks(
 
 
 def test_generic_catalog_programming_errors_surface(monkeypatch):
-    from omnigent.models.pi_model_compatibility import pi_generic_model_json_entry
+    from triune.models.pi_model_compatibility import pi_generic_model_json_entry
 
     def invalid(_):
         raise TypeError("invalid catalog implementation")
 
-    monkeypatch.setattr("omnigent.onboarding.providers.find_catalog_models", invalid)
+    monkeypatch.setattr("triune.onboarding.providers.find_catalog_models", invalid)
     with pytest.raises(TypeError, match="invalid catalog implementation"):
         pi_generic_model_json_entry("custom-model")
 
 
 @pytest.mark.parametrize("other_reasoning", [False, None])
 def test_generic_model_ambiguous_catalog_does_not_guess_capability(monkeypatch, other_reasoning):
-    from omnigent.models.pi_model_compatibility import pi_generic_model_json_entry
+    from triune.models.pi_model_compatibility import pi_generic_model_json_entry
 
     monkeypatch.setattr(
-        "omnigent.onboarding.providers.find_catalog_models",
+        "triune.onboarding.providers.find_catalog_models",
         lambda _: [
             ModelInfo(
                 name="custom-a",
@@ -282,19 +283,19 @@ def test_generic_model_ambiguous_catalog_does_not_guess_capability(monkeypatch, 
 def test_native_and_sdk_agree_on_anthropic_thinking(
     model, requires_thinking, adaptive, catalog_available
 ):
-    from omnigent.harnesses.pi_native.credentials import PiProviderConfig
-    from omnigent.inner.pi_executor import _build_models_json
+    from triune.harnesses.pi_native.credentials import PiProviderConfig
+    from triune.inner.pi_executor import _build_models_json
 
     catalog = ModelEntry(id=model, family="claude", metadata=ModelMetadata(context_window=1000000))
     native = PiProviderConfig(
-        provider_id="omnigent",
+        provider_id="triune",
         api="anthropic-messages",
         base_url="https://gateway.example/anthropic",
         api_key="synthetic",
         auth_header=True,
         model=model,
         extra_models=[pi_model_json_entry(catalog)] if catalog_available else [],
-    ).to_models_config()["providers"]["omnigent"]
+    ).to_models_config()["providers"]["triune"]
     sdk = _build_models_json(
         "https://gateway.example",
         "synthetic",
@@ -319,20 +320,20 @@ def test_native_and_sdk_agree_on_anthropic_thinking(
     [("chat", "databricks-completions"), ("responses", "databricks-openai")],
 )
 def test_openai_compatible_claude_keeps_off_available(wire_api, provider_name):
-    from omnigent.harnesses.pi_native.credentials import PiProviderConfig
-    from omnigent.inner.pi_executor import _build_models_json
-    from omnigent.models.pi_model_compatibility import pi_generic_model_json_entry
+    from triune.harnesses.pi_native.credentials import PiProviderConfig
+    from triune.inner.pi_executor import _build_models_json
+    from triune.models.pi_model_compatibility import pi_generic_model_json_entry
 
     model = "claude-opus-5-5"
     native = PiProviderConfig(
-        provider_id="omnigent",
+        provider_id="triune",
         api="openai-completions",
         base_url="https://gateway.example/v1",
         api_key="synthetic",
         auth_header=True,
         model=model,
         extra_models=[pi_generic_model_json_entry(model)],
-    ).to_models_config()["providers"]["omnigent"]
+    ).to_models_config()["providers"]["triune"]
     sdk = _build_models_json(
         "https://gateway.example",
         "synthetic",
@@ -355,7 +356,7 @@ def test_openai_compatible_claude_keeps_off_available(wire_api, provider_name):
     ],
 )
 def test_explicit_thinking_settings_win_over_fallback(model, compat) -> None:
-    from omnigent.models.pi_model_compatibility import pi_model_with_thinking_defaults
+    from triune.models.pi_model_compatibility import pi_model_with_thinking_defaults
 
     entry = {
         "id": model,
@@ -369,7 +370,7 @@ def test_explicit_thinking_settings_win_over_fallback(model, compat) -> None:
 
 
 def test_unknown_thinking_defaults_leave_entry_unchanged() -> None:
-    from omnigent.models.pi_model_compatibility import pi_model_with_thinking_defaults
+    from triune.models.pi_model_compatibility import pi_model_with_thinking_defaults
 
     entry = {"id": "anthropic-compatible-model"}
     assert pi_model_with_thinking_defaults(entry) is entry

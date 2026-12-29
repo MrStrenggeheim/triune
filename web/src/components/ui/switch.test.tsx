@@ -1,19 +1,20 @@
+// Modified for Triune.
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Switch } from "./switch";
-import { setOmnigentHostConfig } from "@/lib/host";
+import { setTriuneHostConfig } from "@/lib/host";
 
 afterEach(() => {
   cleanup();
-  setOmnigentHostConfig({});
+  setTriuneHostConfig({});
 });
 
 describe("Switch analytics (componentId)", () => {
   // TRIUNE-FULL-AUDIT-bbb1486000dc8b
   it.skip("reports the new checked state and still calls the caller's onCheckedChange", () => {
     const analytics = vi.fn();
-    setOmnigentHostConfig({ analytics });
+    setTriuneHostConfig({ analytics });
     const onCheckedChange = vi.fn();
     render(
       <Switch
@@ -36,7 +37,7 @@ describe("Switch analytics (componentId)", () => {
   // TRIUNE-FULL-AUDIT-adb4c7bfde085c
   it.skip("emits nothing when componentId is absent", () => {
     const analytics = vi.fn();
-    setOmnigentHostConfig({ analytics });
+    setTriuneHostConfig({ analytics });
     render(<Switch aria-label="Toggle" />);
     fireEvent.click(screen.getByRole("switch"));
     expect(analytics).not.toHaveBeenCalled();

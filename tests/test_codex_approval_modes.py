@@ -1,10 +1,11 @@
+# Modified for Triune.
 """Unit tests for the codex-native ``/permissions`` presets."""
 
 from __future__ import annotations
 
 import pytest
 
-from omnigent.codex_approval_modes import (
+from triune.codex_approval_modes import (
     CODEX_NATIVE_PERMISSION_PRESETS,
     CODEX_NATIVE_PERMISSION_VALUES,
     codex_permission_preset,

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Shell policies must not abstain when interpreter/eval nesting exceeds
 ``MAX_SHELL_NESTING``.
 
@@ -18,10 +19,10 @@ from __future__ import annotations
 
 import pytest
 
-from omnigent.policies.builtins._shell import MAX_SHELL_NESTING
-from omnigent.policies.builtins.github import github_policy
-from omnigent.policies.builtins.working_dir import block_working_dir_changes
-from omnigent.policies.schema import PolicyEvent, PolicyResponse
+from triune.policies.builtins._shell import MAX_SHELL_NESTING
+from triune.policies.builtins.github import github_policy
+from triune.policies.builtins.working_dir import block_working_dir_changes
+from triune.policies.schema import PolicyEvent, PolicyResponse
 
 # At the bound the parser still reaches the inner command; one and several
 # layers past it are where the abstain regression bites.

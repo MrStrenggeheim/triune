@@ -1,6 +1,7 @@
+# Modified for Triune.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
-  name: omnigent
+  name: triune
   labels:
-    app: omnigent
+    app: triune

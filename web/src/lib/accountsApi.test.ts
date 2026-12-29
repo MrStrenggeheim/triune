@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { getMe, login, logout } from "./accountsApi";
@@ -7,12 +8,12 @@ const fetchMock = vi.fn();
 beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
   fetchMock.mockReset();
-  window.__OMNIGENT_BASE_PATH__ = "/proxy/6767";
+  window.__TRIUNE_BASE_PATH__ = "/proxy/6767";
 });
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  delete window.__OMNIGENT_BASE_PATH__;
+  delete window.__TRIUNE_BASE_PATH__;
 });
 
 function jsonResponse(body: unknown, ok = true): Response {

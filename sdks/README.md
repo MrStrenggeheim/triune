@@ -1,6 +1,7 @@
 # SDKs
+<!-- Modified for Triune. -->
 
-Python packages for integrating with omnigent.
+Python packages for integrating with triune.
 
 ## Structure
 
@@ -8,23 +9,23 @@ Python packages for integrating with omnigent.
 sdks/
   python-client/           # Headless HTTP/SSE client
     pyproject.toml
-    omnigent_client/    # import omnigent_client
+    triune_client/    # import triune_client
   ui/                      # Terminal UI layer (Rich + prompt_toolkit)
     pyproject.toml
-    omnigent_ui_sdk/    # import omnigent_ui_sdk
+    triune_ui_sdk/    # import triune_ui_sdk
       terminal/
 ```
 
 Claude Code skills for SDK development live under `.claude/skills/`.
 
-## `omnigent_client` — the headless client
+## `triune_client` — the headless client
 
 Pure HTTP/SSE client. No Rich, no prompt_toolkit, no terminal
 dependencies. Use this for:
 
 - Scripts that invoke an agent and collect output.
 - Web frontends, Slack bots, test harnesses — anything non-terminal.
-- As the foundation layer for `omnigent_ui_sdk` below.
+- As the foundation layer for `triune_ui_sdk` below.
 
 `SessionsChat.query()` collects a reply and its files.
 Pass `stream=True` for text chunks or iterate `SessionsChat.send()` for typed session events.
@@ -32,7 +33,7 @@ Pass `stream=True` for text chunks or iterate `SessionsChat.send()` for typed se
 ### Install
 
 ```bash
-OMNIGENT_SKIP_WEB_UI=true uv sync --locked --no-dev
+TRIUNE_SKIP_WEB_UI=true uv sync --locked --no-dev
 source .venv/bin/activate
 ```
 
@@ -46,11 +47,11 @@ import asyncio
 import sys
 from pathlib import Path
 
-from omnigent_client import OmnigentClient
+from triune_client import TriuneClient
 
 async def main():
     server_url, bundle_path, runner_id = sys.argv[1:]
-    async with OmnigentClient(base_url=server_url) as client:
+    async with TriuneClient(base_url=server_url) as client:
         chat = await client.sessions_chat(Path(bundle_path).read_bytes())
         await client.sessions.bind_runner(chat.session_id, runner_id=runner_id)
         result = await chat.query("hello")
@@ -65,7 +66,7 @@ asyncio.run(main())
 Use the sessions example above for current Triune servers.
 
 ```python
-from omnigent_client import (
+from triune_client import (
     BlockStream, TextChunk, ToolGroup, ResponseEndBlock,
     pipe, skip_intermediate_ends,
 )
@@ -87,9 +88,9 @@ async def handle(websocket, session, text):
                 await websocket.send_json({"type": "done", "status": s})
 ```
 
-## `omnigent_ui_sdk` — the terminal frontend
+## `triune_ui_sdk` — the terminal frontend
 
-Thin layer on top of `omnigent_client` for building terminal REPLs.
+Thin layer on top of `triune_client` for building terminal REPLs.
 Provides:
 
 - **RichBlockFormatter** — converts `StreamBlock` values to Rich
@@ -103,17 +104,17 @@ Provides:
 pip install -e sdks/ui
 ```
 
-(Pulls in `omnigent-client` as a dependency.)
+(Pulls in `triune-client` as a dependency.)
 
 ### Minimal REPL for legacy Responses API servers
 
 ```python
 import asyncio
-from omnigent_client import (
-    OmnigentClient, LocalServer, BlockStream,
+from triune_client import (
+    TriuneClient, LocalServer, BlockStream,
     pipe, skip_intermediate_ends,
 )
-from omnigent_ui_sdk import RichBlockFormatter, TerminalHost
+from triune_ui_sdk import RichBlockFormatter, TerminalHost
 
 async def main():
     async with LocalServer(agent_path="./my-agent/") as server:
@@ -157,7 +158,7 @@ class MyFormatter(RichBlockFormatter):
 Use transforms to reshape the block stream:
 
 ```python
-from omnigent_client import pipe, skip_blocks, ReasoningBlock
+from triune_client import pipe, skip_blocks, ReasoningBlock
 
 stream = pipe(
     block_stream.stream(session, text),
@@ -167,6 +168,6 @@ stream = pipe(
 
 ## Reference Implementation
 
-The built-in REPL at `omnigent/repl/` demonstrates all features:
+The built-in REPL at `triune/repl/` demonstrates all features:
 streaming, tool calls, reasoning, slash commands, conversation
-switching, elapsed timer. See `omnigent/repl/_repl.py`.
+switching, elapsed timer. See `triune/repl/_repl.py`.

@@ -1,6 +1,7 @@
+# Modified for Triune.
 """E2E regression test: the pi:main terminal must not disappear from tmux.
 
-Failure signature (logger ``omnigent.inner.terminal`` /
+Failure signature (logger ``triune.inner.terminal`` /
 ``_idle_watch_loop_threaded``)::
 
     tmux unavailable after 3 consecutive probes for terminal pi:main
@@ -9,7 +10,7 @@ Root-cause lead (a hypothesis; this test only reproduces the observable
 failure, it does not fix it):
 
     The Pi ``main`` terminal is launched by ``_auto_create_pi_terminal``
-    (``omnigent/runner/native/orchestration.py``) WITHOUT
+    (``triune/runner/native/orchestration.py``) WITHOUT
     ``keep_alive_after_exit``. Its ``TerminalEnvSpec`` therefore leaves tmux on
     its defaults (``exit-empty on`` + ``remain-on-exit off``), so the instant
     the runner-owned ``pi`` CLI process exits -- a crash, ``/exit``, or any
@@ -67,7 +68,6 @@ import httpx
 import pytest
 import yaml
 
-from omnigent.process_logging import PROCESS_LOG_FILE_ENV_VAR
 from tests._helpers.compat import apply_runner_env, compat_runner_cwd, runner_executable
 from tests.e2e._harness_probes import cli_unavailable_reason
 from tests.e2e.helpers import POLL_INTERVAL_S
@@ -79,10 +79,11 @@ from tests.e2e.test_pi_native_unmanaged_model import (
     _live_observed_pid,
     _read_argv_observation,
 )
+from triune.process_logging import PROCESS_LOG_FILE_ENV_VAR
 
 # Worktree root (this file lives at <worktree>/tests/e2e/). Used to build an
 # absolute PYTHONPATH for the daemon so the runner it spawns -- whose cwd is
-# the session workspace, not this worktree -- can still import omnigent.
+# the session workspace, not this worktree -- can still import triune.
 _WORKTREE = Path(__file__).resolve().parents[2]
 
 # The model the host's Pi is logged in with (seeded into models-store.json).
@@ -141,7 +142,7 @@ def _marker_processes(marker: str) -> str:
 
 
 def _capture_terminal_panes() -> str:
-    """Capture the visible pane of every Omnigent tmux terminal on this box.
+    """Capture the visible pane of every Triune tmux terminal on this box.
 
     Pi's own startup output only ever reaches its tmux pane, so a launch that
     dies leaves the reason there and nowhere else -- ``keep_alive_after_exit``
@@ -150,7 +151,7 @@ def _capture_terminal_panes() -> str:
     :returns: One labelled block per terminal socket, or a no-socket note.
     """
     blocks: list[str] = []
-    for entry in sorted(Path(tempfile.gettempdir()).glob("omnigent-terminal-*")):
+    for entry in sorted(Path(tempfile.gettempdir()).glob("triune-terminal-*")):
         socket_path = entry / "tmux.sock"
         if not socket_path.exists():
             continue
@@ -166,7 +167,7 @@ def _capture_terminal_panes() -> str:
             continue
         payload = probe.stdout.strip() or probe.stderr.strip() or "<empty pane>"
         blocks.append(f"[{entry.name}] rc={probe.returncode}\n{payload[-1500:]}")
-    return "\n".join(blocks) if blocks else "<no omnigent tmux terminals present>"
+    return "\n".join(blocks) if blocks else "<no triune tmux terminals present>"
 
 
 def _scan_home_logs_for(home: Path, pattern: re.Pattern[str], *, session_id: str) -> str | None:
@@ -198,7 +199,7 @@ class _PiHost:
 
     :param proc: The daemon subprocess handle.
     :param host_id: The registered host id.
-    :param home: The daemon's HOME (holds ``.pi/agent`` + ``.omnigent`` +
+    :param home: The daemon's HOME (holds ``.pi/agent`` + ``.triune`` +
         the runner logs).
     :param daemon_log: Captured daemon log path.
     """
@@ -221,18 +222,18 @@ def _seed_pi_home(home: Path) -> str:
 
     Writes ``.pi/agent/auth.json`` (an api-key login) and
     ``.pi/agent/models-store.json`` (one usable model) so Pi itself has a
-    model to open with, while ``.omnigent/config.yaml`` carries only a host
+    model to open with, while ``.triune/config.yaml`` carries only a host
     block. No real provider/credential is needed -- the journey never runs a
     turn, it just needs a live ``pi`` process in tmux to kill.
 
     :param home: The daemon HOME to populate.
     :returns: The host id written into ``config.yaml``.
     """
-    omni_dir = home / ".omnigent"
-    omni_dir.mkdir(parents=True, exist_ok=True)
+    triune_dir = home / ".triune"
+    triune_dir.mkdir(parents=True, exist_ok=True)
     host_id = uuid.uuid4().hex
     host_name = f"e2e-pi-tmux-{uuid.uuid4().hex[:12]}"
-    (omni_dir / "config.yaml").write_text(
+    (triune_dir / "config.yaml").write_text(
         yaml.safe_dump(
             {"host": {"host_id": host_id, "name": host_name}},
             default_flow_style=False,
@@ -325,20 +326,20 @@ def pi_host(
     home = tmp_path_factory.mktemp("pi-tmux-home")
     host_id = _seed_pi_home(home)
     daemon_log = home / "host-daemon.log"
-    # Pin HOME + OMNIGENT_CONFIG_HOME + OMNIGENT_DATA_DIR to the seeded dir so
+    # Pin HOME + TRIUNE_CONFIG_HOME + TRIUNE_DATA_DIR to the seeded dir so
     # the daemon (and the runner it spawns) read the seeded config and Pi
     # login and route their process logs under this HOME, where the test can
     # scan them for the failure signature.
     env = {
         **os.environ,
         "HOME": str(home),
-        "OMNIGENT_CONFIG_HOME": str(home / ".omnigent"),
-        "OMNIGENT_DATA_DIR": str(home / ".omnigent"),
+        "TRIUNE_CONFIG_HOME": str(home / ".triune"),
+        "TRIUNE_DATA_DIR": str(home / ".triune"),
         PROCESS_LOG_FILE_ENV_VAR: str(daemon_log),
     }
     # Prepend ABSOLUTE worktree roots to PYTHONPATH. The runner the daemon
     # spawns runs with cwd=<workspace>, so any relative PYTHONPATH entry
-    # dangles and the runner fails with ``ModuleNotFoundError: omnigent``.
+    # dangles and the runner fails with ``ModuleNotFoundError: triune``.
     # Absolute paths resolve from any cwd; in CI (checkout == worktree) this
     # is redundant-but-harmless.
     _existing = env.get("PYTHONPATH", "")
@@ -352,7 +353,7 @@ def pi_host(
     )
     with open(daemon_log, "w") as log_fh:
         proc = subprocess.Popen(
-            [runner_executable(), "-m", "omnigent.host._daemon_entry", "--server", live_server],
+            [runner_executable(), "-m", "triune.host._daemon_entry", "--server", live_server],
             env=apply_runner_env(env),
             cwd=compat_runner_cwd(),
             stdout=subprocess.DEVNULL,
@@ -428,8 +429,8 @@ def test_pi_main_terminal_survives_pi_exit_without_tmux_unavailable(
                     "host_id": host.host_id,
                     "workspace": str(workspace),
                     "labels": {
-                        "omnigent.ui": "terminal",
-                        "omnigent.wrapper": "pi-native-ui",
+                        "triune.ui": "terminal",
+                        "triune.wrapper": "pi-native-ui",
                     },
                 }
             )

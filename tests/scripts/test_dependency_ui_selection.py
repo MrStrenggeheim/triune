@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Run the production UI collection hook against direct and indirect consumers."""
 
 from __future__ import annotations

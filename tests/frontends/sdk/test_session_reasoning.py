@@ -5,9 +5,9 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 import pytest
-from omnigent_client._events import ResponseCompleted, ResponseCreated
-from omnigent_client._session import Session
-from omnigent_client._types import Response
+from triune_client._events import ResponseCompleted, ResponseCreated
+from triune_client._session import Session
+from triune_client._types import Response
 
 
 class _ResponsesStub:

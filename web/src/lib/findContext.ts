@@ -1,5 +1,6 @@
+// Modified for Triune.
 export type FindRegion = "chat" | "sidebar" | "explorer" | "file" | "native";
-export const REQUEST_FILE_FIND_EVENT = "omnigent:contextual-file-find";
+export const REQUEST_FILE_FIND_EVENT = "triune:contextual-file-find";
 
 let trackers = 0;
 let region: FindRegion = "chat";

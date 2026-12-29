@@ -1,4 +1,5 @@
-"""Tests for ``_codex_native_launch_config`` in ``omnigent/runner/app.py``.
+# Modified for Triune.
+"""Tests for ``_codex_native_launch_config`` in ``triune/runner/app.py``.
 
 The runner fetches a session snapshot over HTTP and validates it before
 launching a runner-owned Codex terminal. Each malformed field is meant to
@@ -17,15 +18,15 @@ from typing import Any
 import httpx
 import pytest
 
-import omnigent.runner.native.orchestration as _orchestration
-from omnigent import debug_logging
-from omnigent.errors import OmnigentError
-from omnigent.runner.app import _codex_native_launch_config
-from omnigent.runner.session_init_protocol import (
+import triune.runner.native.orchestration as _orchestration
+from triune import debug_logging
+from triune.errors import TriuneError
+from triune.runner.app import _codex_native_launch_config
+from triune.runner.session_init_protocol import (
     RunnerSessionInitSnapshot,
     parse_runner_session_init_envelope,
 )
-from omnigent.util import http_retry
+from triune.util import http_retry
 
 
 @pytest.fixture(autouse=True)
@@ -155,9 +156,9 @@ async def test_missing_client_raises() -> None:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1d3786bc6b3015"
 )
 async def test_http_error_raises() -> None:
-    """A persistent transport error fetching the snapshot surfaces as an OmnigentError."""
+    """A persistent transport error fetching the snapshot surfaces as an TriuneError."""
     client = _Client(raise_exc=httpx.ConnectError("boom"))
-    with pytest.raises(OmnigentError, match="Could not fetch Codex launch config"):
+    with pytest.raises(TriuneError, match="Could not fetch Codex launch config"):
         await _run(client)
 
 
@@ -179,7 +180,7 @@ async def test_non_200_raises() -> None:
 async def test_invalid_json_raises() -> None:
     """A body that does not parse as JSON is rejected."""
     client = _Client(_Resp(200, None, json_raises=True))
-    with pytest.raises(OmnigentError, match="invalid JSON"):
+    with pytest.raises(TriuneError, match="invalid JSON"):
         await _run(client)
 
 
@@ -190,7 +191,7 @@ async def test_invalid_json_raises() -> None:
 async def test_non_dict_snapshot_raises() -> None:
     """A JSON array (not an object) is not a valid session snapshot."""
     client = _Client(_Resp(200, ["not", "a", "dict"]))
-    with pytest.raises(OmnigentError, match="not a JSON object"):
+    with pytest.raises(TriuneError, match="not a JSON object"):
         await _run(client)
 
 
@@ -309,10 +310,10 @@ async def test_happy_path_parses_full_config(
         "harness_override": "auto",
         "cost_control_mode_override": "on",
         "labels": {
-            "omnigent.fork.source_id": "conv_source",
-            "omnigent.fork.source_external_session_id": "thread_src",
-            "omnigent.fork.carry_history": "1",
-            "omnigent.codex_native.bypass_sandbox": "1",
+            "triune.fork.source_id": "conv_source",
+            "triune.fork.source_external_session_id": "thread_src",
+            "triune.fork.carry_history": "1",
+            "triune.codex_native.bypass_sandbox": "1",
         },
     }
     client = _Client(_Resp(200, snapshot))
@@ -437,9 +438,9 @@ async def test_envelope_preserves_launch_config_validation() -> None:
     [
         None,  # no labels at all
         {},  # labels present but no bypass key
-        {"omnigent.codex_native.bypass_sandbox": "0"},  # explicit off
-        {"omnigent.codex_native.bypass_sandbox": "true"},  # only "1" arms it
-        {"omnigent.codex_native.bypass_sandbox": ""},  # empty string
+        {"triune.codex_native.bypass_sandbox": "0"},  # explicit off
+        {"triune.codex_native.bypass_sandbox": "true"},  # only "1" arms it
+        {"triune.codex_native.bypass_sandbox": ""},  # empty string
     ],
 )
 async def test_bypass_sandbox_defaults_off_unless_label_is_one(
@@ -501,7 +502,7 @@ async def test_persistent_transient_failure_raises_after_attempt_cap(
 ) -> None:
     """A read timeout on every attempt exhausts the bounded retries and fails loud."""
     client = _SequenceClient([httpx.ReadTimeout("slow")] * 3)
-    with pytest.raises(OmnigentError, match="Could not fetch Codex launch config"):
+    with pytest.raises(TriuneError, match="Could not fetch Codex launch config"):
         await _codex_native_launch_config(session_id="conv_1", server_client=client)
     assert client.calls == 3, "Should attempt exactly the configured cap, then fail."
     assert retry_sleeps == [pytest.approx(0.5), pytest.approx(1.0)], (
@@ -575,10 +576,10 @@ async def test_server_side_launch_config_failure_is_server_blocking(
     impact; the debug-log sink reads both off the raised exception.
     """
     client = _SequenceClient(actions)
-    with pytest.raises(OmnigentError) as info:
+    with pytest.raises(TriuneError) as info:
         await _codex_native_launch_config(session_id="conv_1", server_client=client)
     record = logging.LogRecord(
-        "omnigent.runner",
+        "triune.runner",
         logging.ERROR,
         __file__,
         0,
@@ -601,7 +602,7 @@ async def test_client_side_launch_config_failure_stays_unattributed() -> None:
     client = _SequenceClient([_Resp(404, None)])
     with pytest.raises(RuntimeError) as info:
         await _codex_native_launch_config(session_id="conv_1", server_client=client)
-    assert not isinstance(info.value, OmnigentError)
+    assert not isinstance(info.value, TriuneError)
 
 
 @pytest.mark.asyncio
@@ -669,7 +670,7 @@ async def test_persistent_rate_limit_stops_within_budget(
 ) -> None:
     client = _SequenceClient([_Resp(429, None, headers={"Retry-After": retry_after})] * 3)
 
-    with pytest.raises(OmnigentError, match="GET /v1/sessions returned 429"):
+    with pytest.raises(TriuneError, match="GET /v1/sessions returned 429"):
         await _codex_native_launch_config(session_id="conv_1", server_client=client)
 
     assert client.calls == attempts

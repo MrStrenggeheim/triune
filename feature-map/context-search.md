@@ -1,4 +1,5 @@
 # Contextual search
+<!-- Modified for Triune. -->
 
 Find in a file, folder or conversation follows the last clicked or focused region, while integrated conversation search shares its query and selected occurrence between the left sidebar and compact chat bar.
 
@@ -29,7 +30,7 @@ Find in a file, folder or conversation follows the last clicked or focused regio
 
 ## Driving it with the repro environment
 
-Preconditions: read the [verification skill](skills/verify-omnigent/SKILL.md), build this checkout and use an isolated server and host.
+Preconditions: read the [verification skill](skills/verify-triune/SKILL.md), build this checkout and use an isolated server and host.
 
 - Desktop and phone history loading, Unicode offsets, repeated occurrences, draft retention, explicit cross-chat navigation and sidebar restoration: `tests/e2e_ui/chat/test_context_search.py::test_context_search_navigates_exact_history_and_preserves_views`.
 - File, Explorer and non-focusable chat-text shortcut routing: `tests/e2e_ui/chat/test_context_search.py::test_context_find_routes_file_explorer_and_plain_chat_text`.

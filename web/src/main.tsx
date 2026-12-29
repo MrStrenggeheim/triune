@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { appConfig } from "./appConfig";
 import { IdentityAwareSidebarDataProvider } from "./hooks/useSidebarData";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -16,11 +17,12 @@ import { SessionUpdatesProvider } from "./hooks/SessionUpdatesProvider";
 import { getBasePath, withBasePath } from "./lib/basePath";
 import { resolveServerInfo, type ServerInfo } from "./lib/capabilities";
 import { CapabilitiesProvider } from "./lib/CapabilitiesContext";
-import { ExtensionProvider } from "./extensions/ExtensionProvider";
+import { MobileCompanionGate } from "./mobile/MobileCompanionGate";
+import { setMobileChatAccess } from "./lib/host";
 import { createBootServerInfo, withBootTimeout } from "./lib/bootCapabilities";
 import { isLoginRedirectPending, resolveIdentity, setSessionHostResolver } from "./lib/identity";
 import { hideNativeChatTerminalBar } from "./lib/nativeChatTerminalBar";
-import { applyMacElectronShellAttribute } from "./lib/nativeBridge";
+import { applyMacElectronShellAttribute, isMobileStoreRelease } from "./lib/nativeBridge";
 import { initNativeInsets } from "./lib/nativeInsets";
 import { initBrowserTelemetry } from "./lib/telemetry";
 import {
@@ -38,7 +40,8 @@ import "./index.css";
 // Start tracing before any request fires so fetch/XHR are patched in time
 // and a trace begins in the browser. No-op unless a collector endpoint is
 // configured (VITE_OTEL_EXPORTER_OTLP_ENDPOINT).
-initBrowserTelemetry();
+// A configured collector would otherwise receive request metadata before consent.
+if (!isMobileStoreRelease()) initBrowserTelemetry();
 
 // Single client at module scope — shared across the whole app.
 //
@@ -55,7 +58,15 @@ const queryClient = new QueryClient({
 // Hand the QueryClient to the chat store so its actions can
 // invalidate cached queries (e.g. the conversations list when a new
 // conversation is created server-side).
-initChatStore(queryClient);
+// Restoring the store can send queued drafts even before QueueFlushProvider runs.
+let chatStarted = false;
+function startChat() {
+  if (chatStarted) return;
+  initChatStore(queryClient);
+  chatStarted = true;
+}
+if (isMobileStoreRelease()) setMobileChatAccess(() => false);
+else startChat();
 
 // Let a host-scoped request resolve its session's routing host on demand,
 // walking a hostless sub-agent child up to its host-bound ancestor (a cold
@@ -100,7 +111,7 @@ applyUiFontFamily(readUiFontFamily());
 // so sidebar items follow the shared desktop interface size.
 if (typeof window !== "undefined") {
   try {
-    localStorage.removeItem("omnigent:sidebar-font-size");
+    localStorage.removeItem("triune:sidebar-font-size");
   } catch {
     // localStorage access errors are non-fatal.
   }
@@ -152,11 +163,11 @@ function RootApp({ initialInfo }: { initialInfo: ServerInfo | "loading" }) {
   return (
     <CapabilitiesProvider info={info}>
       <QueryClientProvider client={queryClient}>
-        <ExtensionProvider>
-          <ThemeProvider>
-            <TooltipProvider>
-              <ImageLightboxProvider>
-                <BrowserRouter basename={getBasePath() || undefined}>
+        <ThemeProvider>
+          <TooltipProvider>
+            <ImageLightboxProvider>
+              <BrowserRouter basename={getBasePath() || undefined}>
+                <MobileCompanionGate info={info} startChat={startChat}>
                   <IdentityAwareSidebarDataProvider config={appConfig.sidebar}>
                     <SessionUpdatesProvider>
                       <RunnerHealthProvider>
@@ -166,11 +177,11 @@ function RootApp({ initialInfo }: { initialInfo: ServerInfo | "loading" }) {
                       </RunnerHealthProvider>
                     </SessionUpdatesProvider>
                   </IdentityAwareSidebarDataProvider>
-                </BrowserRouter>
-              </ImageLightboxProvider>
-            </TooltipProvider>
-          </ThemeProvider>
-        </ExtensionProvider>
+                </MobileCompanionGate>
+              </BrowserRouter>
+            </ImageLightboxProvider>
+          </TooltipProvider>
+        </ThemeProvider>
       </QueryClientProvider>
     </CapabilitiesProvider>
   );

@@ -1,4 +1,5 @@
-"""E2E: Monaco file surfaces follow Omnigent's theme, not the OS scheme."""
+# Modified for Triune.
+"""E2E: Monaco file surfaces follow Triune's theme, not the OS scheme."""
 
 from __future__ import annotations
 
@@ -29,15 +30,15 @@ def seeded_python(seeded_session: tuple[str, str]) -> Iterator[tuple[str, str]]:
         shutil.rmtree(_REPO_ROOT / session_id, ignore_errors=True)
 
 
-def test_file_editor_uses_explicit_omnigent_theme(
+def test_file_editor_uses_explicit_triune_theme(
     page: Page, seeded_python: tuple[str, str]
 ) -> None:
-    """A light Omnigent palette overrides a dark system for Monaco surfaces."""
+    """A light Triune palette overrides a dark system for Monaco surfaces."""
     page.emulate_media(color_scheme="dark")
     page.add_init_script(
         """
         localStorage.setItem("web-theme", "light");
-        localStorage.setItem("omnigent:ui-theme-palette", JSON.stringify("gruvbox"));
+        localStorage.setItem("triune:ui-theme-palette", JSON.stringify("gruvbox"));
         """
     )
 

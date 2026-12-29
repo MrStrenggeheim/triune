@@ -4,7 +4,7 @@ import * as CheckboxPrimitive from "radix-ui/checkbox";
 import { CheckIcon, MinusIcon } from "lucide-react";
 
 import { cn } from "@/lib/utils";
-import { useOmnigentAnalytics } from "@/lib/analytics";
+import { useTriuneAnalytics } from "@/lib/analytics";
 import { CONTROL_FOCUS_CLASS } from "@/lib/designContract";
 
 const CHECKBOX_VISUAL_CLASS =
@@ -59,7 +59,7 @@ function Checkbox({
   // host sink (see `lib/analytics.ts`). A boolean carries no PII, so it's sent.
   componentId?: string;
 }) {
-  const { trackValueChange } = useOmnigentAnalytics();
+  const { trackValueChange } = useTriuneAnalytics();
   const handleCheckedChange = componentId
     ? (checked: CheckboxPrimitive.CheckedState) => {
         trackValueChange(componentId, "checkbox", checked === true, { valueHasNoPii: true });

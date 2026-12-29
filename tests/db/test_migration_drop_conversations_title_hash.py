@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for migration ``72e6dceae14f`` (drop title_hash + the unique index).
 
 Per-parent child-title uniqueness moved into application code
@@ -20,7 +21,7 @@ import sqlalchemy as sa
 from alembic import command
 from sqlalchemy.engine import Engine
 
-from omnigent.db.utils import (
+from triune.db.utils import (
     _build_alembic_config,
     clear_engine_cache,
     get_or_create_engine,

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Per-message actor attribution on conversation items.
 
 Mirrors the comment ``created_by`` contract for conversation items:
@@ -21,25 +22,25 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from omnigent.entities import MessageData, NewConversationItem
-from omnigent.runner.identity import RUNNER_TUNNEL_TOKEN_HEADER, token_bound_runner_id
-from omnigent.runtime.agent_cache import AgentCache
-from omnigent.server.app import create_app
-from omnigent.server.auth import LEVEL_EDIT, LEVEL_MANAGE, LEVEL_OWNER
-from omnigent.server.routes._auth_helpers import attribution_user
-from omnigent.server.routes.sessions import _build_new_item
-from omnigent.server.schemas import SessionEventInput
-from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
-from omnigent.stores.artifact_store.local import LocalArtifactStore
-from omnigent.stores.comment_store.sqlalchemy_store import SqlAlchemyCommentStore
-from omnigent.stores.conversation_store.sqlalchemy_store import (
+from tests.server.helpers import create_test_agent
+from triune.entities import MessageData, NewConversationItem
+from triune.runner.identity import RUNNER_TUNNEL_TOKEN_HEADER, token_bound_runner_id
+from triune.runtime.agent_cache import AgentCache
+from triune.server.app import create_app
+from triune.server.auth import LEVEL_EDIT, LEVEL_MANAGE, LEVEL_OWNER
+from triune.server.routes._auth_helpers import attribution_user
+from triune.server.routes.sessions import _build_new_item
+from triune.server.schemas import SessionEventInput
+from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
+from triune.stores.artifact_store.local import LocalArtifactStore
+from triune.stores.comment_store.sqlalchemy_store import SqlAlchemyCommentStore
+from triune.stores.conversation_store.sqlalchemy_store import (
     SqlAlchemyConversationStore,
 )
-from omnigent.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
-from omnigent.stores.permission_store.sqlalchemy_store import (
+from triune.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
+from triune.stores.permission_store.sqlalchemy_store import (
     SqlAlchemyPermissionStore,
 )
-from tests.server.helpers import create_test_agent
 
 _RUNNER_BINDING_TOKEN = "runner-created-by-token"
 
@@ -161,7 +162,7 @@ def auth_app(
     sentinel (exercised by the attribution tests below) instead of
     being rejected with 401 as on a deployed multi-user server.
     """
-    from omnigent.server.auth import UnifiedAuthProvider
+    from triune.server.auth import UnifiedAuthProvider
 
     artifact_store = LocalArtifactStore(str(tmp_path / "artifacts"))
     return create_app(
@@ -253,7 +254,7 @@ async def test_post_event_records_authenticated_poster(
     persisted ``created_by``. If the route stopped threading the
     user_id, the read-back below would be ``None``.
     """
-    from omnigent.server.routes import sessions as sessions_mod
+    from triune.server.routes import sessions as sessions_mod
 
     async def _stub(*_: Any, **__: Any) -> _CaptureRunnerClient:
         return _CaptureRunnerClient()
@@ -288,8 +289,8 @@ async def test_post_event_uses_runner_supplied_created_by(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Runner-originated wake events preserve the triggering collaborator."""
-    from omnigent.server.routes import sessions as sessions_mod
-    from omnigent.server.routes.sessions import routes_events as events_mod
+    from triune.server.routes import sessions as sessions_mod
+    from triune.server.routes.sessions import routes_events as events_mod
 
     async def _stub(*_: Any, **__: Any) -> _CaptureRunnerClient:
         return _CaptureRunnerClient()
@@ -450,7 +451,7 @@ async def test_post_event_rejects_client_supplied_created_by(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Co-editors cannot spoof another editor as the policy actor."""
-    from omnigent.server.routes import sessions as sessions_mod
+    from triune.server.routes import sessions as sessions_mod
 
     async def _stub(*_: Any, **__: Any) -> _CaptureRunnerClient:
         return _CaptureRunnerClient()
@@ -477,13 +478,13 @@ async def test_post_event_rejects_client_supplied_created_by(
 
 @pytest.fixture(params=["codex", "claude"])
 def native_registration(request: pytest.FixtureRequest) -> dict[str, Any]:
-    from omnigent.server.routes._sessions import helpers, orchestration
+    from triune.server.routes._sessions import helpers, orchestration
 
     if request.param == "codex":
         return {
             "labels": {
-                "omnigent.wrapper": "codex-native-ui-subagent",
-                "omnigent.codex_native.subagent_thread_id": "native-thread",
+                "triune.wrapper": "codex-native-ui-subagent",
+                "triune.codex_native.subagent_thread_id": "native-thread",
             },
             "event": {
                 "type": "external_codex_subagent_start",
@@ -492,12 +493,12 @@ def native_registration(request: pytest.FixtureRequest) -> dict[str, Any]:
             "lookup_module": orchestration,
             "lookup_name": "_find_codex_native_subagent_child",
             "rebind_name": "rebind_codex_native_child_runner",
-            "identity_label": "omnigent.codex_native.subagent_thread_id",
+            "identity_label": "triune.codex_native.subagent_thread_id",
         }
     return {
         "labels": {
-            "omnigent.wrapper": "claude-code-native-ui-subagent",
-            "omnigent.claude_native.subagent_id": "native-thread",
+            "triune.wrapper": "claude-code-native-ui-subagent",
+            "triune.claude_native.subagent_id": "native-thread",
         },
         "event": {
             "type": "external_subagent_start",
@@ -511,7 +512,7 @@ def native_registration(request: pytest.FixtureRequest) -> dict[str, Any]:
         "lookup_module": helpers,
         "lookup_name": "_find_claude_native_subagent_child",
         "rebind_name": "rebind_claude_native_child_runner",
-        "identity_label": "omnigent.claude_native.subagent_id",
+        "identity_label": "triune.claude_native.subagent_id",
     }
 
 
@@ -668,7 +669,7 @@ async def test_native_child_registration_refuses_binding_or_identity_races(
                 {
                     native_registration["identity_label"]
                     if changed == "thread"
-                    else "omnigent.codex_native.agent_nickname": "different-thread"
+                    else "triune.codex_native.agent_nickname": "different-thread"
                     if changed == "thread"
                     else "Side chat"
                 },
@@ -699,8 +700,8 @@ async def test_post_event_stale_runner_created_by_falls_back_to_runner_user(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A revoked collaborator cannot strand a trusted runner wake notice."""
-    from omnigent.server.routes import sessions as sessions_mod
-    from omnigent.server.routes.sessions import routes_events as events_mod
+    from triune.server.routes import sessions as sessions_mod
+    from triune.server.routes.sessions import routes_events as events_mod
 
     async def _stub(*_: Any, **__: Any) -> _CaptureRunnerClient:
         return _CaptureRunnerClient()
@@ -745,7 +746,7 @@ async def test_input_consumed_event_carries_created_by(
     would omit it (``None``) and the other client's bubble would stay
     unlabeled until refresh.
     """
-    from omnigent.server.routes import sessions as sessions_mod
+    from triune.server.routes import sessions as sessions_mod
 
     async def _stub(*_: Any, **__: Any) -> _CaptureRunnerClient:
         return _CaptureRunnerClient()
@@ -867,7 +868,7 @@ async def test_external_conversation_item_direct_terminal_attributes_request_act
     argument, so items persisted with ``None`` and the author label never
     appeared in the web UI for terminal-typed messages.
     """
-    from omnigent.runtime import pending_inputs
+    from triune.runtime import pending_inputs
 
     # External transcripts require session ownership or a bound runner.
     session_id = _seed_shared_session(db_uri, {"alice@example.com": LEVEL_OWNER})

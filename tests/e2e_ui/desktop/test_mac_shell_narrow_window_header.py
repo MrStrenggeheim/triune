@@ -17,7 +17,7 @@ _MAC_SHELL_INIT_SCRIPT = """
     Object.defineProperty(navigator, "platform", { value: "MacIntel" });
     Object.defineProperty(navigator, "userAgentData", { value: { platform: "macOS" } });
     Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (Macintosh)" });
-    window.omnigentDesktop = {
+    window.triuneDesktop = {
         kind: "electron",
         setBadgeCount() {},
         notify() { return Promise.resolve(false); },
@@ -47,7 +47,7 @@ def _intersects_window_controls(box: dict[str, float] | None) -> bool:
 
 
 def _hold_for_recording(page: Page) -> None:
-    if os.environ.get("OMNIGENT_E2E_RECORD_DIR"):
+    if os.environ.get("TRIUNE_E2E_RECORD_DIR"):
         page.wait_for_timeout(2000)
 
 

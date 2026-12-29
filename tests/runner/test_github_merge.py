@@ -1,3 +1,4 @@
+# Modified for Triune.
 """GitHub PR merging: merge-state shaping, merge options, the merge, and request validation."""
 
 from __future__ import annotations
@@ -11,10 +12,10 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from omnigent.runner import create_runner_app, pr_resource
-from omnigent.runner import github_resource as github
-from omnigent.runner.session_prs import PullRequestRef, SessionPrRegistry
 from tests.runner.helpers import NullServerClient
+from triune.runner import create_runner_app, pr_resource
+from triune.runner import github_resource as github
+from triune.runner.session_prs import PullRequestRef, SessionPrRegistry
 
 PR_URL = "https://github.com/acme/widgets/pull/17"
 ENTERPRISE_PR_URL = "https://ghe.example.com/acme/widgets/pull/17"
@@ -355,7 +356,7 @@ def test_without_a_selected_account_gh_runs_as_its_active_account(
 
 @pytest.fixture
 def tracked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
-    monkeypatch.setenv("OMNIGENT_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_DATA_DIR", str(tmp_path))
     monkeypatch.setattr(github, "_pr_token", lambda _root, _reference: None)
     SessionPrRegistry("session").record(
         [PullRequestRef.from_url(PR_URL), PullRequestRef.from_url(GITLAB_MR_URL)],
@@ -525,7 +526,7 @@ async def test_runner_routes_read_options_and_merge_the_selected_pr(
 def test_other_providers_reject_merge_operations(provider: str, operation: str) -> None:
     from importlib import import_module
 
-    facet = import_module(f"omnigent.runner.git_providers.{provider}").PULL_REQUESTS
+    facet = import_module(f"triune.runner.git_providers.{provider}").PULL_REQUESTS
     kwargs = {"merge_method": "merge", "expected_head": HEAD_SHA} if operation == "merge" else {}
 
     assert facet.capabilities.merging is False

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the ``comments.updated_at`` migration (``ecc0e25727b0``).
 
 The column feeds the per-session comments change fingerprint surfaced on
@@ -17,7 +18,7 @@ import pytest
 import sqlalchemy as sa
 from alembic import command
 
-from omnigent.db.utils import _build_alembic_config
+from triune.db.utils import _build_alembic_config
 
 # Revision ids bounding the migration under test.
 _PRIOR_HEAD = "j1a2b3c4d5e6"

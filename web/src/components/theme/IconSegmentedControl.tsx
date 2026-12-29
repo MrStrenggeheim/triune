@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { type ComponentType, useRef } from "react";
 
 import {
@@ -7,7 +8,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { useOmnigentAnalytics } from "@/lib/analytics";
+import { useTriuneAnalytics } from "@/lib/analytics";
 import { cn } from "@/lib/utils";
 
 interface IconSegmentedOption<T extends string> {
@@ -31,7 +32,7 @@ export function IconSegmentedControl<T extends string>({
   componentId?: string;
   items: readonly IconSegmentedOption<T>[];
 }) {
-  const { trackValueChange } = useOmnigentAnalytics();
+  const { trackValueChange } = useTriuneAnalytics();
   const refs = useRef(new Map<T, HTMLButtonElement | null>());
   const select = (next: T) => {
     if (componentId) {

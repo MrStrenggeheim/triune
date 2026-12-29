@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Browser-only pointer contracts for the composer configuration tooltip."""
 
 import os
@@ -29,7 +30,7 @@ def test_neutral_triggers_open_the_real_composer_controls(
         models=[model_option("sonnet", is_default=True)],
         selected_model="sonnet",
     )
-    chat.update_session(permission_level=4, labels={"omnigent.wrapper": "claude-code-native-ui"})
+    chat.update_session(permission_level=4, labels={"triune.wrapper": "claude-code-native-ui"})
     if not landing:
         for folder in ("", "/browser-workspace"):
             chat.contract.json(

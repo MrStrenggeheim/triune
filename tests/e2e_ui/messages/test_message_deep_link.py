@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: persistent message links open Chat and locate virtualized history."""
 
 from __future__ import annotations
@@ -65,14 +66,14 @@ def test_pending_message_link_persists_and_opens_from_terminal(
         page = fresh.new_page()
         response = page.request.patch(
             f"{base_url}/v1/sessions/{session_id}",
-            data={"labels": {"omnigent.ui": "terminal"}},
+            data={"labels": {"triune.ui": "terminal"}},
         )
         assert response.ok, response.text()
         page.goto(f"{base_url}/c/{session_id}")
         page.get_by_test_id("view-mode-terminal").click(timeout=15_000)
         expect(page.get_by_test_id("main-terminal-view")).to_be_visible(timeout=15_000)
         expect(page.locator(_USER_BUBBLE)).to_have_count(0)
-        storage_key = f"omnigent.web.panel-key:{session_id}"
+        storage_key = f"triune.web.panel-key:{session_id}"
         assert page.evaluate("key => sessionStorage.getItem(key)", storage_key) is not None
 
         page.goto(clipboard)

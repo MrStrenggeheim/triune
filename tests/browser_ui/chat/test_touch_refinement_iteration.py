@@ -331,7 +331,9 @@ def test_touch_sidebar_has_one_safe_area_and_guides_outside_selected_rows(
     """Representative light/comfortable and dark/compact drawers retain density and hierarchy."""
     page.emulate_media(reduced_motion="reduce")
     for chat in workspace_journey.chats:
-        chat.update_session(project_id="touch-project", labels={"omni_project": "Touch hierarchy"})
+        chat.update_session(
+            project_id="touch-project", labels={"triune_project": "Touch hierarchy"}
+        )
     browser_contract.json(
         "/v1/projects", list_payload([{"id": "touch-project", "name": "Touch hierarchy"}])
     )
@@ -344,7 +346,7 @@ def test_touch_sidebar_has_one_safe_area_and_guides_outside_selected_rows(
     editor.fill("Keep the owner's draft through touch navigation")
     page.evaluate(
         """({density,dark}) => {
-      document.documentElement.style.setProperty('--omnigent-safe-top', '32px');
+      document.documentElement.style.setProperty('--triune-safe-top', '32px');
       document.documentElement.dataset.listDensity = density;
       document.documentElement.classList.toggle('dark', dark);
       document.querySelector('.unified-workbench').dataset.iosNative = 'true';

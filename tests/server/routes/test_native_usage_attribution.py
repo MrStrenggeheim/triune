@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Per-model cost/token attribution for the native cumulative usage path.
 
 ``_persist_native_cumulative_usage`` receives *cumulative* session totals from
@@ -14,11 +15,11 @@ import os
 
 import pytest
 
-from omnigent.llms.context_window import ModelPricing
-from omnigent.server.routes._sessions.orchestration import (
+from triune.llms.context_window import ModelPricing
+from triune.server.routes._sessions.orchestration import (
     _persist_native_cumulative_usage,
 )
-from omnigent.stores.conversation_store.sqlalchemy_store import (
+from triune.stores.conversation_store.sqlalchemy_store import (
     SqlAlchemyConversationStore,
 )
 
@@ -222,11 +223,11 @@ def test_token_priced_bucket_matches_flat_cost(
     # depend on the live catalog; assert the per-model cost bucket still tracks
     # the flat token-priced total (the elif-has_tokens branch feeds by_model).
     monkeypatch.setattr(
-        "omnigent.llms.context_window.fetch_model_pricing",
+        "triune.llms.context_window.fetch_model_pricing",
         lambda model: {"stub": True},
     )
     monkeypatch.setattr(
-        "omnigent.llms.context_window.compute_llm_cost",
+        "triune.llms.context_window.compute_llm_cost",
         lambda usage, pricing: float(usage.get("total_tokens", 0)) * 0.01,
     )
 
@@ -253,7 +254,7 @@ def test_token_report_without_cache_field_keeps_persisted_cache_split(
     conv = store.create_conversation(title="codex-cache-miss", agent_id=_AGENT_ID)
 
     monkeypatch.setattr(
-        "omnigent.llms.context_window.fetch_model_pricing",
+        "triune.llms.context_window.fetch_model_pricing",
         lambda model: ModelPricing(
             input_per_token=2.5e-6,
             output_per_token=10e-6,
@@ -307,7 +308,7 @@ def test_explicit_zero_cache_count_replaces_persisted_split(
     # Only token splits are asserted here; keep the token-pricing branch off
     # the live catalog so the test is deterministic and offline.
     monkeypatch.setattr(
-        "omnigent.llms.context_window.fetch_model_pricing",
+        "triune.llms.context_window.fetch_model_pricing",
         lambda model: None,
     )
 
@@ -351,7 +352,7 @@ def test_carried_cache_count_is_clamped_to_a_lowered_input_total(
     # Only token splits are asserted here; keep the token-pricing branch off
     # the live catalog so the test is deterministic and offline.
     monkeypatch.setattr(
-        "omnigent.llms.context_window.fetch_model_pricing",
+        "triune.llms.context_window.fetch_model_pricing",
         lambda model: None,
     )
 
@@ -410,10 +411,10 @@ async def test_flush_with_stale_row_keeps_monotonic_clamp(db_uri: str) -> None:
     caller's row (otherwise the replay could roll the persisted/enforced cost
     back and double-count the daily rollup delta).
     """
-    from omnigent.server.routes._sessions.orchestration import (
+    from triune.server.routes._sessions.orchestration import (
         _persist_external_session_usage,
     )
-    from omnigent.server.schemas import SessionEventInput
+    from triune.server.schemas import SessionEventInput
 
     store = SqlAlchemyConversationStore(db_uri)
     conv = store.create_conversation(title="stale-clamp", agent_id=_AGENT_ID)
@@ -451,11 +452,11 @@ async def test_flush_with_supplied_row_skips_tree_root_rereads(db_uri: str) -> N
     """
     from sqlalchemy import event as sa_event
 
-    from omnigent.db.utils import _engine_cache
-    from omnigent.server.routes._sessions.orchestration import (
+    from triune.db.utils import _engine_cache
+    from triune.server.routes._sessions.orchestration import (
         _persist_external_session_usage,
     )
-    from omnigent.server.schemas import SessionEventInput
+    from triune.server.schemas import SessionEventInput
 
     store = SqlAlchemyConversationStore(db_uri)
     conv = store.create_conversation(title="flush-reads", agent_id=_AGENT_ID)
@@ -503,10 +504,10 @@ async def test_flush_telemetry_reports_the_callers_installation_id(db_uri: str) 
     """
     from unittest.mock import patch
 
-    from omnigent.server.routes._sessions.orchestration import (
+    from triune.server.routes._sessions.orchestration import (
         _persist_external_session_usage,
     )
-    from omnigent.server.schemas import SessionEventInput
+    from triune.server.schemas import SessionEventInput
 
     store = SqlAlchemyConversationStore(db_uri)
     conv = store.create_conversation(title="flush-telemetry", agent_id=_AGENT_ID)
@@ -515,7 +516,7 @@ async def test_flush_telemetry_reports_the_callers_installation_id(db_uri: str) 
 
     events: list = []
     with patch(
-        "omnigent.server.routes._sessions.orchestration._tel_emit",
+        "triune.server.routes._sessions.orchestration._tel_emit",
         side_effect=events.append,
     ):
         await _persist_external_session_usage(

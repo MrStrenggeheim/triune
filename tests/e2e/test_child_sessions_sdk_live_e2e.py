@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Exercise the sub-agent SDK helpers against a LIVE server, deterministically.
 
 No LLM required — creates real child / grandchild sub-agent sessions via
@@ -23,10 +24,10 @@ from __future__ import annotations
 import asyncio
 
 import httpx
-from omnigent_client._sessions import SessionsNamespace
+from triune_client._sessions import SessionsNamespace
 
-from omnigent.runner.identity import OMNIGENT_INTERNAL_WS_ORIGIN
 from tests.e2e.conftest import create_runner_bound_session, lookup_agent_id
+from triune.runner.identity import TRIUNE_INTERNAL_WS_ORIGIN
 
 
 def _create_child(http_client: httpx.Client, *, agent_id: str, parent_id: str) -> str:
@@ -34,7 +35,7 @@ def _create_child(http_client: httpx.Client, *, agent_id: str, parent_id: str) -
     resp = http_client.post(
         "/v1/sessions",
         json={"agent_id": agent_id, "parent_session_id": parent_id},
-        headers={"Origin": OMNIGENT_INTERNAL_WS_ORIGIN},
+        headers={"Origin": TRIUNE_INTERNAL_WS_ORIGIN},
     )
     resp.raise_for_status()
     return str(resp.json()["id"])

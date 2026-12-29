@@ -1,4 +1,5 @@
 # Copy configuration between machines
+<!-- Modified for Triune. -->
 
 Save a portable snapshot from an existing machine, then review and import it
 on another. Later edits stay local until you explicitly save and import again.

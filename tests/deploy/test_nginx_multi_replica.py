@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Failure paths in the disposable Kubernetes example must clean up and explain why."""
 
 from __future__ import annotations
@@ -39,7 +40,7 @@ def verification(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         return httpx.Response(
             200,
             request=httpx.Request("GET", "http://localhost"),
-            headers={"x-omnigent-upstream": next(backends)},
+            headers={"x-triune-upstream": next(backends)},
             json={"id": "session", "data": [{"agent_id": "agent"}], "released": 1},
         )
 
@@ -56,7 +57,7 @@ def verification(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     client.stream.return_value.__aenter__.return_value = stream
     monkeypatch.setattr(verifier.httpx, "AsyncClient", lambda **_: client)
     ws = AsyncMock(close_code=1006)
-    ws.response = SimpleNamespace(headers={"x-omnigent-upstream": "server-c"})
+    ws.response = SimpleNamespace(headers={"x-triune-upstream": "server-c"})
     monkeypatch.setattr(verifier, "connect", AsyncMock(return_value=ws))
     monkeypatch.setattr(
         verifier, "terminal_reply", AsyncMock(return_value=SimpleNamespace(group=lambda _: "39"))
@@ -117,7 +118,7 @@ async def test_evidence_failure_still_removes_host_container(
     with pytest.raises(RuntimeError, match="host setup failed"):
         await verifier.verify(args)
 
-    commands.assert_any_await("docker", "rm", "-f", "omnigent-prototype-client-cleanup-")
+    commands.assert_any_await("docker", "rm", "-f", "triune-prototype-client-cleanup-")
     process.terminate.assert_called_once()
     report = json.loads((args.output / "report.json").read_text())
     assert "host setup failed" in report["error"]
@@ -148,7 +149,7 @@ async def test_cleanup_failure_fails_successful_verification(verification, capsy
     assert report["cleanup_error"]
     assert "PASS:" not in capsys.readouterr().out
     verification.commands.assert_any_await(
-        "docker", "rm", "-f", "omnigent-prototype-client-cleanup-"
+        "docker", "rm", "-f", "triune-prototype-client-cleanup-"
     )
 
 
@@ -307,7 +308,7 @@ def test_fresh_cluster_uses_the_requested_local_port(tmp_path: Path) -> None:
         configured_port="19000",
     )
     assert result.returncode == 0, result.stderr
-    assert "kind create cluster --name omnigent-nginx-prototype" in commands
+    assert "kind create cluster --name triune-nginx-prototype" in commands
     assert f"--config {tmp_path / 'state/kind.yaml'}" in commands
     assert "docker port " not in commands
 

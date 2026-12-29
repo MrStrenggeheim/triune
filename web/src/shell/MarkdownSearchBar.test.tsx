@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Tests for the markdown editor's find-in-file bar (MarkdownSearchBar).
 //
 // Uses a REAL headless TipTap editor wired with the search extension, so the

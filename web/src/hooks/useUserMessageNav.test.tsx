@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Invariants:
 // - goPrev from outside-end → LAST message (intuitive after sending).
 // - Anchor by itemId, not index, so the cursor survives id list shifts.

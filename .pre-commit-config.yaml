@@ -1,9 +1,10 @@
+# Modified for Triune.
 # Pre-commit hooks for this repository: ruff, Pyrefly, project-specific lint,
 # and standard file-hygiene checks.
 #
 # A built web-UI bundle may be committed at this path (vendored, minified
 # JS/CSS) — never lint or "fix" it.
-exclude: ^omnigent/server/static/web-ui/
+exclude: ^triune/server/static/web-ui/
 # `pre-commit install` (run by `just ensure`) wires both stages: the hooks run on
 # each commit, and again on push over the commits being pushed, so a commit made
 # with --no-verify or before the hooks were installed still cannot leave the
@@ -12,6 +13,13 @@ default_install_hook_types: [pre-commit, pre-push]
 repos:
   - repo: local
     hooks:
+      - id: distribution-identity
+        name: Triune product names, store identifiers and release inputs
+        language: system
+        entry: .venv/bin/python -B scripts/mobile_release_check.py
+        pass_filenames: false
+        always_run: true
+
       - id: ruff-check
         name: ruff check
         language: system
@@ -29,7 +37,7 @@ repos:
         language: system
         entry: .venv/bin/pyrefly check
         pass_filenames: false
-        files: ^(omnigent/.*\.pyi?|sdks/python-client/.*\.py|pyproject\.toml|pyrefly\.toml|uv\.lock)$
+        files: ^(triune/.*\.pyi?|sdks/python-client/.*\.py|pyproject\.toml|pyrefly\.toml|uv\.lock)$
 
       # Project-specific test-quality lint rules (dev/lint/). Run on test
       # files only — the patterns never occur in production code.
@@ -81,7 +89,7 @@ repos:
         # Exclude generated assets: web-ui build output, Xcode asset catalogs,
         # and Apple Icon Composer `.icon` bundles (machine-formatted; prettier
         # fights the tooling).
-        exclude: ^(omnigent/server/static/web-ui/assets/|web/.*\.xcassets/|web/.*\.icon/)
+        exclude: ^(triune/server/static/web-ui/assets/|web/.*\.xcassets/|web/.*\.icon/)
 
       - id: web-theme-palette-generation
         name: web theme palette CSS generation
@@ -129,7 +137,7 @@ repos:
       - id: hello-extension-bundle
         name: Hello extension bundle is up to date
         language: system
-        entry: bash -c 'test -x web/node_modules/.bin/vite && web/node_modules/.bin/vite build --config examples/extensions/hello-page/web/vite.config.ts && node examples/extensions/hello-page/web/scripts/ensure-newline.mjs && git diff --exit-code -- examples/extensions/hello-page/src/omnigent_hello_extension/dist'
+        entry: bash -c 'test -x web/node_modules/.bin/vite && web/node_modules/.bin/vite build --config examples/extensions/hello-page/web/vite.config.ts && node examples/extensions/hello-page/web/scripts/ensure-newline.mjs && git diff --exit-code -- examples/extensions/hello-page/src/triune_hello_extension/dist'
         files: ^(examples/extensions/hello-page/web/.*|sdks/web-extension/.*|pnpm-(?:lock|workspace)\.yaml)$
         pass_filenames: false
 
@@ -171,14 +179,14 @@ repos:
         files: ^web/ios/.*\.swift$
         exclude: ^web/ios/(build|vendor)/
 
-      # Keep omnigent/version.py's VERSION constant equal to the canonical
+      # Keep triune/version.py's VERSION constant equal to the canonical
       # [project].version in pyproject.toml (the runtime imports the constant;
       # the build reads pyproject). Fixer: rewrites the constant and re-stages.
       - id: sync-version-py
-        name: sync omnigent/version.py to pyproject version
+        name: sync triune/version.py to pyproject version
         language: system
         entry: .venv/bin/python scripts/sync_version_py.py
-        files: ^(pyproject\.toml|omnigent/version\.py)$
+        files: ^(pyproject\.toml|triune/version\.py)$
         pass_filenames: false
 
       # Local `uv` runs rewrite uv.lock's registry to whatever index is
@@ -199,7 +207,7 @@ repos:
         name: routing protobuf bindings are up to date
         language: system
         entry: .venv/bin/python scripts/gen_routing_pb2.py --check
-        files: ^omnigent/api/routing/v1/routing(\.proto|_pb2\.pyi?)$
+        files: ^triune/api/routing/v1/routing(\.proto|_pb2\.pyi?)$
         pass_filenames: false
 
   # ── File hygiene ────────────────────────────────────────────────

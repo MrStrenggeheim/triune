@@ -1,3 +1,4 @@
+// Modified for Triune.
 "use strict";
 
 const assert = require("node:assert/strict");
@@ -8,7 +9,7 @@ const http = require("node:http");
 const path = require("node:path");
 const { APP_ROOT, REPO_ROOT, WEB_UI_DIST, findFreePort } = require("./desktopHarness");
 
-const PYTHON = process.env.OMNIGENT_PYTHON || "python3";
+const PYTHON = process.env.TRIUNE_PYTHON || "python3";
 const MOCK_REPLY = "Design instruction received.";
 
 async function eventually(probe, label, timeout = 30_000) {
@@ -35,13 +36,13 @@ function isolatedEnv(configDir) {
     ...Object.fromEntries(
       Object.entries(process.env).filter(
         ([key]) =>
-          !/^(OMNIGENT_|RUNNER_|OPENAI_|ANTHROPIC_|DATABRICKS_|MLFLOW_)/.test(key) &&
+          !/^(TRIUNE_|RUNNER_|OPENAI_|ANTHROPIC_|DATABRICKS_|MLFLOW_)/.test(key) &&
           key !== "ELECTRON_RUN_AS_NODE",
       ),
     ),
     PYTHONPATH: REPO_ROOT,
-    OMNIGENT_CONFIG_HOME: configDir,
-    OMNIGENT_DATA_DIR: path.join(configDir, "data"),
+    TRIUNE_CONFIG_HOME: configDir,
+    TRIUNE_DATA_DIR: path.join(configDir, "data"),
     OPENAI_API_KEY: "mock-key",
   };
 }
@@ -113,7 +114,7 @@ async function startDesignBackend(tmpDir) {
       "server",
       [
         "-c",
-        "from omnigent.cli import main; main()",
+        "from triune.cli import main; main()",
         "server",
         "--host",
         "127.0.0.1",
@@ -124,20 +125,20 @@ async function startDesignBackend(tmpDir) {
         "--artifact-location",
         path.join(tmpDir, "artifacts"),
       ],
-      { ...providerEnv, OMNIGENT_WEB_UI_DIST: WEB_UI_DIST },
+      { ...providerEnv, TRIUNE_WEB_UI_DIST: WEB_UI_DIST },
     );
-    await eventually(() => jsonRequest(`${serverUrl}/health`), "real Omnigent server", 60_000);
+    await eventually(() => jsonRequest(`${serverUrl}/health`), "real Triune server", 60_000);
 
     const bindingToken = randomBytes(32).toString("hex");
-    const runnerId = `runner_token_${createHash("sha256").update(`omnigent-runner:${bindingToken}`).digest("hex").slice(0, 32)}`;
-    start("runner", ["-m", "omnigent.runner._entry"], {
+    const runnerId = `runner_token_${createHash("sha256").update(`triune-runner:${bindingToken}`).digest("hex").slice(0, 32)}`;
+    start("runner", ["-m", "triune.runner._entry"], {
       ...providerEnv,
       RUNNER_SERVER_URL: serverUrl,
-      OMNIGENT_RUNNER_ID: runnerId,
-      OMNIGENT_RUNNER_TUNNEL_BINDING_TOKEN: bindingToken,
-      OMNIGENT_RUNNER_PARENT_PID: String(process.pid),
-      OMNIGENT_RUNNER_WORKSPACE: tmpDir,
-      OMNIGENT_RUNNER_HOST_OWNS_GLOBAL_CLEANUP: "1",
+      TRIUNE_RUNNER_ID: runnerId,
+      TRIUNE_RUNNER_TUNNEL_BINDING_TOKEN: bindingToken,
+      TRIUNE_RUNNER_PARENT_PID: String(process.pid),
+      TRIUNE_RUNNER_WORKSPACE: tmpDir,
+      TRIUNE_RUNNER_HOST_OWNS_GLOBAL_CLEANUP: "1",
     });
     await eventually(
       async () => (await jsonRequest(`${serverUrl}/v1/runners/${runnerId}/status`)).online,
@@ -220,8 +221,8 @@ dialog.showModal();
 </script></html>`;
 
 async function startFormFixture() {
-  if (process.env.OMNIGENT_DESKTOP_FORM_URL) {
-    return { url: process.env.OMNIGENT_DESKTOP_FORM_URL, close: async () => {} };
+  if (process.env.TRIUNE_DESKTOP_FORM_URL) {
+    return { url: process.env.TRIUNE_DESKTOP_FORM_URL, close: async () => {} };
   }
   const server = http.createServer((_request, response) => {
     response.writeHead(200, {
@@ -254,16 +255,16 @@ async function launchDesignDesktop(tmpDir, recordDir, serverUrl) {
       update_auto_install: false,
     }),
   );
-  const executablePath = process.env.OMNIGENT_DESKTOP_EXECUTABLE;
+  const executablePath = process.env.TRIUNE_DESKTOP_EXECUTABLE;
   const args = [...(executablePath ? [] : [APP_ROOT]), `--user-data-dir=${userDataDir}`];
-  if (process.env.OMNIGENT_PW_NO_SANDBOX) args.push("--no-sandbox", "--disable-dev-shm-usage");
+  if (process.env.TRIUNE_PW_NO_SANDBOX) args.push("--no-sandbox", "--disable-dev-shm-usage");
   const electronApp = await _electron.launch({
     ...(executablePath ? { executablePath } : {}),
     args,
     cwd: APP_ROOT,
     env: {
       ...isolatedEnv(path.join(tmpDir, "config")),
-      OMNIGENT_DESKTOP_VERSION_OVERRIDE: "999.0.0",
+      TRIUNE_DESKTOP_VERSION_OVERRIDE: "999.0.0",
     },
     ...(recordDir ? { recordVideo: { dir: recordDir } } : {}),
   });
@@ -281,17 +282,17 @@ async function launchDesignDesktop(tmpDir, recordDir, serverUrl) {
 }
 
 async function startMacCapture(electronApp, windowId, recordDir) {
-  if (process.platform !== "darwin" || process.env.OMNIGENT_DESKTOP_COMPOSITED_VIDEO !== "1") {
+  if (process.platform !== "darwin" || process.env.TRIUNE_DESKTOP_COMPOSITED_VIDEO !== "1") {
     return async () => {};
   }
   const captureId =
-    process.env.OMNIGENT_DESKTOP_CAPTURE_WINDOW_ID ||
+    process.env.TRIUNE_DESKTOP_CAPTURE_WINDOW_ID ||
     (await electronApp.evaluate(async ({ BrowserWindow, desktopCapturer }, id) => {
       const window = BrowserWindow.fromId(id);
       const mediaSourceId = window.getMediaSourceId?.();
       if (mediaSourceId?.startsWith("window:")) return mediaSourceId.split(":")[1];
       const title = window.getTitle();
-      const captureTitle = `Omnigent design prompt regression ${process.pid}`;
+      const captureTitle = `Triune design prompt regression ${process.pid}`;
       window.setTitle(captureTitle);
       try {
         const sources = await desktopCapturer.getSources({

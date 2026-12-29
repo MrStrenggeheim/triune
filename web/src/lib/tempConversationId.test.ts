@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { describe, expect, it } from "vitest";
 
 import { CLIENT_CREATE_TOKEN_LABEL, isTempConvId, newTempConversation } from "./tempConversationId";
@@ -11,7 +12,7 @@ describe("temporary conversation ids", () => {
     expect(first.token).toMatch(/^[0-9a-f]{32}$/);
     expect(first.id).toBe(`temp:${first.token}`);
     expect(second.token).not.toBe(first.token);
-    expect(CLIENT_CREATE_TOKEN_LABEL).toBe("omnigent.client_create_token");
+    expect(CLIENT_CREATE_TOKEN_LABEL).toBe("triune.client_create_token");
   });
 
   // TRIUNE-FULL-AUDIT-8a07b4f1962611

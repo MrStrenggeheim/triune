@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: transient network blips during MCP tool calls must be retried.
 
 Guards the regression where the MCP tool-call retry path treats transient
@@ -12,7 +13,7 @@ The chain is real end to end: a FastMCP streamable-HTTP subprocess
 an in-process TCP proxy that can inject a controllable outage
 ("blip"): it severs every live connection mid-stream and refuses new
 ones for a short window, then recovers. The test drives a real
-:class:`omnigent.tools.mcp.McpServerConnection` through a warm call,
+:class:`triune.tools.mcp.McpServerConnection` through a warm call,
 injects a blip shorter than the retry budget, and asserts the next
 tool call still round-trips — which requires the connection layer to
 classify the blip as transient and reconnect-retry.
@@ -37,9 +38,9 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.spec.types import MCPServerConfig, RetryPolicy
-from omnigent.tools.mcp import McpServerConnection
 from tests._helpers.live_server import find_free_port
+from triune.spec.types import MCPServerConfig, RetryPolicy
+from triune.tools.mcp import McpServerConnection
 
 _ECHO_HTTP_SERVER = str(Path(__file__).parent / "fixtures" / "echo_http_mcp_server.py")
 

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """The proxy-bearer file: how managed sandbox hosts get past an authenticating front door."""
 
 from __future__ import annotations
@@ -6,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.host.identity import HOST_TOKEN_ENV_VAR, MANAGED_HOST_TOKEN_HEADER
-from omnigent.util.proxy_bearer import (
+from triune.host.identity import HOST_TOKEN_ENV_VAR, MANAGED_HOST_TOKEN_HEADER
+from triune.util.proxy_bearer import (
     PROXY_BEARER_FILE_ENV_VAR,
     PROXY_BEARER_SERVER_URL_ENV_VAR,
     proxy_bearer_configured,
@@ -20,7 +21,7 @@ def bearer_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     path = tmp_path / "proxy-bearer"
     path.write_text("front-door-token\n")
     monkeypatch.setenv(PROXY_BEARER_FILE_ENV_VAR, str(path))
-    monkeypatch.setenv(PROXY_BEARER_SERVER_URL_ENV_VAR, "https://omnigent.example.com")
+    monkeypatch.setenv(PROXY_BEARER_SERVER_URL_ENV_VAR, "https://triune.example.com")
     return path
 
 
@@ -49,12 +50,12 @@ def test_missing_empty_or_undecodable_file_means_no_bearer(
 
 
 def _host():
-    from omnigent.host.connect import HostProcess
-    from omnigent.host.identity import HostIdentity
+    from triune.host.connect import HostProcess
+    from triune.host.identity import HostIdentity
 
     return HostProcess(
         identity=HostIdentity(host_id="host_test_proxy", name="managed"),
-        server_url="https://omnigent.example.com",
+        server_url="https://triune.example.com",
     )
 
 
@@ -87,7 +88,7 @@ def test_managed_host_hands_proxy_bearer_to_runners(
 
 
 def test_runner_env_allowlist_keeps_the_file_path_and_its_server() -> None:
-    from omnigent.host.connect import _RUNNER_ENV_ALLOWLIST
+    from triune.host.connect import _RUNNER_ENV_ALLOWLIST
 
     assert PROXY_BEARER_FILE_ENV_VAR in _RUNNER_ENV_ALLOWLIST
     assert PROXY_BEARER_SERVER_URL_ENV_VAR in _RUNNER_ENV_ALLOWLIST
@@ -96,11 +97,11 @@ def test_runner_env_allowlist_keeps_the_file_path_and_its_server() -> None:
 def test_runner_factory_reads_the_file_and_drops_the_seeded_token(
     bearer_file: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from omnigent.runner import _entry
-    from omnigent.runner.identity import RUNNER_INITIAL_AUTH_TOKEN_ENV_VAR
+    from triune.runner import _entry
+    from triune.runner.identity import RUNNER_INITIAL_AUTH_TOKEN_ENV_VAR
 
     monkeypatch.setattr(_entry, "_runner_auth_factory", None)
-    monkeypatch.setenv("RUNNER_SERVER_URL", "https://omnigent.example.com")
+    monkeypatch.setenv("RUNNER_SERVER_URL", "https://triune.example.com")
     monkeypatch.setenv(RUNNER_INITIAL_AUTH_TOKEN_ENV_VAR, "seeded")
     factory = _entry._make_auth_token_factory()
     assert factory is not None
@@ -115,10 +116,10 @@ def test_runner_factory_reads_the_file_and_drops_the_seeded_token(
 def test_cli_remote_headers_use_proxy_bearer_but_explicit_token_wins(
     bearer_file: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from omnigent.chat import _REMOTE_AUTH_TOKEN_ENV, _remote_headers
+    from triune.chat import _REMOTE_AUTH_TOKEN_ENV, _remote_headers
 
     monkeypatch.delenv(_REMOTE_AUTH_TOKEN_ENV, raising=False)
-    url = "https://omnigent.example.com"
+    url = "https://triune.example.com"
     assert _remote_headers(url, host_id=None)["Authorization"] == "Bearer front-door-token"
     monkeypatch.setenv(_REMOTE_AUTH_TOKEN_ENV, "explicit")
     assert _remote_headers(url, host_id=None)["Authorization"] == "Bearer explicit"
@@ -130,24 +131,24 @@ def test_cli_remote_headers_use_proxy_bearer_but_explicit_token_wins(
 def test_bearer_is_only_sent_to_the_server_it_was_issued_for(
     bearer_file: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from omnigent.chat import _REMOTE_AUTH_TOKEN_ENV, _remote_headers
-    from omnigent.runner import _entry
-    from omnigent.runner.identity import RUNNER_INITIAL_AUTH_TOKEN_ENV_VAR
+    from triune.chat import _REMOTE_AUTH_TOKEN_ENV, _remote_headers
+    from triune.runner import _entry
+    from triune.runner.identity import RUNNER_INITIAL_AUTH_TOKEN_ENV_VAR
 
-    assert read_proxy_bearer("https://OMNIGENT.example.com/") == "front-door-token"
+    assert read_proxy_bearer("https://TRIUNE.example.com/") == "front-door-token"
     assert read_proxy_bearer("https://elsewhere.example.com") is None
     monkeypatch.delenv(_REMOTE_AUTH_TOKEN_ENV, raising=False)
     headers = _remote_headers("https://elsewhere.example.com", host_id=None)
     assert headers.get("Authorization") != "Bearer front-door-token"
     monkeypatch.setattr(_entry, "_runner_auth_factory", None)
-    monkeypatch.setenv("RUNNER_SERVER_URL", "https://omnigent.example.com")
+    monkeypatch.setenv("RUNNER_SERVER_URL", "https://triune.example.com")
     # Another server falls through to the runner's other credentials.
     monkeypatch.setenv(RUNNER_INITIAL_AUTH_TOKEN_ENV_VAR, "seeded")
     factory = _entry._make_auth_token_factory("https://elsewhere.example.com")
     assert factory is not None and factory() == "seeded"
     # Without the launcher's server URL, the bearer is never sent to a named server.
     monkeypatch.delenv(PROXY_BEARER_SERVER_URL_ENV_VAR)
-    assert read_proxy_bearer("https://omnigent.example.com") is None
+    assert read_proxy_bearer("https://triune.example.com") is None
 
 
 def test_managed_host_withholds_the_bearer_from_another_server(

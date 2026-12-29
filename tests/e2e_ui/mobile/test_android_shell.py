@@ -1,21 +1,22 @@
+# Modified for Triune.
 """Android WebView shell: web-layer feature detection and the safe-area fold.
 
 The native Android shell (``web/android``) loads the SPA and injects
-``window.omnigentNative = {kind: "android", ...}``. The web layer feature-detects
+``window.triuneNative = {kind: "android", ...}``. The web layer feature-detects
 it (``isAndroidShell()`` in ``web/src/lib/nativeBridge.ts``) and, when true, the
 ``AppShell`` tags its root with ``data-android-native="true"``
 (``web/src/shell/AppShell.tsx``). That attribute gates the Android-specific
 chrome in ``index.css`` — most importantly the safe-area fold: unlike iOS,
 Android WebView reports ``env(safe-area-inset-*)`` as 0, so the shell injects the
-OS-measured inset as ``--omnigent-android-safe-area-*`` and ``index.css`` folds
-it into the shared ``--omnigent-safe-top/bottom`` with ``max()``.
+OS-measured inset as ``--triune-android-safe-area-*`` and ``index.css`` folds
+it into the shared ``--triune-safe-top/bottom`` with ``max()``.
 
 The e2e_ui harness runs the SPA in a plain Chromium browser, not the Android
 WebView, so ``isAndroidShell()`` is false by default. To exercise the shell path
-end-to-end we inject a minimal ``window.omnigentNative`` stub via
+end-to-end we inject a minimal ``window.triuneNative`` stub via
 ``add_init_script`` *before any app script runs* — the same feature-detection
 stubbing the desktop shell tests use (``sessions/test_pinned_session_hotkeys.py``
-injects ``window.omnigentDesktop``).
+injects ``window.triuneDesktop``).
 
 These cover the chain the ``nativeBridge`` unit tests can't reach end to end:
 the injected bridge -> ``isAndroidShell()`` -> the ``AppShell``
@@ -41,7 +42,7 @@ _MOBILE_VIEWPORT: ViewportSize = {"width": 390, "height": 844}
 # unrelated native calls (badge / notify / inset subscription) from throwing
 # under the stub.
 _ANDROID_SHELL_INIT_SCRIPT = """
-window.omnigentNative = {
+window.triuneNative = {
   kind: "android",
   setBadgeCount: function () {},
   notify: function () { return Promise.resolve(false); },
@@ -50,15 +51,15 @@ window.omnigentNative = {
 };
 """
 
-# Read the *resolved* ``--omnigent-safe-top`` in pixels. ``getComputedStyle`` on a
+# Read the *resolved* ``--triune-safe-top`` in pixels. ``getComputedStyle`` on a
 # custom property returns its declared text (the ``max()`` expression), so instead
-# size a throwaway probe by ``var(--omnigent-safe-top)`` and read its computed
+# size a throwaway probe by ``var(--triune-safe-top)`` and read its computed
 # height, which resolves the fold.
 _READ_SAFE_TOP_PX = """
 () => {
   const probe = document.createElement('div');
   probe.style.cssText =
-    'position:absolute;visibility:hidden;pointer-events:none;height:var(--omnigent-safe-top)';
+    'position:absolute;visibility:hidden;pointer-events:none;height:var(--triune-safe-top)';
   document.body.appendChild(probe);
   const px = getComputedStyle(probe).height;
   probe.remove();
@@ -75,8 +76,8 @@ def test_android_shell_tags_root_and_folds_os_inset(
 
     Asserts (1) the app-shell carries ``data-android-native="true"`` — i.e.
     ``isAndroidShell()`` -> ``AppShell`` wiring fires — and (2) the OS inset the
-    shell injects as ``--omnigent-android-safe-area-top`` reaches the shared
-    ``--omnigent-safe-top`` through the ``index.css`` ``max()`` fold (which is 0
+    shell injects as ``--triune-android-safe-area-top`` reaches the shared
+    ``--triune-safe-top`` through the ``index.css`` ``max()`` fold (which is 0
     in a plain browser, where ``env(safe-area-inset-top)`` is also 0).
 
     :param page: Playwright page fixture (fresh context per test).
@@ -96,11 +97,11 @@ def test_android_shell_tags_root_and_folds_os_inset(
     assert page.evaluate(_READ_SAFE_TOP_PX) == "0px"
 
     # The native layer pushes the measured OS inset as
-    # --omnigent-android-safe-area-top; index.css folds it into
-    # --omnigent-safe-top via max(), so the layout reads the real inset.
+    # --triune-android-safe-area-top; index.css folds it into
+    # --triune-safe-top via max(), so the layout reads the real inset.
     page.evaluate(
         "() => document.documentElement.style"
-        ".setProperty('--omnigent-android-safe-area-top', '40px')"
+        ".setProperty('--triune-android-safe-area-top', '40px')"
     )
     assert page.evaluate(_READ_SAFE_TOP_PX) == "40px"
 
@@ -111,9 +112,9 @@ def test_no_android_tag_or_fold_in_plain_browser(
 ) -> None:
     """A plain browser tab (no bridge) gets neither the tag nor the fold.
 
-    Without the ``window.omnigentNative`` stub, ``isAndroidShell()`` is false, so
+    Without the ``window.triuneNative`` stub, ``isAndroidShell()`` is false, so
     the app-shell must NOT carry ``data-android-native`` and the
-    ``--omnigent-android-safe-area-*`` fold must contribute nothing — the gate
+    ``--triune-android-safe-area-*`` fold must contribute nothing — the gate
     that keeps the Android chrome off the plain web app. This is the half of the
     contract only an end-to-end browser run can prove.
 
@@ -129,7 +130,7 @@ def test_no_android_tag_or_fold_in_plain_browser(
     expect(shell).to_be_visible()
     assert shell.get_attribute("data-android-native") is None
 
-    # The web app never injects --omnigent-android-safe-area-*, so with
+    # The web app never injects --triune-android-safe-area-*, so with
     # env(safe-area-inset-top) also 0 here the shared inset stays 0.
     assert page.evaluate(_READ_SAFE_TOP_PX) == "0px"
 
@@ -140,14 +141,14 @@ def test_no_android_tag_or_fold_in_plain_browser(
 # tapped. The real shell calls the callback with the notification's stored
 # ``navigatePath``.
 _ANDROID_ACTIVATION_INIT_SCRIPT = """
-window.__omnigentActivations = [];
-window.omnigentNative = {
+window.__triuneActivations = [];
+window.triuneNative = {
   kind: "android",
   setBadgeCount: function () {},
   notify: function () { return Promise.resolve(false); },
   onNotificationActivated: function (cb) {
-    window.__omnigentActivate = cb;
-    return function () { delete window.__omnigentActivate; };
+    window.__triuneActivate = cb;
+    return function () { delete window.__triuneActivate; };
   },
   onNativeInsets: function () { return function () {}; },
 };
@@ -175,12 +176,20 @@ def test_badge_notification_activation_navigates_to_target(
     page.goto(f"{base_url}/")
 
     # The SPA registers its activation callback on mount.
-    page.wait_for_function("() => typeof window.__omnigentActivate === 'function'")
+    page.wait_for_function("() => typeof window.__triuneActivate === 'function'")
 
     # Fire the callback the way the shell does for a single-unread badge tap.
-    page.evaluate("path => window.__omnigentActivate(path)", f"/c/{session_id}")
+    page.evaluate("path => window.__triuneActivate(path)", f"/c/{session_id}")
     page.wait_for_url(f"**/c/{session_id}")
     expect(page.locator(".app-shell")).to_have_attribute("data-android-native", "true")
+
+    # The same notification callback also handles a group of unread sessions.
+    drawer = page.locator('aside[aria-label="Conversations"]')
+    expect(drawer).to_have_attribute("data-collapsed", "true")
+    page.evaluate("window.__triuneActivate('/?sidebar=open')")
+    expect(drawer).not_to_have_attribute("data-collapsed", "true")
+    page.wait_for_function("() => !window.location.search.includes('sidebar')")
+    expect(drawer).to_be_in_viewport()
 
 
 def test_sidebar_open_param_reveals_drawer_and_strips_itself(

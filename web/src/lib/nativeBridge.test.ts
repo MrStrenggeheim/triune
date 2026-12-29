@@ -23,7 +23,7 @@ import {
   switchServer,
 } from "./nativeBridge";
 
-// The Electron preload bridge mock, installed on window.omnigentDesktop.
+// The Electron preload bridge mock, installed on window.triuneDesktop.
 const electronSetBadge = vi.fn();
 const electronNotify = vi.fn().mockResolvedValue(true);
 const electronIsDesktopUnlocked = vi.fn().mockResolvedValue(true);
@@ -31,7 +31,7 @@ const electronUnsubscribe = vi.fn();
 const electronOnNotificationActivated = vi.fn().mockReturnValue(electronUnsubscribe);
 const electronSetColorScheme = vi.fn();
 
-// The iOS WKWebView bridge mock, installed on window.omnigentNative.
+// The iOS WKWebView bridge mock, installed on window.triuneNative.
 const iosSetBadge = vi.fn();
 const iosNotify = vi.fn().mockResolvedValue(true);
 const iosUnsubscribe = vi.fn();
@@ -43,7 +43,7 @@ const iosSetSidebarOpen = vi.fn();
 const iosGetServerPicker = vi.fn();
 const iosSwitchServer = vi.fn().mockResolvedValue(undefined);
 
-// The Android WebView bridge mock, installed on window.omnigentNative. The MVP
+// The Android WebView bridge mock, installed on window.triuneNative. The MVP
 // Android shell exposes the shell-agnostic subset (notifications + badge); the
 // optional iOS-only chrome (sidebar drag, server switcher, view mode) is absent.
 const androidSetBadge = vi.fn();
@@ -62,7 +62,7 @@ const androidSetColorScheme = vi.fn();
  */
 function setElectron(on: boolean, withClickRouting = true, withBrowser = false): void {
   if (on) {
-    (window as unknown as Record<string, unknown>).omnigentDesktop = {
+    (window as unknown as Record<string, unknown>).triuneDesktop = {
       kind: "electron",
       setBadgeCount: (...args: unknown[]) => electronSetBadge(...args),
       setColorScheme: (...args: unknown[]) => electronSetColorScheme(...args),
@@ -77,7 +77,7 @@ function setElectron(on: boolean, withClickRouting = true, withBrowser = false):
       ...(withBrowser ? { browserOpenOrNavigate: () => Promise.resolve({ ok: true }) } : {}),
     };
   } else {
-    delete (window as unknown as Record<string, unknown>).omnigentDesktop;
+    delete (window as unknown as Record<string, unknown>).triuneDesktop;
   }
 }
 
@@ -89,7 +89,7 @@ function setElectron(on: boolean, withClickRouting = true, withBrowser = false):
  */
 function setIOS(on: boolean, withClickRouting = true, withServerPicker = false): void {
   if (on) {
-    (window as unknown as Record<string, unknown>).omnigentNative = {
+    (window as unknown as Record<string, unknown>).triuneNative = {
       kind: "ios",
       setBadgeCount: (...args: unknown[]) => iosSetBadge(...args),
       notify: (...args: unknown[]) => iosNotify(...args),
@@ -110,14 +110,14 @@ function setIOS(on: boolean, withClickRouting = true, withServerPicker = false):
         : {}),
     };
   } else {
-    delete (window as unknown as Record<string, unknown>).omnigentNative;
+    delete (window as unknown as Record<string, unknown>).triuneNative;
   }
 }
 
 /** Simulate running inside / outside the Android shell via the WebView bridge. */
 function setAndroid(on: boolean, withClickRouting = true): void {
   if (on) {
-    (window as unknown as Record<string, unknown>).omnigentNative = {
+    (window as unknown as Record<string, unknown>).triuneNative = {
       kind: "android",
       setBadgeCount: (...args: unknown[]) => androidSetBadge(...args),
       setColorScheme: (...args: unknown[]) => androidSetColorScheme(...args),
@@ -130,7 +130,7 @@ function setAndroid(on: boolean, withClickRouting = true): void {
         : {}),
     };
   } else {
-    delete (window as unknown as Record<string, unknown>).omnigentNative;
+    delete (window as unknown as Record<string, unknown>).triuneNative;
   }
 }
 
@@ -194,14 +194,14 @@ describe("isNativeShell / isElectronShell", () => {
   });
 
   it("ignore a bridge with the wrong discriminator", () => {
-    (window as unknown as Record<string, unknown>).omnigentDesktop = { kind: "nope" };
-    (window as unknown as Record<string, unknown>).omnigentNative = { kind: "nope" };
+    (window as unknown as Record<string, unknown>).triuneDesktop = { kind: "nope" };
+    (window as unknown as Record<string, unknown>).triuneNative = { kind: "nope" };
     expect(isElectronShell()).toBe(false);
     expect(isIOSShell()).toBe(false);
     expect(isAndroidShell()).toBe(false);
     expect(isNativeShell()).toBe(false);
-    delete (window as unknown as Record<string, unknown>).omnigentDesktop;
-    delete (window as unknown as Record<string, unknown>).omnigentNative;
+    delete (window as unknown as Record<string, unknown>).triuneDesktop;
+    delete (window as unknown as Record<string, unknown>).triuneNative;
   });
 });
 
@@ -360,8 +360,8 @@ describe("setThemeSource", () => {
   it.skip("routes the selected theme through the Android bridge over Electron legacy", () => {
     setElectron(true);
     (
-      window as unknown as { omnigentNative?: { kind: string; setColorScheme?: unknown } }
-    ).omnigentNative = undefined;
+      window as unknown as { triuneNative?: { kind: string; setColorScheme?: unknown } }
+    ).triuneNative = undefined;
     setThemeSource("system");
     expect(electronSetColorScheme).toHaveBeenCalledWith("system");
   });
@@ -437,8 +437,8 @@ describe("isDesktopUnlocked", () => {
     setElectron(false);
     await expect(isDesktopUnlocked()).resolves.toBe(false);
     setElectron(true);
-    delete (window as unknown as { omnigentDesktop: { isDesktopUnlocked?: unknown } })
-      .omnigentDesktop.isDesktopUnlocked;
+    delete (window as unknown as { triuneDesktop: { isDesktopUnlocked?: unknown } }).triuneDesktop
+      .isDesktopUnlocked;
     await expect(isDesktopUnlocked()).resolves.toBe(false);
     await expect(isDesktopUnlocked({ allowMissing: true })).resolves.toBe(true);
   });
@@ -517,7 +517,7 @@ describe("onNativeSidebarDrag", () => {
 
   it("returns a no-op unsubscribe under a shell lacking the gesture hook", () => {
     setIOS(true);
-    delete (window as unknown as { omnigentNative: Record<string, unknown> }).omnigentNative
+    delete (window as unknown as { triuneNative: Record<string, unknown> }).triuneNative
       .onSidebarDrag;
     const unsubscribe = onNativeSidebarDrag(vi.fn());
     expect(iosOnSidebarDrag).not.toHaveBeenCalled();
@@ -607,7 +607,7 @@ describe("setNativeServerSwitcherHidden", () => {
 
   it("falls back to the legacy sidebar bridge name", () => {
     setIOS(true);
-    delete (window as unknown as { omnigentNative: Record<string, unknown> }).omnigentNative
+    delete (window as unknown as { triuneNative: Record<string, unknown> }).triuneNative
       .setServerSwitcherHidden;
     setNativeServerSwitcherHidden(true);
     expect(iosSetSidebarOpen).toHaveBeenCalledWith(true);
@@ -639,7 +639,7 @@ describe("supportsNativeServerPicker", () => {
 
   it("is false when a version-skewed shell exposes only part of the trio", () => {
     setIOS(true, true, true);
-    delete (window as unknown as { omnigentNative: Record<string, unknown> }).omnigentNative
+    delete (window as unknown as { triuneNative: Record<string, unknown> }).triuneNative
       .openServerSetup;
     expect(supportsNativeServerPicker()).toBe(false);
   });
@@ -687,7 +687,7 @@ describe("versioned keyboard bridge", () => {
       await import("./nativeBridge");
     setElectron(true);
     expect(supportsNativeShortcuts()).toBe(false);
-    const shell = (window as unknown as Record<string, unknown>).omnigentDesktop as Record<
+    const shell = (window as unknown as Record<string, unknown>).triuneDesktop as Record<
       string,
       unknown
     >;

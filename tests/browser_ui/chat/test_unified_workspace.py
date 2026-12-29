@@ -307,7 +307,7 @@ def usage_settings_chat(
     else:
         # Model the base path injected by the server before the entry module runs.
         prefix = "/preview/triune"
-        page.add_init_script(f"window.__OMNIGENT_BASE_PATH__ = {json.dumps(prefix)}")
+        page.add_init_script(f"window.__TRIUNE_BASE_PATH__ = {json.dumps(prefix)}")
         prefixed = BrowserContract(
             context=page.context, base_url=browser_contract.base_url + prefix
         )
@@ -717,7 +717,7 @@ def _drag_view(page: Page, title: str, target: str, edge: str) -> None:
 
 def _saved_dock(page: Page) -> dict[str, Any]:
     return page.evaluate("""() => {
-      const key = Object.keys(localStorage).find(key => key.startsWith('omnigent:dock:v1:'));
+      const key = Object.keys(localStorage).find(key => key.startsWith('triune:dock:v1:'));
       return key ? JSON.parse(localStorage.getItem(key)) : null;
     }""")
 
@@ -1202,14 +1202,12 @@ def test_docked_markdown_header_follows_tabs_with_ios_safe_area(
         },
     )
     page.add_init_script("""
-        window.omnigentNative = {kind: 'ios'};
-        localStorage.setItem('omnigent:file-view-preferences',
+        window.triuneNative = {kind: 'ios'};
+        localStorage.setItem('triune:file-view-preferences',
             JSON.stringify({diffActive: false, previewableViewMode: 'editor'}));
     """)
     page.goto(f"{chat.url}?file={path}&workspace={workspace_id}")
-    page.add_style_tag(
-        content=":root { --omnigent-safe-top: 59px; --omnigent-safe-bottom: 34px; }"
-    )
+    page.add_style_tag(content=":root { --triune-safe-top: 59px; --triune-safe-bottom: 34px; }")
     viewer = page.get_by_test_id("file-viewer")
     expect(
         viewer.locator(".tiptap").get_by_role("heading", name="Docked Markdown")
@@ -1263,7 +1261,7 @@ def test_external_link_destination_stays_in_its_workbench_view(
     page.add_init_script(f"localStorage.setItem('web-theme', {json.dumps(theme)})")
     page.add_init_script("""
         localStorage.setItem('triune:file-opening', 'split');
-        localStorage.setItem('omnigent:file-view-preferences',
+        localStorage.setItem('triune:file-view-preferences',
             JSON.stringify({diffActive: false, previewableViewMode: 'preview'}));
     """)
     page.goto(chat.url if touch else f"{chat.url}?file={path}&workspace={workspace_id}")
@@ -1556,7 +1554,7 @@ def test_pane_draft_admission_retry_and_late_owner(
                 route.fallback()
 
         contract.route(contract._matcher("/v1/sessions"), create)
-        page.add_init_script("""localStorage.setItem('omnigent:recent-workspaces',
+        page.add_init_script("""localStorage.setItem('triune:recent-workspaces',
           JSON.stringify({'browser-chat-host': ['/workspace']}));""")
         page.set_viewport_size({"width": 1600, "height": 1000})
         page.goto(first.url)
@@ -1615,8 +1613,8 @@ def test_pane_draft_admission_retry_and_late_owner(
         assert len(pending) == 2
         retry = _admission_payload(pending[1])
         assert (
-            retry["labels"]["omnigent.client_create_token"]
-            == payload["labels"]["omnigent.client_create_token"]
+            retry["labels"]["triune.client_create_token"]
+            == payload["labels"]["triune.client_create_token"]
         )
         for request in pending:
             assert b"pane attachment bytes" in (request.request.post_data_buffer or b"")

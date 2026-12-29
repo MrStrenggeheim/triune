@@ -1,4 +1,5 @@
 # Agent YAML spec
+<!-- Modified for Triune. -->
 
 Triune can run an agent from a single YAML file:
 
@@ -133,7 +134,7 @@ For a directory bundle using `config.yaml`, place the option in `executor.config
 spec_version: 1
 name: focused-agent
 executor:
-  type: omnigent
+  type: triune
   config:
     harness: pi
     context_files: false
@@ -215,7 +216,7 @@ For a directory bundle, set `executor.config.system_prompt_mode`:
 spec_version: 1
 name: support-agent
 executor:
-  type: omnigent
+  type: triune
   config:
     harness: pi
     system_prompt_mode: replace
@@ -260,7 +261,7 @@ executor:
 ```
 
 To route through OpenRouter / a gateway, declare a key/gateway provider in
-`~/.omnigent/config.yaml` and reference it (`auth: {type: provider, name: …}`),
+`~/.triune/config.yaml` and reference it (`auth: {type: provider, name: …}`),
 or set `auth.base_url` to the OpenAI-compatible endpoint alongside the key.
 For Databricks, use `auth: {type: databricks, profile: …}`.
 
@@ -281,7 +282,7 @@ executor:
 By default Kimi authenticates against Moonshot AI's backend — Triune
 declares no `executor.auth` block. To route through a gateway, either set
 `HARNESS_KIMI_GATEWAY_BASE_URL` + `HARNESS_KIMI_GATEWAY_API_KEY` in the
-shell, declare a key/gateway provider in `~/.omnigent/config.yaml`, or use
+shell, declare a key/gateway provider in `~/.triune/config.yaml`, or use
 `executor.auth: {type: databricks, profile: …}` and let Triune resolve
 the workspace.
 
@@ -308,7 +309,7 @@ missing executor values.
 ## Custom ACP agents
 
 `harness: acp:<slug>` runs any configured Agent Client Protocol server command.
-Register commands in `~/.omnigent/config.yaml` under `acp.agents`; the slug is
+Register commands in `~/.triune/config.yaml` under `acp.agents`; the slug is
 derived from the agent name.
 
 OpenClaw's Gateway ACP bridge is one such server. It rejects per-session
@@ -320,7 +321,7 @@ acp:
   agents:
     - name: OpenClaw
       command: openclaw acp --url <gateway-url> --token-file <token-file>
-      omnigent_mcp: false
+      triune_mcp: false
 ```
 
 Then run it with `triune run --harness acp:openclaw` or select `OpenClaw` in the
@@ -358,7 +359,7 @@ session, provided the command supports ACP model switching. If the switch fails,
 the turn reports an error without sending the prompt on the previous model.
 Retrying attempts the switch again in the same session.
 
-Set `OMNIGENT_ACP_ENV_UNSET` on the execution host to a comma-separated list of
+Set `TRIUNE_ACP_ENV_UNSET` on the execution host to a comma-separated list of
 environment variable names to remove from the ACP command's environment. The
 setting propagates through the runner and affects newly spawned commands.
 
@@ -524,7 +525,7 @@ os_env:
 both explicitly disable the sandbox. For the full set of sandbox options, how
 to share one policy across `sys_os_*` and terminals, and how to set up network
 egress rules, see the `sandbox:` examples below and the sandbox source under
-`omnigent/inner/`.
+`triune/inner/`.
 
 ### Secretless credential proxy
 
@@ -550,14 +551,14 @@ os_env:
     type: linux_bwrap
     egress_rules:
       - "* pypi.org/**"                              # your other egress needs
-      - "* dbc-adb7b1a3-9097.cloud.databricks.com/**"  # the proxied workspace
+      - "* workspace.example.invalid/**"  # the proxied workspace
     credential_proxy:
       - type: databricks_cli
-        profiles: [dbc-adb7b1a3-9097, oss]
-        default: dbc-adb7b1a3-9097   # optional; sets DATABRICKS_CONFIG_PROFILE
+        profiles: [example-workspace, oss]
+        default: example-workspace   # optional; sets DATABRICKS_CONFIG_PROFILE
 ```
 
-Inside the sandbox, `databricks --profile dbc-adb7b1a3-9097 current-user me`
+Inside the sandbox, `databricks --profile example-workspace current-user me`
 works; the sandbox holds only `oa_cred_*` placeholders, never a live token.
 
 ### Git over SSH from a sandbox
@@ -782,7 +783,7 @@ Use `container_image` for new specs; `docker_image` remains accepted as a
 deprecated alias for backwards compatibility. Set `container_runtime: podman` to
 run the image with Podman instead of Docker.
 
-The runtime can also be set globally via the `OMNIGENT_CONTAINER_RUNTIME`
+The runtime can also be set globally via the `TRIUNE_CONTAINER_RUNTIME`
 environment variable (accepted values: `docker`, `podman`). The per-agent
 `container_runtime` YAML key takes precedence over the environment variable.
 
@@ -790,7 +791,7 @@ environment variable (accepted values: `docker`, `podman`). The per-agent
 tools:
   sandbox:
     container_image: python:3.12-slim
-    container_runtime: podman  # optional; defaults to docker (or OMNIGENT_CONTAINER_RUNTIME)
+    container_runtime: podman  # optional; defaults to docker (or TRIUNE_CONTAINER_RUNTIME)
 ```
 
 ### Sub-agent tool

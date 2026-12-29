@@ -1,3 +1,4 @@
+# Modified for Triune.
 """A real server must boot despite unreadable harness-sweep paths.
 
 Mode 0333 blocks parent enumeration; mode 0000 blocks sibling inspection.
@@ -53,7 +54,7 @@ def _server_env(tmp_parent: Path, home: Path) -> dict[str, str]:
     # Startup constructs an LLM client; a stub satisfies the env check.
     env["OPENAI_API_KEY"] = "stub-not-used"
     env["OPENAI_BASE_URL"] = "http://127.0.0.1:9/v1"
-    env["OMNIGENT_HARNESS_TMP_PARENT"] = str(tmp_parent)
+    env["TRIUNE_HARNESS_TMP_PARENT"] = str(tmp_parent)
     return env
 
 
@@ -76,7 +77,7 @@ def _boot_server_and_wait_health(
         [
             sys.executable,
             "-m",
-            "omnigent.cli",
+            "triune.cli",
             "server",
             "--port",
             str(port),
@@ -129,7 +130,7 @@ def _assert_boot_survived(outcome: str, log_path: Path) -> None:
         return
     log_text = log_path.read_text() if log_path.exists() else ""
     pytest.fail(
-        "omnigent server boot did not survive the orphan sweep over an "
+        "triune server boot did not survive the orphan sweep over an "
         f"unreadable harness tmp parent scope (outcome={outcome}). The sweep "
         "must warn and skip inaccessible entries, not abort startup.\n"
         f"Server log tail:\n{log_text[-4000:]}"

@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { usePanelEscapeClose } from "@/hooks/usePanelEscapeClose";
 import { MobileWorkspaceTabs } from "./MobileWorkspace";
 // Right-side push panel that hosts Explorer.

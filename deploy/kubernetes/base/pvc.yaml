@@ -1,9 +1,10 @@
+# Modified for Triune.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: omnigent-artifacts
+  name: triune-artifacts
   labels:
-    app: omnigent
+    app: triune
 spec:
   accessModes:
     - ReadWriteOnce

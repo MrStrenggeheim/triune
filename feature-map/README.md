@@ -1,4 +1,5 @@
 # Triune feature map
+<!-- Modified for Triune. -->
 
 This directory is the maintained source for verifying Triune's user-facing
 behavior. Read this index before driving the app, then use the matching feature
@@ -15,9 +16,9 @@ the referenced tests; they change faster than the user journey.
 
 Read the relevant skill file directly when its capability is needed:
 
-- [Verify Triune](skills/verify-omnigent/SKILL.md): start an isolated test
+- [Verify Triune](skills/verify-triune/SKILL.md): start an isolated test
   environment, drive user journeys, and capture evidence. Its executable helper
-  is `feature-map/skills/verify-omnigent/scripts/verify-env`.
+  is `feature-map/skills/verify-triune/scripts/verify-env`.
 
 These skills live here with the map so the whole package can be included or
 excluded in replay. Harnesses do not automatically discover this directory:
@@ -28,7 +29,7 @@ check that they exist at the checkout revision before using them.
 
 ## Baseline preconditions
 
-- Launch the isolated environment from the [skill](skills/verify-omnigent/SKILL.md#launch). It
+- Launch the isolated environment from the [skill](skills/verify-triune/SKILL.md#launch). It
   starts a server, runner, and mock model server on private ports with its own
   config, data, Claude, and Codex directories.
 - Run drives that reuse this instance through `verify-env run -- ...` (or, in CI,
@@ -47,7 +48,7 @@ check that they exist at the checkout revision before using them.
   building this checkout, recording enabled, and an output directory under the
   evidence location. Server and component tests do not use browser flags.
 - Hand-drive only the entry points no test covers, using Playwright against
-  `OMNIGENT_REPRO_SERVER_URL`. Use roles and accessible names first.
+  `TRIUNE_REPRO_SERVER_URL`. Use roles and accessible names first.
 - Script model replies with the mock helpers in `tests/e2e_ui/conftest.py`
   (`configure_mock_llm`, `set_fallback_mock_llm`, `reset_mock_llm`) before
   each journey. Journeys share mock state, so run them one at a time.
@@ -81,8 +82,8 @@ Choose evidence for the changed behavior, not a video for every PR:
   and label each revision. Generated illustrations are explanations, not proof.
 - Caption each capture with the commit, harness/version (or N/A), entry point,
   SDK/native transport, self-hosted/upstream Managed deployment, and mock or live provider/model.
-  State the action, observed outcome and what remains untested. Managed means
-  upstream Omnigent's managed deployment; a Triune instance using a hosted model gateway remains self-hosted.
+  State the action, observed outcome and what remains untested. Managed refers to the [upstream](../NOTICE) managed service.
+  A Triune instance using a hosted model gateway remains self-hosted.
 - A real-app recording may use a scripted provider: label it **mock** and do not
   claim live compatibility. Reuse an authorized verification run; do not make
   paid live calls just to obtain a video. Media supplements tests and proves
@@ -110,7 +111,7 @@ user-visible behavior. It then uses exactly these four H2 sections in order:
 4. `Gotchas` lists look-alike surfaces, per-harness differences, and traps that
    waste or invalidate a run.
 
-`tests/dev/test_verify_omnigent_feature_map.py` checks this contract; see
+`tests/dev/test_verify_triune_feature_map.py` checks this contract; see
 [Keeping the map current](#keeping-the-map-current) for everything it enforces.
 
 ## Features
@@ -266,7 +267,7 @@ budgets, MCP servers, sandbox providers, and smart routing.
 Run the full map check from the checkout root, including the [reviewed tests](../tests/README.md#temporary-test-audit).
 
 ```sh
-TRIUNE_RUN_REVIEWED_TESTS=1 .venv/bin/python -m pytest -q tests/dev/test_verify_omnigent_feature_map.py --reruns 0
+TRIUNE_RUN_REVIEWED_TESTS=1 .venv/bin/python -m pytest -q tests/dev/test_verify_triune_feature_map.py --reruns 0
 ```
 
 The default run checks referenced Python test files and names.

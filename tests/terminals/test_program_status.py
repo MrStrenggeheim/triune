@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Wire parsing for program status; real launch coverage lives with the runner."""
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.terminals.program_status import ProgramStatus, ProgramStatusParser, parse_report
+from triune.terminals.program_status import ProgramStatus, ProgramStatusParser, parse_report
 
 
 @pytest.mark.parametrize("ending", [b"\x07", b"\x1b\\"])
@@ -118,7 +119,7 @@ def test_relay_process_failure_cleanup(tmp_path: Path, failure: str) -> None:
     state_file = tmp_path / "status.json"
     ready = tmp_path / "ready"
     command = [str(tmp_path / "command")]
-    wrapper = "from omnigent.terminals.program_status import main; main()"
+    wrapper = "from triune.terminals.program_status import main; main()"
     if failure == "not-executable":
         Path(command[0]).write_text("#!/bin/sh\nexit 0\n")
     if failure.startswith("stdin-"):
@@ -136,7 +137,7 @@ def test_relay_process_failure_cleanup(tmp_path: Path, failure: str) -> None:
         # Inject only the outer input failure; fork, inner PTY and child are real.
         wrapper = (
             "import errno,os\n"
-            "from omnigent.terminals.program_status import main\n"
+            "from triune.terminals.program_status import main\n"
             "read = os.read\n"
             "def disconnected_read(fd, size):\n"
             " if fd == 0:\n"

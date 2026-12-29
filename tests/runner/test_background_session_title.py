@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Runner-owned background session title inference tests."""
 
 from __future__ import annotations
@@ -16,16 +17,17 @@ from typing import Any
 import httpx
 import pytest
 
-from omnigent.harness_plugins import BackgroundTitleGeneratorSpec
-from omnigent.harnesses.codex_native.app_server import NativeCodexLaunch
-from omnigent.inner.codex_executor import _provider_codex_config_overrides
-from omnigent.runner import create_runner_app
-from omnigent.runner.background_titles import BackgroundTitleContext
-from omnigent.runner.background_titles import claude_native as claude_native_titles
-from omnigent.runner.background_titles import codex_native as codex_native_titles
-from omnigent.runner.background_titles import sdk as sdk_titles
-from omnigent.runner.background_titles import service as title_service
-from omnigent.runner.background_titles.service import (
+from tests.runner.helpers import NullServerClient
+from triune.harness_plugins import BackgroundTitleGeneratorSpec
+from triune.harnesses.codex_native.app_server import NativeCodexLaunch
+from triune.inner.codex_executor import _provider_codex_config_overrides
+from triune.runner import create_runner_app
+from triune.runner.background_titles import BackgroundTitleContext
+from triune.runner.background_titles import claude_native as claude_native_titles
+from triune.runner.background_titles import codex_native as codex_native_titles
+from triune.runner.background_titles import sdk as sdk_titles
+from triune.runner.background_titles import service as title_service
+from triune.runner.background_titles.service import (
     BACKGROUND_TITLE_MAX_OUTPUT_TOKENS,
     CUSTOM_BACKGROUND_TITLE_MAX_OUTPUT_TOKENS,
     FOLLOW_USER_LANGUAGE_TITLE_INSTRUCTION,
@@ -33,8 +35,7 @@ from omnigent.runner.background_titles.service import (
     background_title_model,
     build_background_title_instructions,
 )
-from omnigent.runtime.harnesses.process_manager import _build_harness_spawn_env
-from tests.runner.helpers import NullServerClient
+from triune.runtime.harnesses.process_manager import _build_harness_spawn_env
 
 
 class _FakeHarnessStream:
@@ -123,7 +124,7 @@ async def test_background_title_uses_isolated_codex_process(
         }
 
     monkeypatch.setattr(
-        "omnigent.runner.app._resolve_harness_config",
+        "triune.runner.app._resolve_harness_config",
         resolve_harness_config,
     )
     app = create_runner_app(
@@ -242,11 +243,11 @@ def test_background_title_model_claude_env_override(
     expected: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """OMNIGENT_BACKGROUND_TITLE_CLAUDE_MODEL overrides only the claude family."""
+    """TRIUNE_BACKGROUND_TITLE_CLAUDE_MODEL overrides only the claude family."""
     if env is None:
-        monkeypatch.delenv("OMNIGENT_BACKGROUND_TITLE_CLAUDE_MODEL", raising=False)
+        monkeypatch.delenv("TRIUNE_BACKGROUND_TITLE_CLAUDE_MODEL", raising=False)
     else:
-        monkeypatch.setenv("OMNIGENT_BACKGROUND_TITLE_CLAUDE_MODEL", env)
+        monkeypatch.setenv("TRIUNE_BACKGROUND_TITLE_CLAUDE_MODEL", env)
     assert background_title_model(harness) == expected
 
 
@@ -330,11 +331,11 @@ async def test_background_title_resolves_synthetic_claude_policy_gate(
         return "claude-sdk", None
 
     monkeypatch.setattr(
-        "omnigent.runner.app._resolve_harness_config",
+        "triune.runner.app._resolve_harness_config",
         resolve_harness_config,
     )
     monkeypatch.setattr(
-        "omnigent.runner.background_titles.sdk.BACKGROUND_TITLE_INFERENCE_TIMEOUT_SECONDS",
+        "triune.runner.background_titles.sdk.BACKGROUND_TITLE_INFERENCE_TIMEOUT_SECONDS",
         0.05,
     )
     app = create_runner_app(
@@ -405,7 +406,7 @@ async def test_background_title_rejects_policy_gate_without_evaluation_id(
         return "claude-sdk", None
 
     monkeypatch.setattr(
-        "omnigent.runner.app._resolve_harness_config",
+        "triune.runner.app._resolve_harness_config",
         resolve_harness_config,
     )
     app = create_runner_app(
@@ -466,11 +467,11 @@ async def test_background_title_maps_claude_native_to_claude_cli(
         return "Debug authentication timeout"
 
     monkeypatch.setattr(
-        "omnigent.runner.app._resolve_harness_config",
+        "triune.runner.app._resolve_harness_config",
         resolve_harness_config,
     )
     monkeypatch.setattr(
-        "omnigent.runner.background_titles.claude_native.generate_background_title",
+        "triune.runner.background_titles.claude_native.generate_background_title",
         generate_claude_title,
     )
     app = create_runner_app(
@@ -514,7 +515,7 @@ async def test_claude_native_title_uses_tool_free_print_mode(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path,
 ) -> None:
-    from omnigent.harnesses.claude_native.main import ClaudeNativeUcodeConfig
+    from triune.harnesses.claude_native.main import ClaudeNativeUcodeConfig
 
     monkeypatch.setenv("ANTHROPIC_API_KEY", "ambient-key")
     monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "ambient-token")
@@ -549,11 +550,11 @@ async def test_claude_native_title_uses_tool_free_print_mode(
         return FakeProcess()
 
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.main.resolve_native_claude_config",
+        "triune.harnesses.claude_native.main.resolve_native_claude_config",
         resolve_config,
     )
     monkeypatch.setattr(
-        "omnigent.claude_launcher.resolve_claude_launch",
+        "triune.claude_launcher.resolve_claude_launch",
         lambda command, args: (command, args),
     )
     monkeypatch.setattr(asyncio, "create_subprocess_exec", create_subprocess_exec)
@@ -622,16 +623,16 @@ async def test_claude_native_title_skips_under_windows_native_claude_on_wsl(
         raise AssertionError("must not spawn claude when the interpreter check fails")
 
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.main.resolve_native_claude_config",
+        "triune.harnesses.claude_native.main.resolve_native_claude_config",
         lambda spec=None: None,
     )
     monkeypatch.setattr(
-        "omnigent.claude_launcher.resolve_claude_launch",
+        "triune.claude_launcher.resolve_claude_launch",
         lambda command, args: (command, args),
     )
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge.is_wsl", lambda: True)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge.is_wsl", lambda: True)
     monkeypatch.setattr(
-        "omnigent._platform.resolve_cli_binary",
+        "triune._platform.resolve_cli_binary",
         lambda name, **kwargs: "/mnt/c/Users/example/AppData/Roaming/npm/claude.cmd",
     )
     monkeypatch.setattr(asyncio, "create_subprocess_exec", _unreached_subprocess_exec)
@@ -671,11 +672,11 @@ async def test_claude_native_title_prefers_title_model_over_session_sources(
         return FakeProcess()
 
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.main.resolve_native_claude_config",
+        "triune.harnesses.claude_native.main.resolve_native_claude_config",
         lambda spec=None: None,
     )
     monkeypatch.setattr(
-        "omnigent.claude_launcher.resolve_claude_launch",
+        "triune.claude_launcher.resolve_claude_launch",
         lambda command, args: (command, args),
     )
     monkeypatch.setattr(asyncio, "create_subprocess_exec", create_subprocess_exec)
@@ -728,11 +729,11 @@ async def test_claude_native_title_kills_process_when_cancelled(
     process = FakeProcess()
 
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.main.resolve_native_claude_config",
+        "triune.harnesses.claude_native.main.resolve_native_claude_config",
         lambda spec=None: None,
     )
     monkeypatch.setattr(
-        "omnigent.claude_launcher.resolve_claude_launch",
+        "triune.claude_launcher.resolve_claude_launch",
         lambda command, args: (command, args),
     )
     monkeypatch.setattr(
@@ -783,11 +784,11 @@ async def test_background_title_uses_native_codex_without_spawning_headless_harn
         return "Debug authentication timeout"
 
     monkeypatch.setattr(
-        "omnigent.runner.app._resolve_harness_config",
+        "triune.runner.app._resolve_harness_config",
         resolve_harness_config,
     )
     monkeypatch.setattr(
-        "omnigent.runner.background_titles.codex_native.generate_background_title",
+        "triune.runner.background_titles.codex_native.generate_background_title",
         generate_codex_title,
     )
     app = create_runner_app(
@@ -858,18 +859,18 @@ async def test_codex_native_title_keeps_loop_responsive_during_profile_resolutio
             wait_for_lookup()
 
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server.resolve_native_codex_launch",
+        "triune.harnesses.codex_native.app_server.resolve_native_codex_launch",
         resolve_launch,
     )
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server._find_codex_cli", lambda: "codex"
+        "triune.harnesses.codex_native.app_server._find_codex_cli", lambda: "codex"
     )
-    monkeypatch.setattr("omnigent.harnesses.codex_native.app_server._clean_codex_env", dict)
+    monkeypatch.setattr("triune.harnesses.codex_native.app_server._clean_codex_env", dict)
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server._databricks_gateway_host", resolve_host
+        "triune.harnesses.codex_native.app_server._databricks_gateway_host", resolve_host
     )
     monkeypatch.setattr(
-        "omnigent.inner.codex_executor._codex_home_config_source_from_env",
+        "triune.inner.codex_executor._codex_home_config_source_from_env",
         lambda: tmp_path,
     )
     make_temp_dir = codex_native_titles.tempfile.TemporaryDirectory
@@ -891,7 +892,7 @@ async def test_codex_native_title_keeps_loop_responsive_during_profile_resolutio
     )
     try:
         await asyncio.wait_for(lookup_started.wait(), timeout=2.0)
-        title_roots = list(tmp_path.glob("omnigent-codex-title-*"))
+        title_roots = list(tmp_path.glob("triune-codex-title-*"))
         if lookup_stage == "server":
             assert len(title_roots) == 1
         if cancel_during_lookup:
@@ -908,7 +909,7 @@ async def test_codex_native_title_keeps_loop_responsive_during_profile_resolutio
         assert await asyncio.to_thread(lookup_finished.wait, 2.0)
 
     assert loop_progressed == [True], "title profile resolution blocked the runner's event loop"
-    assert not list(tmp_path.glob("omnigent-codex-title-*"))
+    assert not list(tmp_path.glob("triune-codex-title-*"))
 
 
 @pytest.mark.asyncio
@@ -969,15 +970,15 @@ async def test_codex_native_title_uses_ephemeral_tool_free_exec(
         wire_api="responses",
     )
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server.resolve_native_codex_launch",
+        "triune.harnesses.codex_native.app_server.resolve_native_codex_launch",
         lambda *, model, spec=None: NativeCodexLaunch(provider_overrides, model, None),
     )
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server._find_codex_cli",
+        "triune.harnesses.codex_native.app_server._find_codex_cli",
         lambda: "codex",
     )
     monkeypatch.setattr(
-        "omnigent.inner.codex_executor._codex_home_config_source_from_env",
+        "triune.inner.codex_executor._codex_home_config_source_from_env",
         lambda: source_home,
     )
 
@@ -1003,7 +1004,7 @@ async def test_codex_native_title_uses_ephemeral_tool_free_exec(
     assert "features.plugins=false" in args
     assert 'web_search="disabled"' in args
     assert all("sk-sentinel-do-not-use" not in arg for arg in args)
-    assert "omnigent-codex-title-" in captured["kwargs"]["cwd"]
+    assert "triune-codex-title-" in captured["kwargs"]["cwd"]
     codex_home = Path(captured["kwargs"]["env"]["CODEX_HOME"])
     assert codex_home != source_home
     assert captured["auth_text"] == '{"auth_mode": "oauth"}'
@@ -1015,7 +1016,7 @@ async def test_codex_native_title_uses_ephemeral_tool_free_exec(
     assert "mcp_servers" not in config_text
     assert "[features]" not in config_text
     assert "sk-sentinel-do-not-use" in config_text
-    assert "omnigent_provider" in config_text
+    assert "triune_provider" in config_text
     assert captured["codex_home_mode"] == 0o700
     assert captured["config_mode"] == 0o600
     assert captured["agents_exists"] is False
@@ -1050,15 +1051,15 @@ async def test_codex_native_title_prefers_title_model_over_session_sources(
     source_home.mkdir()
 
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server.resolve_native_codex_launch",
+        "triune.harnesses.codex_native.app_server.resolve_native_codex_launch",
         fake_launch,
     )
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server._find_codex_cli",
+        "triune.harnesses.codex_native.app_server._find_codex_cli",
         lambda: "codex",
     )
     monkeypatch.setattr(
-        "omnigent.inner.codex_executor._codex_home_config_source_from_env",
+        "triune.inner.codex_executor._codex_home_config_source_from_env",
         lambda: source_home,
     )
     monkeypatch.setattr(asyncio, "create_subprocess_exec", create_subprocess_exec)
@@ -1107,11 +1108,11 @@ async def test_codex_native_title_kills_process_when_cancelled(
     process = FakeProcess()
 
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server.resolve_native_codex_launch",
+        "triune.harnesses.codex_native.app_server.resolve_native_codex_launch",
         lambda *, model, spec=None: NativeCodexLaunch([], model, None),
     )
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server._find_codex_cli",
+        "triune.harnesses.codex_native.app_server._find_codex_cli",
         lambda: "codex",
     )
     monkeypatch.setattr(
@@ -1120,7 +1121,7 @@ async def test_codex_native_title_kills_process_when_cancelled(
         lambda *args, **kwargs: asyncio.sleep(0, result=process),
     )
     monkeypatch.setattr(
-        "omnigent.inner._proc.kill_tree",
+        "triune.inner._proc.kill_tree",
         lambda candidate: killed.append(candidate),
     )
 
@@ -1163,19 +1164,19 @@ async def test_background_title_dispatches_any_registered_harness(
         return "Review generic dispatch"
 
     monkeypatch.setattr(
-        "omnigent.runner.app._resolve_harness_config",
+        "triune.runner.app._resolve_harness_config",
         resolve_harness_config,
     )
     monkeypatch.setattr(
-        "omnigent.runner.background_titles.service.background_title_generators",
+        "triune.runner.background_titles.service.background_title_generators",
         lambda: {
             "community-example": BackgroundTitleGeneratorSpec(
-                "omnigent.community.harness.example.background_titles:generate"
+                "triune.community.harness.example.background_titles:generate"
             )
         },
     )
     monkeypatch.setattr(
-        "omnigent.runner.background_titles.service.load_object",
+        "triune.runner.background_titles.service.load_object",
         lambda _path: generate_title,
     )
     app = create_runner_app(
@@ -1211,11 +1212,11 @@ def _register_fake_title_generator(
     generator: Any,
 ) -> None:
     monkeypatch.setattr(
-        "omnigent.runner.background_titles.service.background_title_generators",
+        "triune.runner.background_titles.service.background_title_generators",
         lambda: {harness: BackgroundTitleGeneratorSpec("example:generate")},
     )
     monkeypatch.setattr(
-        "omnigent.runner.background_titles.service.load_object",
+        "triune.runner.background_titles.service.load_object",
         lambda _path: generator,
     )
 
@@ -1397,7 +1398,7 @@ async def test_background_title_skips_unsupported_harness_without_spawning(
         return "pi", None
 
     monkeypatch.setattr(
-        "omnigent.runner.app._resolve_harness_config",
+        "triune.runner.app._resolve_harness_config",
         resolve_harness_config,
     )
     app = create_runner_app(
@@ -1456,7 +1457,7 @@ async def test_background_title_surfaces_harness_failure_and_releases_process(
         return "codex", None
 
     monkeypatch.setattr(
-        "omnigent.runner.app._resolve_harness_config",
+        "triune.runner.app._resolve_harness_config",
         resolve_harness_config,
     )
     app = create_runner_app(
@@ -1519,11 +1520,11 @@ async def test_background_title_timeout_releases_process(
         return "codex", None
 
     monkeypatch.setattr(
-        "omnigent.runner.app._resolve_harness_config",
+        "triune.runner.app._resolve_harness_config",
         resolve_harness_config,
     )
     monkeypatch.setattr(
-        "omnigent.runner.background_titles.sdk.BACKGROUND_TITLE_INFERENCE_TIMEOUT_SECONDS",
+        "triune.runner.background_titles.sdk.BACKGROUND_TITLE_INFERENCE_TIMEOUT_SECONDS",
         0.01,
     )
     app = create_runner_app(

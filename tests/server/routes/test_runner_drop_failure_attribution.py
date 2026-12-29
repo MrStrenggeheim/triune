@@ -1,3 +1,4 @@
+# Modified for Triune.
 """The failure row for a held turn names the drop that interrupted it."""
 
 from __future__ import annotations
@@ -8,12 +9,12 @@ from typing import cast
 
 import pytest
 
-from omnigent.runner.transports.ws_tunnel.frames import RUNNER_IDLE_SHUTDOWN_CLOSE_REASON
-from omnigent.runner.transports.ws_tunnel.registry import RunnerSession, TunnelEnd
-from omnigent.server import disconnect_evidence
-from omnigent.server.disconnect_evidence import DisconnectEvidence
-from omnigent.server.routes._sessions import helpers
-from omnigent.server.schemas import ErrorDetail
+from triune.runner.transports.ws_tunnel.frames import RUNNER_IDLE_SHUTDOWN_CLOSE_REASON
+from triune.runner.transports.ws_tunnel.registry import RunnerSession, TunnelEnd
+from triune.server import disconnect_evidence
+from triune.server.disconnect_evidence import DisconnectEvidence
+from triune.server.routes._sessions import helpers
+from triune.server.schemas import ErrorDetail
 
 _DETAIL = "Runner disconnected unexpectedly."
 
@@ -82,7 +83,7 @@ def test_failure_row_carries_drop_attributes(caplog: pytest.LogCaptureFixture) -
     helpers._session_status_cache["conv_drop1"] = "running"
     evidence = {"drop_close_code": "1006", "hold_outcome": "expired"}
     try:
-        with caplog.at_level(logging.ERROR, logger="omnigent.server.routes.sessions"):
+        with caplog.at_level(logging.ERROR, logger="triune.server.routes.sessions"):
             helpers._publish_status(
                 "conv_drop1",
                 "failed",
@@ -101,7 +102,7 @@ def test_failure_row_carries_drop_attributes(caplog: pytest.LogCaptureFixture) -
 def test_no_evidence_leaves_failure_row_unchanged(caplog: pytest.LogCaptureFixture) -> None:
     helpers._session_status_cache["conv_drop2"] = "running"
     try:
-        with caplog.at_level(logging.ERROR, logger="omnigent.server.routes.sessions"):
+        with caplog.at_level(logging.ERROR, logger="triune.server.routes.sessions"):
             helpers._publish_status("conv_drop2", "failed", None, failure_origin="x")
     finally:
         helpers._session_status_cache.pop("conv_drop2", None)
@@ -113,9 +114,9 @@ def test_no_evidence_leaves_failure_row_unchanged(caplog: pytest.LogCaptureFixtu
 async def test_offline_sweep_forwards_drop_evidence_to_failure_row(
     db_uri: str, caplog: pytest.LogCaptureFixture
 ) -> None:
-    from omnigent.server.routes import sessions
-    from omnigent.server.routes._sessions import orchestration
-    from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+    from triune.server.routes import sessions
+    from triune.server.routes._sessions import orchestration
+    from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 
     store = SqlAlchemyConversationStore(db_uri)
     row = store.create_conversation()
@@ -123,7 +124,7 @@ async def test_offline_sweep_forwards_drop_evidence_to_failure_row(
     store.set_session_live_status(row.id, "running")
     sessions._session_status_cache[row.id] = "running"
     try:
-        with caplog.at_level(logging.ERROR, logger="omnigent.server.routes.sessions"):
+        with caplog.at_level(logging.ERROR, logger="triune.server.routes.sessions"):
             await orchestration._mark_runner_sessions_offline_impl(
                 [store.get_conversation(row.id)],
                 ErrorDetail(code="runner_disconnected", message=_DETAIL),

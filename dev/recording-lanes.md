@@ -1,4 +1,5 @@
 # Recording lanes — how to film a bug's journey on each surface
+<!-- Modified for Triune. -->
 
 Shared reference for **repro-agent**, **resolve-agent**, and **feature-agent**.
 They film the same kinds of journeys on the same surfaces; only *which* clip
@@ -37,7 +38,7 @@ Record the user action and the product's response:
   interface shows the result. Set `recordings: []`, describe what you observed,
   and explain how you checked it.
 
-For example, if `omnigent host` prints the wrong error after login expires,
+For example, if `triune host` prints the wrong error after login expires,
 record running that command with an expired login and showing its output. See
 the `cli` section below for setup steps.
 
@@ -96,7 +97,7 @@ fixtures **spawn their own local server + runner** (the default when no
 
 ## Build the SPA up front — before you run the recorder, not during it
 
-The `tests/e2e_ui/` server serves the SPA from `omnigent/server/static/web-ui/`,
+The `tests/e2e_ui/` server serves the SPA from `triune/server/static/web-ui/`,
 which starts empty in your worktree (the deploy's pre-built bundle lives in the
 serving layer, not the source tree). The suite *can* build it lazily on first
 boot, but that build pins the machine's cores for a few minutes **while** the
@@ -106,32 +107,31 @@ like an environment failure but is really the build starving the boot. So
 **always build the SPA first as its own step**, then run the recorder.
 
 When you are yourself running inside a server-spawned runner (the `--server`
-path — check with `echo "$OMNIGENT_RUNNER_ID"`, which is set there), you **must
+path — check with `echo "$TRIUNE_RUNNER_ID"`, which is set there), you **must
 strip the ambient runner/host env vars** so the fixture's own runner starts clean.
-This is not optional: those vars (`OMNIGENT_RUNNER_ZYGOTE*` FDs,
-`OMNIGENT_RUNNER_ID`, tunnel/host tokens) leak into the spawned child, make it take
+This is not optional: those vars (`TRIUNE_RUNNER_ZYGOTE*` FDs,
+`TRIUNE_RUNNER_ID`, tunnel/host tokens) leak into the spawned child, make it take
 the zygote-fork path and block on control FDs it doesn't have, so it hangs with an
 empty `runner.log` and stays `online: false`. A bare `pytest`/`uv run pytest` with
-`OMNIGENT_RUNNER_ID` still set is the single most common way the after-clip
+`TRIUNE_RUNNER_ID` still set is the single most common way the after-clip
 silently fails to record. Strip them with `env -u`:
 
 ```bash
-# Point npm/pnpm at the Databricks registry proxy first (see
-# dev/agent-environment.md) or this install fails with an auth error.
+# Follow dev/agent-environment.md for restricted networks.
 pnpm --filter web install && pnpm --filter web run build   # once, up front
-env -u OMNIGENT_RUNNER_ID -u OMNIGENT_RUNNER_TUNNEL_BINDING_TOKEN \
-    -u OMNIGENT_RUNNER_TUNNEL_TOKEN -u OMNIGENT_RUNNER_PARENT_PID \
-    -u OMNIGENT_RUNNER_ISOLATE_SESSION -u OMNIGENT_RUNNER_WORKSPACE \
-    -u OMNIGENT_HOST_ID -u OMNIGENT_HOST_TOKEN -u OMNIGENT_HOST_NAME \
-    -u RUNNER_SERVER_URL -u OMNIGENT_REMOTE_AUTH_TOKEN \
-    $(env | grep -oE '^OMNIGENT_RUNNER_ZYGOTE[A-Z_]*' | sed 's/^/-u /' | tr '\n' ' ') \
-    OMNIGENT_E2E_RECORD_DIR="$PWD/recordings/<slug>/raw" \
+env -u TRIUNE_RUNNER_ID -u TRIUNE_RUNNER_TUNNEL_BINDING_TOKEN \
+    -u TRIUNE_RUNNER_TUNNEL_TOKEN -u TRIUNE_RUNNER_PARENT_PID \
+    -u TRIUNE_RUNNER_ISOLATE_SESSION -u TRIUNE_RUNNER_WORKSPACE \
+    -u TRIUNE_HOST_ID -u TRIUNE_HOST_TOKEN -u TRIUNE_HOST_NAME \
+    -u RUNNER_SERVER_URL -u TRIUNE_REMOTE_AUTH_TOKEN \
+    $(env | grep -oE '^TRIUNE_RUNNER_ZYGOTE[A-Z_]*' | sed 's/^/-u /' | tr '\n' ' ') \
+    TRIUNE_E2E_RECORD_DIR="$PWD/recordings/<slug>/raw" \
     pytest <test_path> --screenshot on --output recordings/<slug>
 ```
 
 Only *after* the SPA is built and the env is stripped is an `online: false` a
 real environment limit. If you see `online: false` and you have **not** stripped
-the leaked vars (`OMNIGENT_RUNNER_ID` was set in your shell), that failure is your
+the leaked vars (`TRIUNE_RUNNER_ID` was set in your shell), that failure is your
 own un-stripped env, not the harness — re-run with the `env -u` prefix before
 concluding anything; do **not** file it as an environmental blocker or a "runner
 not coming online" env problem. Once the SPA is built, the env is stripped, and the
@@ -146,13 +146,13 @@ cause is named from what you observed rather than guessed.
 
 Run the selected Playwright journey driver with recording on.
 
-**Record via `OMNIGENT_E2E_RECORD_DIR`, not `--video on`.** `--video on` only
+**Record via `TRIUNE_E2E_RECORD_DIR`, not `--video on`.** `--video on` only
 instruments pytest-playwright's own `page` fixture. Many e2e_ui tests (e.g. the
 whole `tests/e2e_ui/start_session/` suite) drive Playwright *manually* —
 `async_playwright()` + `browser.new_page()`/`new_context()` — instead of taking
 the `page` fixture, and `--video on` records **nothing** for those: the flag never
 sees their browser, so you get a green/red test but an empty `recordings/`.
-Setting `OMNIGENT_E2E_RECORD_DIR` makes the e2e_ui conftest inject
+Setting `TRIUNE_E2E_RECORD_DIR` makes the e2e_ui conftest inject
 `record_video_dir` into pytest-playwright's `page`/`context` fixtures and into
 every page/context the test opens through the async or sync API, so the journey is
 filmed no matter how the test opened the browser. Playwright writes the `.webm` (a
@@ -172,7 +172,7 @@ rolling through teardown ends on the SPA's teardown state instead of the state
 the test asserted: an `after` clip on the pane greyed out behind "Bridge closed:
 terminal session ended", a `before` clip on a search palette that drops to "No
 results found" as the fixture deletes the sessions it had just listed. When
-recording is requested (`OMNIGENT_E2E_RECORD_DIR`, `--video`, or a
+recording is requested (`TRIUNE_E2E_RECORD_DIR`, `--video`, or a
 `record_video_dir` in `browser_context_args`), the e2e_ui conftest therefore
 closes the pytest-playwright context as soon as the test body finishes, before
 any fixture teardown runs. A test that opens its
@@ -183,7 +183,7 @@ work when `page.is_closed()`. Recording configured with a
 same stop point.
 
 **Move the emitted clip to a stable name.** The video lands under
-`OMNIGENT_E2E_RECORD_DIR` (or the test's own dir) as a random hash name; **move**
+`TRIUNE_E2E_RECORD_DIR` (or the test's own dir) as a random hash name; **move**
 it (do not copy) to `recordings/<slug>/raw/<kind>-<facet>.webm`. Keep that source
 for caption rendering below and declare only the selected finished clip, so raw
 footage is retained as supporting evidence rather than attached twice. If that dir has
@@ -228,13 +228,13 @@ context becomes mobile (phone viewport, `is_mobile`, touch, a mobile user-agent)
 video included:
 
 ```bash
-OMNIGENT_E2E_RECORD_DIR="$PWD/recordings/<slug>/raw" \
+TRIUNE_E2E_RECORD_DIR="$PWD/recordings/<slug>/raw" \
   pytest <test_path> --device "iPhone 13" --screenshot on --output recordings/<slug>
 ```
 
 Pick a device whose form factor matches the report (`"iPhone 13"`, `"Pixel 7"`, an
 `... landscape` variant). Everything else about the `web` lane applies unchanged
-(build the SPA first, strip the runner env, record via `OMNIGENT_E2E_RECORD_DIR`,
+(build the SPA first, strip the runner env, record via `TRIUNE_E2E_RECORD_DIR`,
 move the emitted clip to a stable name). Author the test itself with touch/tap
 interactions where the journey needs them. Stamp the facet `mobile` (it's a
 mobile-surface bug) even though the recorder is the browser at a phone profile —
@@ -289,7 +289,7 @@ tape and note that rendering was skipped.
   stage first. Do **not** substitute a `curl`/`httpx`/Python poke of the underlying
   endpoint — that films the mechanism, not the failure the user sees. Example: for
   "host 403s after its login expires", seed an **expired** `auth_tokens.json`
-  (a past `expires_at`), then `Type` the actual `omnigent host --server <url>` and
+  (a past `expires_at`), then `Type` the actual `triune host --server <url>` and
   `Wait` for the console failure it prints. Only when the command genuinely can't
   be driven here (name why) fall back to `recordings: []`.
 - **End the tape on the OUTPUT, not a fixed timer.** End on a `Wait /<pattern>/`
@@ -314,13 +314,13 @@ it: the defect is in Electron's main process, and Python Playwright has **no**
 Electron API. Use the JS desktop lane in `web/electron/e2e/` instead — **copy the
 reference test `desktop_connect.e2e.js`**, which launches the REAL packaged shell
 under `_electron.launch({ recordVideo })` (via `desktopHarness.js`, which spawns
-the same mock-LLM + `omnigent server` pair the Python suite does) and films the
+the same mock-LLM + `triune server` pair the Python suite does) and films the
 actual window. Pass `serverUrl` to `launchDesktop` when the failure is *past*
 connect (boot straight into the shell); omit it to film the connect/setup/fallback
 flow itself. Run with `node --test e2e/desktop_<slug>.e2e.js` from `web/electron`,
 after building the SPA. On a headless box wrap it in `xvfb-run -a` and set
-`OMNIGENT_PW_NO_SANDBOX=1` so Electron's Chromium starts (repro-agent CI sets both
-for you, and points `OMNIGENT_PYTHON` at the venv the harness spawns the server
+`TRIUNE_PW_NO_SANDBOX=1` so Electron's Chromium starts (repro-agent CI sets both
+for you, and points `TRIUNE_PYTHON` at the venv the harness spawns the server
 with). This lane needs `electron` + `playwright` on disk (neither is in the fast
 `web-test` CI path); the harness **skips** cleanly when they're absent, so if they
 can't be installed here keep `recordings: []` and name the missing dep in your
@@ -399,7 +399,7 @@ below the attachment; it does not replace captions visible during playback.
    For Electron or direct screen captures, move the selected capture under
    `raw/` first, preserving its extension.
 
-   Run the helper from the Omnigent tools checkout if the target repository is
+   Run the helper from the Triune tools checkout if the target repository is
    different. It pads below the original screen so captions do not cover controls
    or output, retains timing and audio, and refuses to overwrite existing files.
    Media probes time out after 30 seconds and rendering after 10 minutes by

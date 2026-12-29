@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the non-interactive credential-write core (``harness_auth.py``).
 
 Covers the security-critical invariants of the UI-driven auth path: the raw
@@ -15,8 +16,8 @@ from pathlib import Path
 
 import pytest
 
-import omnigent.onboarding.harness_auth as ha
-from omnigent.onboarding.provider_config import (
+import triune.onboarding.harness_auth as ha
+from triune.onboarding.provider_config import (
     default_provider_for_harness,
     load_config,
 )
@@ -26,12 +27,12 @@ from omnigent.onboarding.provider_config import (
 def _isolate_config_and_secrets(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Point config home + the secret store at a tmp dir, force the file backend.
 
-    Keeps every write off the developer's real ``~/.omnigent`` and OS keychain,
+    Keeps every write off the developer's real ``~/.triune`` and OS keychain,
     and makes the file backend deterministic so a written secret is inspectable
     (to prove it never leaks into ``config.yaml``).
     """
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path))
-    monkeypatch.setenv("OMNIGENT_DISABLE_KEYRING", "1")
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_DISABLE_KEYRING", "1")
 
 
 def _config_text(tmp_path: Path) -> str:
@@ -171,7 +172,7 @@ def test_store_key_makes_pi_ready_despite_subscription_default(
     default is a subscription login Pi can't use.
 
     Regression: Pi consumes the anthropic family but has no CLI login, so it
-    depends on an omnigent-managed provider. With a pre-existing subscription
+    depends on a triune-managed provider. With a pre-existing subscription
     default, the new key was written as a non-default sibling and Pi's resolver
     (which skips subscription) fell through to nothing — Pi stayed "needs-auth"
     after a successful write. The write now also pins the key as Pi's own
@@ -256,7 +257,7 @@ def test_detect_adoptable_credentials_only_env_key_families(
             self.source = source
 
     monkeypatch.setattr(
-        "omnigent.onboarding.ambient.detect_providers",
+        "triune.onboarding.ambient.detect_providers",
         lambda: [
             _P("anthropic", "key", "$ANTHROPIC_API_KEY"),  # kept
             _P("openai", "key", "claude CLI login"),  # dropped (not an env var)
@@ -274,7 +275,7 @@ def test_detect_adoptable_credentials_only_env_key_families(
 def test_detect_adoptable_credentials_never_raises(monkeypatch: pytest.MonkeyPatch) -> None:
     """A detection failure yields an empty list, not an exception."""
     monkeypatch.setattr(
-        "omnigent.onboarding.ambient.detect_providers",
+        "triune.onboarding.ambient.detect_providers",
         lambda: (_ for _ in ()).throw(RuntimeError("boom")),
     )
     assert ha.detect_adoptable_credentials() == []

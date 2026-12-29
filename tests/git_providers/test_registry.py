@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Git provider registry: installed plugins, facets, and URL resolution."""
 
 from __future__ import annotations
@@ -15,8 +16,8 @@ from urllib.parse import urlsplit
 
 import pytest
 
-import omnigent.git_providers as registry
-from omnigent.git_providers import (
+import triune.git_providers as registry
+from triune.git_providers import (
     EnvInstances,
     FacetModules,
     Instances,
@@ -31,8 +32,8 @@ from omnigent.git_providers import (
     resolve_pr_url,
     resolve_remote,
 )
-from omnigent.git_providers.github import PROVIDER as GITHUB
-from omnigent.runner.session_prs import PullRequestRef
+from triune.git_providers.github import PROVIDER as GITHUB
+from triune.runner.session_prs import PullRequestRef
 
 GITHUB_SHAPED_PR = "https://git.example.test/owner/repo/pull/7"
 GITLAB_MR = "https://git.example.test/g/s/p/-/merge_requests/7"
@@ -41,9 +42,9 @@ GITLAB_MR = "https://git.example.test/g/s/p/-/merge_requests/7"
 @pytest.fixture(autouse=True)
 def _isolated_registry(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[None]:
     """Start from the built-in providers, with no ambient GitHub host configuration."""
-    monkeypatch.setattr(registry, "PROVIDER_MODULES", ("omnigent.git_providers.github",))
+    monkeypatch.setattr(registry, "PROVIDER_MODULES", ("triune.git_providers.github",))
     monkeypatch.setattr(registry.importlib.metadata, "entry_points", lambda **_: ())
-    for name in ("OMNIGENT_GIT_PROVIDER_GITHUB_HOSTS", "GH_HOST"):
+    for name in ("TRIUNE_GIT_PROVIDER_GITHUB_HOSTS", "GH_HOST"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("GH_CONFIG_DIR", str(tmp_path / "gh"))
     reset_for_tests()
@@ -164,7 +165,7 @@ def test_installed_plugins_follow_builtins_and_broken_plugins_are_skipped(
     _plugins(
         monkeypatch, "gp_test_forge_a", "gp_test_missing", "gp_test_invalid", "gp_test_forge_b"
     )
-    with caplog.at_level(logging.WARNING, logger="omnigent.git_providers"):
+    with caplog.at_level(logging.WARNING, logger="triune.git_providers"):
         assert _ids() == ["github", "forge_a", "forge_b"]
     assert "gp_test_missing" in caplog.text
     assert "gp_test_invalid" in caplog.text
@@ -206,7 +207,7 @@ def test_installed_distribution_contributes_a_provider(
     distribution.mkdir()
     (distribution / "METADATA").write_text("Name: example-forge\nVersion: 1.0\n")
     (distribution / "entry_points.txt").write_text(
-        "[omnigent.git_providers]\nexample = gp_test_packaged:PROVIDER\n"
+        "[triune.git_providers]\nexample = gp_test_packaged:PROVIDER\n"
     )
     descriptor = FakeProvider("example", default_hosts=("forge.example.test",))
     _provider_module(monkeypatch, "gp_test_packaged", descriptor)
@@ -323,9 +324,9 @@ def test_host_of(url: str, host: str | None) -> None:
 
 def test_env_instances_read_the_provider_host_list(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(
-        "OMNIGENT_GIT_PROVIDER_FORGE_HOSTS", " Git.Example.Test , ,other.example.test"
+        "TRIUNE_GIT_PROVIDER_FORGE_HOSTS", " Git.Example.Test , ,other.example.test"
     )
-    monkeypatch.delenv("OMNIGENT_GIT_PROVIDER_UNSET_HOSTS", raising=False)
+    monkeypatch.delenv("TRIUNE_GIT_PROVIDER_UNSET_HOSTS", raising=False)
 
     assert EnvInstances().hosts_for("forge") == {"git.example.test", "other.example.test"}
     assert EnvInstances().hosts_for("unset") == frozenset()
@@ -368,7 +369,7 @@ def test_resolution_reads_configured_instances_by_default(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _add_provider(FakeProvider("claimer"))
-    monkeypatch.setenv("OMNIGENT_GIT_PROVIDER_CLAIMER_HOSTS", "git.example.test")
+    monkeypatch.setenv("TRIUNE_GIT_PROVIDER_CLAIMER_HOSTS", "git.example.test")
 
     parsed = resolve_pr_url(GITHUB_SHAPED_PR)
 
@@ -408,7 +409,7 @@ def test_pull_request_ref_uses_a_registered_gitlab_descriptor() -> None:
 
 # ── Broken providers ────────────────────────────────────────────────────────
 
-REGISTRY_LOGGER = "omnigent.git_providers"
+REGISTRY_LOGGER = "triune.git_providers"
 
 
 @dataclass(frozen=True, eq=False)

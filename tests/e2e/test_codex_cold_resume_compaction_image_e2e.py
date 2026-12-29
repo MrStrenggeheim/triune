@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: a Codex cold resume must not replay compaction-omitted images as invalid URLs.
 
 Reproduces the reported journey end to end with the real ``codex`` CLI:
@@ -13,7 +14,7 @@ Reproduces the reported journey end to end with the real ``codex`` CLI:
    ``GET /v1/sessions/{id}/items`` page shape.
 3. The user sends a text-only message on the resumed conversation
    (``codex exec resume`` -- the non-interactive twin of the TUI resume that
-   ``omnigent codex --resume`` launches).
+   ``triune codex --resume`` launches).
 
 Expected (the regression this guards): the turn completes -- unusable
 historical images are replayed as text notices, valid image URLs survive, and
@@ -26,7 +27,7 @@ value with an invalid format.``), and the resumed conversation is permanently
 stuck -- text-only messages included.
 
 Self-contained: the Responses provider is a loopback fake applying OpenAI's
-documented ``image_url`` validation, and the Omnigent history API is an httpx
+documented ``image_url`` validation, and the Triune history API is an httpx
 ``MockTransport``; the codex CLI, the storage strip seam, and the cold-resume
 rollout builder are all real. Requires no server, no credentials, no network.
 """
@@ -48,9 +49,9 @@ from typing import Any
 import httpx
 import pytest
 
-from omnigent.entities.conversation import CompactionData
-from omnigent.harnesses.codex_native.main import _ensure_local_codex_resume_rollout
 from tests.e2e._harness_probes import cli_unavailable_reason
+from triune.entities.conversation import CompactionData
+from triune.harnesses.codex_native.main import _ensure_local_codex_resume_rollout
 
 _THREAD_ID = "019e96aa-0be2-7343-8d3b-6f914d60936b"
 _SESSION_ID = "conv_cold_resume_compaction"
@@ -274,7 +275,7 @@ async def _write_cold_resume_rollout(
         return httpx.Response(200, json={"data": items, "has_more": False})
 
     async with httpx.AsyncClient(
-        base_url="http://omnigent-server.invalid",
+        base_url="http://triune-server.invalid",
         transport=httpx.MockTransport(handler),
     ) as client:
         return await _ensure_local_codex_resume_rollout(
@@ -293,7 +294,7 @@ def _codex_subprocess_env(codex_home: Path) -> dict[str, str]:
     env = {
         k: v
         for k, v in os.environ.items()
-        if not k.startswith(("OMNIGENT", "RUNNER_", "CODEX", "ANTHROPIC", "DATABRICKS", "OPENAI"))
+        if not k.startswith(("TRIUNE", "RUNNER_", "CODEX", "ANTHROPIC", "DATABRICKS", "OPENAI"))
     }
     env.update(
         {

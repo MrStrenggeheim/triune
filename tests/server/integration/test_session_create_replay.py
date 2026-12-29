@@ -10,10 +10,6 @@ import httpx
 import pytest
 from sqlalchemy import select
 
-from omnigent.db.db_models import SqlSessionCommandReceipt
-from omnigent.server.routes.sessions import routes_core
-from omnigent.server.session_command_receipts import SessionCommandReceipts
-from omnigent.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
 from tests.server.helpers import build_agent_bundle, create_test_agent
 from tests.server.integration.test_managed_startup_inputs import (
     _INPUT,
@@ -26,9 +22,13 @@ from tests.server.integration.test_managed_startup_inputs import (
 from tests.server.integration.test_managed_startup_inputs import (
     teardown_env as teardown_env,
 )
+from triune.db.db_models import SqlSessionCommandReceipt
+from triune.server.routes.sessions import routes_core
+from triune.server.session_command_receipts import SessionCommandReceipts
+from triune.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
 
 pytestmark = pytest.mark.asyncio
-TOKEN = "omnigent.client_create_token"
+TOKEN = "triune.client_create_token"
 
 
 @pytest.mark.parametrize("before_insert", [True, False])

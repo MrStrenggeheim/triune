@@ -1,8 +1,9 @@
+# Modified for Triune.
 """calculate fixture tool — safe basic-arithmetic evaluation."""
 
 from __future__ import annotations
 
-from omnigent_client.tools import tool
+from triune_client.tools import tool
 
 
 @tool

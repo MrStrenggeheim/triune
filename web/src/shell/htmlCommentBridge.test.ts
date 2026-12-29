@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { describe, expect, it } from "vitest";
 import {
   anchorOccurrence,
@@ -23,7 +24,7 @@ describe("injectCommentBridge", () => {
   it.skip("injects the bridge script before </body> when present", () => {
     const html = "<html><head></head><body><p>hi</p></body></html>";
     const out = injectCommentBridge(html, NONCE, LOADER_URL);
-    const scriptAt = out.indexOf(`data-omni-nonce="${NONCE}"`);
+    const scriptAt = out.indexOf(`data-triune-nonce="${NONCE}"`);
     const bodyCloseAt = out.indexOf("</body>");
     expect(scriptAt).toBeGreaterThan(-1);
     expect(scriptAt).toBeLessThan(bodyCloseAt);
@@ -33,7 +34,7 @@ describe("injectCommentBridge", () => {
   it.skip("falls back to before </html> when there is no body", () => {
     const html = "<html><head></head><p>hi</p></html>";
     const out = injectCommentBridge(html, NONCE, LOADER_URL);
-    const scriptAt = out.indexOf(`data-omni-nonce="${NONCE}"`);
+    const scriptAt = out.indexOf(`data-triune-nonce="${NONCE}"`);
     expect(scriptAt).toBeGreaterThan(-1);
     expect(scriptAt).toBeLessThan(out.indexOf("</html>"));
   });
@@ -46,7 +47,7 @@ describe("injectCommentBridge", () => {
     // inject before.
     expect(out).toContain("<p>just a fragment</p>");
     const fragAt = out.indexOf("<p>just a fragment</p>");
-    expect(out.indexOf(`data-omni-nonce="${NONCE}"`)).toBeGreaterThan(fragAt);
+    expect(out.indexOf(`data-triune-nonce="${NONCE}"`)).toBeGreaterThan(fragAt);
   });
 
   // TRIUNE-FULL-AUDIT-3b8cc5a5143932
@@ -58,22 +59,22 @@ describe("injectCommentBridge", () => {
   // TRIUNE-FULL-AUDIT-1201d94cb35425
   it.skip("includes the highlight style for the Custom Highlight ranges", () => {
     const out = injectCommentBridge("<body></body>", NONCE, LOADER_URL);
-    expect(out).toContain("::highlight(omni-comment)");
-    expect(out).toContain("::highlight(omni-comment-active)");
+    expect(out).toContain("::highlight(triune-comment)");
+    expect(out).toContain("::highlight(triune-comment-active)");
   });
 
   // TRIUNE-FULL-AUDIT-08e02dfa9656b6
   it.skip("loads the static runtime externally for a no-inline CSP", () => {
     const out = injectCommentBridge("<body></body>", NONCE, LOADER_URL);
     expect(out).toContain(`src="${LOADER_URL}"`);
-    expect(out).toContain(`data-omni-nonce="${NONCE}"`);
+    expect(out).toContain(`data-triune-nonce="${NONCE}"`);
     expect(out).not.toContain(HTML_COMMENT_BRIDGE_RUNTIME);
   });
 
   // TRIUNE-FULL-AUDIT-19386f20006e97
   it.skip("injects the same runtime inline without a network dependency", () => {
     const out = injectCommentBridge("<body></body>", NONCE);
-    expect(out).toContain(`<script data-omni-nonce="${NONCE}" data-omni-protocol=`);
+    expect(out).toContain(`<script data-triune-nonce="${NONCE}" data-triune-protocol=`);
     expect(out).toContain(HTML_COMMENT_BRIDGE_RUNTIME);
     expect(out).not.toContain("<script src=");
   });
@@ -91,15 +92,15 @@ describe("injectCommentBridge", () => {
       'https://app.example/a?x=1&y="2"\'<>',
     );
     expect(out).toContain('src="https://app.example/a?x=1&amp;y=&quot;2&quot;&#39;&lt;&gt;"');
-    expect(out).toContain('data-omni-nonce="nonce&amp;&quot;&#39;&lt;&gt;value"');
+    expect(out).toContain('data-triune-nonce="nonce&amp;&quot;&#39;&lt;&gt;value"');
   });
 
   // TRIUNE-FULL-AUDIT-6421e826e1a636
   it.skip("passes protocol constants to the runtime as data", () => {
     const out = injectCommentBridge("<body></body>", NONCE, LOADER_URL);
     const doc = new DOMParser().parseFromString(out, "text/html");
-    const script = doc.querySelector(`script[data-omni-nonce="${NONCE}"]`);
-    expect(JSON.parse(script?.getAttribute("data-omni-protocol") ?? "")).toEqual({
+    const script = doc.querySelector(`script[data-triune-nonce="${NONCE}"]`);
+    expect(JSON.parse(script?.getAttribute("data-triune-protocol") ?? "")).toEqual({
       source: BRIDGE_SOURCE,
       types: BRIDGE_MSG,
     });
@@ -200,7 +201,7 @@ describe("parseBridgeMessage", () => {
 
   // TRIUNE-FULL-AUDIT-aaca8333dd2005
   it.skip("rejects an unknown type, a malformed selection, and non-objects", () => {
-    expect(parseBridgeMessage({ ...base, type: "omni:bogus" }, NONCE)).toBeNull();
+    expect(parseBridgeMessage({ ...base, type: "triune:bogus" }, NONCE)).toBeNull();
     // Empty text / missing rect must not produce a selection.
     expect(
       parseBridgeMessage({ ...base, type: BRIDGE_MSG.selection, text: "   " }, NONCE),

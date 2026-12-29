@@ -104,7 +104,7 @@ describe("custom ACP", () => {
     await user.click(screen.getByText(/Older CLI/));
     await user.click(screen.getByRole("button", { name: "Copy YAML entry" }));
     expect(copyText).toHaveBeenLastCalledWith(
-      'acp:\n  agents:\n    - {"name":"OpenClaw","command":"openclaw acp --token-file /keys/gateway","omnigent_mcp":false}',
+      'acp:\n  agents:\n    - {"name":"OpenClaw","command":"openclaw acp --token-file /keys/gateway","triune_mcp":false}',
     );
   });
 

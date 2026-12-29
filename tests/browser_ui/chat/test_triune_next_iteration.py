@@ -81,7 +81,7 @@ def test_fifty_layouts_retire_while_preserving_draft_and_editor_undo(
         return {**list_payload(selected), "has_more": len(remaining) > len(selected)}
 
     browser_contract.json(f"/v1/sessions/{reader.session_id}/items", reader_page)
-    page.add_init_script("localStorage.setItem('omnigent:fold-assistant-narration', 'true')")
+    page.add_init_script("localStorage.setItem('triune:fold-assistant-narration', 'true')")
     with ExitStack() as stack:
         for index in range(2, 50):
             chat = stack.enter_context(

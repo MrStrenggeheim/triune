@@ -1,4 +1,5 @@
-"""Unit tests for :mod:`omnigent.harness_startup_config`."""
+# Modified for Triune.
+"""Unit tests for :mod:`triune.harness_startup_config`."""
 
 from __future__ import annotations
 
@@ -6,7 +7,7 @@ import os
 
 import pytest
 
-from omnigent.harness_startup_config import (
+from triune.harness_startup_config import (
     resolve_harness_args,
     resolve_harness_command,
     resolve_harness_config,
@@ -119,7 +120,7 @@ def test_args_must_be_list_of_strings(
 def test_command_explicit_flag_wins(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("OMNIGENT_CODEX_PATH", "/env/codex")
+    monkeypatch.setenv("TRIUNE_CODEX_PATH", "/env/codex")
     cfg = {"harness": {"codex": {"command": "/config/codex"}}}
     assert (
         resolve_harness_command("codex", default="codex", explicit="/explicit/codex", cfg=cfg)
@@ -130,7 +131,7 @@ def test_command_explicit_flag_wins(
 def test_command_env_var_wins_over_config(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("OMNIGENT_CODEX_PATH", "/env/codex")
+    monkeypatch.setenv("TRIUNE_CODEX_PATH", "/env/codex")
     cfg = {"harness": {"codex": {"command": "/config/codex"}}}
     assert (
         resolve_harness_command("codex", default="codex", explicit=None, cfg=cfg) == "/env/codex"
@@ -140,7 +141,7 @@ def test_command_env_var_wins_over_config(
 def test_command_config_wins_over_default(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.delenv("OMNIGENT_CODEX_PATH", raising=False)
+    monkeypatch.delenv("TRIUNE_CODEX_PATH", raising=False)
     monkeypatch.delenv("HARNESS_CODEX_PATH", raising=False)
     cfg = {"harness": {"codex": {"command": "/config/codex"}}}
     assert (
@@ -159,10 +160,10 @@ def test_command_legacy_env_wins_over_config(
     from ``HARNESS_*_PATH`` to the new config form would silently get the
     config value instead of their env var during the deprecation window.
     """
-    from omnigent.harness_startup_config import _LEGACY_PATH_WARNED
+    from triune.harness_startup_config import _LEGACY_PATH_WARNED
 
     _LEGACY_PATH_WARNED.discard("HARNESS_CODEX_PATH")
-    monkeypatch.delenv("OMNIGENT_CODEX_PATH", raising=False)
+    monkeypatch.delenv("TRIUNE_CODEX_PATH", raising=False)
     monkeypatch.setenv("HARNESS_CODEX_PATH", "/legacy/env/codex")
     cfg = {"harness": {"codex": {"command": "/config/codex"}}}
     assert (
@@ -174,16 +175,16 @@ def test_command_legacy_env_wins_over_config(
 def test_command_falls_back_to_default(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.delenv("OMNIGENT_CODEX_PATH", raising=False)
+    monkeypatch.delenv("TRIUNE_CODEX_PATH", raising=False)
     assert resolve_harness_command("codex", default="codex", explicit=None, cfg={}) == "codex"
 
 
 def test_command_canonical_id_for_native_harness(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # ``codex-native`` strips the ``-native`` suffix → ``OMNIGENT_CODEX_PATH``
+    # ``codex-native`` strips the ``-native`` suffix → ``TRIUNE_CODEX_PATH``
     # (shared with the headless ``codex`` harness — one var per binary).
-    monkeypatch.setenv("OMNIGENT_CODEX_PATH", "/env/codex-native")
+    monkeypatch.setenv("TRIUNE_CODEX_PATH", "/env/codex-native")
     assert (
         resolve_harness_command("codex-native", default="codex", explicit=None, cfg={})
         == "/env/codex-native"
@@ -194,9 +195,9 @@ def test_command_alias_resolves_to_canonical_env_var(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # ``claude`` alias → ``claude-sdk`` which runs the ``claude`` binary, so the
-    # env var is ``OMNIGENT_CLAUDE_PATH`` (the binary's var, not the id's var).
-    monkeypatch.delenv("OMNIGENT_CLAUDE_SDK_PATH", raising=False)
-    monkeypatch.setenv("OMNIGENT_CLAUDE_PATH", "/env/claude")
+    # env var is ``TRIUNE_CLAUDE_PATH`` (the binary's var, not the id's var).
+    monkeypatch.delenv("TRIUNE_CLAUDE_SDK_PATH", raising=False)
+    monkeypatch.setenv("TRIUNE_CLAUDE_PATH", "/env/claude")
     assert (
         resolve_harness_command("claude", default="claude", explicit=None, cfg={}) == "/env/claude"
     )
@@ -208,7 +209,7 @@ def test_command_alias_resolves_to_canonical_env_var(
 def test_command_empty_explicit_falls_through(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("OMNIGENT_CODEX_PATH", "/env/codex")
+    monkeypatch.setenv("TRIUNE_CODEX_PATH", "/env/codex")
     # An empty --command flag should not shadow the env var.
     assert (
         resolve_harness_command("codex", default="codex", explicit="   ", cfg={}) == "/env/codex"
@@ -219,17 +220,17 @@ def test_command_empty_explicit_falls_through(
 
 
 def test_resolve_harness_path_canonical_env_wins(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("OMNIGENT_CODEX_PATH", "/canonical/codex")
+    monkeypatch.setenv("TRIUNE_CODEX_PATH", "/canonical/codex")
     monkeypatch.setenv("HARNESS_CODEX_PATH", "/legacy/codex")
     assert resolve_harness_path("codex") == "/canonical/codex"
 
 
 def test_resolve_harness_path_legacy_env_warns(monkeypatch: pytest.MonkeyPatch, caplog) -> None:
     """A legacy ``HARNESS_<NAME>_PATH`` value is returned + a deprecation warning."""
-    from omnigent.harness_startup_config import _LEGACY_PATH_WARNED
+    from triune.harness_startup_config import _LEGACY_PATH_WARNED
 
     _LEGACY_PATH_WARNED.discard("HARNESS_CODEX_PATH")  # ensure not pre-warned
-    monkeypatch.delenv("OMNIGENT_CODEX_PATH", raising=False)
+    monkeypatch.delenv("TRIUNE_CODEX_PATH", raising=False)
     monkeypatch.setenv("HARNESS_CODEX_PATH", "/legacy/codex")
 
     with caplog.at_level("WARNING"):
@@ -245,10 +246,10 @@ def test_resolve_harness_path_legacy_warns_only_once(
     monkeypatch: pytest.MonkeyPatch, caplog
 ) -> None:
     """The deprecation warning fires once per process per legacy var."""
-    from omnigent.harness_startup_config import _LEGACY_PATH_WARNED
+    from triune.harness_startup_config import _LEGACY_PATH_WARNED
 
     _LEGACY_PATH_WARNED.discard("HARNESS_CODEX_PATH")
-    monkeypatch.delenv("OMNIGENT_CODEX_PATH", raising=False)
+    monkeypatch.delenv("TRIUNE_CODEX_PATH", raising=False)
     monkeypatch.setenv("HARNESS_CODEX_PATH", "/legacy/codex")
 
     with caplog.at_level("WARNING"):
@@ -265,7 +266,7 @@ def test_resolve_harness_path_legacy_warns_only_once(
 
 
 def test_resolve_harness_path_neither_set_returns_none(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("OMNIGENT_CODEX_PATH", raising=False)
+    monkeypatch.delenv("TRIUNE_CODEX_PATH", raising=False)
     monkeypatch.delenv("HARNESS_CODEX_PATH", raising=False)
     assert resolve_harness_path("codex") is None
 
@@ -278,19 +279,19 @@ def test_resolve_harness_path_ignores_non_registry_legacy_var(
     Only the 6 headless harnesses (codex/pi/kimi/goose/qwen/hermes) historically
     documented a ``HARNESS_*_PATH``. Other harnesses (e.g. cursor) never did —
     honoring ``HARNESS_CURSOR_PATH`` would invent a new knob under a deprecated
-    name, so it's ignored (only the canonical ``OMNIGENT_CURSOR_PATH`` works).
+    name, so it's ignored (only the canonical ``TRIUNE_CURSOR_PATH`` works).
     """
-    monkeypatch.delenv("OMNIGENT_CURSOR_PATH", raising=False)
+    monkeypatch.delenv("TRIUNE_CURSOR_PATH", raising=False)
     monkeypatch.setenv("HARNESS_CURSOR_PATH", "/speculative/cursor")
     assert resolve_harness_path("cursor") is None
 
 
 def test_resolve_harness_path_strips_native_suffix() -> None:
-    """pi-native and pi share OMNIGENT_PI_PATH."""
-    import omnigent.harness_startup_config as m
+    """pi-native and pi share TRIUNE_PI_PATH."""
+    import triune.harness_startup_config as m
 
-    assert m._harness_path_env_var("pi-native") == "OMNIGENT_PI_PATH"
-    assert m._harness_path_env_var("pi") == "OMNIGENT_PI_PATH"
+    assert m._harness_path_env_var("pi-native") == "TRIUNE_PI_PATH"
+    assert m._harness_path_env_var("pi") == "TRIUNE_PI_PATH"
 
 
 # ── resolve_harness_args ──────────────────────────────────────────────
@@ -328,7 +329,7 @@ def test_args_no_config_layer() -> None:
 # The runner's native terminal auto-create resolves command+args through the
 # resolvers above; these pin the exact `isaac -- <args>` / `isaac codex --
 # <args>` shape a downstream integration configures. The config `args` base
-# prepends before Omnigent's already-augmented args, so the `--` stays first.
+# prepends before Triune's already-augmented args, so the `--` stays first.
 def test_isaac_wrap_shape_claude_native() -> None:
     cfg = {"harness": {"claude-native": {"command": "isaac", "args": ["--"]}}}
     assert resolve_harness_command("claude-native", default="claude", cfg=cfg) == "isaac"
@@ -359,10 +360,10 @@ def test_native_cli_persists_raw_args_not_config_merged(
     import click
     from click.testing import CliRunner
 
-    import omnigent.cli as _cli
-    import omnigent.cli_native as cli_native
-    import omnigent.harnesses.claude_native.main as claude_native
-    import omnigent.harnesses.codex_native.main as codex_native
+    import triune.cli as _cli
+    import triune.cli_native as cli_native
+    import triune.harnesses.claude_native.main as claude_native
+    import triune.harnesses.codex_native.main as codex_native
 
     cfg = {
         "harness": {
@@ -370,9 +371,9 @@ def test_native_cli_persists_raw_args_not_config_merged(
             "codex-native": {"command": "isaac", "args": ["codex", "--"]},
         }
     }
-    # Both are late-bound in cli_native to the omnigent.cli module (see _late_bound).
+    # Both are late-bound in cli_native to the triune.cli module (see _late_bound).
     monkeypatch.setattr(_cli, "_load_effective_config", lambda: dict(cfg))
-    monkeypatch.setattr(_cli, "_ensure_backend", lambda server: "https://example/api/2.0/omnigent")
+    monkeypatch.setattr(_cli, "_ensure_backend", lambda server: "https://example/api/2.0/triune")
 
     captured: dict[str, tuple[str, ...]] = {}
     monkeypatch.setattr(

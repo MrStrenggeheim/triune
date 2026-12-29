@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Build for the desktop update overlay island.
 //
 // Produces a tiny standalone page (update-overlay.html + hashed JS/CSS) that
@@ -33,6 +34,7 @@ export default defineConfig({
     },
   },
   build: {
+    license: { fileName: "legal/Web-dependencies.md" },
     // Ship straight into the Electron package so electron-builder picks it up.
     outDir: path.resolve(__dirname, "./electron/overlay"),
     emptyOutDir: true,

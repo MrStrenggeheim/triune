@@ -14,31 +14,31 @@ import pytest
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 
-from omnigent.errors import OmnigentError
-from omnigent.host.connect import HostProcess
-from omnigent.host.frames import (
+from triune.errors import TriuneError
+from triune.host.connect import HostProcess
+from triune.host.frames import (
     HostFsRequestFrame,
     HostFsWriteFrame,
     HostHelloFrame,
     HostStatFrame,
     decode_host_frame,
 )
-from omnigent.runner.transports.ws_tunnel.frames import HelloFrame
-from omnigent.runner.transports.ws_tunnel.registry import TunnelRegistry
-from omnigent.runtime.agent_cache import AgentCache
-from omnigent.server.auth import LEVEL_EDIT, LEVEL_OWNER, LEVEL_READ, UnifiedAuthProvider
-from omnigent.server.host_registry import HostRegistry
-from omnigent.server.routes._gzip_route import GZipJSONMiddleware
-from omnigent.server.routes.workbench_workspaces import create_workbench_workspaces_router
-from omnigent.server.workbench_resources import HostWorkspaceResources
-from omnigent.server.workbench_workspace_service import WorkbenchWorkspaceService
-from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
-from omnigent.stores.artifact_store.local import LocalArtifactStore
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
-from omnigent.stores.host_store import HostStore
-from omnigent.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
-from omnigent.stores.workbench_workspace_store import WorkbenchWorkspaceStore
-from omnigent.workspace_fs import WorkspaceReader, WorkspaceReaderError
+from triune.runner.transports.ws_tunnel.frames import HelloFrame
+from triune.runner.transports.ws_tunnel.registry import TunnelRegistry
+from triune.runtime.agent_cache import AgentCache
+from triune.server.auth import LEVEL_EDIT, LEVEL_OWNER, LEVEL_READ, UnifiedAuthProvider
+from triune.server.host_registry import HostRegistry
+from triune.server.routes._gzip_route import GZipJSONMiddleware
+from triune.server.routes.workbench_workspaces import create_workbench_workspaces_router
+from triune.server.workbench_resources import HostWorkspaceResources
+from triune.server.workbench_workspace_service import WorkbenchWorkspaceService
+from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
+from triune.stores.artifact_store.local import LocalArtifactStore
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.stores.host_store import HostStore
+from triune.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
+from triune.stores.workbench_workspace_store import WorkbenchWorkspaceStore
+from triune.workspace_fs import WorkspaceReader, WorkspaceReaderError
 
 ALICE = {"X-Forwarded-Email": "alice"}
 BOB = {"X-Forwarded-Email": "bob"}
@@ -138,8 +138,8 @@ async def workspace_stack(db_uri, tmp_path):
         app.add_middleware(GZipJSONMiddleware)
         app.include_router(create_workbench_workspaces_router(service), prefix="/v1")
 
-        @app.exception_handler(OmnigentError)
-        async def error(request: Request, exc: OmnigentError):
+        @app.exception_handler(TriuneError)
+        async def error(request: Request, exc: TriuneError):
             return JSONResponse(status_code=exc.http_status, content={"detail": exc.message})
 
         return app, service
@@ -212,8 +212,8 @@ async def test_restricted_content_search_routes_host_and_idle_session_reads(
 ):
     from types import SimpleNamespace
 
-    from omnigent.server.routes.sessions import create_sessions_router, routes_resources
-    from omnigent.spec.types import OSEnvSpec
+    from triune.server.routes.sessions import create_sessions_router, routes_resources
+    from triune.spec.types import OSEnvSpec
 
     make_app, root, conversations, permissions, _, frames, _ = workspace_stack
     app, service = make_app()
@@ -227,7 +227,7 @@ async def test_restricted_content_search_routes_host_and_idle_session_reads(
         ),
         prefix="/v1",
     )
-    from omnigent.server.feature_flags import Feature, FeatureFlags
+    from triune.server.feature_flags import Feature, FeatureFlags
 
     app.state.feature_flags = FeatureFlags(frozenset({Feature.WORKSPACE_CONTENT_SEARCH}))
     monkeypatch.setattr(
@@ -615,7 +615,7 @@ async def test_runner_adapter_pins_source_root_owner_and_generation(workspace_st
 
 
 async def test_provider_uses_workspace_target_and_namespace(workspace_stack, monkeypatch):
-    from omnigent.runner import pr_resource
+    from triune.runner import pr_resource
 
     make_app, root, _, _, _, frames, _ = workspace_stack
     app, _ = make_app()

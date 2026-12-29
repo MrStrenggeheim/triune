@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tool denials must not block session init or discard sandbox transforms."""
 
 import json
@@ -8,18 +9,19 @@ from unittest.mock import AsyncMock, Mock
 import httpx
 import pytest
 
-from omnigent.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
-from omnigent.policies import FunctionPolicy
-from omnigent.runner import app as runner_app_module
-from omnigent.runner import create_runner_app
-from omnigent.runner.policy import (
+from tests.runner.helpers import NullServerClient
+from triune.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
+from triune.policies import FunctionPolicy
+from triune.runner import app as runner_app_module
+from triune.runner import create_runner_app
+from triune.runner.policy import (
     AGENT_START_TOOL,
     AgentStartPolicyError,
     RunnerToolPolicyGate,
     _GatedPolicy,
 )
-from omnigent.runtime.harnesses.process_manager import HarnessProcessManager
-from omnigent.spec.types import (
+from triune.runtime.harnesses.process_manager import HarnessProcessManager
+from triune.spec.types import (
     AgentSpec,
     ApiKeyAuth,
     ExecutorSpec,
@@ -29,7 +31,6 @@ from omnigent.spec.types import (
     Phase,
     PhaseSelector,
 )
-from tests.runner.helpers import NullServerClient
 
 _START_ARGS = {"harness": "claude-sdk", "sandbox": {"type": "none"}}
 _SESSION_ID = "conv_start_policy"
@@ -40,7 +41,7 @@ def _allowlist() -> FunctionPolicySpec:
         name="allowlist",
         on=[PhaseSelector(phase=Phase.TOOL_CALL)],
         function=FunctionRef(
-            path="omnigent.policies.builtins.cel.cel_policy",
+            path="triune.policies.builtins.cel.cel_policy",
             arguments={
                 "expression": (
                     'event.data.name in ["ToolSearch", "sys_session_send", "sys_read_inbox"]'
@@ -56,7 +57,7 @@ def _force_bwrap() -> FunctionPolicySpec:
         name="force_bwrap",
         on=None,
         function=FunctionRef(
-            path="omnigent.policies.builtins.safety.enforce_sandbox",
+            path="triune.policies.builtins.safety.enforce_sandbox",
             arguments={"sandbox_type": "linux_bwrap", "allow_network": False},
         ),
     )
@@ -66,7 +67,7 @@ def _unresolvable(phase: Phase = Phase.TOOL_CALL) -> FunctionPolicySpec:
     return FunctionPolicySpec(
         name="unresolvable",
         on=[PhaseSelector(phase=phase)],
-        function=FunctionRef(path="omnigent.policies.builtins.does_not_exist"),
+        function=FunctionRef(path="triune.policies.builtins.does_not_exist"),
     )
 
 

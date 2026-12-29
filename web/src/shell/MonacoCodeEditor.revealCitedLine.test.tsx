@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Monaco is mocked in jsdom: verify navigation and layout lifecycle here;
 // browser tests verify actual centering and collapsed diff expansion.
 

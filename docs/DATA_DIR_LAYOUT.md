@@ -1,68 +1,68 @@
 # Runtime data directory layout
+<!-- Modified for Triune. -->
 
 Triune keeps all machine-local state in a single **runtime data directory**,
-`~/.omnigent` by default. This is where the runtime database, logs,
+`~/.triune` by default. This is where the runtime database, logs,
 credentials, per-harness session state, and process registries live.
 
-The root is resolved by `data_dir()` in `omnigent/process_logging.py`:
+The root is resolved by `data_dir()` in `triune/process_logging.py`:
 
 ```python
 def data_dir() -> Path:
-    value = os.environ.get("OMNIGENT_DATA_DIR")
-    return Path(value).expanduser() if value else Path.home() / ".omnigent"
+    value = os.environ.get("TRIUNE_DATA_DIR")
+    return Path(value).expanduser() if value else Path.home() / ".triune"
 ```
 
-Set `OMNIGENT_DATA_DIR` to relocate the whole tree — tests and sandboxed runs
-use this so they never touch your real `~/.omnigent`. Config resolution is
-separate: `OMNIGENT_CONFIG_HOME` overrides where `config.yaml` is read from
-(see `omnigent/config.py`).
+Set `TRIUNE_DATA_DIR` to relocate the whole tree — tests and sandboxed runs
+use this so they never touch your real `~/.triune`. Config resolution is
+separate: `TRIUNE_CONFIG_HOME` overrides where `config.yaml` is read from
+(see `triune/config.py`).
 
 Two related resolvers exist for narrower scopes:
 
 - The server resolves its operator-editable state via
-  `resolve_data_dir()` in `omnigent/server/admin_list.py`. It honors
-  `OMNIGENT_ADMIN_CREDENTIALS_PATH` (its parent dir anchors the data dir on a
-  mounted volume) and otherwise falls back to `~/.omnigent`.
+  `resolve_data_dir()` in `triune/server/admin_list.py`. It honors
+  `TRIUNE_ADMIN_CREDENTIALS_PATH` (its parent dir anchors the data dir on a
+  mounted volume) and otherwise falls back to `~/.triune`.
 - CLI and local-server flows resolve their data dir via `_local_data_dir()` in
-  `omnigent/host/local_server.py` (imported by `omnigent/cli.py`), which also
-  honors `OMNIGENT_DATA_DIR`, else `~/.omnigent`. Two worktrees still share
-  `~/.omnigent/chat.db` unless each sets `OMNIGENT_DATA_DIR` — that env var is
+  `triune/host/local_server.py` (imported by `triune/cli.py`), which also
+  honors `TRIUNE_DATA_DIR`, else `~/.triune`. Two worktrees still share
+  `~/.triune/chat.db` unless each sets `TRIUNE_DATA_DIR` — that env var is
   the knob for isolating a worktree's runtime DB; there is no automatic split.
 
-Most paths below move with `OMNIGENT_DATA_DIR`. A handful, marked **†**, are
-pinned to `~/.omnigent` regardless — they resolve `Path.home() / ".omnigent"`
+Most paths below move with `TRIUNE_DATA_DIR`. A handful, marked **†**, are
+pinned to `~/.triune` regardless — they resolve `Path.home() / ".triune"`
 directly instead of going through `data_dir()`.
 
 ## Top-level files
 
 | Path | Purpose | Defined in |
 |------|---------|------------|
-| `config.yaml` | User-level config: harness auth references, settings. Overridable with `OMNIGENT_CONFIG_HOME`. | `omnigent/config.py` |
-| `chat.db` (+ `-shm`, `-wal`) | Main SQLite runtime DB — conversations, sessions, messages. Machine-global unless a project-local `.omnigent/` is used. | `omnigent/cli.py`, `omnigent/host/local_server.py` |
-| `auth_tokens.json` / `auth_tokens.lock` | Per-server OIDC/session tokens keyed by server URL, written with user-only permissions, plus its lock file (`.json` is replaced by `.lock`, so it is `auth_tokens.lock`, not `auth_tokens.json.lock`). | `omnigent/cli_auth.py` |
-| `local_server.pid` / `local_server.sig` | Recorded pid/port and signature of the running local server. | `omnigent/host/local_server.py` |
-| `host.pid` | Recorded pid of the local host process. | `omnigent/cli.py` |
-| `telemetry.json` | Telemetry state, including the persistent `installation_id`. | `omnigent/telemetry/installation_id.py` |
-| `.update_check.json` **†** | Cached result of the (potentially slow) update check. | `omnigent/update_check.py` |
-| `install_ledger.json` | Record of what the installer wrote, used by uninstall/purge. | `omnigent/install_ledger.py` |
-| `admins`, `allowed_domains` | self-hosted server operator state: admin list and OIDC allowed-domains, co-located so operator-editable files live together. Operator-managed input files — the cited modules read them. A listed identity is promoted to the database admin flag on login (OIDC, accounts) or on first page load (header auth); removing it from `admins` does not revoke that flag, which must be cleared separately. | Read by `omnigent/server/admin_list.py`, `omnigent/server/oidc_access.py` |
-| `sharing_mode`, `public_sharing`, `default_public_sessions` | Server-side sharing settings, written from Settings > Sharing. Each overrides its boot default: `OMNIGENT_SHARING_MODE`, `OMNIGENT_PUBLIC_SHARING` and `OMNIGENT_DEFAULT_PUBLIC_SESSIONS` (`off` / `sandbox` / `all`, which new sessions start with public read access). | `omnigent/server/sharing_settings.py` |
+| `config.yaml` | User-level config: harness auth references, settings. Overridable with `TRIUNE_CONFIG_HOME`. | `triune/config.py` |
+| `chat.db` (+ `-shm`, `-wal`) | Main SQLite runtime DB — conversations, sessions, messages. Machine-global unless a project-local `.triune/` is used. | `triune/cli.py`, `triune/host/local_server.py` |
+| `auth_tokens.json` / `auth_tokens.lock` | Per-server OIDC/session tokens keyed by server URL, written with user-only permissions, plus its lock file (`.json` is replaced by `.lock`, so it is `auth_tokens.lock`, not `auth_tokens.json.lock`). | `triune/cli_auth.py` |
+| `local_server.pid` / `local_server.sig` | Recorded pid/port and signature of the running local server. | `triune/host/local_server.py` |
+| `host.pid` | Recorded pid of the local host process. | `triune/cli.py` |
+| `telemetry.json` | Telemetry state, including the persistent `installation_id`. | `triune/telemetry/installation_id.py` |
+| `.update_check.json` **†** | Cached result of the (potentially slow) update check. | `triune/update_check.py` |
+| `install_ledger.json` | Record of what the installer wrote, used by uninstall/purge. | `triune/install_ledger.py` |
+| `admins`, `allowed_domains` | self-hosted server operator state: admin list and OIDC allowed-domains, co-located so operator-editable files live together. Operator-managed input files — the cited modules read them. A listed identity is promoted to the database admin flag on login (OIDC, accounts) or on first page load (header auth); removing it from `admins` does not revoke that flag, which must be cleared separately. | Read by `triune/server/admin_list.py`, `triune/server/oidc_access.py` |
+| `sharing_mode`, `public_sharing`, `default_public_sessions` | Server-side sharing settings, written from Settings > Sharing. Each overrides its boot default: `TRIUNE_SHARING_MODE`, `TRIUNE_PUBLIC_SHARING` and `TRIUNE_DEFAULT_PUBLIC_SESSIONS` (`off` / `sandbox` / `all`, which new sessions start with public read access). | `triune/server/sharing_settings.py` |
 
 ## Directories
 
 | Directory | Purpose | Defined in |
 |-----------|---------|------------|
-| `logs/` | Process logs split by role: `cli/`, `host/`, `runner/`, `server/`. | `logs_root()` / `process_log_dir()` in `omnigent/process_logging.py` |
-| `artifacts/` | Stored artifacts, one directory per artifact ID; paired with `chat.db`. | `omnigent/chat.py`, `omnigent/host/local_server.py` |
-| `attachments/` | Native harness attachment copies, grouped by an opaque session cache key. The original uploads remain in the server's configured artifact store. | `attachment_cache_dir()` in `omnigent/inner/native_attachments.py` |
-| `runners/` | Runner identity: `runner_id` (stable per-machine id), created by `identity.py`. Also holds per-runner workspace subdirs — `runner_<id>/` and, for token-bound remote `run --server` runners, `runner_token_<hash>/` — each with a `pending-tokens/` dir; those are created by the host/runner launch path, not `identity.py`. | `omnigent/runner/identity.py` (`runner_id`) |
-| `daemons/` | Daemon lifecycle registry, one JSON record per target. | `daemon_registry_dir()` in `omnigent/host/daemon_lifecycle.py` |
-| `crashes/` | Crash reports, `crash-<timestamp>.md`. | `omnigent/crash_handler.py` |
-| `cache/` | Derived caches: `model-catalogs/` (per-harness model lists) and `codex-model-probe/` **†**. | `omnigent/models/model_catalog_store.py`, `omnigent/harnesses/codex_native/app_server.py` |
-| `models/` **†** | Downloaded models, e.g. `dictation/asr` and `dictation/punct`. | `omnigent/server/dictation.py` |
-| `agents/` **†** | User-level agent directory (`_GLOBAL_AGENTS_DIR`). | `omnigent/cli.py` |
-| `profiles/` | cProfile output when CLI profiling is enabled. | `omnigent/cli.py` |
-| `debug/` **†** | Per-session JSONL event tapes, `events-<session_id>.jsonl`. | `omnigent/repl/_event_tape.py` |
+| `logs/` | Process logs split by role: `cli/`, `host/`, `runner/`, `server/`. | `logs_root()` / `process_log_dir()` in `triune/process_logging.py` |
+| `artifacts/` | Stored artifacts, one directory per artifact ID; paired with `chat.db`. | `triune/chat.py`, `triune/host/local_server.py` |
+| `attachments/` | Native harness attachment copies, grouped by an opaque session cache key. The original uploads remain in the server's configured artifact store. | `attachment_cache_dir()` in `triune/inner/native_attachments.py` |
+| `runners/` | Runner identity: `runner_id` (stable per-machine id), created by `identity.py`. Also holds per-runner workspace subdirs — `runner_<id>/` and, for token-bound remote `run --server` runners, `runner_token_<hash>/` — each with a `pending-tokens/` dir; those are created by the host/runner launch path, not `identity.py`. | `triune/runner/identity.py` (`runner_id`) |
+| `daemons/` | Daemon lifecycle registry, one JSON record per target. | `daemon_registry_dir()` in `triune/host/daemon_lifecycle.py` |
+| `crashes/` | Crash reports, `crash-<timestamp>.md`. | `triune/crash_handler.py` |
+| `cache/` | Derived caches: `model-catalogs/` (per-harness model lists) and `codex-model-probe/` **†**. | `triune/models/model_catalog_store.py`, `triune/harnesses/codex_native/app_server.py` |
+| `models/` **†** | Downloaded models, e.g. `dictation/asr` and `dictation/punct`. | `triune/server/dictation.py` |
+| `profiles/` | cProfile output when CLI profiling is enabled. | `triune/cli.py` |
+| `debug/` **†** | Per-session JSONL event tapes, `events-<session_id>.jsonl`. | `triune/repl/_event_tape.py` |
 
 ### Agent cache staging and recovery
 
@@ -102,8 +102,8 @@ badge.
 The server keeps the original upload in its configured artifact store and a
 session-owned file record referenced by `file_id`. The runner materializes
 files needed by native harnesses under
-`~/.omnigent/attachments/<session-key>/<filename>`, or
-`$OMNIGENT_DATA_DIR/attachments/<session-key>/<filename>` when overridden. This
+`~/.triune/attachments/<session-key>/<filename>`, or
+`$TRIUNE_DATA_DIR/attachments/<session-key>/<filename>` when overridden. This
 path is on the execution host, which may differ from the server or browser's
 machine. The harness receives an absolute path. Attaching a file adds no file,
 directory, or symlink to the working checkout, and archives are not extracted.
@@ -130,10 +130,10 @@ for filename-based limits and their scope.
 
 Native TUI harnesses keep resumable session state in these roots:
 `claude-native/` and `opencode-native/` via `data_dir()`, `codex-native/`
-**†** via `bridge_root()` (pinned to `~/.omnigent`), and `pi-native/` **†**
-and `antigravity-native/` **†** (also pinned to `~/.omnigent`).
+**†** via `bridge_root()` (pinned to `~/.triune`), and `pi-native/` **†**
+and `antigravity-native/` **†** (also pinned to `~/.triune`).
 The Codex bridge root is producer-owned and is not relocated by
-`OMNIGENT_DATA_DIR` or `OMNIGENT_CONFIG_HOME`.
+`TRIUNE_DATA_DIR` or `TRIUNE_CONFIG_HOME`.
 
 Each Codex-native session directory also contains a private `codex-home/` with
 its `sessions/` and `archived_sessions/` rollout JSONL. Local session import
@@ -145,25 +145,25 @@ Within each, session state lives in a subdirectory named by a digest of the
 conversation id (a leading `conv_` is normalized before hashing, and a legacy
 prefixed digest is used when one is already present), holding e.g.
 `launch.json` — how that native session was launched, so it can be resumed. See
-`omnigent/harnesses/claude_native/state.py` and
-`omnigent/harnesses/codex_native/state.py`.
+`triune/harnesses/claude_native/state.py` and
+`triune/harnesses/codex_native/state.py`.
 
 `codex-native/` additionally holds `process-registry.json` (+ `.lock`) and
 `process-owners/`, tracking spawned CLI processes
-(`omnigent/harnesses/codex_native/process_registry.py`).
+(`triune/harnesses/codex_native/process_registry.py`).
 
 Not every native harness lives here: `qwen-native`, `hermes-native`, and
 `cursor-native` root their per-session bridge dirs in the system temp
-directory (`$TMPDIR/omnigent-<uid>/<harness>-native/`), so they are outside the
-data dir. See e.g. `omnigent/harnesses/qwen_native/bridge.py`.
+directory (`$TMPDIR/triune-<uid>/<harness>-native/`), so they are outside the
+data dir. See e.g. `triune/harnesses/qwen_native/bridge.py`.
 
 ## Notes
 
 - The canonical source of truth is the code, not this document. Start at
-  `data_dir()` in `omnigent/process_logging.py` and `bridge_root()` in
-  `omnigent/harnesses/codex_native/bridge.py`, then follow their callers; each
+  `data_dir()` in `triune/process_logging.py` and `bridge_root()` in
+  `triune/harnesses/codex_native/bridge.py`, then follow their callers; each
   subsystem documents its own path in a docstring.
-- An existing `~/.omnigent` may also contain files this document doesn't list:
+- An existing `~/.triune` may also contain files this document doesn't list:
   backups you created by hand (e.g. `chat.db.bak*`, `chat1.db`) and leftovers
   from older versions (e.g. `server.yaml`, `node-ca-bundle.pem`) that the
   current code no longer writes.

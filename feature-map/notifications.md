@@ -1,4 +1,5 @@
 # Notifications
+<!-- Modified for Triune. -->
 
 Notifications combine brief popups, retained history, required prompts and file-transfer activity behind the Notifications bell, so users can revisit messages and finish actions after the popup collapses without interrupting their current session or file view.
 
@@ -37,7 +38,7 @@ Reloading the same account and server suppresses repeat alerts for the same disp
 
 ## Driving it with the repro environment
 
-Preconditions: follow the [verification skill](skills/verify-omnigent/SKILL.md), use an isolated session with an online writable runner or host for transfers, and create only temporary files, projects and sessions for recovery checks.
+Preconditions: follow the [verification skill](skills/verify-triune/SKILL.md), use an isolated session with an online writable runner or host for transfers, and create only temporary files, projects and sessions for recovery checks.
 
 The entries below map current scenarios to user surfaces; a test's presence is coverage to run, not evidence that its latest revision passed.
 
@@ -64,9 +65,8 @@ Transfer component coverage in `web/src/shell/ExplorerActions.test.tsx` verifies
 Run component and model tests with `cd web && pnpm exec vitest run src/lib/notifications.test.ts src/components/ui/toast.test.tsx src/shell/ExplorerActions.test.tsx src/shell/archiveUndoToast.test.tsx src/shell/unpinUndoToast.test.tsx src/components/blocks/TerminalView.test.tsx`.
 Run the named browser scenarios through the verification environment with recording enabled and `--ui-skip-build` after the matching candidate bundle is built; use the scenario variants above to distinguish the two mobile overlay routes from the conversation header.
 
-Recorded evidence inspected on 2026-11-07 is under `/home/agent/apps/omnigent/evidence/explorer-workspace-final/20261107T161717Z/`: its log reports seven passing cases covering desktop and phone-dark project popup/history Undo, all four upload-navigation variants and Explorer file operations.
-The phone-center variant has a recording plus Files drawer and full-screen viewer activity screenshots, covering both mobile overlay bells and cancellation from the shared history; the earlier passing three-case run remains under `/home/agent/apps/omnigent/evidence/explorer-workspace-final/20261107T161425Z/`.
-No physical iOS, Android or Electron wrapper verification is established by these component tests or Chromium captures.
+Seven recorded Chromium cases covered desktop and dark phone notifications, both mobile overlays, popup history and upload navigation.
+Verify notification permissions and delivery again on physical iOS and Android devices and the packaged desktop app.
 
 ### Chat completion alerts
 

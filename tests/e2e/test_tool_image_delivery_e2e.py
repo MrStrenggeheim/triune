@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: image tool results must reach the model as native image blocks.
 
 Two producers, one delivery defect:
@@ -57,8 +58,8 @@ _IMAGE_MCP_SERVER = _REPO_ROOT / "tests" / "tools" / "fixtures" / "image_stdio_m
 _TURN_TIMEOUT_S = 240
 
 # Tool names as the claude-sdk bridge advertises them to the model.
-_MCP_CHART_TOOL = "mcp__omnigent__chart_mcp__fetch_chart"
-_BROWSER_SCREENSHOT_TOOL = "mcp__omnigent__browser_screenshot"
+_MCP_CHART_TOOL = "mcp__triune__chart_mcp__fetch_chart"
+_BROWSER_SCREENSHOT_TOOL = "mcp__triune__browser_screenshot"
 
 
 def _divert_title_generation(mock_llm_server_url: str) -> None:
@@ -272,7 +273,7 @@ class _ScreenshotRenderer(threading.Thread):
     Subscribes to the session SSE stream, claims each
     ``browser.action_request`` via ``action_claim``, and resolves it via
     ``action_result`` with a successful ``{ok, data_url}`` screenshot —
-    exactly the protocol the Omnigent desktop app's embedded browser uses.
+    exactly the protocol the Triune desktop app's embedded browser uses.
     """
 
     def __init__(

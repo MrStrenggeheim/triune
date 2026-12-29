@@ -10,12 +10,12 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 
-from omnigent.harnesses.claude_native import bridge as claude_bridge
-from omnigent.harnesses.codex_native import bridge, side_chat
-from omnigent.harnesses.codex_native.app_server import CodexAppServerResponseError
-from omnigent.runner import create_runner_app
-from omnigent.runner.native import child_controls
 from tests.runner.conftest import _runner_client
+from triune.harnesses.claude_native import bridge as claude_bridge
+from triune.harnesses.codex_native import bridge, side_chat
+from triune.harnesses.codex_native.app_server import CodexAppServerResponseError
+from triune.runner import create_runner_app
+from triune.runner.native import child_controls
 
 
 def _native_client(*, state: str = "idle", side: bool = True, v2: bool | None = None):
@@ -173,8 +173,8 @@ async def test_mapped_http_controls_preserve_parent_and_report_acceptance(
         "kind": "sub_agent",
         "parent_session_id": parent_id,
         "labels": {
-            "omnigent.wrapper": "codex-native-ui-subagent",
-            "omnigent.codex_native.subagent_thread_id": "native-child",
+            "triune.wrapper": "codex-native-ui-subagent",
+            "triune.codex_native.subagent_thread_id": "native-child",
         },
     }
 
@@ -228,7 +228,7 @@ async def test_mapped_http_controls_preserve_parent_and_report_acceptance(
         )
         assert params["threadId"] == "native-child"
         if case != "stop":
-            assert params["clientUserMessageId"] == "omnigent-input:" + "c" * 32
+            assert params["clientUserMessageId"] == "triune-input:" + "c" * 32
             assert params["input"][0]["text"] == (
                 "  Keep indentation\n" if case == "steer" else "  Keep indentation"
             )
@@ -244,8 +244,8 @@ async def test_mapped_http_controls_preserve_parent_and_report_acceptance(
 async def test_capability_probe_uses_the_servers_child_row_without_paging_siblings(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, mapped_parent: str
 ):
-    from omnigent.entities import Conversation
-    from omnigent.native.child_controls import NATIVE_CHILD_HEADER, native_child_mapping
+    from triune.entities import Conversation
+    from triune.native.child_controls import NATIVE_CHILD_HEADER, native_child_mapping
 
     parent_id, child_id = "a" * 32, "b" * 32
     monkeypatch.setattr(bridge, "_BRIDGE_ROOT", tmp_path / "bridges")
@@ -267,9 +267,9 @@ async def test_capability_probe_uses_the_servers_child_row_without_paging_siblin
         kind="sub_agent",
         parent_conversation_id=parent_id if mapped_parent == "parent" else "c" * 32,
         labels={
-            "omnigent.wrapper": "codex-native-ui-subagent",
-            "omnigent.codex_native.subagent_thread_id": "native-child",
-            "omnigent.codex_native.prompt": "Long prompt the runner never needs",
+            "triune.wrapper": "codex-native-ui-subagent",
+            "triune.codex_native.subagent_thread_id": "native-child",
+            "triune.codex_native.prompt": "Long prompt the runner never needs",
         },
     )
     mapping = "{" if mapped_parent == "malformed" else native_child_mapping(child)

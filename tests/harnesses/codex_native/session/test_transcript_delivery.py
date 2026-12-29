@@ -11,10 +11,6 @@ from typing import Any
 
 import pytest
 
-from omnigent.harnesses.codex_native import forwarder as codex_native_forwarder
-from omnigent.harnesses.codex_native.bridge import (
-    read_bridge_state,
-)
 from tests.harnesses.codex_native.session._support import (
     _agent_message_event,
     _completed_event,
@@ -23,6 +19,10 @@ from tests.harnesses.codex_native.session._support import (
     _recording_forwarder_client,
     _started_event,
     _write_forwarder_bridge,
+)
+from triune.harnesses.codex_native import forwarder as codex_native_forwarder
+from triune.harnesses.codex_native.bridge import (
+    read_bridge_state,
 )
 
 
@@ -332,7 +332,7 @@ def test_forwarder_posts_user_message_on_assistant_item_started(tmp_path: Path) 
 def test_forwarder_posts_codex_user_and_agent_messages(tmp_path: Path) -> None:
     """
     Codex app-server completed message items are translated into
-    external conversation items for the Omnigent session stream.
+    external conversation items for the Triune session stream.
     """
     posted: list[dict[str, Any]] = []
 
@@ -418,7 +418,7 @@ def test_forwarder_recovers_missed_user_message_before_assistant(tmp_path: Path)
     assistant reply would be posted first and the resume backfill would
     add the user message after it, inverting the web bubbles. The
     forwarder must resume to recover the turn's user message and post it
-    BEFORE the reply so Omnigent assigns it the earlier position.
+    BEFORE the reply so Triune assigns it the earlier position.
     """
     posted: list[dict[str, Any]] = []
 

@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { testAgent } from "@/test/agentFixtures";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
@@ -435,9 +436,9 @@ describe("useAvailableAgents", () => {
         data: [
           { id: "ag_native", name: "claude-native-ui", harness: "claude-native", builtin: true },
           { id: "ag_kiro", name: "kiro-native-ui", harness: "kiro-native", builtin: true },
-          // Seeded via OMNIGENT_BUILTIN_AGENT_DIRS: a built-in, but not the stock wrapper.
+          // Seeded via TRIUNE_BUILTIN_AGENT_DIRS: a built-in, but not the stock wrapper.
           { id: "ag_teamresearch", name: "teamresearch", harness: "claude-native", builtin: true },
-          // Registered with `omnigent server --agent` (builtin: false).
+          // Registered with `triune server --agent` (builtin: false).
           {
             id: "ag_autoresearch",
             name: "autoresearch",
@@ -832,7 +833,7 @@ describe("useAvailableAgents", () => {
   // TRIUNE-FULL-AUDIT-06b0acb689f73b
   it.skip("lets a newer upload supersede a same-named user-registered template (builtin: false)", async () => {
     // The regression this guards: a user registers agent A as a template
-    // (e.g. `omnigent server --agent`, builtin: false), then `omnigent run`s
+    // (e.g. `triune server --agent`, builtin: false), then `triune run`s
     // a NEWER agent A whose session-scoped row has a distinct agent_id. The
     // picker must bind the newest (the upload), not the stale template.
     routeFetch({
@@ -858,7 +859,7 @@ describe("useAvailableAgents", () => {
           // A session that bound the template directly — dropped by id (the
           // template already represents it as a candidate).
           { id: "ag_template", name: "agent-a", created_at: 250 },
-          // The newer `omnigent run` upload: distinct agent_id, same name,
+          // The newer `triune run` upload: distinct agent_id, same name,
           // created AFTER the template — must win.
           { id: "ag_upload_v2", name: "agent-a", created_at: 300 },
         ],
@@ -1548,7 +1549,7 @@ describe("useAvailableAgents user agents (scope=user)", () => {
 
   // TRIUNE-FULL-AUDIT-601242f105100a
   it.skip("follows the cursor past a page of one name's repeats to older agents", async () => {
-    // An older server kept a row per `omnigent run --harness codex`.
+    // An older server kept a row per `triune run --harness codex`.
     const codexRuns = Array.from({ length: 50 }, (_, i) => ({
       id: `ag_codex_${i}`,
       name: "codex",

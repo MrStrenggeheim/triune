@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
@@ -7,7 +8,7 @@ import type * as ConversationsModule from "@/hooks/useConversations";
 import type * as UnseenConversationsModule from "@/hooks/useUnseenConversations";
 import type * as UseFileContentModule from "@/hooks/useFileContent";
 import type * as SessionsApiModule from "@/lib/sessionsApi";
-import { setOmnigentHostConfig } from "@/lib/host";
+import { setTriuneHostConfig } from "@/lib/host";
 import { CapabilitiesProvider } from "@/lib/CapabilitiesContext";
 import { FALLBACK_SERVER_INFO } from "@/lib/capabilities";
 import { USER_SESSION_TITLE_MAX_CHARS } from "@/lib/sessionTitles";
@@ -136,7 +137,7 @@ function openMenu() {
 }
 
 beforeEach(() => {
-  setOmnigentHostConfig({});
+  setTriuneHostConfig({});
   mocks.isMobile = false;
   mocks.projects = [{ id: "project-1", name: "Sprint 42" }];
   vi.clearAllMocks();
@@ -697,7 +698,7 @@ describe("HeaderConversationMenu", () => {
     // menu, which reported them under these ids. An owner-managed session no
     // longer renders that menu, so this path has to carry the series forward.
     const analytics = vi.fn();
-    setOmnigentHostConfig({ analytics });
+    setTriuneHostConfig({ analytics });
     mocks.isMobile = true;
     const onShare = vi.fn();
     const onAgentInfo = vi.fn();
@@ -724,7 +725,7 @@ describe("HeaderConversationMenu", () => {
 
   it("reports nothing for the desktop kebab, a different surface", () => {
     const analytics = vi.fn();
-    setOmnigentHostConfig({ analytics });
+    setTriuneHostConfig({ analytics });
     renderMenu({ onShare: () => {} });
 
     openMenu();
@@ -734,7 +735,7 @@ describe("HeaderConversationMenu", () => {
 
   it("emits nothing when a disabled Share is selected", () => {
     const analytics = vi.fn();
-    setOmnigentHostConfig({ analytics });
+    setTriuneHostConfig({ analytics });
     mocks.isMobile = true;
     const onShare = vi.fn();
     renderMenu({ onShare, shareDisabled: true });
@@ -749,7 +750,7 @@ describe("HeaderConversationMenu", () => {
     renderMenu({
       conversation: {
         ...CONVERSATION,
-        labels: { "omnigent.pinned": "1700000000000" },
+        labels: { "triune.pinned": "1700000000000" },
       },
       shareDisabled: true,
       shareDisabledReason: "Sharing is unavailable from a local server.",

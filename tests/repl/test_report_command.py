@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Unit tests for the TUI ``/report`` slash command.
 
 Covers two surfaces:
@@ -11,14 +12,14 @@ from __future__ import annotations
 from urllib.parse import parse_qs, unquote, urlparse
 
 import pytest
-from omnigent_ui_sdk import RichBlockFormatter
+from triune_ui_sdk import RichBlockFormatter
 
-from omnigent.repl._repl import (
+from tests.repl.helpers import CapturingHost
+from triune.repl._repl import (
     COMMANDS,
     _build_github_issue_url,
     handle_slash_command,
 )
-from tests.repl.helpers import CapturingHost
 
 _Host = CapturingHost
 
@@ -247,7 +248,7 @@ async def test_report_command_includes_version_in_url(
     """
     opened_urls: list[str] = []
     monkeypatch.setattr("webbrowser.open", lambda url: opened_urls.append(url) or True)
-    monkeypatch.setattr("omnigent.version.installed_version", lambda: "9.8.7")
+    monkeypatch.setattr("triune.version.installed_version", lambda: "9.8.7")
 
     host = _Host()
     session = _Session()

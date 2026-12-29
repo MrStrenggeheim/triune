@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Modified for Triune.
 """Select consumers of isolated dependency files; everything else runs full CI."""
 
 from __future__ import annotations
@@ -11,14 +12,13 @@ import tomllib
 from pathlib import Path
 
 DEPENDENCY_SCOPES = {
-    "dev/omnidev/Cargo.lock": "omnidev",
-    "dev/omnidev/Cargo.toml": "omnidev",
+    "dev/triunedev/Cargo.lock": "triunedev",
+    "dev/triunedev/Cargo.toml": "triunedev",
     "tests/codex_parity/sidecar/Cargo.lock": "sidecar",
     "tests/codex_parity/sidecar/Cargo.toml": "sidecar",
     ".pre-commit-config.yaml": "hooks",
     "uv.lock": "python",
     "pyproject.toml": "python",
-    ".github/triage_v2/pyproject.toml": "python",
     "sdks/python-client/pyproject.toml": "python",
     "sdks/ui/pyproject.toml": "python",
     "integrations/slack/pyproject.toml": "python",
@@ -170,7 +170,7 @@ def select_scope(files: list[dict], *, read=None, reason: str = "") -> dict[str,
             or bool(scopes & {"python", "javascript", "docker", "actions"})
             or any(path.endswith("pyproject.toml") for path in paths)
         ).lower(),
-        "omnidev": str(full or bool(scopes & {"omnidev", "actions"})).lower(),
+        "triunedev": str(full or bool(scopes & {"triunedev", "actions"})).lower(),
         "sidecar": str(full or bool(scopes & {"sidecar", "actions"})).lower(),
         "ui": ui,
         "reason": reason

@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Unit tests for the OIDC window session lifecycle (src/oidc-auth.js), run with
 // `node --test`. The cookie jar, window, and credentials are in-memory fakes;
 // /v1/me is a fetch stub that accepts exactly the tokens the test allows.
@@ -17,7 +18,7 @@ Module["_load"] = function (request, ...rest) {
 
 const { createOidcAuth, oidcAuthRoute } = require("../src/oidc-auth");
 
-const SERVER = "https://omni.example";
+const SERVER = "https://triune.example";
 const COOKIE = "__Host-ap_session";
 const tick = () =>
   new Promise((resolve) => {
@@ -126,12 +127,12 @@ describe("oidcAuthRoute", () => {
   it("matches the server's login and logout routes under its mount", () => {
     assert.equal(oidcAuthRoute(`${SERVER}/auth/login?return_to=/c/1`, SERVER), "login");
     assert.equal(oidcAuthRoute(`${SERVER}/auth/logout`, `${SERVER}/`), "logout");
-    assert.equal(oidcAuthRoute(`${SERVER}/omni/auth/login`, `${SERVER}/omni/`), "login");
+    assert.equal(oidcAuthRoute(`${SERVER}/triune/auth/login`, `${SERVER}/triune/`), "login");
   });
 
   it("ignores other paths, other mounts, and other origins", () => {
     assert.equal(oidcAuthRoute(`${SERVER}/auth/callback`, SERVER), null);
-    assert.equal(oidcAuthRoute(`${SERVER}/auth/login`, `${SERVER}/omni/`), null);
+    assert.equal(oidcAuthRoute(`${SERVER}/auth/login`, `${SERVER}/triune/`), null);
     assert.equal(oidcAuthRoute("https://idp.example/auth/login", SERVER), null);
     assert.equal(oidcAuthRoute("not a url", SERVER), null);
   });

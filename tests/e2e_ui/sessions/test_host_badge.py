@@ -101,7 +101,7 @@ def _patch_host_view(
     :param host_resumable: Whether the bound host is a resumable managed host.
         ``True`` (the default) keeps an offline host out of the ``host_offline``
         dead-end so the chat view renders normally; ``False`` is a real
-        laptop/external host the user reconnects with ``omnigent host``.
+        laptop/external host the user reconnects with ``triune host``.
     """
     host = {**host, "host_id": _FAKE_HOST_ID}
 
@@ -218,7 +218,7 @@ def test_host_badge_shows_offline_when_host_unreachable(
     """A dormant resumable managed host shows offline, and stays passive.
 
     ``host_resumable`` is the one offline host with no reconnect affordance: the
-    sandbox is idle-stopped and the next message wakes it, so ``omnigent host``
+    sandbox is idle-stopped and the next message wakes it, so ``triune host``
     would be the wrong instruction. Every other offline host is clickable (see
     the reconnect tests below).
 
@@ -241,7 +241,7 @@ def test_host_badge_shows_offline_when_host_unreachable(
     badge = page.get_by_test_id("composer-host-select")
     expect(badge).to_be_visible(timeout=15_000)
     expect(badge).to_have_attribute("aria-label", re.compile(re.escape("e2e-host")))
-    # No reconnect copy: `omnigent host` is the wrong instruction for a dormant
+    # No reconnect copy: `triune host` is the wrong instruction for a dormant
     # sandbox. The badge is still clickable — that click switches hosts — so the
     # absence of the reconnect affordance is what this pins.
     expect(badge).to_have_attribute("aria-label", "Host e2e-host, offline", timeout=15_000)
@@ -336,7 +336,7 @@ def test_host_badge_click_shows_host_reconnect_instructions(
 
     Driven from the runner-still-up case: liveness reads ``online`` there, so
     the dialog's state must come from the session's host binding — otherwise it
-    would hand out the local ``omnigent run --resume`` command for a session
+    would hand out the local ``triune run --resume`` command for a session
     whose host is what actually needs restarting.
 
     :param page: Playwright page fixture.
@@ -368,7 +368,7 @@ def test_host_badge_click_shows_host_reconnect_instructions(
     expect(page.get_by_test_id("reconnect-session-description")).to_contain_text(
         "This session's host"
     )
-    expect(page.get_by_test_id("reconnect-session-command")).to_contain_text("omnigent host")
+    expect(page.get_by_test_id("reconnect-session-command")).to_contain_text("triune host")
 
 
 def test_host_badge_labels_sandbox_session_by_provider(

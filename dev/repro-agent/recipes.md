@@ -1,4 +1,5 @@
 # Prepare the environment required by the report
+<!-- Modified for Triune. -->
 
 Use the existing reproduction plan's environment/setup requirements. The workflow
 already installs standard dependencies and provisions the persistent server,
@@ -15,7 +16,7 @@ selected ID in the preparation-complete signal so the second observation checks
 that host. Receiving an execution continuation means observations were collected,
 not that all prerequisites match or that the plan's interpretation is correct.
 
-1. **Inspect.** Read `.omnigent/ci-worktree-bootstrap.json` when present and the
+1. **Inspect.** Read `.triune/ci-worktree-bootstrap.json` when present and the
    prepared runtime's `environment.json`. For each environment/setup requirement,
    compare its reported value, source, and proposed method with what is available.
    A runner being online does not establish that the journey's host is connected.
@@ -24,7 +25,7 @@ not that all prerequisites match or that the plan's interpretation is correct.
    package instructions take precedence over `dev/agent-environment.md`. Reuse
    provisioned dependencies, configure the required provider/host/session, and
    record commands and results. For a missing host, follow the existing
-   `omnigent host --server <nested server URL>` path and check the actual host
+   `triune host --server <nested server URL>` path and check the actual host
    used by the journey. Respect the workflow's persistent-sandbox lifecycle;
    backgrounding a process in one agent shell does not keep it alive.
 3. **Recheck.** Retry the failed prerequisite check after preparation. Preserve
@@ -41,12 +42,12 @@ not that all prerequisites match or that the plan's interpretation is correct.
 ## Observe against the plan
 
 Run Doctor in the same agent execution sandbox used for preparation, using the
-existing `.omnigent/reproduction-plan.json`; no second requirements file is needed.
+existing `.triune/reproduction-plan.json`; no second requirements file is needed.
 Checks refer to its requirement IDs. For example, if `environment-1` requires
 Claude and `setup-1` requires the selected host online:
 
 ```sh
-python -m dev.repro_env doctor --plan .omnigent/reproduction-plan.json \
+python -m dev.repro_env doctor --plan .triune/reproduction-plan.json \
   --host '<actual-host-id>' \
   --check environment-1 shell.claude.installed true \
   --check setup-1 host.online true
@@ -88,7 +89,7 @@ actual routing/configuration conflicts in the supported sandbox.
 | --- | --- | --- |
 | Claude-native chat/terminal | `native_claude_mock_session`; `tests/e2e_ui/messages/test_native_claude_render_parity.py` | Real Claude CLI; drive the reported composer or terminal action. A synthetic hook is not native tool execution. |
 | Codex-native chat/terminal | `native_codex_mock_session`; `tests/e2e_ui/messages/test_native_codex_render_parity.py` | Real Codex CLI; native slash commands must be typed into the terminal. An SDK call does not exercise that path. |
-| Pi-native terminal | `omnigent/harnesses/pi_native/main.py` for launch/resume; browser input helpers below | Real Pi CLI; the Claude fixture and its local pane reader do not configure or capture Pi. |
+| Pi-native terminal | `triune/harnesses/pi_native/main.py` for launch/resume; browser input helpers below | Real Pi CLI; the Claude fixture and its local pane reader do not configure or capture Pi. |
 | OpenAI Agents web journey | `custom_agent_session`; `tests/e2e_ui/messages/test_message_render_parity.py` | Real web composer and executor; a direct Python helper bypasses the user journey. |
 
 Adapt the relevant driver to the ticket; these existing tests are references,
@@ -104,7 +105,7 @@ show the reported symptom. The existing workflow owns shutdown and bundling.
 Independent execution collection and claim verification remain separate work.
 
 When the workflow supplies `execution-context.json`, `dev.repro_env exec`
-automatically saves each command under `.omnigent/repro-env/execution/<attempt-id>`.
+automatically saves each command under `.triune/repro-env/execution/<attempt-id>`.
 Pytest loads the evidence collector for supported browser and local HTTP paths;
 keep using the existing drivers with explicit `browser.new_context()` contexts
 (`browser.new_page()` alone bypasses detailed capture). Close contexts before the command exits
@@ -143,7 +144,7 @@ stay unverified; an exit code or saved trace is not a verdict. Keep failed attem
    needs its runner's local filesystem/socket; do not copy it for another
    harness. For remote text capture, discover the target session's terminal in
    `GET /v1/sessions/{id}/resources` (`data`, type `terminal`) and use the existing
-   resource attach protocol in `omnigent/server/routes/terminal_attach.py`
+   resource attach protocol in `triune/server/routes/terminal_attach.py`
    (`read_only=true` for observation). Its binary output contains ANSI terminal
    updates, not plain DOM text. A missing local socket does not imply the
    product terminal is unavailable.

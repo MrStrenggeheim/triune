@@ -1,21 +1,20 @@
+# Modified for Triune.
 """
-Bump the omnigent project version across all packages in lockstep.
+Bump the triune project version across all packages in lockstep.
 
 The four distributions in this repo release together at a single
 version:
 
-- ``omnigent``         — root ``pyproject.toml``
-- ``omnigent-client``  — ``sdks/python-client/pyproject.toml``
-- ``omnigent-ui-sdk``  — ``sdks/ui/pyproject.toml``
-- ``omnigent-slack``   — ``integrations/slack/pyproject.toml``
+- ``triune``         — root ``pyproject.toml``
+- ``triune-client``  — ``sdks/python-client/pyproject.toml``
+- ``triune-ui-sdk``  — ``sdks/ui/pyproject.toml``
+- ``triune-slack``   — ``integrations/slack/pyproject.toml``
 
 Each declares its own ``[project].version``. The first three ``==``-pin
-their siblings in ``[project].dependencies``; the root ``omnigent``
-package also ``==``-pins ``omnigent-slack`` in the ``slack`` optional
-dependency extra — the lockstep contract that
-``.github/workflows/release-omnigent.yml`` verifies at tag time. This
-script rewrites every one of those locations at once so they never
-drift.
+their siblings in ``[project].dependencies``; the root ``triune``
+package also ``==``-pins ``triune-slack`` in the ``slack`` optional
+dependency extra. Use this script's ``check`` command before packaging.
+Only the core and its two SDK wheels ship in the server release.
 
 It edits ONLY the ``[project].version`` line and the sibling ``==``
 pins, matched by package name — never a blind version-string replace —
@@ -67,11 +66,11 @@ class Package:
     """
     One lockstep-versioned distribution in the repo.
 
-    :param name: Distribution name, e.g. ``"omnigent"``.
+    :param name: Distribution name, e.g. ``"triune"``.
     :param pyproject: Path to the package's ``pyproject.toml``, e.g.
         ``Path("sdks/python-client/pyproject.toml")``.
     :param sibling_pins: Sibling distribution names this package
-        ``==``-pins, e.g. ``("omnigent-client", "omnigent-ui-sdk")``.
+        ``==``-pins, e.g. ``("triune-client", "triune-ui-sdk")``.
         Empty for a package that pins no siblings.
     """
 
@@ -91,26 +90,26 @@ def packages(root: Path) -> list[Package]:
         Package(
             "triune",
             root / "pyproject.toml",
-            ("omnigent-client", "omnigent-ui-sdk", "omnigent-slack"),
+            ("triune-client", "triune-ui-sdk", "triune-slack"),
         ),
         Package(
-            "omnigent-client",
+            "triune-client",
             root / "sdks" / "python-client" / "pyproject.toml",
             ("triune",),
         ),
         Package(
-            "omnigent-ui-sdk",
+            "triune-ui-sdk",
             root / "sdks" / "ui" / "pyproject.toml",
-            ("omnigent-client",),
+            ("triune-client",),
         ),
-        # omnigent-slack is deliberately decoupled from omnigent core (it
-        # drives the server over HTTP, never imports ``omnigent``), so it
-        # pins no siblings. The root ``omnigent`` package ``==``-pins it in
+        # triune-slack is deliberately decoupled from triune core (it
+        # drives the server over HTTP, never imports ``triune``), so it
+        # pins no siblings. The root ``triune`` package ``==``-pins it in
         # the ``slack`` optional-dependency extra; the pin lives in
         # [project.optional-dependencies] rather than [project.dependencies],
         # so check() scans both sections for it.
         Package(
-            "omnigent-slack",
+            "triune-slack",
             root / "integrations" / "slack" / "pyproject.toml",
             (),
         ),
@@ -121,13 +120,13 @@ def packages(root: Path) -> list[Package]:
 _VERSION_LINE = re.compile(r'^version = "[^"]*"$', re.MULTILINE)
 
 # ``VERSION = "..."`` on its own line — the runtime constant in
-# ``omnigent/version.py`` that mirrors the canonical [project].version.
+# ``triune/version.py`` that mirrors the canonical [project].version.
 _VERSION_CONSTANT = re.compile(r'^VERSION = "[^"]*"$', re.MULTILINE)
 
 
 def _version_py(root: Path) -> Path:
     """Return the path to the runtime version constant module."""
-    return root / "omnigent" / "version.py"
+    return root / "triune" / "version.py"
 
 
 def _pin_pattern(name: str) -> re.Pattern[str]:
@@ -138,7 +137,7 @@ def _pin_pattern(name: str) -> re.Pattern[str]:
     literal is never matched, and capturing the leading indent so it
     is preserved on rewrite.
 
-    :param name: Distribution name to match, e.g. ``"omnigent-client"``.
+    :param name: Distribution name to match, e.g. ``"triune-client"``.
     :returns: A compiled multiline pattern.
     """
     return re.compile(rf'^(?P<indent>\s*)"{re.escape(name)}==[^"]*",$', re.MULTILINE)
@@ -181,7 +180,7 @@ def set_version(root: Path, new_version: str) -> list[Path]:
     """
     Rewrite every package's version + sibling pins to *new_version*.
 
-    Also rewrites the runtime ``VERSION`` constant in ``omnigent/version.py``
+    Also rewrites the runtime ``VERSION`` constant in ``triune/version.py``
     so the value the runtime imports stays equal to ``[project].version`` —
     the automated bump path must keep both in lockstep (the ``sync-version-py``
     pre-commit fixer only fires in the local dev flow).
@@ -242,7 +241,7 @@ def next_dev_version(released: str) -> str:
 
 def _read_version_constant(root: Path) -> str:
     """
-    Return the ``VERSION`` literal from ``omnigent/version.py``.
+    Return the ``VERSION`` literal from ``triune/version.py``.
 
     :param root: Repo root.
     :returns: The quoted value of the ``VERSION`` assignment.
@@ -261,7 +260,7 @@ def check(root: Path, expect: str | None = None) -> str:
     """
     Verify every package agrees on the version and pins its siblings.
 
-    Also checks the runtime ``VERSION`` constant in ``omnigent/version.py``
+    Also checks the runtime ``VERSION`` constant in ``triune/version.py``
     against the resolved version, so a bump that forgets it fails here rather
     than in the ``test_version_matches_pyproject`` backstop on the bot PR.
 
@@ -279,7 +278,7 @@ def check(root: Path, expect: str | None = None) -> str:
         versions[pkg.name] = project["version"]
         # Sibling == pins may live in [project.dependencies] (the three
         # SDK packages) or in [project.optional-dependencies] extras (the
-        # root ``omnigent`` package pins ``omnigent-slack`` in the ``slack``
+        # root ``triune`` package pins ``triune-slack`` in the ``slack``
         # extra). Collect both so the check covers every pin location.
         deps = list(project.get("dependencies", []))
         for extra_deps in project.get("optional-dependencies", {}).values():
@@ -295,7 +294,7 @@ def check(root: Path, expect: str | None = None) -> str:
     constant = _read_version_constant(root)
     if Version(constant) != Version(resolved):
         raise ValueError(
-            f"omnigent/version.py VERSION {constant!r} != [project].version {resolved!r}"
+            f"triune/version.py VERSION {constant!r} != [project].version {resolved!r}"
         )
     if expect is not None and Version(resolved) != Version(expect):
         raise ValueError(f"resolved version {resolved} != expected {expect}")
@@ -354,7 +353,7 @@ def main(argv: list[str] | None = None) -> None:
 
     :param argv: Argument list (defaults to ``sys.argv[1:]``).
     """
-    parser = argparse.ArgumentParser(description="Bump omnigent package versions in lockstep")
+    parser = argparse.ArgumentParser(description="Bump triune package versions in lockstep")
     sub = parser.add_subparsers(dest="command", required=True)
 
     pre = sub.add_parser("pre-release", help="Stamp an exact version across all packages")

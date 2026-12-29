@@ -1,3 +1,4 @@
+# Modified for Triune.
 """e2e: an uploaded attachment survives forking a chat into a native harness.
 
 Journey:
@@ -30,7 +31,7 @@ Correct behavior, asserted in order of directness:
     ``[Attachment <name> could not be loaded]``.
 
 The fork's Claude Code launch runs against the in-process mock LLM (a mock
-``anthropic`` provider config is written to ``~/.omnigent/config.yaml`` for
+``anthropic`` provider config is written to ``~/.triune/config.yaml`` for
 the duration, mirroring ``native_claude_mock_session``), so the journey boots
 the real ``claude`` CLI without real credentials.
 """
@@ -44,15 +45,15 @@ import httpx
 import pytest
 from playwright.sync_api import Page, expect
 
-from omnigent.entities import MessageData, NewConversationItem
-from omnigent.process_logging import process_log_dir
 from tests.e2e_ui.conftest import (
     _bind_session_runner,
     _server_state,
-    _temp_omnigent_mock_config,
+    _temp_triune_mock_config,
     seed_committed_items,
 )
 from tests.helpers.ui_configuration import validate_native_claude_mock_routing
+from triune.entities import MessageData, NewConversationItem
+from triune.process_logging import process_log_dir
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 # Checked-in 100x100 red square with a blue center.
@@ -74,8 +75,8 @@ _RESOLVE_FAILED_SIGNATURES = (
 _CLAUDE_NATIVE_TARGET = "claude-native-ui"
 _CLAUDE_NATIVE_WRAPPER = "claude-code-native-ui"
 
-_CARRY_HISTORY_LABEL_KEY = "omnigent.fork.carry_history"
-_WRAPPER_LABEL_KEY = "omnigent.wrapper"
+_CARRY_HISTORY_LABEL_KEY = "triune.fork.carry_history"
+_WRAPPER_LABEL_KEY = "triune.wrapper"
 
 _TERMINAL_VIEW = '[data-testid="terminal-view"]'
 # claude-native auto-launch + first-run pre-accept + WS attach.
@@ -214,8 +215,8 @@ def _fork_attachment_file_id(base_url: str, fork_id: str) -> str:
 def _read_runner_logs() -> str:
     """Concatenate the runner's structured log files.
 
-    The runner writes to ``<OMNIGENT_DATA_DIR>/logs/runner/runner-*.log``
-    (``tests/conftest.py`` points ``OMNIGENT_DATA_DIR`` at an isolated temp
+    The runner writes to ``<TRIUNE_DATA_DIR>/logs/runner/runner-*.log``
+    (``tests/conftest.py`` points ``TRIUNE_DATA_DIR`` at an isolated temp
     dir for the whole test session, and the runner subprocess inherits it).
     Read every runner log so a respawn cannot hide a line.
     """
@@ -324,7 +325,7 @@ def test_fork_into_claude_native_carries_image_attachment(
     )
 
     # 3) User opens the forked Claude Code session.
-    with _temp_omnigent_mock_config(mock_llm_server_url, "claude"):
+    with _temp_triune_mock_config(mock_llm_server_url, "claude"):
         _bind_session_runner(base_url, fork_id, runner_id)
         page.goto(f"{base_url}/c/{fork_id}")
         expect(page.get_by_test_id("view-mode-toggle")).to_be_visible(

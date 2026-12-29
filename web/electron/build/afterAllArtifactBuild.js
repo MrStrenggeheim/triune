@@ -1,3 +1,4 @@
+// Modified for Triune.
 const { spawnSync } = require("child_process");
 
 function getNotarytoolAuthArgs(env = process.env) {
@@ -77,7 +78,7 @@ function notarizeDmg(dmgPath, authArgs, run = runXcrun) {
 }
 
 module.exports = async function afterAllArtifactBuild(context) {
-  if (process.env.OMNIGENT_NOTARIZE_DMG !== "true") return [];
+  if (process.env.TRIUNE_NOTARIZE_DMG !== "true") return [];
 
   const dmgPaths = context.artifactPaths.filter((artifactPath) => artifactPath.endsWith(".dmg"));
   if (dmgPaths.length === 0) {

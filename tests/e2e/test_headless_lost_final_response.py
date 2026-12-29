@@ -1,7 +1,8 @@
+# Modified for Triune.
 """Headless async agents can lose a saved final response after a missed
 completion event.
 
-``omnigent run <agent> -p "<prompt>"`` drives ``_query_sessions_once``. For an
+``triune run <agent> -p "<prompt>"`` drives ``_query_sessions_once``. For an
 async orchestrator (dispatch a sub-agent, park, get auto-woken to synthesize)
 the sequence is:
 
@@ -75,7 +76,7 @@ def _build_orchestrator_bundle(
         "spec_version": 1,
         "name": name,
         "executor": {
-            "type": "omnigent",
+            "type": "triune",
             "model": parent_model,
             "config": {"harness": "openai-agents"},
             "auth": auth,
@@ -91,7 +92,7 @@ def _build_orchestrator_bundle(
         "spec_version": 1,
         "name": "worker",
         "executor": {
-            "type": "omnigent",
+            "type": "triune",
             "model": child_model,
             "config": {"harness": "openai-agents"},
             "auth": auth,
@@ -126,10 +127,10 @@ def test_headless_prompt_reconciles_saved_final_response_after_missed_completion
     Fails on the buggy build: ``_query_sessions_once`` returns ``None`` even
     though the completed synthesis is persisted server-side.
     """
-    from omnigent_client import OmnigentClient, QueryResult
-    from omnigent_client._sessions_chat import SessionsChat
+    from triune_client import QueryResult, TriuneClient
+    from triune_client._sessions_chat import SessionsChat
 
-    from omnigent.chat import _persisted_turn_text, _query_sessions_once
+    from triune.chat import _persisted_turn_text, _query_sessions_once
 
     assert mock_llm_server_url is not None, "reproduction requires the mock LLM server"
 
@@ -207,7 +208,7 @@ def test_headless_prompt_reconciles_saved_final_response_after_missed_completion
     captured: dict[str, str] = {}
 
     async def _one_shot() -> str | None:
-        async with OmnigentClient(base_url=str(http_client.base_url)) as client:
+        async with TriuneClient(base_url=str(http_client.base_url)) as client:
             return await asyncio.wait_for(
                 _query_sessions_once(
                     client=client,
@@ -229,7 +230,7 @@ def test_headless_prompt_reconciles_saved_final_response_after_missed_completion
     assert session_id, "headless run never reported a session id"
 
     async def _persisted() -> str | None:
-        async with OmnigentClient(base_url=str(http_client.base_url)) as client:
+        async with TriuneClient(base_url=str(http_client.base_url)) as client:
             return await _persisted_turn_text(client, session_id)
 
     persisted = asyncio.run(_persisted())

@@ -12,18 +12,18 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from starlette.datastructures import Headers
 
-import omnigent.server.routes.sessions.routes_events as event_routes
-import omnigent.server.subagent_activity as activity
-from omnigent.db.db_models import workspace_scope
-from omnigent.entities import MessageData, NewConversationItem
-from omnigent.errors import OmnigentError
-from omnigent.runner.transports.ws_tunnel.frames import EventAckFrame, EventBatchFrame
-from omnigent.server.auth import LEVEL_OWNER, UnifiedAuthProvider
-from omnigent.server.routes.sessions import create_sessions_router
-from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
-from omnigent.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
+import triune.server.routes.sessions.routes_events as event_routes
+import triune.server.subagent_activity as activity
 from tests.server.routes.test_session_event_batches import _assistant_event
+from triune.db.db_models import workspace_scope
+from triune.entities import MessageData, NewConversationItem
+from triune.errors import TriuneError
+from triune.runner.transports.ws_tunnel.frames import EventAckFrame, EventBatchFrame
+from triune.server.auth import LEVEL_OWNER, UnifiedAuthProvider
+from triune.server.routes.sessions import create_sessions_router
+from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
 
 OWNER = "native-owner@example.invalid"
 SESSION = "e" * 32
@@ -42,8 +42,8 @@ def native_ingest_stack(db_uri: str):
         with workspace_scope(int(request.headers.get("x-test-workspace", "0"))):
             return await call_next(request)
 
-    @app.exception_handler(OmnigentError)
-    async def error(_request: Request, exc: OmnigentError):
+    @app.exception_handler(TriuneError)
+    async def error(_request: Request, exc: TriuneError):
         return JSONResponse(status_code=exc.http_status, content={"code": exc.code})
 
     app.include_router(
@@ -169,7 +169,7 @@ async def test_return_lookup_reloads_lifecycle_labels_after_await(
     for tenant in (0, 87):
         with workspace_scope(tenant):
             store.create_conversation(conversation_id=child_id, parent_conversation_id=SESSION)
-            store.set_labels(child_id, {"omnigent.subagent.dispatch_id": f"old-{tenant}"})
+            store.set_labels(child_id, {"triune.subagent.dispatch_id": f"old-{tenant}"})
     entered, release = asyncio.Event(), asyncio.Event()
     original_to_thread = asyncio.to_thread
     observed = []
@@ -199,7 +199,7 @@ async def test_return_lookup_reloads_lifecycle_labels_after_await(
         task = asyncio.create_task(activity.record_claude_subagent_return(child_id, item, store))
         await asyncio.wait_for(entered.wait(), timeout=2)
         await original_to_thread(
-            store.set_labels, child_id, {"omnigent.subagent.dispatch_id": "new-87"}
+            store.set_labels, child_id, {"triune.subagent.dispatch_id": "new-87"}
         )
         release.set()
         await asyncio.wait_for(task, timeout=2)

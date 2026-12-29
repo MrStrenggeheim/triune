@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for llms.adapters._content — shared multimodal helpers."""
 
 import base64
@@ -5,7 +6,7 @@ import os
 
 import pytest
 
-from omnigent.llms.adapters._content import (
+from triune.llms.adapters._content import (
     parse_data_uri,
     redact_binary_payloads,
     redact_inline_data_uris,

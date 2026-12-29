@@ -1,3 +1,4 @@
+// Modified for Triune.
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { userEvent, within } from "storybook/test";
 import { StoryQueryRouter } from "@/storybook/StoryProviders";
@@ -5,7 +6,7 @@ import { ProjectLandingIcon } from "./ProjectIconPicker";
 
 const projectConfig = {
   host_id: "host-story",
-  workspace: "/workspace/omnigent",
+  workspace: "/workspace/triune",
   agent_id: "agent-story",
 };
 

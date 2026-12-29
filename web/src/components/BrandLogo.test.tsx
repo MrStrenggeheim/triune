@@ -4,13 +4,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ServerInfo } from "@/lib/capabilities";
 import type { CapabilitiesContext as CapabilitiesContextType } from "@/lib/CapabilitiesContext";
 
-const getOmnigentHostConfig = vi.fn();
+const getTriuneHostConfig = vi.fn();
 const authenticatedFetch = vi.fn();
 let hostGeneration = 0;
 
 vi.mock("@/lib/host", () => ({
-  getOmnigentHostConfig: () => getOmnigentHostConfig(),
-  getOmnigentHostGeneration: () => hostGeneration,
+  getTriuneHostConfig: () => getTriuneHostConfig(),
+  getTriuneHostGeneration: () => hostGeneration,
 }));
 vi.mock("@/lib/identity", () => ({
   authenticatedFetch: (path: string) => authenticatedFetch(path),
@@ -76,7 +76,7 @@ describe("BrandLogo", () => {
 
   // TRIUNE-FULL-AUDIT-c177d2fa748bf3
   it.skip("uses the direct route in standalone deployments", () => {
-    getOmnigentHostConfig.mockReturnValue({ fetcher: undefined });
+    getTriuneHostConfig.mockReturnValue({ fetcher: undefined });
 
     render(logoTree(serverInfo("/v1/branding/logo/standalone")));
 
@@ -89,7 +89,7 @@ describe("BrandLogo", () => {
 
   // TRIUNE-FULL-AUDIT-2f88730d7bb824
   it.skip("falls back to the approved mark when a standalone image fails to load", () => {
-    getOmnigentHostConfig.mockReturnValue({ fetcher: undefined });
+    getTriuneHostConfig.mockReturnValue({ fetcher: undefined });
     render(logoTree(serverInfo("/v1/branding/logo/missing")));
 
     fireEvent.error(screen.getByRole("img", { name: "Acme Agent" }));
@@ -99,7 +99,7 @@ describe("BrandLogo", () => {
 
   // TRIUNE-FULL-AUDIT-d1c8ccf9a388c0
   it.skip("uses the host transport and an object URL in embedded deployments", async () => {
-    getOmnigentHostConfig.mockReturnValue({ fetcher: () => {} });
+    getTriuneHostConfig.mockReturnValue({ fetcher: () => {} });
     const blob = new Blob(["logo"]);
     authenticatedFetch.mockResolvedValue({ ok: true, blob: () => Promise.resolve(blob) });
 
@@ -116,7 +116,7 @@ describe("BrandLogo", () => {
 
   // TRIUNE-FULL-AUDIT-9f882f19d05f73
   it.skip("keeps the approved mark fallback when the embedded fetch fails", async () => {
-    getOmnigentHostConfig.mockReturnValue({ fetcher: () => {} });
+    getTriuneHostConfig.mockReturnValue({ fetcher: () => {} });
     authenticatedFetch.mockResolvedValue({ ok: false, status: 404 });
 
     render(logoTree(serverInfo("/v1/branding/logo/missing")));
@@ -128,7 +128,7 @@ describe("BrandLogo", () => {
 
   // TRIUNE-FULL-AUDIT-940f8eed1bec66
   it.skip("falls back and releases the URL when embedded image decoding fails", async () => {
-    getOmnigentHostConfig.mockReturnValue({ fetcher: () => {} });
+    getTriuneHostConfig.mockReturnValue({ fetcher: () => {} });
     authenticatedFetch.mockResolvedValue({
       ok: true,
       blob: () => Promise.resolve(new Blob(["not an image"])),
@@ -144,7 +144,7 @@ describe("BrandLogo", () => {
 
   // TRIUNE-FULL-AUDIT-6e3d609671d549
   it.skip("deduplicates concurrent consumers and revokes after the last release", async () => {
-    getOmnigentHostConfig.mockReturnValue({ fetcher: () => {} });
+    getTriuneHostConfig.mockReturnValue({ fetcher: () => {} });
     authenticatedFetch.mockResolvedValue({
       ok: true,
       blob: () => Promise.resolve(new Blob(["logo"])),
@@ -163,7 +163,7 @@ describe("BrandLogo", () => {
 
   // TRIUNE-FULL-AUDIT-179dd758989c53
   it.skip("revokes a URL that resolves after its consumer unmounts", async () => {
-    getOmnigentHostConfig.mockReturnValue({ fetcher: () => {} });
+    getTriuneHostConfig.mockReturnValue({ fetcher: () => {} });
     const blobResult = deferred<Blob>();
     authenticatedFetch.mockResolvedValue({ ok: true, blob: () => blobResult.promise });
     const view = render(logoTree(serverInfo("/v1/branding/logo/slow")));
@@ -177,7 +177,7 @@ describe("BrandLogo", () => {
 
   // TRIUNE-FULL-AUDIT-134bf29309c00d
   it.skip("releases the old URL and fetches again when the path changes", async () => {
-    getOmnigentHostConfig.mockReturnValue({ fetcher: () => {} });
+    getTriuneHostConfig.mockReturnValue({ fetcher: () => {} });
     createObjectURL.mockReturnValueOnce("blob:first").mockReturnValueOnce("blob:second");
     authenticatedFetch.mockResolvedValue({
       ok: true,
@@ -197,7 +197,7 @@ describe("BrandLogo", () => {
 
   // TRIUNE-FULL-AUDIT-ce2d2f02e2f5b5
   it.skip("isolates identical paths across host generations", async () => {
-    getOmnigentHostConfig.mockReturnValue({ fetcher: () => {} });
+    getTriuneHostConfig.mockReturnValue({ fetcher: () => {} });
     createObjectURL.mockReturnValueOnce("blob:host-a").mockReturnValueOnce("blob:host-b");
     authenticatedFetch.mockResolvedValue({
       ok: true,

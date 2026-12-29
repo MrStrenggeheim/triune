@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for workspace validation pure helpers.
 
 The async ``validate_workspace`` function requires a live host
@@ -8,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from omnigent.server.routes._workspace_validation import (
+from triune.server.routes._workspace_validation import (
     _is_relative_cwd,
     _is_subpath_of,
     restore_host_filesystem_url_path,

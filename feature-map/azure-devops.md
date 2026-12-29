@@ -1,4 +1,5 @@
 # Azure DevOps pull requests
+<!-- Modified for Triune. -->
 
 Azure DevOps Services sessions show pull requests in the shared Pull Requests
 panel, composer controls, and Canvas cards. The execution host's PAT or Azure
@@ -24,7 +25,7 @@ CLI sign-in reads the request. The panel identifies Azure requests with `!`.
 
 ## Driving it with the repro environment
 
-Preconditions: use the [Verify Triune skill](skills/verify-omnigent/SKILL.md)
+Preconditions: use the [Verify Triune skill](skills/verify-triune/SKILL.md)
 and an isolated instance. Browser fixtures replace provider responses and do
 not contact Azure DevOps or invoke the Azure CLI.
 

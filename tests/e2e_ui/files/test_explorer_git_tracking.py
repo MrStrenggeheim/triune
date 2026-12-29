@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Git status and explicit comparisons through the real Explorer and runner."""
 
 from __future__ import annotations

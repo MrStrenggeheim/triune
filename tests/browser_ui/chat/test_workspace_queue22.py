@@ -28,9 +28,9 @@ def _set_density(page: Page, density: str) -> None:
     """Publish the preference so shell restoration cannot race geometry measurements."""
     page.evaluate(
         """async value => {
-          localStorage.setItem('omnigent:list-density', value);
+          localStorage.setItem('triune:list-density', value);
           document.documentElement.dataset.listDensity = value;
-          window.dispatchEvent(new Event('omnigent:list-density-change'));
+          window.dispatchEvent(new Event('triune:list-density-change'));
           await new Promise(resolve =>
             requestAnimationFrame(() => requestAnimationFrame(resolve)));
         }""",
@@ -104,7 +104,7 @@ def archive_chats(
         )
     second.update_session(
         branch={"source_conversation_id": first.session_id, "reference_only": True},
-        labels={"omnigent.subchat.conversation_id": second.session_id},
+        labels={"triune.subchat.conversation_id": second.session_id},
     )
     first.update_session(has_sidebar_children=True)
     browser_contract.json(
@@ -342,7 +342,7 @@ def test_completion_channels_and_embedded_preview(
     browser_errors: list[str],
 ) -> None:
     _landing_routes(browser_contract, workspace_journey)
-    page.add_init_script("localStorage.setItem('omnigent:completion-mode', 'tone')")
+    page.add_init_script("localStorage.setItem('triune:completion-mode', 'tone')")
     page.goto(browser_contract.base_url + "/settings/general")
 
     group = page.get_by_role("group", name="Chat completion")

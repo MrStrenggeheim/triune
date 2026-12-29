@@ -1,5 +1,5 @@
 # Modified for Triune; inherited notices remain applicable.
-"""Tests for the OSS installer shell script (``scripts/install_oss.sh``).
+"""Offline tests for both Triune installer entry points.
 
 The installer is POSIX ``sh``. Its argument parsing and URL/path/profile
 derivation are pure string logic that must stay correct across the shapes
@@ -35,58 +35,6 @@ INSTALLER = Path(__file__).resolve().parents[2] / "scripts" / "install_oss.sh"
 SH = shutil.which("sh") or "/bin/sh"
 
 
-@pytest.mark.parametrize("download_fails", [False, True])
-def test_fork_entry_point_reuses_installer_and_cleans_download(
-    tmp_path: Path, download_fails: bool
-) -> None:
-    """The pipe entry point opts out of Databricks and never runs a failed download."""
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    downloads = tmp_path / "download space"
-    downloads.mkdir()
-    args_file = tmp_path / "args"
-    upstream = tmp_path / "upstream.sh"
-    upstream.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$TEST_ARGS"\n')
-    curl = bin_dir / "curl"
-    curl.write_text(
-        '#!/bin/sh\nprintf "%s\\n" "$2" > "$TEST_URL"\n'
-        '[ "$TEST_DOWNLOAD_FAILS" = 1 ] && exit 22\ncp "$TEST_UPSTREAM" "$4"\n'
-    )
-    curl.chmod(0o755)
-    env = {
-        **os.environ,
-        "PATH": str(bin_dir) + os.pathsep + os.environ["PATH"],
-        "TMPDIR": str(downloads),
-        "TEST_UPSTREAM": str(upstream),
-        "TEST_URL": str(tmp_path / "url"),
-        "TEST_ARGS": str(args_file),
-        "TEST_DOWNLOAD_FAILS": "1" if download_fails else "0",
-    }
-    result = subprocess.run(
-        [SH, str(INSTALLER.with_name("install.sh")), "--non-interactive"],
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=10,
-    )
-    assert result.returncode == (22 if download_fails else 0), result.stderr
-    assert (tmp_path / "url").read_text().strip() == (
-        "https://raw.githubusercontent.com/MrStrenggeheim/triune/main/scripts/install_oss.sh"
-    )
-    assert list(downloads.iterdir()) == []
-    if download_fails:
-        assert not args_file.exists()
-    else:
-        assert args_file.read_text().splitlines() == [
-            "--no-databricks",
-            "--non-interactive",
-        ]
-
-
-# Agent credentials must not leak into the script under test (CLAUDE.md).
-_STRIP_ENV = ("DATABRICKS_TOKEN", "ANTHROPIC_API_KEY", "CODEX", "CLAUDE_CODE")
-
-
 @pytest.fixture(scope="session")
 def lib(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """Return a sourceable copy of the installer with its ``main "$@"`` call removed.
@@ -114,9 +62,9 @@ def run(
 
     :param snippet: shell run after the library is sourced; its exit status
         and stdout are the assertion surface.
-    :param env: overrides merged onto a credential-scrubbed copy of os.environ.
+    :param env: explicit inputs for the shell fixture.
     """
-    base = {k: v for k, v in os.environ.items() if k not in _STRIP_ENV}
+    base = {"PATH": os.defpath, "HOME": str(lib.parent)}
     if env:
         base.update(env)
     program = f". {shlex.quote(str(lib))}\n{snippet}\n"
@@ -180,7 +128,7 @@ def test_missing_pinned_release_does_not_fall_back(lib: Path, tmp_path: Path) ->
         env={"TMPDIR": str(tmp_path)},
     )
     assert r.returncode == 1
-    assert "Triune release 1.2.3 was not found" in r.stderr
+    assert "Could not download SHA256SUMS for triune-v1.2.3" in r.stderr
     assert "building from source" not in r.stderr
 
 
@@ -451,7 +399,7 @@ def test_check_bubblewrap_missing_no_pkg_manager_warns_generically(
 
 
 _WHEELS = [
-    f"{name}-0.1.10-py3-none-any.whl" for name in ("triune", "omnigent_client", "omnigent_ui_sdk")
+    f"{name}-0.2.0-py3-none-any.whl" for name in ("triune", "triune_client", "triune_ui_sdk")
 ]
 _RELEASES = "https://github.com/MrStrenggeheim/triune/releases"
 _RELEASE_COMMANDS = """
@@ -460,7 +408,7 @@ curl() {
     case "$2" in
         /dev/null)
             printf '%s\\n' "$5" >> "$TEST_REQUESTS"
-            echo "https://github.com/MrStrenggeheim/triune/releases/tag/triune-v0.1.10"
+            echo "https://github.com/MrStrenggeheim/triune/releases/tag/triune-v0.2.0"
             ;;
         https://github.com/databricks/*) databricks_curl "$@" ;;
         *)
@@ -472,6 +420,27 @@ curl() {
 """
 
 
+@pytest.mark.parametrize("latest", ["", "/tag/0.1.10", "/tag/triune-v../wrong"])
+def test_only_absent_latest_release_falls_back_to_main(lib: Path, latest: str) -> None:
+    commit = "a" * 40
+    result = run(
+        lib,
+        f"""
+        curl() {{ echo "{_RELEASES}{latest}"; }}
+        git() {{ echo "{commit} refs/heads/main"; }}
+        resolve_install_source
+        building_from_source
+        """,
+    )
+    if latest:
+        assert result.returncode == 1
+        assert "--source" in result.stderr
+        assert "building from source instead" not in result.stderr
+    else:
+        assert result.returncode == 0, result.stderr
+        assert "building from source instead" in result.stderr
+
+
 @pytest.fixture
 def release_env(tmp_path: Path) -> dict[str, str]:
     assets = tmp_path / "assets"
@@ -480,7 +449,7 @@ def release_env(tmp_path: Path) -> dict[str, str]:
         for name in _WHEELS:
             data = name.encode()
             (assets / name).write_bytes(data)
-            print(hashlib.sha256(data).hexdigest(), name, file=manifest)
+            print(hashlib.sha256(data).hexdigest(), name, sep="  ", file=manifest)
     return {
         "TEST_ASSETS": str(assets),
         "TEST_REQUESTS": str(tmp_path / "requests"),
@@ -503,11 +472,13 @@ _UV_ARGS = [
 @pytest.mark.parametrize(
     ("args", "target"),
     [
-        ("", "triune[databricks]"),
-        ("--version 0.1.10", "triune[databricks]"),
+        ("", "triune"),
+        ("--version 0.2.0", "triune"),
+        ("--version v0.2.0", "triune"),
+        ("--version triune-v0.2.0", "triune"),
         ("--extra databricks", "triune[databricks]"),
         ("--extra foo,databricks", "triune[foo,databricks]"),
-        ("--extra foo,bar --extra baz", "triune[databricks,foo,bar,baz]"),
+        ("--extra foo,bar --extra baz", "triune[foo,bar,baz]"),
         ("--no-databricks", "triune"),
         ("--no-databricks --extra antigravity", "triune[antigravity]"),
         ("--extra antigravity --no-databricks", "triune[antigravity]"),
@@ -528,7 +499,7 @@ def test_install_target_selects_extras(
         parse_args {args}
         resolve_install_source
         echo "dir=$RELEASE_DIR"
-        install_omnigent
+        install_triune
         """,
         env=release_env,
     )
@@ -537,34 +508,66 @@ def test_install_target_selects_extras(
     latest = [] if "--version" in args else [f"{_RELEASES}/latest"]
     assert requests == [
         *latest,
-        *(f"{_RELEASES}/download/triune-v0.1.10/{name}" for name in ["SHA256SUMS", *_WHEELS]),
+        *(f"{_RELEASES}/download/triune-v0.2.0/{name}" for name in ["SHA256SUMS", *_WHEELS]),
     ]
     [directory] = [line[4:] for line in r.stdout.splitlines() if line.startswith("dir=")]
     backend, client, ui = [f"file://{directory}/{name}" for name in _WHEELS]
     assert [line[4:] for line in r.stdout.splitlines() if line.startswith("arg=")] == [
         *_UV_ARGS,
         "--with",
-        f"omnigent-client @ {client}",
+        f"triune-client @ {client}",
         "--with",
-        f"omnigent-ui-sdk @ {ui}",
+        f"triune-ui-sdk @ {ui}",
         f"{target} @ {backend}",
     ]
 
 
-def test_corrupt_release_stops_before_uv(lib: Path, release_env: dict[str, str]) -> None:
+@pytest.mark.parametrize(
+    "names",
+    [
+        [name.replace("triune_", "other_") for name in _WHEELS],
+        [_WHEELS[0], _WHEELS[1], _WHEELS[1]],
+        [_WHEELS[0], _WHEELS[1], _WHEELS[2].replace("0.2.0", "0.1.11")],
+        [_WHEELS[0].replace("any", "linux_x86_64"), *_WHEELS[1:]],
+        [_WHEELS[0], _WHEELS[1], "../" + _WHEELS[2]],
+        _WHEELS[:2],
+        [*_WHEELS, "extra.whl"],
+    ],
+    ids=["mixed", "duplicate", "version", "platform", "path", "missing", "extra"],
+)
+def test_incompatible_release_stops_before_download(
+    lib: Path, release_env: dict[str, str], names: list[str]
+) -> None:
+    manifest = Path(release_env["TEST_ASSETS"]) / "SHA256SUMS"
+    manifest.write_text("".join(f"{'0' * 64}  {name}\n" for name in names))
+    result = run(lib, _RELEASE_COMMANDS + "main --non-interactive", env=release_env)
+    assert result.returncode == 1
+    assert "Incompatible release triune-v0.2.0" in result.stderr
+    assert "--source" in result.stderr
+    assert Path(release_env["TEST_REQUESTS"]).read_text().splitlines() == [
+        f"{_RELEASES}/latest",
+        f"{_RELEASES}/download/triune-v0.2.0/SHA256SUMS",
+    ]
+
+
+@pytest.mark.parametrize("terminal", [False, True])
+def test_corrupt_release_stops_before_uv(
+    lib: Path, release_env: dict[str, str], terminal: bool
+) -> None:
     (Path(release_env["TEST_ASSETS"]) / _WHEELS[1]).write_bytes(b"corrupt")
     r = run(
         lib,
         _RELEASE_COMMANDS
+        + ("use_terminal_ui() { return 0; }" if terminal else "")
         + """
         uv() { echo unexpected-uv; }
         resolve_install_source
-        install_omnigent
+        install_triune
         """,
         env=release_env,
     )
     assert r.returncode == 1
-    assert "Checksum mismatch in release triune-v0.1.10" in r.stderr
+    assert "Checksum mismatch in release triune-v0.2.0" in r.stderr
     assert "unexpected-uv" not in r.stdout
 
 
@@ -588,7 +591,7 @@ def databricks_env(tmp_path: Path) -> dict[str, str]:
     """Run the real shell/extraction path with a local release ZIP and isolated PATH."""
     tools = tmp_path / "tools"
     tools.mkdir()
-    for command in ("chmod", "cp", "mkdir", "mktemp", "mv", "rm"):
+    for command in ("awk", "chmod", "cp", "mkdir", "mktemp", "mv", "rm"):
         executable = shutil.which(command)
         assert executable is not None
         (tools / command).symlink_to(executable)
@@ -618,9 +621,15 @@ def databricks_env(tmp_path: Path) -> dict[str, str]:
 @pytest.mark.parametrize(
     ("args", "repo", "ref", "target"),
     [
+        ("--source", "MrStrenggeheim/triune", "main", "triune"),
         ("--source --no-databricks", "MrStrenggeheim/triune", "main", "triune"),
-        ("--repo https://github.com/o/r", "o/r", "main", "triune[databricks]"),
-        ("--repo https://github.com/o/r.git@dev", "o/r", "dev", "triune[databricks]"),
+        ("--repo https://github.com/o/r", "o/r", "main", "triune"),
+        (
+            "--repo https://github.com/o/r.git@dev --extra databricks",
+            "o/r",
+            "dev",
+            "triune[databricks]",
+        ),
     ],
 )
 def test_explicit_source_pairs_sdks(
@@ -635,10 +644,10 @@ def test_explicit_source_pairs_sdks(
             printf '%s\\n' "$@" >> "$TEST_GIT"
             echo "{commit} refs/heads/{ref}"
         }}
-        uv() {{ echo "commit=$OMNIGENT_BUILD_COMMIT"; printf 'arg=%s\\n' "$@"; }}
+        uv() {{ echo "commit=$TRIUNE_BUILD_COMMIT"; printf 'arg=%s\\n' "$@"; }}
         parse_args {args}
         resolve_install_source
-        install_omnigent
+        install_triune
         """,
         env={"TEST_REQUESTS": str(tmp_path / "requests"), "TEST_GIT": str(tmp_path / "git")},
     )
@@ -655,9 +664,9 @@ def test_explicit_source_pairs_sdks(
     assert [line[4:] for line in result.stdout.splitlines() if line.startswith("arg=")] == [
         *_UV_ARGS,
         "--with",
-        f"omnigent-client @ {source}#subdirectory=sdks/python-client",
+        f"triune-client @ {source}#subdirectory=sdks/python-client",
         "--with",
-        f"omnigent-ui-sdk @ {source}#subdirectory=sdks/ui",
+        f"triune-ui-sdk @ {source}#subdirectory=sdks/ui",
         f"{target} @ {source}",
     ]
 
@@ -682,12 +691,12 @@ def test_install_databricks_cli(
         NON_INTERACTIVE=true
         ensure_databricks_cli "$TEST_BIN_DIR"
         "$TEST_BIN_DIR/databricks" auth login --help
-        printf 'owner=%s\\n' "$OMNIGENT_LEDGER_DEP_DATABRICKS"
+        printf 'owner=%s\\n' "$TRIUNE_LEDGER_DEP_DATABRICKS"
         """,
         env=databricks_env,
     )
     assert r.returncode == 0, r.stderr
-    assert "owner=omnigent" in r.stdout
+    assert "owner=triune" in r.stdout
     curl_args = Path(databricks_env["TEST_CURL_LOG"]).read_text().splitlines()
     assert curl_args[:3] == [
         "-fsSL",
@@ -719,7 +728,7 @@ def test_existing_databricks_cli_is_checked_without_replacement(
     assert (r.returncode == 0) == usable, r.stderr
     if not usable:
         assert "cannot run auth login" in r.stderr
-        assert "--no-databricks" in r.stderr
+        assert "without the databricks extra" in r.stderr
     assert existing.read_text() == contents
     assert not Path(databricks_env["TEST_CURL_LOG"]).exists()
 
@@ -758,8 +767,105 @@ def test_databricks_install_failure_does_not_publish_binary(
 
 
 @pytest.mark.parametrize(
+    ("entry", "args", "download_fails"),
+    [
+        ("install.sh", [], True),
+        ("install.sh", [], False),
+        ("install_oss.sh", [], False),
+        ("install.sh", ["--source"], False),
+        ("install.sh", ["--extra", "databricks"], False),
+    ],
+)
+def test_fork_entry_point_reuses_installer_and_cleans_download(
+    tmp_path: Path,
+    databricks_env: dict[str, str],
+    release_env: dict[str, str],
+    entry: str,
+    args: list[str],
+    download_fails: bool,
+) -> None:
+    """Run the actual entry points with local downloads and a recording uv."""
+    tools = Path(databricks_env["PATH"])
+    downloads = tmp_path / "download space"
+    downloads.mkdir()
+    for command in ("sh", "grep", "uname", "shasum" if shutil.which("shasum") else "sha256sum"):
+        executable = shutil.which(command)
+        assert executable
+        (tools / command).symlink_to(executable)
+    _bindir(tools, "node", "pnpm", "npm", "tmux", "bwrap", "triune")
+    commit = "a" * 40
+    scripts = {
+        "curl": _RELEASE_COMMANDS
+        + """
+            if [ "$2" = "$TEST_URL" ]; then
+                cp "$TEST_INSTALLER" "$4"
+                exit "$TEST_STATUS"
+            fi
+            curl "$@"
+        """,
+        "git": f'echo "{commit} refs/heads/main"',
+        "uv": """
+            case "$1 $2" in
+                "tool install") printf '%s\\n' "$@" > "$TEST_ARGS" ;;
+                "tool dir") echo "$PATH" ;;
+                *) exit 1 ;;
+            esac
+        """,
+        "databricks": 'echo "$*" >> "$TEST_CLI"',
+    }
+    for name, body in scripts.items():
+        stub = tools / name
+        stub.write_text("#!/bin/sh\nset -eu\n" + body)
+        stub.chmod(0o755)
+    args_file = tmp_path / "args"
+    cli_calls = tmp_path / "cli"
+    result = subprocess.run(
+        [SH, str(INSTALLER.with_name(entry)), "--non-interactive", *args],
+        env={
+            **release_env,
+            "PATH": str(tools),
+            "HOME": str(tmp_path),
+            "TMPDIR": str(downloads),
+            "TEST_INSTALLER": str(INSTALLER),
+            "TEST_URL": "https://raw.githubusercontent.com/MrStrenggeheim/triune/main/scripts/install_oss.sh",
+            "TEST_STATUS": "22" if download_fails else "0",
+            "TEST_ARGS": str(args_file),
+            "TEST_CLI": str(cli_calls),
+        },
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert result.returncode == (22 if download_fails else 0), result.stderr
+    assert list(downloads.iterdir()) == []
+    if download_fails:
+        assert not args_file.exists()
+        return
+    target = args_file.read_text().splitlines()[-1]
+    if "--source" in args:
+        assert (
+            target == f"triune @ https://github.com/MrStrenggeheim/triune/archive/{commit}.tar.gz"
+        )
+        assert not Path(release_env["TEST_REQUESTS"]).exists()
+    elif "databricks" in args:
+        assert target.startswith("triune[databricks] @ file://")
+        assert cli_calls.read_text().splitlines() == ["auth login --help"]
+    else:
+        assert target.startswith("triune @ file://")
+    if "databricks" not in args:
+        assert not cli_calls.exists()
+        assert "Databricks" not in result.stdout + result.stderr
+    assert "Triune installed successfully" in result.stdout
+
+
+@pytest.mark.parametrize(
     ("args", "download_fails"),
-    [("", False), ("", True), ("--no-databricks --extra antigravity", False)],
+    [
+        ("", False),
+        ("--extra databricks", False),
+        ("--extra databricks", True),
+        ("--no-databricks --extra antigravity", False),
+    ],
 )
 def test_main_requires_selected_dependencies_before_reporting_success(
     lib: Path,
@@ -769,16 +875,14 @@ def test_main_requires_selected_dependencies_before_reporting_success(
     download_fails: bool,
 ) -> None:
     bindir = Path(databricks_env["TEST_BIN_DIR"])
-    omnigent = bindir / "triune"
-    omnigent.write_text(
+    triune = bindir / "triune"
+    triune.write_text(
         '#!/bin/sh\nif [ "$*" = "_internal write-ledger --from-env" ]; then\n'
         '  command -v databricks > "$TEST_LEDGER"\n'
-        '  printf "%s\\n" "$OMNIGENT_LEDGER_DEP_DATABRICKS" >> "$TEST_LEDGER"\n'
+        '  printf "%s\\n" "$TRIUNE_LEDGER_DEP_DATABRICKS" >> "$TEST_LEDGER"\n'
         "fi\n"
     )
-    omnigent.chmod(0o755)
-    (bindir / "omni").symlink_to(omnigent)
-    (bindir / "omnigent").symlink_to(omnigent)
+    triune.chmod(0o755)
     checksum = shutil.which("sha256sum") or shutil.which("shasum")
     assert checksum is not None
     (Path(databricks_env["PATH"]) / Path(checksum).name).symlink_to(checksum)
@@ -816,11 +920,11 @@ def test_main_requires_selected_dependencies_before_reporting_success(
     else:
         assert r.returncode == 0, r.stderr
         assert ledger.exists()
-        if "--no-databricks" in args:
+        if "--extra databricks" not in args:
             assert not Path(databricks_env["TEST_CURL_LOG"]).exists()
             assert not (bindir / "databricks").exists()
             assert "Databricks" not in r.stdout
         else:
-            assert ledger.read_text().splitlines() == [str(bindir / "databricks"), "omnigent"]
+            assert ledger.read_text().splitlines() == [str(bindir / "databricks"), "triune"]
         assert "Triune installed successfully" in r.stdout
         assert f'PATH="{bindir}:$PATH"' in r.stdout

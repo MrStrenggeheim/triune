@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Focused tests for GooseExecutor.interrupt_session (#1748).
 
 Verifies that the web Stop button (interrupt_session) correctly:
@@ -11,7 +12,7 @@ from __future__ import annotations
 
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from omnigent.inner.goose_executor import GooseExecutor
+from triune.inner.goose_executor import GooseExecutor
 
 
 def _make_executor() -> GooseExecutor:

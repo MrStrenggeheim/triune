@@ -1,4 +1,5 @@
-"""Tests for :class:`omnigent.inner.cursor_executor.CursorExecutor`.
+# Modified for Triune.
+"""Tests for :class:`triune.inner.cursor_executor.CursorExecutor`.
 
 The cursor harness drives the Cursor Python SDK (``cursor-sdk``). The SDK is
 replaced with an injected fake module (so no real bridge subprocess, API key, or
@@ -21,7 +22,7 @@ from typing import Any
 
 import pytest
 
-from omnigent.inner.cursor_executor import (
+from triune.inner.cursor_executor import (
     CursorExecutor,
     UnresolvableCursorModelError,
     _build_cursor_prompt,
@@ -29,7 +30,7 @@ from omnigent.inner.cursor_executor import (
     _resolve_model,
     _sdk_message_to_events,
 )
-from omnigent.inner.executor import (
+from triune.inner.executor import (
     ExecutorError,
     Message,
     ReasoningChunk,
@@ -258,7 +259,7 @@ _CATALOG = [
 )
 async def test_catalog_resolution_accepts_served_ids_verbatim() -> None:
     """An id the account catalog serves dispatches unchanged."""
-    from omnigent.inner.cursor_executor import _resolve_model_against_catalog
+    from triune.inner.cursor_executor import _resolve_model_against_catalog
 
     client = _CatalogClient(_CATALOG)
     for model_id in ("composer-2.5", "claude-opus-4-8", "gpt-5.5"):
@@ -270,7 +271,7 @@ async def test_catalog_resolution_accepts_served_ids_verbatim() -> None:
 )
 async def test_catalog_resolution_maps_display_labels_to_ids() -> None:
     """A display label naming exactly one catalog entry maps to its id."""
-    from omnigent.inner.cursor_executor import _resolve_model_against_catalog
+    from triune.inner.cursor_executor import _resolve_model_against_catalog
 
     client = _CatalogClient(_CATALOG)
     assert await _resolve_model_against_catalog(client, "Composer", "crsr_x") == "composer-2.5"
@@ -281,7 +282,7 @@ async def test_catalog_resolution_maps_display_labels_to_ids() -> None:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b43b0585bb1310"
 )
 async def test_catalog_resolution_canonicalizes_case_and_rejects_ambiguous_labels() -> None:
-    from omnigent.inner.cursor_executor import _resolve_model_against_catalog
+    from triune.inner.cursor_executor import _resolve_model_against_catalog
 
     client = _CatalogClient([*_CATALOG, ("composer-3", "Composer 3")])
     assert await _resolve_model_against_catalog(client, "COMPOSER-2.5", None) == "composer-2.5"
@@ -296,7 +297,7 @@ async def test_catalog_resolution_canonicalizes_case_and_rejects_ambiguous_label
 )
 async def test_catalog_resolution_rejects_unknown_ids_with_actionable_error() -> None:
     """A typo'd or unknown id fails loudly, naming the available models."""
-    from omnigent.inner.cursor_executor import _resolve_model_against_catalog
+    from triune.inner.cursor_executor import _resolve_model_against_catalog
 
     client = _CatalogClient(_CATALOG)
     for bad in ("composr-2.5", "composer-9999", "gpt-not-a-real-model", "my model"):
@@ -311,7 +312,7 @@ async def test_catalog_resolution_rejects_unknown_ids_with_actionable_error() ->
 )
 async def test_catalog_resolution_never_blocks_auto_select_or_degrades_loudly() -> None:
     """auto-smart skips validation; a failing listing degrades, not blocks."""
-    from omnigent.inner.cursor_executor import _resolve_model_against_catalog
+    from triune.inner.cursor_executor import _resolve_model_against_catalog
 
     failing = _CatalogClient(exc=RuntimeError("listing unavailable"))
     assert await _resolve_model_against_catalog(failing, "auto-smart", "crsr_x") == "auto-smart"
@@ -333,7 +334,7 @@ def test_resolve_model_warns_when_dropping_a_pinned_model(
     otherwise a user who pinned a non-Cursor model has no idea it was ignored."""
     import logging
 
-    with caplog.at_level(logging.WARNING, logger="omnigent.inner.cursor_executor"):
+    with caplog.at_level(logging.WARNING, logger="triune.inner.cursor_executor"):
         assert _resolve_model("databricks-claude-opus-4-8") == "auto-smart"
     assert any(
         r.levelno == logging.WARNING and "not a Cursor model" in r.getMessage()
@@ -341,7 +342,7 @@ def test_resolve_model_warns_when_dropping_a_pinned_model(
     )
     # No warning when there was no explicit model to honor.
     caplog.clear()
-    with caplog.at_level(logging.WARNING, logger="omnigent.inner.cursor_executor"):
+    with caplog.at_level(logging.WARNING, logger="triune.inner.cursor_executor"):
         assert _resolve_model(None) == "auto-smart"
     assert not caplog.records
 
@@ -648,12 +649,12 @@ async def test_model_selection_through_spawn_env_and_harness_request(
 ) -> None:
     from unittest.mock import AsyncMock
 
-    from omnigent.inner.cursor_harness import _build_cursor_executor
-    from omnigent.runtime.harnesses._executor_adapter import ExecutorAdapter
-    from omnigent.runtime.harnesses._scaffold import PolicyVerdictPayload, TurnContext
-    from omnigent.runtime.workflow import _build_cursor_spawn_env
-    from omnigent.server.schemas import CreateResponseRequest
-    from omnigent.spec.types import AgentSpec, ApiKeyAuth, ExecutorSpec
+    from triune.inner.cursor_harness import _build_cursor_executor
+    from triune.runtime.harnesses._executor_adapter import ExecutorAdapter
+    from triune.runtime.harnesses._scaffold import PolicyVerdictPayload, TurnContext
+    from triune.runtime.workflow import _build_cursor_spawn_env
+    from triune.server.schemas import CreateResponseRequest
+    from triune.spec.types import AgentSpec, ApiKeyAuth, ExecutorSpec
 
     state = _install_fake_sdk(monkeypatch, [{"messages": [_assistant("ok")], "result": "ok"}])
     for key in list(os.environ):
@@ -664,7 +665,7 @@ async def test_model_selection_through_spawn_env_and_harness_request(
         name="model-test",
         instructions="Reply briefly.",
         executor=ExecutorSpec(
-            type="omnigent",
+            type="triune",
             config={"harness": "cursor"},
             model=spec_model,
             auth=ApiKeyAuth(api_key="crsr_test"),
@@ -698,7 +699,7 @@ async def test_rejected_model_closes_bridge_and_same_session_recovers(
     monkeypatch: pytest.MonkeyPatch,
     start_with_valid_model: bool,
 ) -> None:
-    from omnigent.inner.executor import ExecutorConfig
+    from triune.inner.executor import ExecutorConfig
 
     scripts = [
         {"messages": [_assistant("ok")], "result": "ok"} for _ in range(1 + start_with_valid_model)
@@ -749,7 +750,7 @@ async def test_usage_attributed_to_resolved_id_not_display_label(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Usage/cost records the catalog-resolved id, not the requested label."""
-    from omnigent.inner.executor import ExecutorConfig
+    from triune.inner.executor import ExecutorConfig
 
     turn_ended = SimpleNamespace(
         type="turn-ended",
@@ -780,7 +781,7 @@ async def test_usage_attributed_to_resolved_id_not_display_label(
 async def test_equivalent_model_selections_reuse_agent(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from omnigent.inner.executor import ExecutorConfig
+    from triune.inner.executor import ExecutorConfig
 
     selections = ["Composer", "Composer 2.5", "COMPOSER-2.5", "composer-2.5", "Composer"]
     scripts = [{"messages": [_assistant("ok")], "result": "ok"} for _ in selections]
@@ -804,7 +805,7 @@ async def test_equivalent_model_selections_reuse_agent(
 
 async def test_session_restart_on_model_change(monkeypatch: pytest.MonkeyPatch) -> None:
     """Switching to a genuinely different model rebuilds the agent."""
-    from omnigent.inner.executor import ExecutorConfig
+    from triune.inner.executor import ExecutorConfig
 
     scripts = [
         {"messages": [_assistant("one")], "result": "one"},
@@ -865,7 +866,7 @@ async def test_custom_tools_built_from_tool_specs(monkeypatch: pytest.MonkeyPatc
 
 async def test_custom_tool_execute_bridges_to_tool_executor() -> None:
     """The SDK callback (a sync ``execute`` on a worker thread) must hop back to
-    the main loop and resolve Omnigent's async ``_tool_executor``."""
+    the main loop and resolve Triune's async ``_tool_executor``."""
     executor = CursorExecutor(api_key="crsr_x")
     seen: dict[str, Any] = {}
 
@@ -1067,7 +1068,7 @@ async def test_custom_tool_execute_flags_nested_list_error_with_iserror() -> Non
 async def test_custom_tool_execute_times_out_to_iserror(monkeypatch: pytest.MonkeyPatch) -> None:
     """A tool that never completes must not block the daemon thread forever — the
     bounded wait surfaces a timeout tool error instead of hanging."""
-    monkeypatch.setattr("omnigent.inner.cursor_executor._TOOL_CALL_TIMEOUT_S", 0.05)
+    monkeypatch.setattr("triune.inner.cursor_executor._TOOL_CALL_TIMEOUT_S", 0.05)
 
     async def slow(name: str, args: dict[str, Any]) -> Any:
         await asyncio.sleep(30)
@@ -1468,7 +1469,7 @@ async def test_run_turn_captures_usage_from_turn_ended_update(
 
     notified: list[dict[str, Any]] = []
     monkeypatch.setattr(
-        "omnigent.inner.cursor_executor._notify_usage_from_dict",
+        "triune.inner.cursor_executor._notify_usage_from_dict",
         lambda *, model, usage: notified.append({"model": model, "usage": usage}),
     )
 
@@ -1509,7 +1510,7 @@ async def test_run_turn_usage_none_when_no_turn_ended_update(
 
     notified: list[dict[str, Any]] = []
     monkeypatch.setattr(
-        "omnigent.inner.cursor_executor._notify_usage_from_dict",
+        "triune.inner.cursor_executor._notify_usage_from_dict",
         lambda *, model, usage: notified.append({"model": model, "usage": usage}),
     )
 
@@ -1991,18 +1992,18 @@ async def test_ensure_session_writes_hooks_json(
     assert hooks[0]["timeout"] == 86400
     cmd = hooks[0]["command"]
     # The command points to the wrapper shell script, not the Python hook directly.
-    assert "omnigent-hook.sh" in cmd
+    assert "triune-hook.sh" in cmd
 
     # Verify the wrapper script exists and contains the env vars + exec.
-    wrapper = tmp_path / ".cursor" / "omnigent-hook.sh"
+    wrapper = tmp_path / ".cursor" / "triune-hook.sh"
     assert wrapper.exists()
     wrapper_text = wrapper.read_text()
     # Values are shlex-quoted (shell-safe URLs/ids need no quotes).
-    assert "_OMNIGENT_SERVER_URL=http://127.0.0.1:6767" in wrapper_text
-    assert "_OMNIGENT_SESSION_ID=conv_test123" in wrapper_text
+    assert "_TRIUNE_SERVER_URL=http://127.0.0.1:6767" in wrapper_text
+    assert "_TRIUNE_SESSION_ID=conv_test123" in wrapper_text
     assert "cursor_policy_hook.py" in wrapper_text
     # The wrapper bakes a one-shot auth + workspace-routing header...
-    assert "_OMNIGENT_AUTH_HEADERS=" in wrapper_text
+    assert "_TRIUNE_AUTH_HEADERS=" in wrapper_text
     # ...so it must be owner-only (the baked token is never world-readable).
     assert wrapper.stat().st_mode & 0o777 == 0o700
 
@@ -2093,7 +2094,7 @@ async def test_hooks_json_cleaned_up_on_close(
     _ = [e async for e in executor.run_turn([_user("hi")], [], "SYS")]
 
     hooks_file = tmp_path / ".cursor" / "hooks.json"
-    wrapper = tmp_path / ".cursor" / "omnigent-hook.sh"
+    wrapper = tmp_path / ".cursor" / "triune-hook.sh"
     assert hooks_file.exists()
     assert wrapper.exists()
 
@@ -2122,19 +2123,19 @@ def test_cursor_policy_hook_allow(monkeypatch: pytest.MonkeyPatch) -> None:
     import io
     from unittest.mock import patch
 
-    monkeypatch.setenv("_OMNIGENT_SERVER_URL", "http://localhost:6767")
-    monkeypatch.setenv("_OMNIGENT_SESSION_ID", "conv_test")
+    monkeypatch.setenv("_TRIUNE_SERVER_URL", "http://localhost:6767")
+    monkeypatch.setenv("_TRIUNE_SESSION_ID", "conv_test")
 
     stdin_data = json.dumps({"tool_name": "Bash", "tool_input": {"command": "ls"}})
 
-    from omnigent.inner import cursor_policy_hook
+    from triune.inner import cursor_policy_hook
 
     stdout = io.StringIO()
     with (
         patch.object(sys, "stdin", io.StringIO(stdin_data)),
         patch.object(sys, "stdout", stdout),
         patch(
-            "omnigent.native.native_policy_hook.post_evaluate_with_retry",
+            "triune.native.native_policy_hook.post_evaluate_with_retry",
             return_value=_fake_evaluate_response("POLICY_ACTION_ALLOW"),
         ),
     ):
@@ -2149,19 +2150,19 @@ def test_cursor_policy_hook_deny(monkeypatch: pytest.MonkeyPatch) -> None:
     import io
     from unittest.mock import patch
 
-    monkeypatch.setenv("_OMNIGENT_SERVER_URL", "http://localhost:6767")
-    monkeypatch.setenv("_OMNIGENT_SESSION_ID", "conv_test")
+    monkeypatch.setenv("_TRIUNE_SERVER_URL", "http://localhost:6767")
+    monkeypatch.setenv("_TRIUNE_SESSION_ID", "conv_test")
 
     stdin_data = json.dumps({"tool_name": "Bash", "tool_input": {"command": "rm -rf /"}})
 
-    from omnigent.inner import cursor_policy_hook
+    from triune.inner import cursor_policy_hook
 
     stdout = io.StringIO()
     with (
         patch.object(sys, "stdin", io.StringIO(stdin_data)),
         patch.object(sys, "stdout", stdout),
         patch(
-            "omnigent.native.native_policy_hook.post_evaluate_with_retry",
+            "triune.native.native_policy_hook.post_evaluate_with_retry",
             return_value=_fake_evaluate_response("POLICY_ACTION_DENY", "dangerous command"),
         ),
     ):
@@ -2178,19 +2179,19 @@ def test_cursor_policy_hook_network_error_fails_closed(monkeypatch: pytest.Monke
     import io
     from unittest.mock import patch
 
-    monkeypatch.setenv("_OMNIGENT_SERVER_URL", "http://localhost:6767")
-    monkeypatch.setenv("_OMNIGENT_SESSION_ID", "conv_test")
+    monkeypatch.setenv("_TRIUNE_SERVER_URL", "http://localhost:6767")
+    monkeypatch.setenv("_TRIUNE_SESSION_ID", "conv_test")
 
     stdin_data = json.dumps({"tool_name": "Bash", "tool_input": {"command": "ls"}})
 
-    from omnigent.inner import cursor_policy_hook
+    from triune.inner import cursor_policy_hook
 
     stdout = io.StringIO()
     with (
         patch.object(sys, "stdin", io.StringIO(stdin_data)),
         patch.object(sys, "stdout", stdout),
         patch(
-            "omnigent.native.native_policy_hook.post_evaluate_with_retry",
+            "triune.native.native_policy_hook.post_evaluate_with_retry",
             return_value=(None, "connection error: simulated"),
         ),
     ):
@@ -2207,12 +2208,12 @@ def test_cursor_policy_hook_malformed_fails_closed(monkeypatch: pytest.MonkeyPat
     import io
     from unittest.mock import patch
 
-    monkeypatch.setenv("_OMNIGENT_SERVER_URL", "http://localhost:6767")
-    monkeypatch.setenv("_OMNIGENT_SESSION_ID", "conv_test")
+    monkeypatch.setenv("_TRIUNE_SERVER_URL", "http://localhost:6767")
+    monkeypatch.setenv("_TRIUNE_SESSION_ID", "conv_test")
 
     stdin_data = json.dumps({"tool_name": "Bash", "tool_input": {"command": "ls"}})
 
-    from omnigent.inner import cursor_policy_hook
+    from triune.inner import cursor_policy_hook
 
     def _raise() -> dict[str, object]:
         raise ValueError("not json")
@@ -2225,7 +2226,7 @@ def test_cursor_policy_hook_malformed_fails_closed(monkeypatch: pytest.MonkeyPat
         patch.object(sys, "stdin", io.StringIO(stdin_data)),
         patch.object(sys, "stdout", stdout),
         patch(
-            "omnigent.native.native_policy_hook.post_evaluate_with_retry",
+            "triune.native.native_policy_hook.post_evaluate_with_retry",
             return_value=(resp, None),
         ),
     ):
@@ -2242,10 +2243,10 @@ def test_cursor_policy_hook_no_env_fails_open(monkeypatch: pytest.MonkeyPatch) -
     import io
     from unittest.mock import patch
 
-    monkeypatch.delenv("_OMNIGENT_SERVER_URL", raising=False)
-    monkeypatch.delenv("_OMNIGENT_SESSION_ID", raising=False)
+    monkeypatch.delenv("_TRIUNE_SERVER_URL", raising=False)
+    monkeypatch.delenv("_TRIUNE_SESSION_ID", raising=False)
 
-    from omnigent.inner import cursor_policy_hook
+    from triune.inner import cursor_policy_hook
 
     stdout = io.StringIO()
     with (
@@ -2263,19 +2264,19 @@ def test_cursor_policy_hook_ask_fails_closed(monkeypatch: pytest.MonkeyPatch) ->
     import io
     from unittest.mock import patch
 
-    monkeypatch.setenv("_OMNIGENT_SERVER_URL", "http://localhost:6767")
-    monkeypatch.setenv("_OMNIGENT_SESSION_ID", "conv_test")
+    monkeypatch.setenv("_TRIUNE_SERVER_URL", "http://localhost:6767")
+    monkeypatch.setenv("_TRIUNE_SESSION_ID", "conv_test")
 
     stdin_data = json.dumps({"tool_name": "Write", "tool_input": {}})
 
-    from omnigent.inner import cursor_policy_hook
+    from triune.inner import cursor_policy_hook
 
     stdout = io.StringIO()
     with (
         patch.object(sys, "stdin", io.StringIO(stdin_data)),
         patch.object(sys, "stdout", stdout),
         patch(
-            "omnigent.native.native_policy_hook.post_evaluate_with_retry",
+            "triune.native.native_policy_hook.post_evaluate_with_retry",
             return_value=_fake_evaluate_response("POLICY_ACTION_ASK", "needs approval"),
         ),
     ):
@@ -2291,19 +2292,19 @@ def test_cursor_policy_hook_uses_long_read_timeout(monkeypatch: pytest.MonkeyPat
     import io
     from unittest.mock import MagicMock, patch
 
-    monkeypatch.setenv("_OMNIGENT_SERVER_URL", "http://localhost:6767")
-    monkeypatch.setenv("_OMNIGENT_SESSION_ID", "conv_test")
+    monkeypatch.setenv("_TRIUNE_SERVER_URL", "http://localhost:6767")
+    monkeypatch.setenv("_TRIUNE_SESSION_ID", "conv_test")
 
     stdin_data = json.dumps({"tool_name": "Bash", "tool_input": {}})
 
-    from omnigent.inner import cursor_policy_hook
+    from triune.inner import cursor_policy_hook
 
     mock_fn = MagicMock(return_value=_fake_evaluate_response("POLICY_ACTION_ALLOW"))
     stdout = io.StringIO()
     with (
         patch.object(sys, "stdin", io.StringIO(stdin_data)),
         patch.object(sys, "stdout", stdout),
-        patch("omnigent.native.native_policy_hook.post_evaluate_with_retry", mock_fn),
+        patch("triune.native.native_policy_hook.post_evaluate_with_retry", mock_fn),
     ):
         cursor_policy_hook.main()
 

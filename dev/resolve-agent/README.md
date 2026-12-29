@@ -1,4 +1,5 @@
 # resolve-agent
+<!-- Modified for Triune. -->
 
 Take a bug that **repro-agent reports as reproduced** to resolution, and prove that
 resolution with the reproduction test going fail→pass. It is the step *after*
@@ -39,13 +40,13 @@ for new sessions; there is no automatic expiry.
 
 ## Prerequisites
 
-- A configured Claude provider (`omnigent setup` — an Anthropic API key, a
+- A configured Claude provider (`triune setup` — an Anthropic API key, a
   Claude subscription, an OpenAI-compatible gateway, or a Databricks workspace).
   The agent's brain runs on the Claude Agent SDK.
 - `gh` authenticated (`gh auth login`) — the agent finds/reviews an existing fix
   PR, directly published runs open their own PR, and CI recovery reads the run's
   artifacts with it.
-- Run it **from the root of your `omnigent-ai/omnigent` checkout** so the agent's
+- Run it **from the root of your `MrStrenggeheim/triune` checkout** so the agent's
   working directory is this repo.
 
 ## Input: a pointer to a completed repro run
@@ -71,12 +72,12 @@ recovered even when several repro worktrees exist.
 
 ```bash
 # From a local repro session (the one dev/repro.py just produced):
-omnigent run dev/resolve-agent \
+triune run dev/resolve-agent \
   -p '{"session":"http://localhost:6767/c/dc59e331-..."}'
 
 # From a CI run that executed repro-agent:
-omnigent run dev/resolve-agent \
-  -p '{"ci_link":"https://github.com/omnigent-ai/omnigent-internal/actions/runs/30974269184"}'
+triune run dev/resolve-agent \
+  -p '{"ci_link":"https://github.com/example-org/example-repo/actions/runs/12345678901"}'
 ```
 
 ### Driver script (isolated worktree)
@@ -91,7 +92,7 @@ test) from the session, so there's no fragile "which repro worktree?" guess.
 ```bash
 python dev/resolve.py http://localhost:6767/c/dc59e331-...   # local session link
 python dev/resolve.py dc59e331-...                           # bare session id
-python dev/resolve.py --ci-link https://github.com/omnigent-ai/omnigent-internal/actions/runs/30974269184
+python dev/resolve.py --ci-link https://github.com/example-org/example-repo/actions/runs/12345678901
 python dev/resolve.py <session> --yes                        # skip the pre-launch confirm
 python dev/resolve.py <session> --skip-push                  # author mode: commit locally, no push/PR
 ```
@@ -104,11 +105,11 @@ follows the existing PR's remediation and publication rules.
 ### Publication modes
 
 - **Direct publication** is the default when no external publisher contract is
-  present. The agent pushes, opens a ready-for-review PR, and drives its preview,
-  CI, Polly and OCR reviews, live-validation prompt, and maintainer handoff.
+  present. The agent pushes, opens a ready-for-review PR, and drives CI, Polly
+  and OCR reviews, local validation instructions, and maintainer handoff.
 - **Workflow-owned publication** is selected by an explicit CI publisher
   contract with `skip_push` false. The agent commits the fix and prepares and
-  validates `.omnigent/pr-body.md` plus the deferred validation prompt, but makes
+  validates `.triune/pr-body.md` plus the deferred validation prompt, but makes
   no GitHub writes. The workflow preserves the body and handoff in the resolve
   artifact, restores them into the publication worktree, and owns publication
   and recovery.
@@ -183,16 +184,8 @@ to the publisher. No new test-selection gate is introduced.
 7. *(direct author path and review path)* **Drives the open PR to a landable
    state** — iterating until ready or concretely blocked. Workflow-owned author
    runs leave this post-publication work to the publisher:
-   - Labels **every** PR **`ui-preview`** (not just frontend fixes) to request a
-     live app deploy — but only **after** CI is green and both Polly and OCR
-     reviews are settled for the current commit on the existing-PR review path,
-     since the label triggers a `pull_request_target` deploy of the PR's code.
-     Directly authored PRs may label immediately, per the preview procedure. Then waits for the
-     preview URL and posts a comment with how to connect a runner to it
-     (`omnigent run --server <url>`) to validate the fix directly. (The workflow
-     deploys for any labelled non-draft PR, forks included — the label is the
-     trust boundary, and only a maintainer-privileged identity can apply it; the
-     agent degrades gracefully when no preview appears.)
+   - Records the validation environment and provides a command to exercise the
+     fix from the PR checkout.
    - Watches CI (`gh pr checks --watch`); when a check fails it reads the log,
      fixes its own regressions, and pushes — while leaving pre-existing/flaky/infra
      failures alone (and saying so).
@@ -227,7 +220,7 @@ essential constraints, and completion contract. Detailed procedures live in
 | Final diff, consumers, focused checks, and evidence | `otto-impact-assessment` |
 | Author or review | `resolve-author-fix` / `resolve-review-pr` |
 | Commit and selected publication mode | `resolve-publish` |
-| Open PR: CI, Polly/OCR, preview, and human validation | `resolve-drive-pr` (substep resources; CI and preview from `otto-drive-pr`) |
+| Open PR: CI, Polly/OCR, and local validation | `resolve-drive-pr` (CI and local validation resources from `otto-drive-pr`) |
 | Complete output contract | `resolve-handoff` |
 
 Skills named `otto-*` are shared with other Otto agents. They live in
@@ -261,11 +254,6 @@ review-remediation mode or change who may publish.
 
 The shared audit and impact assessment are instruction-level requirements, not
 execution gates.
-The external `omnigent-ai/omnigent-internal` repository owns those CI checks:
-`.github/workflows/resolve-agent.yml` uses `validate_handoff` in
-`.github/scripts/resolve_handoff.py` and `checkpoint_delivery_ready` in
-`.github/scripts/restore_resolve_retry.py`. They can accept a `fixed` claim
-without test evidence when their identity and publication-shape checks pass.
 Neither test restoration nor a `test_audit` or `impact_assessment` narrative
 proves that the agent executed the claimed checks against the claimed candidate.
 
@@ -284,7 +272,7 @@ Run the bundled helper against a ready PR in a repository with both review
 workflows installed (read-only):
 
 ```bash
-python3 dev/agent-skills/otto-pr-review-loop/review_cycle.py snapshot --repository omnigent-ai/omnigent --pr-number <pr>
+python3 dev/agent-skills/otto-pr-review-loop/review_cycle.py snapshot --repository MrStrenggeheim/triune --pr-number <pr>
 ```
 
 A new head must show both reviews incomplete until that head has Polly's reviewed

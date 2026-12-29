@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: a catalog-style generic-ACP agent must run on the model the user picked.
 
 ACP agents advertise model selection two ways: a ``model`` session config option announced via
@@ -16,7 +17,7 @@ output at all.
 
 These tests drive the real user journey against a live server: register a
 generic ACP agent whose ``acp:`` entry carries ``model:``, launch it exactly as
-``omnigent run --harness acp:<slug>`` does (the CLI's own launcher
+``triune run --harness acp:<slug>`` does (the CLI's own launcher
 materializer), open the session in the web UI, and send a message. The agent is
 a hermetic catalog-style fake speaking the Agent Client Protocol over stdio
 (the Cline shape — same fake-agent pattern as
@@ -153,7 +154,7 @@ for line in sys.stdin:
 
 
 def _acp_launcher_bundle(agent_command: str) -> bytes:
-    """Gzip-tar the launcher YAML ``omnigent run --harness acp:<slug>`` generates.
+    """Gzip-tar the launcher YAML ``triune run --harness acp:<slug>`` generates.
 
     Calls the CLI's real materializer with an :class:`AcpAgentEntry` carrying
     the entry-level ``model:`` — byte-for-byte the spec no-AGENT run dispatch
@@ -163,8 +164,8 @@ def _acp_launcher_bundle(agent_command: str) -> bytes:
     :param agent_command: Command line that launches the fake ACP agent.
     :returns: The gzipped tarball bytes for the multipart session create.
     """
-    from omnigent.cli import _materialize_harness_launcher_file
-    from omnigent.onboarding.acp_auth import AcpAgentEntry
+    from triune.cli import _materialize_harness_launcher_file
+    from triune.onboarding.acp_auth import AcpAgentEntry
 
     launcher = _materialize_harness_launcher_file(
         harness=f"acp:{_ACP_SLUG}",

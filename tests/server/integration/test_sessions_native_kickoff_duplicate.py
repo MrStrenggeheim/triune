@@ -1,3 +1,4 @@
+# Modified for Triune.
 """A native sub-agent's kickoff prompt must appear once, not duplicated."""
 
 from __future__ import annotations
@@ -8,13 +9,13 @@ from typing import Any
 import httpx
 import pytest
 
-from omnigent._wrapper_labels import WRAPPER_LABEL_KEY
-from omnigent.harness_plugins import (
+from tests.server.helpers import create_test_agent
+from triune._wrapper_labels import WRAPPER_LABEL_KEY
+from triune.harness_plugins import (
     CLAUDE_NATIVE_CODING_AGENT,
     CODEX_NATIVE_CODING_AGENT,
 )
-from omnigent.server.routes import sessions as sessions_routes
-from tests.server.helpers import create_test_agent
+from triune.server.routes import sessions as sessions_routes
 
 pytestmark = pytest.mark.asyncio
 

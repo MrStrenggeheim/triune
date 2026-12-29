@@ -7,16 +7,19 @@ Each selection applies to every preview tab.
 
 Run `triune-preview-select /absolute/path/to/registered/worktree` as the Unix user `agent`.
 The selector prepares missing frontend dependencies from the local pnpm store.
+It creates a missing Python environment in the selected worktree using the frozen lockfile.
 If a candidate needs uncached dependencies, install its dependencies in that worktree first.
 The frontend hot-reloads edits within the selected worktree.
 Run the selector again to reload Python changes.
 
 Installed scripts and configuration live in `~/apps/triune-preview`.
+Set `HOME` in the preview environment file to an isolated directory such as `/home/agent/apps/triune-preview/home`.
+The API and host keep data and configuration in that directory’s `.triune` folder.
 The `current` symlink selects the checkout for the frontend, API and host.
 The user manager starts `triune-preview@{api,host,web,gateway}.service` at boot using login lingering.
 The gateway accepts the configured owner's Tailscale Serve identity and same-origin browser requests.
 Set `PREVIEW_ORIGIN` in `~/apps/triune-preview/environment` to the single public HTTPS origin, including port 8445 and no trailing slash.
-The API launcher uses that value for `OMNIGENT_WS_ALLOWED_ORIGINS`, which covers multipart chat creation and WebSocket requests.
+The API launcher uses that value for `TRIUNE_WS_ALLOWED_ORIGINS`, which covers multipart chat creation and WebSocket requests.
 To apply this launcher change, install `run` as `~/apps/triune-preview/bin/run` and restart `triune-preview@api.service` in the user manager.
 It connects to Vite over loopback, and Vite proxies API requests to the preview backend.
 The preview workspace and database persist across switches.
@@ -34,6 +37,6 @@ The owner gateway overwrites any caller-supplied proof and attaches it only to s
 The API separately checks chat ownership and the active runner binding.
 The proof protects the browser boundary while administrators and processes with access to the API account remain trusted.
 
-Enable the [isolated executor](../../../omnigent/server/vault_commands/README.md) and [encrypted credential store](../../../designs/CREDENTIAL_STORE.md) for chat use.
+Enable the [isolated executor](../../../triune/server/vault_commands/README.md) and [encrypted credential store](../../../designs/CREDENTIAL_STORE.md) for chat use.
 After a restart, open Settings and verify that the Vault response reports chat sync as ready or required.
 Verify the proof never appears in browser responses or logs.

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Integration tests for session labels and owner endpoints.
 
 Covers ``GET /v1/sessions/{id}/labels`` and

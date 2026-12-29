@@ -174,7 +174,7 @@ function WorkspaceTabTooltip({
 //     session it reads "Reconnecting…" with a spinner, since the cold wake can
 //     take tens of seconds.
 //   - offline (host_offline, local_stranded): the web can't reconnect from the
-//     browser (a CLI `omnigent host` / `--resume` is required), so the item is
+//     browser (a CLI `triune host` / `--resume` is required), so the item is
 //     disabled and labeled "Offline" — the chat reconnect banner owns recovery.
 // ---------------------------------------------------------------------------
 
@@ -1084,11 +1084,11 @@ function WorkspacePanelImpl({
       event.stopPropagation();
       requestSearch(event.code === "KeyH");
     };
-    window.addEventListener("omnigent:open-content-search", openSearch);
+    window.addEventListener("triune:open-content-search", openSearch);
     // Capture so workspace search also works from editor and terminal inputs.
     window.addEventListener("keydown", handleKeyDown, true);
     return () => {
-      window.removeEventListener("omnigent:open-content-search", openSearch);
+      window.removeEventListener("triune:open-content-search", openSearch);
       window.removeEventListener("keydown", handleKeyDown, true);
     };
   }, [
@@ -1411,7 +1411,7 @@ function WorkspacePanelImpl({
           ? undefined
           : ({
               width: open ? width : 0,
-              "--omnigent-reserved-width": `${width}px`,
+              "--triune-reserved-width": `${width}px`,
             } as CSSProperties)
       }
     >

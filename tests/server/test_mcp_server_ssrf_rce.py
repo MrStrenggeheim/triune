@@ -1,9 +1,10 @@
+# Modified for Triune.
 """
 Guard tests for the session MCP-server SSRF / multi-tenant-RCE registration
-check (:func:`omnigent.server.routes.session_mcp_servers.assert_mcp_server_request_safe`),
+check (:func:`triune.server.routes.session_mcp_servers.assert_mcp_server_request_safe`),
 which rejects an internal http ``url`` or stdio transport on a multi-tenant
 server before the declaration is persisted, and the shared host classifier it
-uses (:mod:`omnigent.util.ssrf`).
+uses (:mod:`triune.util.ssrf`).
 
 The tests are hermetic: DNS resolution and the single-user server-mode flag are
 stubbed, so no network or real config is touched. The default mode is
@@ -15,10 +16,10 @@ from __future__ import annotations
 
 import pytest
 
-from omnigent.errors import ErrorCode, OmnigentError
-from omnigent.server.routes import session_mcp_servers as mod
-from omnigent.server.schemas import UpsertMCPServerRequest
-from omnigent.util import ssrf
+from triune.errors import ErrorCode, TriuneError
+from triune.server.routes import session_mcp_servers as mod
+from triune.server.schemas import UpsertMCPServerRequest
+from triune.util import ssrf
 
 
 @pytest.fixture(autouse=True)
@@ -64,7 +65,7 @@ def _stub_dns(monkeypatch: pytest.MonkeyPatch, ip: str | None) -> None:
 )
 def test_http_ip_literal_internal_blocked(url: str) -> None:
     """An http url whose host is an internal IP literal is rejected (SSRF)."""
-    with pytest.raises(OmnigentError) as exc:
+    with pytest.raises(TriuneError) as exc:
         mod.assert_mcp_server_request_safe(_http(url))
     assert exc.value.code == ErrorCode.FORBIDDEN
 
@@ -80,7 +81,7 @@ def test_http_hostname_resolving_to_internal_blocked(
 ) -> None:
     """A hostname that resolves to an internal / shared address is rejected."""
     _stub_dns(monkeypatch, resolved_ip)
-    with pytest.raises(OmnigentError) as exc:
+    with pytest.raises(TriuneError) as exc:
         mod.assert_mcp_server_request_safe(_http("http://metadata.example/"))
     assert exc.value.code == ErrorCode.FORBIDDEN
 
@@ -94,7 +95,7 @@ def test_http_public_hostname_allowed(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_http_unresolvable_host_fails_closed(monkeypatch: pytest.MonkeyPatch) -> None:
     """An unresolvable host is treated as internal and rejected (fail closed)."""
     _stub_dns(monkeypatch, None)
-    with pytest.raises(OmnigentError) as exc:
+    with pytest.raises(TriuneError) as exc:
         mod.assert_mcp_server_request_safe(_http("http://nope.invalid/"))
     assert exc.value.code == ErrorCode.FORBIDDEN
 
@@ -106,14 +107,14 @@ def test_http_malformed_url_rejected() -> None:
     must convert that to a controlled FORBIDDEN rather than let it surface as an
     unhandled 500.
     """
-    with pytest.raises(OmnigentError) as exc:
+    with pytest.raises(TriuneError) as exc:
         mod.assert_mcp_server_request_safe(_http("http://[::1"))
     assert exc.value.code == ErrorCode.FORBIDDEN
 
 
 def test_stdio_blocked_on_multi_tenant() -> None:
     """stdio transport is forbidden when the server is not single-user (RCE)."""
-    with pytest.raises(OmnigentError) as exc:
+    with pytest.raises(TriuneError) as exc:
         mod.assert_mcp_server_request_safe(_stdio())
     assert exc.value.code == ErrorCode.FORBIDDEN
 

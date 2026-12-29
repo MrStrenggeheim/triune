@@ -30,11 +30,7 @@ interface Destination {
 
 function linkAt(view: HTMLDivElement, target: EventTarget | null) {
   const link = target instanceof Element ? target.closest<HTMLAnchorElement>("a[href]") : null;
-  if (
-    !link ||
-    link.closest("[data-workbench-view]") !== view ||
-    link.closest("[data-omnigent-file]")
-  )
+  if (!link || link.closest("[data-workbench-view]") !== view || link.closest("[data-triune-file]"))
     return null;
   return link;
 }

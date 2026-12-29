@@ -1,11 +1,12 @@
+// Modified for Triune.
 "use strict";
 const child_process = require("child_process");
 const osModule = require("os");
 
 // Markers bracket the PATH value in the shell's stdout so a banner / MOTD /
 // version-manager greeting printed by an rc file can't corrupt what we parse.
-const START = "__OMNIGENT_PATH_START__";
-const END = "__OMNIGENT_PATH_END__";
+const START = "__TRIUNE_PATH_START__";
+const END = "__TRIUNE_PATH_END__";
 
 // Strip ANSI escape sequences (color codes, etc.) that an rc file may emit,
 // before treating the captured bytes as a PATH. Matches a CSI sequence —

@@ -1,8 +1,9 @@
+# Modified for Triune.
 """Tests for the FastAPI app lifespan hook.
 
 Exercises the ``_lifespan`` context manager in
-``omnigent.server.app`` to verify shutdown wiring for the
-:class:`TerminalRegistry`. Per ``designs/OMNIGENT_TERMINAL_BRIDGE.md``
+``triune.server.app`` to verify shutdown wiring for the
+:class:`TerminalRegistry`. Per ``designs/TRIUNE_TERMINAL_BRIDGE.md``
 §4.4, every live tmux session must be closed when the server's
 lifespan exits.
 """
@@ -31,18 +32,18 @@ async def test_lifespan_usage_telemetry_uses_server_ci_environment(
     ci: bool,
 ) -> None:
     """Server CI suppresses usage telemetry without a runner or host opt-out."""
-    import omnigent.telemetry.client as telemetry
-    from omnigent.telemetry.environment import CI_ENV_VARS
-    from omnigent.telemetry.events import SessionStoppedEvent
+    import triune.telemetry.client as telemetry
+    from triune.telemetry.environment import CI_ENV_VARS
+    from triune.telemetry.events import SessionStoppedEvent
 
     for name in CI_ENV_VARS | {
-        "OMNIGENT_ANALYTICS",
+        "TRIUNE_ANALYTICS",
         "DISABLE_TELEMETRY",
-        "OMNIGENT_DISABLE_TELEMETRY",
+        "TRIUNE_DISABLE_TELEMETRY",
         "DO_NOT_TRACK",
     }:
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path / "config"))
     if ci:
         monkeypatch.setenv("CI", "true")
     monkeypatch.setattr(telemetry, "_CLIENT", None)
@@ -50,7 +51,7 @@ async def test_lifespan_usage_telemetry_uses_server_ci_environment(
     client_factory = Mock()
     monkeypatch.setattr(telemetry, "TelemetryClient", client_factory)
     installation_id = Mock(return_value="server-installation")
-    monkeypatch.setattr("omnigent.telemetry.installation_id.get_installation_id", installation_id)
+    monkeypatch.setattr("triune.telemetry.installation_id.get_installation_id", installation_id)
     event = SessionStoppedEvent("server-installation", "test-session", None)
 
     async with app.router.lifespan_context(app):
@@ -89,7 +90,7 @@ async def test_lifespan_shutdown_invokes_registry_shutdown(
     verifying the *call*. The terminal-side cleanup behavior
     itself is covered by ``tests/terminals/test_registry.py``.
     """
-    from omnigent.runtime import get_terminal_registry
+    from triune.runtime import get_terminal_registry
 
     registry = get_terminal_registry()
     real_shutdown = registry.shutdown
@@ -128,8 +129,8 @@ async def test_lifespan_starts_periodic_metrics_otel_publisher(
     If this wiring regresses, request/resource gauges stop exporting
     even though per-request duration histograms still work.
     """
-    from omnigent.server import app as server_app
-    from omnigent.server.performance_metrics import (
+    from triune.server import app as server_app
+    from triune.server.performance_metrics import (
         ServerMetricsOtelPublisher,
         ServerPerformanceMetrics,
     )
@@ -169,7 +170,7 @@ async def test_lifespan_starts_periodic_metrics_otel_publisher(
         watchdogs = [
             thread
             for thread in set(threading.enumerate()) - threads_before
-            if thread.name == "omnigent-event-loop-watchdog"
+            if thread.name == "triune-event-loop-watchdog"
         ]
         assert len(watchdogs) == 1
     watchdogs[0].join(timeout=budget(3))

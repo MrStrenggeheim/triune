@@ -1,4 +1,5 @@
-"""Tests for :mod:`omnigent.server.managed_sandbox_reaper`."""
+# Modified for Triune.
+"""Tests for :mod:`triune.server.managed_sandbox_reaper`."""
 
 from __future__ import annotations
 
@@ -12,17 +13,17 @@ import pytest
 from sqlalchemy import update
 from sqlalchemy.orm import Session
 
-from omnigent.db.db_models import SqlHost, current_workspace_id
-from omnigent.db.enum_codecs import encode_host_status
-from omnigent.db.utils import get_or_create_engine, now_epoch
-from omnigent.onboarding.sandboxes.base import OwnerCredentialMissingError
-from omnigent.server.managed_hosts import (
+from triune.db.db_models import SqlHost, current_workspace_id
+from triune.db.enum_codecs import encode_host_status
+from triune.db.utils import get_or_create_engine, now_epoch
+from triune.onboarding.sandboxes.base import OwnerCredentialMissingError
+from triune.server.managed_hosts import (
     ManagedSandboxConfig,
     ManagedSandboxDeployment,
     ManagedSandboxReaperConfig,
 )
-from omnigent.server.managed_sandbox_reaper import ManagedSandboxReaper
-from omnigent.stores.host_store import (
+from triune.server.managed_sandbox_reaper import ManagedSandboxReaper
+from triune.stores.host_store import (
     Host,
     HostStore,
     ManagedSandboxScanCursor,
@@ -553,7 +554,7 @@ async def test_new_binding_gets_reaping_grace_without_reviving_host(
     modal = _RecordingLauncher("modal")
     reaper = ManagedSandboxReaper(host_store=hosts, sandbox_config=_deployment([modal]))
     now = now_epoch()
-    monkeypatch.setattr("omnigent.stores.host_store.now_epoch", lambda: now)
+    monkeypatch.setattr("triune.stores.host_store.now_epoch", lambda: now)
     hosts.reserve_sandbox_host(
         host_id=host_id, name="managed-host", user_id="alice@example.com", provider="modal"
     )
@@ -586,7 +587,7 @@ async def test_new_binding_gets_reaping_grace_without_reviving_host(
     assert modal.terminated == ["old"]
     assert hosts.get_host(host_id) == bound
     # Rebinding the same generation must not extend its lifetime indefinitely.
-    monkeypatch.setattr("omnigent.stores.host_store.now_epoch", lambda: now + 3600)
+    monkeypatch.setattr("triune.stores.host_store.now_epoch", lambda: now + 3600)
     assert hosts.bind_sandbox(host_id, provider="modal", sandbox_id="replacement") == bound
     assert await reaper.sweep_once(now=now + _DAY_S) == 1
     assert modal.terminated == ["old", "replacement"]

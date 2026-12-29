@@ -1,15 +1,16 @@
-"""``omnigent config list`` must survive a legacy non-UTF-8 stdio encoding.
+# Modified for Triune.
+"""``triune config list`` must survive a legacy non-UTF-8 stdio encoding.
 
 On Windows with the default legacy ANSI codepage (cp1252),
-``omnigent config list`` crashes with ``UnicodeEncodeError`` because the
+``triune config list`` crashes with ``UnicodeEncodeError`` because the
 provider listing prints per-kind emoji glyphs (``_KIND_GLYPH`` in
-``omnigent/onboarding/configure_models.py``) through a plain rich
+``triune/onboarding/configure_models.py``) through a plain rich
 ``Console()`` whose underlying stream encodes with the locale codepage,
 which cannot represent the emoji (e.g. ``U+1F511``).
 
 The test drives the real user journey end-to-end: seed one configured
-provider in an isolated ``OMNIGENT_CONFIG_HOME``, then run the actual
-``python -m omnigent config list`` subprocess with its stdio encoding
+provider in an isolated ``TRIUNE_CONFIG_HOME``, then run the actual
+``python -m triune config list`` subprocess with its stdio encoding
 forced to cp1252 via ``PYTHONIOENCODING`` — the cross-platform equivalent
 of Windows resolving stdio to the legacy ANSI codepage. Before the fix the
 command aborts with ``UnicodeEncodeError`` (exit 1, listing truncated);
@@ -33,7 +34,7 @@ def _seed_provider_config(config_home: Path) -> None:
     ``_KIND_GLYPH`` entry is a non-cp1252 emoji), so one ``key`` entry is
     enough to walk the crashing path.
 
-    :param config_home: Directory used as ``OMNIGENT_CONFIG_HOME``.
+    :param config_home: Directory used as ``TRIUNE_CONFIG_HOME``.
     """
     config_home.mkdir(parents=True, exist_ok=True)
     (config_home / "config.yaml").write_text(
@@ -71,8 +72,8 @@ def test_config_list_survives_cp1252_stdio(tmp_path: Path) -> None:
     env.update(
         {
             "HOME": str(tmp_path),
-            "OMNIGENT_CONFIG_HOME": str(config_home),
-            "OMNIGENT_DATA_DIR": str(tmp_path / "omnigent-data"),
+            "TRIUNE_CONFIG_HOME": str(config_home),
+            "TRIUNE_DATA_DIR": str(tmp_path / "triune-data"),
             "CP1252_E2E_DUMMY_KEY": "sk-test-dummy",
             # Force the stdio text encoding to the Windows legacy ANSI
             # codepage. On a real cp1252-locale Windows box Python picks
@@ -86,7 +87,7 @@ def test_config_list_survives_cp1252_stdio(tmp_path: Path) -> None:
     env.pop("PYTHONUTF8", None)
 
     result = subprocess.run(
-        [sys.executable, "-m", "omnigent", "config", "list"],
+        [sys.executable, "-m", "triune", "config", "list"],
         capture_output=True,
         env=env,
         timeout=120,
@@ -99,11 +100,11 @@ def test_config_list_survives_cp1252_stdio(tmp_path: Path) -> None:
     combined = stdout + stderr
 
     assert "UnicodeEncodeError" not in combined, (
-        "`omnigent config list` crashed with UnicodeEncodeError on a "
+        "`triune config list` crashed with UnicodeEncodeError on a "
         f"cp1252 (legacy Windows codepage) stdio stream:\n{combined}"
     )
     assert result.returncode == 0, (
-        "`omnigent config list` exited non-zero under a cp1252 stdio "
+        "`triune config list` exited non-zero under a cp1252 stdio "
         f"encoding (exit {result.returncode}):\n{combined}"
     )
     # The listing must still show the configured provider — the command

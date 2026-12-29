@@ -1,3 +1,4 @@
+# Modified for Triune.
 """
 Integration tests for opt-in git worktree cleanup on session delete.
 
@@ -20,29 +21,29 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from omnigent.errors import ErrorCode, OmnigentError
-from omnigent.host.frames import (
+from tests.host.test_git_worktree import _branch_exists, _git
+from triune.errors import ErrorCode, TriuneError
+from triune.host.frames import (
     HostHelloFrame,
     HostListWorktreesFrame,
     HostRemoveWorktreeFrame,
     decode_host_frame,
 )
-from omnigent.host.git_worktree import (
+from triune.host.git_worktree import (
     WorktreeError,
     create_worktree,
     list_worktrees,
     remove_worktree,
 )
-from omnigent.server.auth import RESERVED_USER_LOCAL
-from omnigent.server.routes._host_worktree import (
+from triune.server.auth import RESERVED_USER_LOCAL
+from triune.server.routes._host_worktree import (
     WORKTREE_ROOT_LABEL_KEY,
     worktree_root_fingerprint,
 )
-from omnigent.stores.conversation_store.sqlalchemy_store import (
+from triune.stores.conversation_store.sqlalchemy_store import (
     SqlAlchemyConversationStore,
 )
-from omnigent.stores.host_store import HostStore
-from tests.host.test_git_worktree import _branch_exists, _git
+from triune.stores.host_store import HostStore
 
 pytestmark = pytest.mark.asyncio
 
@@ -307,7 +308,7 @@ def test_has_other_live_session_answers_in_use_past_the_scan_bound(db_uri: str) 
     """More sharers than the scan bound answers "in use" without checking
     archived state — the safe direction, since a wrong "free" deletes a
     directory a running session is sitting in."""
-    from omnigent.stores.conversation_store import sqlalchemy_store
+    from triune.stores.conversation_store import sqlalchemy_store
 
     conv_store = SqlAlchemyConversationStore(db_uri)
     mine = _make_worktree_conversation(db_uri)
@@ -371,7 +372,7 @@ def test_shared_worktree_check_stays_cheap(db_uri: str) -> None:
 
     # Past the bound the answer is already settled, so the archived filter is
     # skipped and its IN list can never grow with the directory.
-    from omnigent.stores.conversation_store import sqlalchemy_store
+    from triune.stores.conversation_store import sqlalchemy_store
 
     for _ in range(sqlalchemy_store._WORKSPACE_SHARER_SCAN_LIMIT):
         _make_worktree_conversation(db_uri)
@@ -421,7 +422,7 @@ class _OfflineRunnerRouter:
 
     def client_for_session_resources(self, session_id: str, **kwargs: object) -> object:
         del session_id, kwargs
-        raise OmnigentError(
+        raise TriuneError(
             "runner 'runner_token_offline' is offline",
             code=ErrorCode.RUNNER_UNAVAILABLE,
         )
@@ -485,7 +486,7 @@ async def test_refused_delete_keeps_session_files(
     (runner back online, or without the flag) deletes a fully intact
     session rather than one whose files were already destroyed.
     """
-    from omnigent.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
+    from triune.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
 
     _upsert_host_row(db_uri)
     conv_id = _make_worktree_conversation(db_uri)
@@ -526,7 +527,7 @@ async def test_delete_with_flag_when_runner_offline_and_host_offline_returns_con
     the user owns it — cleanup cannot proceed because the host/runner
     tunnel is down.
     """
-    from omnigent.runtime import _globals, set_runner_router
+    from triune.runtime import _globals, set_runner_router
 
     _upsert_host_row(db_uri)
     conv_id = _make_worktree_conversation(db_uri)
@@ -552,7 +553,7 @@ async def test_delete_with_flag_when_runner_offline_but_host_online_cleans_up(
     a still-connected host must still send ``host.remove_worktree`` and
     delete the session — failing this would block cleanup that can proceed.
     """
-    from omnigent.runtime import _globals, set_runner_router
+    from triune.runtime import _globals, set_runner_router
 
     captured = await _register_fake_host(app, db_uri)
     conv_id = _make_worktree_conversation(db_uri)
@@ -600,7 +601,7 @@ async def test_delete_with_flag_when_host_drops_during_remove_returns_conflict(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A host that drops mid-remove is the same as offline: 409, session stays."""
-    from omnigent.server.routes._host_worktree import WorktreeHostUnavailableError
+    from triune.server.routes._host_worktree import WorktreeHostUnavailableError
 
     await _register_fake_host(app, db_uri)
     conv_id = _make_worktree_conversation(db_uri)
@@ -609,7 +610,7 @@ async def test_delete_with_flag_when_host_drops_during_remove_returns_conflict(
         raise WorktreeHostUnavailableError("host connection lost during worktree removal")
 
     monkeypatch.setattr(
-        "omnigent.server.routes._host_worktree.remove_worktree_on_host",
+        "triune.server.routes._host_worktree.remove_worktree_on_host",
         _unavailable,
     )
 
@@ -629,7 +630,7 @@ async def test_delete_with_flag_still_succeeds_on_host_git_failure(
     Unavailability is the caller's problem (retry without the flag).
     A git failure after we reached the host is still best-effort.
     """
-    from omnigent.server.routes._host_worktree import WorktreeProxyError
+    from triune.server.routes._host_worktree import WorktreeProxyError
 
     await _register_fake_host(app, db_uri)
     conv_id = _make_worktree_conversation(db_uri)
@@ -638,7 +639,7 @@ async def test_delete_with_flag_still_succeeds_on_host_git_failure(
         raise WorktreeProxyError("worktree removal failed: not a git repo")
 
     monkeypatch.setattr(
-        "omnigent.server.routes._host_worktree.remove_worktree_on_host",
+        "triune.server.routes._host_worktree.remove_worktree_on_host",
         _git_failed,
     )
 
@@ -704,11 +705,9 @@ async def test_delete_worktree_after_workspace_disappears(
         removed.append(worktree_path)
         remove_worktree(worktree_path=worktree_path, branch=branch, delete_branch=delete_branch)
 
+    monkeypatch.setattr("triune.server.routes._host_worktree.list_worktrees_on_host", list_on_host)
     monkeypatch.setattr(
-        "omnigent.server.routes._host_worktree.list_worktrees_on_host", list_on_host
-    )
-    monkeypatch.setattr(
-        "omnigent.server.routes._host_worktree.remove_worktree_on_host", remove_on_host
+        "triune.server.routes._host_worktree.remove_worktree_on_host", remove_on_host
     )
     response = await client.delete(f"/v1/sessions/{session_id}?delete_branch=true")
     assert response.status_code == 200, response.text
@@ -765,7 +764,7 @@ async def test_windows_sharing_limit_preserves_worktree(
     db_uri: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A full Windows candidate batch cannot prove that later sessions do not share it."""
-    from omnigent.stores.conversation_store import sqlalchemy_store
+    from triune.stores.conversation_store import sqlalchemy_store
 
     monkeypatch.setattr(sqlalchemy_store, "_WORKSPACE_SHARER_SCAN_LIMIT", 2)
     mine = _make_worktree_conversation(db_uri, "C:/Wörk/Ärger")
@@ -822,7 +821,7 @@ async def test_delete_does_not_remove_enclosing_worktree(
     record_root: bool,
 ) -> None:
     """A missing nested checkout must never transfer cleanup to its enclosing repo."""
-    from omnigent.server.routes._host_worktree import WorktreeProxyError
+    from triune.server.routes._host_worktree import WorktreeProxyError
 
     await _register_fake_host(app, db_uri)
     repo = (tmp_path / "outer").resolve()
@@ -860,11 +859,9 @@ async def test_delete_does_not_remove_enclosing_worktree(
     async def remove_on_host(*, worktree_path: str, **_kwargs: object) -> None:
         removed.append(worktree_path)
 
+    monkeypatch.setattr("triune.server.routes._host_worktree.list_worktrees_on_host", list_on_host)
     monkeypatch.setattr(
-        "omnigent.server.routes._host_worktree.list_worktrees_on_host", list_on_host
-    )
-    monkeypatch.setattr(
-        "omnigent.server.routes._host_worktree.remove_worktree_on_host", remove_on_host
+        "triune.server.routes._host_worktree.remove_worktree_on_host", remove_on_host
     )
     response = await client.delete(f"/v1/sessions/{session_id}?delete_branch=true")
     assert response.status_code == 200, response.text

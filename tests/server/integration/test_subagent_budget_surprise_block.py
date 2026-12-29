@@ -1,3 +1,4 @@
+# Modified for Triune.
 """
 Reproduction for a surprise hard block by a spawn-attached cost budget
 the user never set, at many times the cap, with no ASK/warning first.
@@ -40,13 +41,13 @@ from typing import Any
 import httpx
 import pytest
 
-from omnigent.runtime import session_stream
-from omnigent.stores.conversation_store.sqlalchemy_store import (
-    SqlAlchemyConversationStore,
-)
 from tests.server.helpers import create_session_for_agent as _create_session
 from tests.server.helpers import create_test_agent
 from tests.server.helpers import policy_tool_call_request as _tool_call_request
+from triune.runtime import session_stream
+from triune.stores.conversation_store.sqlalchemy_store import (
+    SqlAlchemyConversationStore,
+)
 
 pytestmark = pytest.mark.asyncio
 
@@ -54,12 +55,12 @@ pytestmark = pytest.mark.asyncio
 # ── Fixtures ────────────────────────────────────────────────────────────
 
 # The exact policy payload the sys_session_send spawn path posts to the
-# child session (omnigent/runner/tool_dispatch.py) when the orchestrating
+# child session (triune/runner/tool_dispatch.py) when the orchestrating
 # model passes a max-only cost_budget — the shape the reporter was hit by.
 _SPAWN_BUDGET_PAYLOAD: dict[str, Any] = {
     "name": "__subagent_cost_budget",
     "type": "python",
-    "handler": "omnigent.policies.builtins.cost.subagent_cost_budget",
+    "handler": "triune.policies.builtins.cost.subagent_cost_budget",
     "factory_params": {"max_cost_usd": 3.0},
     "enabled": True,
 }

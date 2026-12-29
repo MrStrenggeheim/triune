@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Snapshot validation and local import using real config files."""
 
 import json
@@ -6,13 +7,13 @@ import pytest
 import yaml
 from click.testing import CliRunner
 
-from omnigent.configuration_commands import cloud
-from omnigent.configuration_profile import (
+from triune.configuration_commands import cloud
+from triune.configuration_profile import (
     ConfigurationSnapshot,
     PluginOptOuts,
     PortableConfiguration,
 )
-from omnigent.preference_sync import PreferenceNamespace
+from triune.preference_sync import PreferenceNamespace
 
 
 def test_portable_roundtrip_preserves_local_only_values():
@@ -94,7 +95,7 @@ def test_invalid_local_values_cannot_be_saved_as_missing_defaults(config):
     ],
 )
 def test_imported_arguments_preserve_alias_commands_at_launch_resolution(entries):
-    from omnigent.harness_startup_config import resolve_harness_config
+    from triune.harness_startup_config import resolve_harness_config
 
     source = {"harness": entries}
     _, source_overrides = resolve_harness_config(source)
@@ -122,9 +123,9 @@ def test_imported_arguments_preserve_alias_commands_at_launch_resolution(entries
     ],
 )
 def test_reviewed_import_and_recovery(tmp_path, monkeypatch, scenario):
-    import omnigent.configuration_commands as commands
+    import triune.configuration_commands as commands
 
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
     config = tmp_path / "config.yaml"
     plugins = tmp_path / "plugin-optout.json"
     original = (
@@ -201,9 +202,9 @@ def test_reviewed_import_and_recovery(tmp_path, monkeypatch, scenario):
 def test_saving_without_plugin_file_keeps_existing_plugin_preferences(
     tmp_path, monkeypatch, oversized
 ):
-    import omnigent.configuration_commands as commands
+    import triune.configuration_commands as commands
 
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
     local = {"model": "new", "providers": {"private": "local-only"}}
     if oversized:
         local["harness"] = {"codex-native": {"args": ["x" * 11000]}}
@@ -241,9 +242,9 @@ def test_saving_without_plugin_file_keeps_existing_plugin_preferences(
 
 @pytest.mark.parametrize("userinfo", ["user", "user:password", ":password", ""])
 def test_cloud_rejects_url_userinfo_before_contacting_server(tmp_path, monkeypatch, userinfo):
-    import omnigent.configuration_commands as commands
+    import triune.configuration_commands as commands
 
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
     monkeypatch.setattr(
         commands, "_request", lambda *_args: pytest.fail("invalid URL must not be contacted")
     )
@@ -256,9 +257,9 @@ def test_cloud_rejects_url_userinfo_before_contacting_server(tmp_path, monkeypat
 def test_onboarding_is_one_time_and_noninteractive_startup_is_idle(
     tmp_path, monkeypatch, interactive
 ):
-    import omnigent.configuration_commands as commands
+    import triune.configuration_commands as commands
 
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
     snapshot = ConfigurationSnapshot(
         identity=PreferenceNamespace(authority_id="a", user_id="u", workspace_id="1"),
         configuration=PortableConfiguration(model="saved"),
@@ -284,10 +285,10 @@ def test_onboarding_is_one_time_and_noninteractive_startup_is_idle(
 def test_launcher_can_check_onboarding_without_network_and_env_selects_server(
     tmp_path, monkeypatch
 ):
-    import omnigent.configuration_commands as commands
+    import triune.configuration_commands as commands
 
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path))
-    monkeypatch.setenv("OMNIGENT_SERVER", "http://configured")
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_SERVER", "http://configured")
     monkeypatch.setattr(
         commands, "_request", lambda *_args: pytest.fail("unexpected network request")
     )
@@ -299,7 +300,7 @@ def test_launcher_can_check_onboarding_without_network_and_env_selects_server(
     marker.write_text("{}")
     result = runner.invoke(cloud, ["onboard", "--check"])
     assert result.exit_code == 0 and result.output.strip() == "complete"
-    monkeypatch.setenv("OMNIGENT_API_KEY", "another-login")
+    monkeypatch.setenv("TRIUNE_API_KEY", "another-login")
     result = runner.invoke(cloud, ["onboard", "--check"])
     assert result.exit_code == 0 and result.output.strip() == "pending"
 
@@ -307,18 +308,18 @@ def test_launcher_can_check_onboarding_without_network_and_env_selects_server(
 async def test_workspace_selector_uses_normal_auth_and_routing(tmp_path, monkeypatch):
     import httpx
 
-    import omnigent.configuration_commands as commands
-    import omnigent.runner._entry as entry
-    from omnigent.cli_auth import (
+    import triune.configuration_commands as commands
+    import triune.runner._entry as entry
+    from triune.cli_auth import (
         load_databricks_org_id,
         open_server_client,
         store_databricks_org_id,
     )
 
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
     auth_file = tmp_path / "auth_tokens.json"
-    monkeypatch.setattr("omnigent.cli_auth._token_file_path", lambda: auth_file)
-    base = "https://workspace.example/api/2.0/omnigent"
+    monkeypatch.setattr("triune.cli_auth._token_file_path", lambda: auth_file)
+    base = "https://workspace.example/api/2.0/triune"
     store_databricks_org_id(base, "111")
     original_auth = auth_file.read_bytes()
     identity = PreferenceNamespace(authority_id="a", user_id="u", workspace_id="222")

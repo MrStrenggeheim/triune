@@ -1,16 +1,17 @@
+# Modified for Triune.
 """
-Regression test: arrow keys don't move the selection in ``omni setup``
+Regression test: arrow keys don't move the selection in ``triune setup``
 menus when the terminal is in application-cursor-keys mode.
 
 Terminals in application-cursor-keys mode (DECCKM — e.g. fish 4.x under
 Ghostty leaves cursor keys in application mode) send arrow presses as SS3
 sequences (``ESC O A`` / ``ESC O B``) instead of CSI sequences
 (``ESC [ A`` / ``ESC [ B``). The setup menu's raw-termios reader in
-``omnigent.onboarding.interactive.select`` parses only the CSI form, so
+``triune.onboarding.interactive.select`` parses only the CSI form, so
 in such terminals Up/Down do nothing while single-byte keys (j/k, Enter,
 Esc) keep working — exactly the reported symptom.
 
-This test spawns the real ``omni setup`` flow under a pseudo-TTY (the same
+This test spawns the real ``triune setup`` flow under a pseudo-TTY (the same
 raw-termios code path a human types into), verifies CSI arrows move the
 pointer (control: the harness itself works), then asserts SS3 arrows move
 the pointer too. The SS3 assertion FAILS on the buggy build and passes
@@ -46,7 +47,7 @@ _ANSI_RE = re.compile(rb"\x1b\[[0-9;?]*[a-zA-Z]|\x1b\][^\x07]*\x07|\x1b[=>]")
 
 def _spawn_setup(tmp_path: Path) -> pexpect.spawn:
     """
-    Spawn ``omni setup`` under a PTY with a fresh HOME.
+    Spawn ``triune setup`` under a PTY with a fresh HOME.
 
     A fresh HOME gives a clean, deterministic first-run menu (no persisted
     providers) and keeps the test from touching the real user config.
@@ -69,7 +70,7 @@ def _spawn_setup(tmp_path: Path) -> pexpect.spawn:
     }
     child = pexpect.spawn(
         sys.executable,
-        ["-m", "omnigent", "setup"],
+        ["-m", "triune", "setup"],
         env=env,
         encoding=None,
         dimensions=(40, 120),
@@ -89,7 +90,7 @@ def _read_quiet(child: pexpect.spawn, settle: float = 1.5) -> bytes:
     ignored keypress produces no output at all — the caller distinguishes
     "moved" from "ignored" by whether a new pointer row appears.
 
-    :param child: The spawned ``omni setup`` process.
+    :param child: The spawned ``triune setup`` process.
     :param settle: How long to keep draining, in seconds.
     :returns: The raw bytes read (possibly empty).
     """
@@ -120,7 +121,7 @@ def _press_and_get_pointer(child: pexpect.spawn, seq: bytes) -> list[str]:
     """
     Send a key sequence and return any pointer rows from the redraw.
 
-    :param child: The spawned ``omni setup`` process.
+    :param child: The spawned ``triune setup`` process.
     :param seq: Raw bytes to send (e.g. ``b"\\x1b[B"`` for CSI Down).
     :returns: Pointer rows rendered in response; empty if the key was
         ignored (no redraw).
@@ -134,7 +135,7 @@ def test_setup_menu_arrows_move_selection_in_application_cursor_mode(
     tmp_path: Path,
 ) -> None:
     """
-    Up/Down must move the ``omni setup`` selection for BOTH arrow
+    Up/Down must move the ``triune setup`` selection for BOTH arrow
     encodings a terminal can send.
 
     CSI arrows (``ESC [ B``) are the control — they already work, proving
@@ -163,8 +164,8 @@ def test_setup_menu_arrows_move_selection_in_application_cursor_mode(
             "SS3 Down (ESC O B — what a terminal in "
             "application-cursor-keys/DECCKM mode, e.g. fish 4.x under "
             "Ghostty, sends for the Down arrow) did not move the "
-            "`omni setup` menu selection; select() in "
-            "omnigent/onboarding/interactive.py parses only the CSI form "
+            "`triune setup` menu selection; select() in "
+            "triune/onboarding/interactive.py parses only the CSI form "
             "(ESC [ B) and silently drops SS3 arrows"
         )
 
@@ -172,7 +173,7 @@ def test_setup_menu_arrows_move_selection_in_application_cursor_mode(
         ss3_up_rows = _press_and_get_pointer(child, b"\x1bOA")
         assert ss3_up_rows and ss3_up_rows[-1] == csi_position, (
             "SS3 Up (ESC O A, application-cursor-keys mode) did "
-            "not move the `omni setup` menu selection back up"
+            "not move the `triune setup` menu selection back up"
         )
     finally:
         with contextlib.suppress(Exception):

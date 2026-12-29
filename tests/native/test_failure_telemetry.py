@@ -1,10 +1,11 @@
+# Modified for Triune.
 """Failure evidence cannot override attribution, leak credentials, or reject an edge."""
 
 import json
 
 import pytest
 
-from omnigent.native.failure_telemetry import (
+from triune.native.failure_telemetry import (
     exception_code_origin,
     failure_log_attributes,
     normalize_failure_context,

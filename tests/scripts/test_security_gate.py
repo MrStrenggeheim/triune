@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Exercise security CI access through workflow shells and simulated GitHub APIs."""
 
 from __future__ import annotations

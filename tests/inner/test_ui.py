@@ -1,4 +1,5 @@
-"""Tests for the shared CLI styling layer (``omnigent.inner.ui``)."""
+# Modified for Triune.
+"""Tests for the shared CLI styling layer (``triune.inner.ui``)."""
 
 from __future__ import annotations
 
@@ -6,14 +7,14 @@ import os
 
 import pytest
 
-from omnigent.inner import ui
+from triune.inner import ui
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9ffbb12f441ce1"
 )
 def test_accent_is_brand_magenta() -> None:
-    """The shared accent is the Omnigent brand magenta."""
+    """The shared accent is the Triune brand magenta."""
 
     assert ui.ACCENT == "#F43BA6"
 
@@ -33,7 +34,7 @@ def test_show_banner_requires_a_tty() -> None:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0718a202622f2d"
 )
 def test_show_banner_respects_no_banner_env(value: str) -> None:
-    """``OMNIGENT_NO_BANNER`` force-disables the banner even on a TTY."""
+    """``TRIUNE_NO_BANNER`` force-disables the banner even on a TTY."""
 
     assert ui.show_banner(isatty=True, env={ui.NO_BANNER_ENV_VAR: value}) is False
 
@@ -58,12 +59,12 @@ def test_warnings_and_errors_go_to_stderr(capsys: pytest.CaptureFixture[str]) ->
 def test_status_lines_go_to_stdout(capsys: pytest.CaptureFixture[str]) -> None:
     """Normal status (step/success/info) prints to stdout."""
 
-    ui.step("Installing Omnigent")
-    ui.success("Verified omnigent")
-    ui.info("Using ~/.omnigent")
+    ui.step("Installing Triune")
+    ui.success("Verified triune")
+    ui.info("Using ~/.triune")
     captured = capsys.readouterr()
-    assert "Installing Omnigent" in captured.out
-    assert "✓ Verified omnigent" in captured.out
+    assert "Installing Triune" in captured.out
+    assert "✓ Verified triune" in captured.out
     assert captured.err == ""
 
 

@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { afterEach, describe, expect, it } from "vitest";
 import {
   DEFAULT_WORKSPACE_TAB,
@@ -17,7 +18,7 @@ import {
   writeSessionWorkspaceState,
 } from "./sessionWorkspaceState";
 
-const STORAGE_KEY = "omnigent:default-workspace-tab";
+const STORAGE_KEY = "triune:default-workspace-tab";
 
 afterEach(() => {
   localStorage.clear();

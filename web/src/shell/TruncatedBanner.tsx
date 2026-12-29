@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { FileViewNotice } from "./FileViewNotice";
 
 /** All preview formats report a partial server response through the notification feed. */

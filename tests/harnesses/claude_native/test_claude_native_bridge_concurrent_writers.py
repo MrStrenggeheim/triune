@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Concurrent Claude bridge writers must not lose each other's JSON updates."""
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.harnesses.claude_native.bridge import (
+from triune.harnesses.claude_native.bridge import (
     prepare_bridge_dir,
     read_active_session_id,
     read_claude_session_id,
@@ -39,7 +40,7 @@ import sys
 import time
 from pathlib import Path
 
-from omnigent.harnesses.claude_native import bridge
+from triune.harnesses.claude_native import bridge
 
 args = json.loads(sys.argv[1])
 root = Path(args["bridge_root"])
@@ -78,8 +79,8 @@ else:
 
 @pytest.fixture(autouse=True)
 def _trust_tmp_bridge_parent(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path)
 
 
 @dataclass

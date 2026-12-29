@@ -1,3 +1,4 @@
+# Modified for Triune.
 # Inbox-test agent — minimal manual REPL fixture for
 # ``sys_call_async`` + ``sys_read_inbox`` on the harness path.
 #
@@ -8,7 +9,7 @@
 # ``INBOX_TEST_TAG[<label>]`` should appear in the drain output.
 #
 # Usage:
-#   .venv/bin/python -m omnigent \
+#   .venv/bin/python -m triune \
 #     tests/resources/agents/inbox_test/inbox_test.yaml \
 #     --profile <your-profile>
 #
@@ -30,7 +31,7 @@
 name: inbox-test
 prompt: |
   You are an inbox-test assistant. You have one local tool,
-  ``tag_label(label: str)``, plus the Omnigent system tools
+  ``tag_label(label: str)``, plus the Triune system tools
   ``sys_call_async``, ``sys_read_inbox``, and
   ``sys_cancel_async``.
 

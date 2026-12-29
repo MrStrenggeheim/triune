@@ -2,7 +2,7 @@
 // Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
 import { withBasePath } from "./basePath";
 import { copyText } from "./clipboard";
-import { getOmnigentTransformShareLink } from "./host";
+import { getTriuneTransformShareLink } from "./host";
 
 /**
  * The basename-rebased session path turned into an absolute URL. In the embed
@@ -11,7 +11,7 @@ import { getOmnigentTransformShareLink } from "./host";
  */
 export function getShareableLink(sessionId: string, rebasePath: (path: string) => string): string {
   const path = rebasePath(`/c/${sessionId}`);
-  const transform = getOmnigentTransformShareLink();
+  const transform = getTriuneTransformShareLink();
   // Standalone: `rebasePath` is identity, so apply the deployment base path
   // (e.g. `/proxy/6767`) before prepending the origin. The embed supplies its
   // own `transform`, which already includes the host mount path.

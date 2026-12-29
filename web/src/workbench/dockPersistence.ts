@@ -54,7 +54,7 @@ export function dockStorageKey(scope: DockScope): string {
     )
   )
     throw new Error("Dock scope requires account, server and client IDs");
-  return `omnigent:dock:v1:${JSON.stringify([scope.accountId, scope.serverId, scope.clientId])}`;
+  return `triune:dock:v1:${JSON.stringify([scope.accountId, scope.serverId, scope.clientId])}`;
 }
 
 export function createDockPersistence(initialLayout = createDockLayout()): DockPersistence {

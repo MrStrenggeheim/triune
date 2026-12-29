@@ -9,7 +9,7 @@ description: >-
 # Read-only explorer on the Claude Agent SDK. No model is pinned, so it runs on
 # whatever Claude provider you configured (`triune setup`).
 executor:
-  type: omnigent
+  type: triune
   config:
     harness: claude-sdk
 
@@ -30,7 +30,7 @@ guardrails:
       type: function
       on: [tool_call]
       function:
-        path: omnigent.inner.nessie.policies.blast_radius
+        path: triune.inner.nessie.policies.blast_radius
         arguments:
           gate_pushes: false
 

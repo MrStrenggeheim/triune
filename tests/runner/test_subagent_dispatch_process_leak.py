@@ -1,11 +1,12 @@
+# Modified for Triune.
 """Guards against sub-agent dispatch ``ReadTimeout`` and ``sys_session_close`` tombstone
 both leak the spawned child OS-process cluster: the runner's session-DELETE
 reaper is never reached on either path, so orphaned harness / tmux /
 ``claude_native_bridge`` clusters accumulate and eventually saturate the host.
 
 Both tests drive the REAL runner dispatch entry point
-(:func:`omnigent.runner.tool_dispatch.execute_tool`) against an
-``httpx.MockTransport`` standing in for the Omnigent server, exactly as the
+(:func:`triune.runner.tool_dispatch.execute_tool`) against an
+``httpx.MockTransport`` standing in for the Triune server, exactly as the
 sibling ``tests/runner/test_runner_dispatch.py`` cases do. The mock injects
 the report's fault (a create-time ``ReadTimeout`` after the server commits
 child creation) and records every ``DELETE`` (the reaper) so the tests can
@@ -15,7 +16,7 @@ Acceptance criteria:
 
 1. After a create-timeout where the child turn never started, the dispatch
    MUST reach the runner session-DELETE reaper for the created child --
-   otherwise its harness / ``omnigent-terminal-*`` tmux / ``claude_native_bridge``
+   otherwise its harness / ``triune-terminal-*`` tmux / ``claude_native_bridge``
    cluster is orphaned.
 2. ``sys_session_close`` MUST reap the target's cluster (call the runner
    reaper -- a ``DELETE``, or an archive-equivalent ``PATCH archived=true``
@@ -34,8 +35,8 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from omnigent.runner import subagent_work
-from omnigent.runner.tool_dispatch import execute_tool
+from triune.runner import subagent_work
+from triune.runner.tool_dispatch import execute_tool
 
 PARENT_ID = "conv_parent"
 CHILD_ID = "conv_child_leaked"
@@ -137,7 +138,7 @@ async def test_create_timeout_reaps_orphaned_child() -> None:
     assert deletes, (
         "create-timeout leaked the child: the dispatch never called the runner "
         "session-DELETE reaper for the committed-but-unacked child, so its "
-        "harness / omnigent-terminal tmux / claude_native_bridge cluster is orphaned"
+        "harness / triune-terminal tmux / claude_native_bridge cluster is orphaned"
     )
 
 
@@ -146,7 +147,7 @@ async def test_tombstone_close_reaps_cluster() -> None:
     """Facet 2 -- ``sys_session_close`` must reap the target's cluster.
 
     On the leaking build ``_session_close_via_rest`` only issues a metadata
-    PATCH (title rewrite + ``omnigent.closed=true`` label). It never sets
+    PATCH (title rewrite + ``triune.closed=true`` label). It never sets
     ``archived=true`` (so the server's ``_spawn_archive_stop`` reaper never
     fires) and never issues the runner session-DELETE, so the child cluster is
     never reaped.

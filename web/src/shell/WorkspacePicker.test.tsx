@@ -206,10 +206,10 @@ describe("normalizeTypedPath", () => {
 
   // TRIUNE-FULL-AUDIT-b39c1092ec91f8
   it.skip("expands a tilde-prefixed path against the resolved home", () => {
-    // The user from the bug report typed "~/omnigent"
+    // The user from the bug report typed "~/triune"
     // and nothing happened. Now the picker expands it
     // client-side using the resolved home dir.
-    expect(normalizeTypedPath("~/omnigent", "/Users/corey")).toBe("/Users/corey/omnigent");
+    expect(normalizeTypedPath("~/triune", "/Users/corey")).toBe("/Users/corey/triune");
   });
 
   // TRIUNE-FULL-AUDIT-66c72019c77aa0
@@ -319,9 +319,7 @@ describe("resolveWorkspacePath", () => {
     // The reported bug: a "~/…" workspace reads like a real directory but the
     // server never expands ~. Resolving it against home makes it directly
     // submittable without opening the tree browser.
-    expect(resolveWorkspacePath("~/git/omnigent", "/Users/alice")).toBe(
-      "/Users/alice/git/omnigent",
-    );
+    expect(resolveWorkspacePath("~/git/triune", "/Users/alice")).toBe("/Users/alice/git/triune");
     expect(resolveWorkspacePath("~", "/Users/alice")).toBe("/Users/alice");
   });
 
@@ -345,7 +343,7 @@ describe("resolveWorkspacePath", () => {
   it.skip("stays null for a tilde path until home resolves, and for unusable input", () => {
     // Home not yet known → the submit stays gated rather than launching a
     // literal "~/…" the server can't use.
-    expect(resolveWorkspacePath("~/git/omnigent", null)).toBeNull();
+    expect(resolveWorkspacePath("~/git/triune", null)).toBeNull();
     expect(resolveWorkspacePath("relative/dir", "/Users/alice")).toBeNull();
     expect(resolveWorkspacePath("", "/Users/alice")).toBeNull();
   });

@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { SidebarDataProvider } from "@/hooks/useSidebarData";
 // Regression test for the "click sub-agent → rail tab jumps to Files" bug.
 //

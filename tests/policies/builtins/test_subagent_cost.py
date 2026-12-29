@@ -1,6 +1,7 @@
+# Modified for Triune.
 """
 Tests for the built-in subagent cost-budget policy
-(:mod:`omnigent.policies.builtins.cost` — the ``subagent_cost_budget``
+(:mod:`triune.policies.builtins.cost` — the ``subagent_cost_budget``
 factory), focused on the over-cap verdict.
 
 The subagent budget is typically attached by the ORCHESTRATING MODEL at
@@ -21,12 +22,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from omnigent.policies.builtins.cost import (
+from triune.policies.builtins.cost import (
     _SUBAGENT_ASK_APPROVED_KEY,
     _SUBAGENT_OVER_BUDGET_APPROVED_KEY,
     subagent_cost_budget,
 )
-from omnigent.policies.schema import PolicyEvent
+from triune.policies.schema import PolicyEvent
 
 
 def _tool(

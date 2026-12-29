@@ -20,15 +20,6 @@ import httpx
 import pytest
 import pytest_asyncio
 
-from omnigent.runner.session_history import build_session_history
-from omnigent.runtime import pending_elicitations, pending_inputs, session_stream
-from omnigent.server import message_delivery, startup_inputs
-from omnigent.server.host_transition import moving_host
-from omnigent.server.routes._sessions.common import (
-    _session_active_response_cache,
-    _session_status_cache,
-)
-from omnigent.server.routes._sessions.helpers import _publish_status
 from tests._helpers.polling import poll_until_async
 from tests.server.integration.test_managed_launch_failure_teardown import _Env
 from tests.server.integration.test_managed_launch_failure_teardown import (
@@ -38,6 +29,15 @@ from tests.server.integration.test_managed_startup_inputs import _connect_host
 from tests.server.integration.test_message_queue import message, session
 from tests.server.integration.test_message_queue import queue_env as queue_env
 from tests.server.integration.test_sessions_attribution import _bind_runner
+from triune.runner.session_history import build_session_history
+from triune.runtime import pending_elicitations, pending_inputs, session_stream
+from triune.server import message_delivery, startup_inputs
+from triune.server.host_transition import moving_host
+from triune.server.routes._sessions.common import (
+    _session_active_response_cache,
+    _session_status_cache,
+)
+from triune.server.routes._sessions.helpers import _publish_status
 
 pytestmark = pytest.mark.asyncio
 
@@ -248,7 +248,7 @@ async def machine(request, queue_env: _Env, db_uri: str, monkeypatch):
     async def runner(*_: Any, **__: Any) -> httpx.AsyncClient:
         return made.runner
 
-    monkeypatch.setattr("omnigent.server.routes.sessions._get_runner_client", runner)
+    monkeypatch.setattr("triune.server.routes.sessions._get_runner_client", runner)
     try:
         yield made
     finally:
@@ -393,7 +393,7 @@ async def test_stop_returns_only_what_the_agent_never_read(
         machine.gone = True
         return True
 
-    monkeypatch.setattr("omnigent.server.routes.sessions._stop_session_host_runner", end_runner)
+    monkeypatch.setattr("triune.server.routes.sessions._stop_session_host_runner", end_runner)
 
     async def stop(kind: str) -> list[str]:
         stopped = await machine.env.client.post(
@@ -547,10 +547,10 @@ async def test_saved_shelf_input_stays_private_until_in_conversation(
 ):
     from unittest.mock import AsyncMock
 
-    from omnigent.server.auth import LEVEL_READ
-    from omnigent.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
     from tests.server.helpers import create_test_agent
     from tests.server.integration.test_sessions_endpoints import _route_to_runner
+    from triune.server.auth import LEVEL_READ
+    from triune.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
 
     auth_client.headers["X-Forwarded-Email"] = "alice"
     agent = await create_test_agent(auth_client)
@@ -596,7 +596,7 @@ async def test_saved_shelf_input_stays_private_until_in_conversation(
         ) as runner:
             _route_to_runner(monkeypatch, runner)
             monkeypatch.setattr(
-                "omnigent.server.routes.sessions._ensure_runner_relay_ready", AsyncMock()
+                "triune.server.routes.sessions._ensure_runner_relay_ready", AsyncMock()
             )
             await startup._deliver_input(auth_app, sid, saved, selected=True)
         assert checked == [stable]
@@ -797,7 +797,7 @@ async def test_recovery_worker_settles_waiting_messages_by_itself(
     async def runner(*_: Any, **__: Any) -> httpx.AsyncClient:
         return machine.runner
 
-    monkeypatch.setattr("omnigent.server.routes._sessions.helpers._get_runner_client", runner)
+    monkeypatch.setattr("triune.server.routes._sessions.helpers._get_runner_client", runner)
     # A worker with nothing to do has slowed down to one look every 30 seconds.
     monkeypatch.setattr(startup_inputs, "_SWEEP_MIN_DELAY_S", 30.0)
     body = message("Still there?")

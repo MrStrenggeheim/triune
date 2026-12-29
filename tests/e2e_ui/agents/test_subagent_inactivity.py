@@ -21,12 +21,12 @@ from typing import Any
 import httpx
 from playwright.sync_api import Page, expect
 
-from omnigent.harnesses.claude_native.forwarder import (
+from tests.e2e_ui.conftest import set_fallback_mock_llm
+from triune.harnesses.claude_native.forwarder import (
     _forward_available_subagents,
     _PostRetryTracker,
     _read_subagent_forward_state,
 )
-from tests.e2e_ui.conftest import set_fallback_mock_llm
 
 # Claude-side sub-agent identity, shaped like the real meta files
 # (``agent-<hex>.meta.json`` + ``toolu_…`` spawn tool-use id).
@@ -45,7 +45,7 @@ _INTERMEDIATE_TEXT = (
 )
 
 # Markers for the runner's sub-agent wake notice (see
-# ``omnigent.runner.subagent_work._format_subagent_wake_notice``).
+# ``triune.runner.subagent_work._format_subagent_wake_notice``).
 _FALSE_NOTICE_MARKER = "finished (completed)"
 _NOTICE_PREFIX = "[System: sub-agent"
 
@@ -145,7 +145,7 @@ def _run_forwarder_tick(
     ``external_subagent_start`` registration, transcript item mirroring, and
     the report whether the sub-agent's run is open.
 
-    :param base_url: Spawned Omnigent server base URL.
+    :param base_url: Spawned Triune server base URL.
     :param parent_session_id: Parent conversation id.
     :param bridge_dir: Bridge dir for the forwarder's cursor files.
     :param transcript_path: Parent transcript JSONL path.
@@ -180,7 +180,7 @@ def _run_forwarder_tick(
 def _session_items(base_url: str, session_id: str) -> list[dict[str, Any]]:
     """Return a session's persisted items from the live server.
 
-    :param base_url: Spawned Omnigent server base URL.
+    :param base_url: Spawned Triune server base URL.
     :param session_id: Conversation id to read.
     :returns: The raw item dicts, in transcript order.
     """
@@ -262,11 +262,11 @@ def test_midtask_lull_must_not_deliver_false_completion(
         page.get_by_text("background sub-agent is still running", exact=False).first
     ).to_be_visible(timeout=90_000)
 
-    # 2. Stamp the parent as a Claude Code session, the way ``omnigent
+    # 2. Stamp the parent as a Claude Code session, the way ``triune
     # claude`` marks a real one, so the sub-agent events are accepted for it.
     patched = httpx.patch(
         f"{base_url}/v1/sessions/{session_id}",
-        json={"labels": {"omnigent.wrapper": "claude-code-native-ui"}},
+        json={"labels": {"triune.wrapper": "claude-code-native-ui"}},
         timeout=10.0,
     )
     assert patched.status_code == 200, patched.text

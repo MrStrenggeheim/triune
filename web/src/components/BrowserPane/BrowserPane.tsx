@@ -110,8 +110,8 @@ interface BrowserPaneBridge extends BrowserCookieBridge {
 
 function getBridge(): BrowserPaneBridge | null {
   if (!supportsBrowser()) return null;
-  const w: Window & { omnigentDesktop?: BrowserPaneBridge } = window;
-  return w.omnigentDesktop ?? null;
+  const w: Window & { triuneDesktop?: BrowserPaneBridge } = window;
+  return w.triuneDesktop ?? null;
 }
 
 /**

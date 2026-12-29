@@ -14,6 +14,7 @@ import {
   WholeWordIcon,
 } from "lucide-react";
 import { DEFAULT_DIFF_COMPARISON, DiffComparisonControls } from "@/shell/DiffComparisonControls";
+import { StoryQueryRouter } from "@/storybook/StoryProviders";
 import { CloseButton } from "@/components/CloseButton";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "./alert";
 import { Avatar, AvatarBadge, AvatarFallback, AvatarGroup, AvatarGroupCount } from "./avatar";
@@ -135,7 +136,11 @@ export const MediumButton: Story = {
 export const GhostMenuFeedback: Story = {
   render: function ComparisonMenu() {
     const [comparison, setComparison] = useState(DEFAULT_DIFF_COMPARISON);
-    return <DiffComparisonControls repositoryRoot value={comparison} onChange={setComparison} />;
+    return (
+      <StoryQueryRouter>
+        <DiffComparisonControls repositoryRoot value={comparison} onChange={setComparison} />
+      </StoryQueryRouter>
+    );
   },
 };
 

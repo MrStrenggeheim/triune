@@ -1,13 +1,14 @@
+# Modified for Triune.
 apiVersion: v1
 kind: Service
 metadata:
-  name: omnigent
+  name: triune
   labels:
-    app: omnigent
+    app: triune
 spec:
   type: ClusterIP
   selector:
-    app: omnigent
+    app: triune
   ports:
     - port: 80
       targetPort: http

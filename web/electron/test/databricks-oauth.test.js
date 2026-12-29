@@ -34,12 +34,18 @@ Module["_load"] = function (request, ...rest) {
   return origLoad.call(this, request, ...rest);
 };
 
+// Load each startup configuration in this file's isolated test process.
+process.env.TRIUNE_DATABRICKS_OAUTH_CLIENT_ID = "  ";
+const unconfigured = require("../src/databricks-oauth");
+
+Reflect.deleteProperty(require.cache, require.resolve("../src/databricks-oauth"));
+process.env.TRIUNE_DATABRICKS_OAUTH_CLIENT_ID = "  desktop-test  ";
 const oauth = require("../src/databricks-oauth");
 
 // Point the token store at a throwaway HOME per test.
 let tmpHome;
 beforeEach(() => {
-  tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "omni-oauth-"));
+  tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "triune-oauth-"));
   mock.method(os, "homedir", () => tmpHome);
 });
 afterEach(() => {
@@ -65,12 +71,12 @@ const ok = (obj) => ({ ok: true, status: 200, text: async () => JSON.stringify(o
 const httpErr = (status, obj) => ({ ok: false, status, text: async () => JSON.stringify(obj) });
 
 function loopbackConfig(t) {
-  const previous = process.env.OMNIGENT_DATABRICKS_OAUTH_REDIRECT;
-  process.env.OMNIGENT_DATABRICKS_OAUTH_REDIRECT = "http://127.0.0.1";
+  const previous = process.env.TRIUNE_DATABRICKS_OAUTH_REDIRECT;
+  process.env.TRIUNE_DATABRICKS_OAUTH_REDIRECT = "http://127.0.0.1";
   t.after(() => {
     if (previous === undefined)
-      Reflect.deleteProperty(process.env, "OMNIGENT_DATABRICKS_OAUTH_REDIRECT");
-    else process.env.OMNIGENT_DATABRICKS_OAUTH_REDIRECT = previous;
+      Reflect.deleteProperty(process.env, "TRIUNE_DATABRICKS_OAUTH_REDIRECT");
+    else process.env.TRIUNE_DATABRICKS_OAUTH_REDIRECT = previous;
   });
 }
 
@@ -111,6 +117,14 @@ async function runLoopbackCallback(t, buildCallback) {
 }
 
 describe("loopback callback response", () => {
+  it("never starts OAuth or reads grants without a client ID", async () => {
+    const calls = mockTokenFetch(() => assert.fail("unexpected OAuth request"));
+    assert.equal(unconfigured.hasOAuthClient, false);
+    await assert.rejects(unconfigured.runInteractiveLogin(WS), /TRIUNE_DATABRICKS_OAUTH_CLIENT_ID/);
+    await assert.rejects(unconfigured.getValidStoredToken(WS), /TRIUNE_DATABRICKS_OAUTH_CLIENT_ID/);
+    assert.equal(calls.length, 0);
+  });
+
   it(
     "does not claim sign-in succeeded before the desktop finishes connecting",
     { timeout: 5000 },
@@ -126,6 +140,10 @@ describe("loopback callback response", () => {
       assert.doesNotMatch(response.body, /Signed in/i);
       assert.match(response.body, /Return to Triune/i);
       assert.equal(result.value.tokens.access_token, "exchanged");
+      assert.equal(oauth.hasOAuthClient, true);
+      assert.equal(new URL(calls[0].url).searchParams.get("client_id"), "desktop-test");
+      assert.equal(authorize.searchParams.get("client_id"), "desktop-test");
+      assert.equal(new URLSearchParams(calls[1].body).get("client_id"), "desktop-test");
       // The browser flow and its preflight must agree on the one fixed redirect.
       assert.equal(new URL(calls[0].url).pathname, "/oidc/v1/authorize");
       const probed = new URL(calls[0].url).searchParams.get("redirect_uri");
@@ -139,8 +157,8 @@ describe("loopback callback response", () => {
   );
 
   it("ignores a redirect override from the environment", { timeout: 5000 }, async (t) => {
-    process.env.OMNIGENT_DATABRICKS_OAUTH_REDIRECT = "http://127.0.0.1:8765/callback";
-    t.after(() => Reflect.deleteProperty(process.env, "OMNIGENT_DATABRICKS_OAUTH_REDIRECT"));
+    process.env.TRIUNE_DATABRICKS_OAUTH_REDIRECT = "http://127.0.0.1:8765/callback";
+    t.after(() => Reflect.deleteProperty(process.env, "TRIUNE_DATABRICKS_OAUTH_REDIRECT"));
     const { result, authorize, calls } = await runLoopbackCallback(t, (callback, state) => {
       callback.searchParams.set("state", state);
       callback.searchParams.set("code", "local-test-code");

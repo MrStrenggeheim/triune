@@ -136,7 +136,7 @@ describe("useSessionActionRestrictions", () => {
     fetchMock.mockRejectedValue(new Error("Hosts unavailable"));
     const { client, result } = renderRestrictions({
       hostId: "host-1",
-      labels: { "omnigent.host_type": "managed" },
+      labels: { "triune.host_type": "managed" },
     });
     expect(result.current).toEqual(unsupported);
     await waitFor(() =>
@@ -178,7 +178,7 @@ describe("useSessionActionRestrictions", () => {
   it.each([false, true])(
     "uses the snapshot for a shared session with an unlisted host (managed=%s)",
     async (managed) => {
-      getSessionMock.mockResolvedValue(session(managed ? { "omnigent.host_type": "managed" } : {}));
+      getSessionMock.mockResolvedValue(session(managed ? { "triune.host_type": "managed" } : {}));
       fetchMock.mockImplementation(async () => new Response(JSON.stringify({ hosts: [] })));
       const { client, result } = renderRestrictions();
       await waitFor(() =>
@@ -205,7 +205,7 @@ describe("useSessionActionRestrictions", () => {
     "preserves hostless session capabilities without requesting hosts (managed=%s)",
     async (managed) => {
       getSessionMock.mockResolvedValue({
-        ...session(managed ? { "omnigent.host_type": "managed" } : {}),
+        ...session(managed ? { "triune.host_type": "managed" } : {}),
         hostId: undefined,
       });
       const { client, result } = renderRestrictions();

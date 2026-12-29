@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Switch a real Claude terminal to a managed picker model through the runner."""
 
 from __future__ import annotations
@@ -15,21 +16,21 @@ from typing import Any
 
 import pytest
 
-from omnigent.entities.session_resources import SessionResourceView
-from omnigent.harnesses.claude_native import bridge
-from omnigent.harnesses.claude_native import main as claude_native
-from omnigent.models import model_catalog_store
-from omnigent.runner import create_runner_app
-from omnigent.spec.types import AgentSpec, ExecutorSpec
 from tests.runner.conftest import _FakeProcessManager, _runner_client, _ScriptedHarnessClient
 from tests.runner.helpers import NullServerClient
+from triune.entities.session_resources import SessionResourceView
+from triune.harnesses.claude_native import bridge
+from triune.harnesses.claude_native import main as claude_native
+from triune.models import model_catalog_store
+from triune.runner import create_runner_app
+from triune.spec.types import AgentSpec, ExecutorSpec
 
 pytestmark = [
     pytest.mark.skipif(
-        os.environ.get("OMNIGENT_E2E_CLAUDE_NATIVE") != "1"
+        os.environ.get("TRIUNE_E2E_CLAUDE_NATIVE") != "1"
         or shutil.which("claude") is None
         or shutil.which("tmux") is None,
-        reason="requires Claude Code, tmux, and OMNIGENT_E2E_CLAUDE_NATIVE=1",
+        reason="requires Claude Code, tmux, and TRIUNE_E2E_CLAUDE_NATIVE=1",
     ),
     pytest.mark.timeout(180),
 ]
@@ -77,7 +78,7 @@ async def test_runner_switches_managed_glm_in_a_real_claude_terminal(
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     monkeypatch.setattr(bridge, "_BRIDGE_ROOT", tmp_path / "bridges")
-    monkeypatch.setenv("OMNIGENT_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("TRIUNE_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config_dir))
     for key in tuple(os.environ):
         if key.startswith(("ANTHROPIC_", "CLAUDE_CODE_")) or key == "CLAUDECODE":
@@ -127,7 +128,7 @@ async def test_runner_switches_managed_glm_in_a_real_claude_terminal(
                         [
                             sys.executable,
                             "-m",
-                            "omnigent.harnesses.claude_native.status",
+                            "triune.harnesses.claude_native.status",
                             "--bridge-dir",
                             str(bridge_dir),
                         ]
@@ -146,7 +147,7 @@ async def test_runner_switches_managed_glm_in_a_real_claude_terminal(
     spec = AgentSpec(
         spec_version=1,
         name="managed-model-switch",
-        executor=ExecutorSpec(type="omnigent", config={"harness": "claude-native"}),
+        executor=ExecutorSpec(type="triune", config={"harness": "claude-native"}),
     )
 
     async def resolve_spec(agent_id: str, session_id: str | None = None) -> AgentSpec:
@@ -164,7 +165,7 @@ async def test_runner_switches_managed_glm_in_a_real_claude_terminal(
         )
 
     monkeypatch.setattr(
-        "omnigent.runner.native.orchestration._auto_create_claude_terminal", existing_terminal
+        "triune.runner.native.orchestration._auto_create_claude_terminal", existing_terminal
     )
     socket_path = tmp_path / "tmux.sock"
     bridge.write_tmux_target(bridge_dir, socket_path=socket_path, tmux_target="model-switch:0.0")

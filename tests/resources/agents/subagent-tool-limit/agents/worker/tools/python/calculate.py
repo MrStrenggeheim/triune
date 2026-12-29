@@ -1,3 +1,4 @@
+# Modified for Triune.
 """calculate fixture tool — safe basic-arithmetic evaluation."""
 
 from __future__ import annotations
@@ -5,7 +6,7 @@ from __future__ import annotations
 import ast
 import operator
 
-from omnigent_client.tools import tool
+from triune_client.tools import tool
 
 _BINOPS = {
     ast.Add: operator.add,

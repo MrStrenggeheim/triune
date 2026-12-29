@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the kimi-native tool-policy hook commands."""
 
 from __future__ import annotations
@@ -10,15 +11,15 @@ from pathlib import Path
 import httpx
 import pytest
 
-from omnigent.harnesses.kimi_native import hook as kimi_native_hook
-from omnigent.harnesses.kimi_native.bridge import (
+from triune.harnesses.kimi_native import hook as kimi_native_hook
+from triune.harnesses.kimi_native.bridge import (
     APPROVE_KEY,
     DENY_KEY,
     KimiApprovalPromptAmbiguousError,
     KimiApprovalPromptNotFoundError,
     write_hook_config,
 )
-from omnigent.native.native_policy_hook import _EVAL_UNAVAILABLE_REASON
+from triune.native.native_policy_hook import _EVAL_UNAVAILABLE_REASON
 
 
 def _governed_bridge(tmp_path: Path, *, server: str = "http://127.0.0.1:8787") -> Path:
@@ -242,7 +243,7 @@ def test_permission_request_reparks_after_injection_miss(
     assert kimi_native_hook.main(["permission-request", "--bridge-dir", str(bridge_dir)]) == 0
     assert keys == [APPROVE_KEY, DENY_KEY]
     assert len(posted) == 2
-    assert posted[0]["_omnigent_elicitation_id"] == posted[1]["_omnigent_elicitation_id"]
+    assert posted[0]["_triune_elicitation_id"] == posted[1]["_triune_elicitation_id"]
     assert deadlines == [
         100.0 + kimi_native_hook._PERMISSION_RETRY_WINDOW_S,
         100.0 + kimi_native_hook._PERMISSION_RETRY_WINDOW_S,
@@ -353,7 +354,7 @@ def test_request_web_approval_reparks_after_read_timeout(
 
     monkeypatch.setattr(kimi_native_hook.httpx, "Client", _Client)
 
-    body = {"_omnigent_elicitation_id": "elicit_kimi_0123456789abcdef0123456789abcdef"}
+    body = {"_triune_elicitation_id": "elicit_kimi_0123456789abcdef0123456789abcdef"}
     assert kimi_native_hook._request_web_approval("http://server", {}, body) == "allow"
     assert len(requests) == 2
     assert requests[0]["json"] == requests[1]["json"] == body
@@ -388,7 +389,7 @@ def test_request_web_approval_reparks_empty_response(
 
     monkeypatch.setattr(kimi_native_hook.httpx, "Client", _Client)
 
-    body = {"_omnigent_elicitation_id": "elicit_kimi_0123456789abcdef0123456789abcdef"}
+    body = {"_triune_elicitation_id": "elicit_kimi_0123456789abcdef0123456789abcdef"}
     assert kimi_native_hook._request_web_approval("http://server", {}, body) == "allow"
     assert len(requests) == 2
     assert requests[0]["json"] == requests[1]["json"] == body
@@ -422,7 +423,7 @@ def test_request_web_approval_does_not_repark_after_menu_is_gone(
         lambda bridge_dir: probes.append(bridge_dir) or False,
     )
 
-    body = {"_omnigent_elicitation_id": "elicit_kimi_0123456789abcdef0123456789abcdef"}
+    body = {"_triune_elicitation_id": "elicit_kimi_0123456789abcdef0123456789abcdef"}
     assert (
         kimi_native_hook._request_web_approval("http://server", {}, body, bridge_dir=tmp_path)
         is None
@@ -456,7 +457,7 @@ def test_permission_read_timeout_leaves_global_deadline_margin(
     monkeypatch.setattr(kimi_native_hook.httpx, "Client", _Client)
     monkeypatch.setattr(kimi_native_hook.time, "monotonic", lambda: 0.0)
 
-    body = {"_omnigent_elicitation_id": "elicit_kimi_0123456789abcdef0123456789abcdef"}
+    body = {"_triune_elicitation_id": "elicit_kimi_0123456789abcdef0123456789abcdef"}
     assert kimi_native_hook._request_web_approval("http://server", {}, body) == "allow"
     request_budget = (
         kimi_native_hook._PERMISSION_RETRY_WINDOW_S

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Exercise the release workflow's CI gate with recorded GitHub API shapes."""
 
 from __future__ import annotations
@@ -37,8 +38,6 @@ def _run_gate(
         "runs": {
             "release.yml": [101, 102],
             "merge-ready.yml": [201],
-            "polly-review.yml": [301],
-            "polly-review-approval-dispatch.yml": [302],
         },
         "fail_api": fail_api,
     }
@@ -99,18 +98,12 @@ else:
         _check("plan", "in_progress", "-", 102),
         _check("plan", "in_progress", "-", 103),
         _check("evaluate", "completed", "failure", 201),
-        _check("Polly AI Review", "in_progress", "-", 301),
-        _check("dispatch", "completed", "failure", 302),
-        _check("dispatch", "in_progress", "-", 302),
     ],
     ids=[
         "previous-release",
         "paginated-running-release",
         "current-release",
         "pr-gate",
-        "pr-review",
-        "pr-approval-dispatch-failed",
-        "pr-approval-dispatch-pending",
     ],
 )
 @pytest.mark.skipif(
@@ -122,7 +115,9 @@ def test_release_ignores_its_own_and_pr_automation_checks(tmp_path: Path, ignore
     assert "CI green" in result.stdout
 
 
-@pytest.mark.parametrize("name", ["Pytest", "Security Scan", "benchmark", "evaluate", "plan"])
+@pytest.mark.parametrize(
+    "name", ["Pytest", "Security Scan", "benchmark", "evaluate", "plan", "dispatch"]
+)
 @pytest.mark.parametrize(
     "conclusion", ["failure", "timed_out", "action_required", "startup_failure"]
 )
@@ -155,6 +150,33 @@ def test_release_requires_ci_after_filtering(tmp_path: Path) -> None:
     assert "No check runs found" in result.stdout
 
 
+def test_readiness_uses_local_benchmarks_without_publishing() -> None:
+    workflow = yaml.safe_load(_WORKFLOW.read_text())
+    assert set(workflow[True]) == {"workflow_dispatch"}
+    assert set(workflow["permissions"].values()) == {"read"}
+    benchmark = workflow["jobs"]["benchmark"]
+    assert set(benchmark["needs"]) == {"authorize", "plan"}
+    assert benchmark["uses"] == "./.github/workflows/benchmark-release.yml"
+    regression = workflow["jobs"]["benchmark-regression"]
+    assert regression["if"] == "needs.benchmark.outputs.regression == 'true'"
+    assert "environment" not in regression
+    assert regression["steps"][0]["run"].strip().endswith("exit 1")
+    jobs = yaml.safe_load((_WORKFLOW.parent / "benchmark-release.yml").read_text())["jobs"]
+    assert jobs["benchmark"]["needs"] == "gate"
+    steps = jobs["benchmark"]["steps"]
+    checkout = next(step for step in steps if step.get("name") == "Check out candidate")
+    setup = next(step for step in steps if step.get("name") == "Set up uv")
+    assert not checkout["with"]["persist-credentials"]
+    assert setup["uses"] == f"./{checkout['with']['path']}/.github/actions/setup-uv"
+
+
+@pytest.mark.parametrize("conclusion", ["cancelled", "skipped", "neutral"])
+def test_release_needs_at_least_one_success(tmp_path: Path, conclusion: str) -> None:
+    result = _run_gate(tmp_path, [_check("Optional", "completed", conclusion, 401)])
+    assert result.returncode != 0
+    assert "No successful checks" in result.stdout
+
+
 def test_release_preserves_accepted_conclusions(tmp_path: Path) -> None:
     result = _run_gate(
         tmp_path,
@@ -173,8 +195,6 @@ def test_release_preserves_accepted_conclusions(tmp_path: Path) -> None:
     [
         "release.yml",
         "merge-ready.yml",
-        "polly-review.yml",
-        "polly-review-approval-dispatch.yml",
         "check-runs",
     ],
 )

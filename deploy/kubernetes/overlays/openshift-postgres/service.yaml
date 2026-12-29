@@ -1,14 +1,15 @@
+# Modified for Triune.
 apiVersion: v1
 kind: Service
 metadata:
   name: postgres
   labels:
-    app: omnigent-postgres
+    app: triune-postgres
     component: postgres
 spec:
   type: ClusterIP
   selector:
-    app: omnigent-postgres
+    app: triune-postgres
     component: postgres
   ports:
     - port: 5432

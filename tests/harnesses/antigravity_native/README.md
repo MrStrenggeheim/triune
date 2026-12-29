@@ -1,6 +1,7 @@
 # Antigravity-native adapter tests
+<!-- Modified for Triune. -->
 
-Tests here mirror `omnigent/harnesses/antigravity_native/`. Runner, runtime and full
+Tests here mirror `triune/harnesses/antigravity_native/`. Runner, runtime and full
 CLI/browser journeys stay in their owning suites. See [the placement guide](../../README.md).
 
 Recorded steps, RPC discovery, reader delivery and local bridge hooks. Recorded

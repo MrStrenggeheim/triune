@@ -19,7 +19,7 @@ import {
 } from "./themePalette";
 import { setEmbedRoot, setEmbedScopeRoot } from "./host";
 
-const STORAGE_KEY = "omnigent:custom-theme";
+const STORAGE_KEY = "triune:custom-theme";
 
 function contrastRatio(first: string, second: string): number {
   const channel = (hex: string, offset: number) => {
@@ -33,7 +33,7 @@ function contrastRatio(first: string, second: string): number {
 }
 
 afterEach(() => {
-  applyThemePalette("omni");
+  applyThemePalette("triune");
   document.documentElement.classList.remove("dark");
   localStorage.clear();
   setEmbedScopeRoot(null);
@@ -67,7 +67,7 @@ describe("customTheme", () => {
         expect(deriveCustomTheme(theme), id).toEqual(expected);
         applyCustomTheme(theme);
         applyThemePalette(id);
-        expect(document.documentElement.dataset.theme).toBe(id === "omni" ? undefined : id);
+        expect(document.documentElement.dataset.theme).toBe(id === "triune" ? undefined : id);
       }
     }
     expect(PALETTES).toEqual(presets);
@@ -137,9 +137,9 @@ describe("customTheme", () => {
     expect(style.getPropertyValue("--custom-contrast")).toBe("0.5");
   });
 
-  it("keeps explicitly saved legacy Omnigent colors in both modes", () => {
+  it("keeps explicitly saved legacy Triune colors in both modes", () => {
     const saved = {
-      basePalette: "omni",
+      basePalette: "triune",
       accent: "#11171c",
       darkAccent: "#e8ecf0",
       tint: "#dce8f7",
@@ -456,8 +456,10 @@ describe("customTheme", () => {
   });
 
   // TRIUNE-FULL-AUDIT-4f21611fe60bd2
-  it.skip("keeps Omnigent's selection tint after contrast changes", () => {
-    const theme = createCustomThemeFromPalette(PALETTES.find((palette) => palette.id === "omni")!);
+  it.skip("keeps Triune's selection tint after contrast changes", () => {
+    const theme = createCustomThemeFromPalette(
+      PALETTES.find((palette) => palette.id === "triune")!,
+    );
     const variants = deriveCustomTheme({ ...theme, contrast: 53 });
 
     expect(variants.light.selectionBackground).toBe("rgba(223, 60, 133, 0.24)");
@@ -466,7 +468,9 @@ describe("customTheme", () => {
 
   // TRIUNE-FULL-AUDIT-923924bb06b035
   it.skip("tints the text selection with a custom accent, like the sidebar's active row", () => {
-    const theme = createCustomThemeFromPalette(PALETTES.find((palette) => palette.id === "omni")!);
+    const theme = createCustomThemeFromPalette(
+      PALETTES.find((palette) => palette.id === "triune")!,
+    );
     const variants = deriveCustomTheme({ ...theme, accent: "#2563eb", darkAccent: "#f59e0b" });
 
     expect(variants.light.selectionBackground).toBe("rgba(37, 99, 235, 0.24)");
@@ -474,8 +478,10 @@ describe("customTheme", () => {
   });
 
   // TRIUNE-FULL-AUDIT-b5fe4812b066fa
-  it.skip("keeps Omnigent's primary color after contrast changes", () => {
-    const theme = createCustomThemeFromPalette(PALETTES.find((palette) => palette.id === "omni")!);
+  it.skip("keeps Triune's primary color after contrast changes", () => {
+    const theme = createCustomThemeFromPalette(
+      PALETTES.find((palette) => palette.id === "triune")!,
+    );
     const variants = deriveCustomTheme({ ...theme, contrast: 53 });
 
     expect(variants.light.sidebarPrimary).toBe(theme.accent);
@@ -484,7 +490,9 @@ describe("customTheme", () => {
 
   // TRIUNE-FULL-AUDIT-568169b9473e52
   it.skip("tints the sidebar active highlight with a custom accent", () => {
-    const theme = createCustomThemeFromPalette(PALETTES.find((palette) => palette.id === "omni")!);
+    const theme = createCustomThemeFromPalette(
+      PALETTES.find((palette) => palette.id === "triune")!,
+    );
     const variants = deriveCustomTheme({
       ...theme,
       accent: "#2563eb",
@@ -516,7 +524,7 @@ describe("customTheme", () => {
 
   // TRIUNE-FULL-AUDIT-9f92838929965d
   it.skip("shows explicitly customized accents in the preview", () => {
-    const palette = PALETTES.find((candidate) => candidate.id === "omni")!;
+    const palette = PALETTES.find((candidate) => candidate.id === "triune")!;
     const theme = createCustomThemeFromPalette(palette);
     const swatches = customThemeSwatches({
       ...theme,
@@ -532,7 +540,7 @@ describe("customTheme", () => {
   it.skip("derives readable light and dark variants from the same configuration", () => {
     const variants = deriveCustomTheme({
       ...DEFAULT_CUSTOM_THEME,
-      basePalette: "omni",
+      basePalette: "triune",
       accent: "#2563eb",
       darkAccent: "#2563eb",
       tint: "#dbeafe",
@@ -543,7 +551,7 @@ describe("customTheme", () => {
     });
 
     expect(variants.light.background).not.toBe(
-      PALETTES.find((palette) => palette.id === "omni")!.tokens.light.background,
+      PALETTES.find((palette) => palette.id === "triune")!.tokens.light.background,
     );
     expect(variants.dark.background).toBe("#160e24");
     expect(variants.light.primary).toBe("#2563eb");
@@ -590,7 +598,7 @@ describe("customTheme", () => {
   it.skip("applies both mode variants as document-level custom properties", () => {
     applyCustomTheme({
       ...DEFAULT_CUSTOM_THEME,
-      basePalette: "omni",
+      basePalette: "triune",
       accent: "#2563eb",
       darkAccent: "#2563eb",
       tint: "#dbeafe",
@@ -614,7 +622,7 @@ describe("customTheme", () => {
     setEmbedRoot(inner);
     applyCustomTheme({
       ...DEFAULT_CUSTOM_THEME,
-      basePalette: "omni",
+      basePalette: "triune",
       accent: "#2563eb",
       darkAccent: "#2563eb",
       tint: "#dbeafe",

@@ -18,15 +18,15 @@ from unittest.mock import patch
 import pytest
 from fastapi import FastAPI
 
-from omnigent.runner import create_runner_app, pending_approvals
-from omnigent.runner._entry import _run_inactivity_monitor
-from omnigent.runner.app import (
+from tests.runner.helpers import NullServerClient
+from triune.runner import create_runner_app, pending_approvals
+from triune.runner._entry import _run_inactivity_monitor
+from triune.runner.app import (
     _has_live_async_tasks,
     _session_timers,
     register_timer,
     unregister_timer,
 )
-from tests.runner.helpers import NullServerClient
 
 
 @pytest.fixture(autouse=True)
@@ -315,7 +315,7 @@ async def test_drain_session_streams_enqueues_done_sentinel() -> None:
     the server relay returns cleanly — the mechanism that turns an idle-reaped
     runner's abrupt drop into a quiet end-of-stream (no scary error banner).
     """
-    from omnigent.runner.app import _session_event_queues_ref
+    from triune.runner.app import _session_event_queues_ref
 
     app = _scaffold_app()
     q_a: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
@@ -341,18 +341,18 @@ async def _native_app_with_session(conv_id: str, harness: str = "pi-native") -> 
     :param harness: Executor harness the spec declares, e.g. ``"pi-native"``.
     :returns: Fresh FastAPI runner app.
     """
-    from omnigent.spec.types import AgentSpec, ExecutorSpec
     from tests.runner.conftest import (
         _FakeProcessManager,
         _ScriptedHarnessClient,
         _spec_resolver_returning,
         _sse,
     )
+    from triune.spec.types import AgentSpec, ExecutorSpec
 
     spec = AgentSpec(
         spec_version=1,
         name="native-idle-test",
-        executor=ExecutorSpec(type="omnigent", config={"harness": harness}),
+        executor=ExecutorSpec(type="triune", config={"harness": harness}),
     )
     harness_client = _ScriptedHarnessClient(
         [
@@ -369,7 +369,7 @@ async def _native_app_with_session(conv_id: str, harness: str = "pi-native") -> 
 
 async def _create_native_session(client: Any, conv_id: str) -> None:
     """Initialize the runner session without starting a real Pi terminal."""
-    with patch("omnigent.runner.app._launch_native_terminal", return_value=True) as launch:
+    with patch("triune.runner.app._launch_native_terminal", return_value=True) as launch:
         created = await client.post("/v1/sessions", json={"session_id": conv_id, "agent_id": "ag"})
     assert created.status_code == 201, created.text
     launch.assert_awaited_once()
@@ -461,8 +461,8 @@ async def test_native_pane_idle_after_mid_turn_follow_up_releases_pin() -> None:
 @pytest.mark.asyncio
 async def test_required_native_terminal_exit_releases_idle_pin() -> None:
     """A required terminal that dies after delivery cannot leave the runner pinned."""
-    from omnigent.runner.resource_registry import TerminalExitEvent, TerminalLifecycle
     from tests.runner.conftest import _runner_client
+    from triune.runner.resource_registry import TerminalExitEvent, TerminalLifecycle
 
     conv_id = "conv_native_exit"
     app = await _native_app_with_session(conv_id)

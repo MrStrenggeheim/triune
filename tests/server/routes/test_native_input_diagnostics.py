@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Durable native-message decisions can be joined to their original web input."""
 
 import json
@@ -7,16 +8,16 @@ from unittest.mock import Mock
 
 import pytest
 
-from omnigent.debug_logging import record_to_row
-from omnigent.entities import ConversationItem, MessageData
-from omnigent.runtime import pending_inputs, session_stream
-from omnigent.server.routes._sessions.orchestration import (
+from triune.debug_logging import record_to_row
+from triune.entities import ConversationItem, MessageData
+from triune.runtime import pending_inputs, session_stream
+from triune.server.routes._sessions.orchestration import (
     _persist_external_conversation_item,
     _record_native_input_lifecycle,
 )
-from omnigent.server.schemas import SessionEventInput
-from omnigent.server.session_recovery import SessionRecovery
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.server.schemas import SessionEventInput
+from triune.server.session_recovery import SessionRecovery
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 
 
 @pytest.mark.asyncio
@@ -28,7 +29,7 @@ async def test_skipped_message_logs_committed_ids_once_and_keeps_enqueue_identit
     failed_append: bool,
 ) -> None:
     store = SqlAlchemyConversationStore(db_uri)
-    conv = store.create_conversation(title="Test", labels={"omnigent.wrapper": "claude-native-ui"})
+    conv = store.create_conversation(title="Test", labels={"triune.wrapper": "claude-native-ui"})
     private = "private text from the missing message"
     first = pending_inputs.record(
         conv.id,
@@ -183,7 +184,7 @@ async def test_native_input_alias_requires_matched_pending_identity(
     )
     assert (
         item_id
-        == uuid.uuid5(uuid.NAMESPACE_URL, f"omnigent-external-item:{conv.id}:{source_id}").hex
+        == uuid.uuid5(uuid.NAMESPACE_URL, f"triune-external-item:{conv.id}:{source_id}").hex
     )
     recovered = SqlAlchemyConversationStore(db_uri).get_item(conv.id, item_id)
     assert recovered is not None and isinstance(recovered.data, MessageData)
@@ -264,7 +265,7 @@ async def test_lifecycle_without_a_native_record_has_a_stable_cause_class(
     reason_code: str,
 ) -> None:
     store = SqlAlchemyConversationStore(db_uri)
-    conv = store.create_conversation(title="Test", labels={"omnigent.wrapper": "codex-native"})
+    conv = store.create_conversation(title="Test", labels={"triune.wrapper": "codex-native"})
     first = pending_inputs.record(
         conv.id,
         [{"type": "input_text", "text": "missing"}],
@@ -339,7 +340,7 @@ async def test_uncertain_or_interrupted_input_does_not_report_missing_message(
     db_uri: str, caplog: pytest.LogCaptureFixture, interrupted: bool
 ) -> None:
     store = SqlAlchemyConversationStore(db_uri)
-    conv = store.create_conversation(title="Test", labels={"omnigent.wrapper": "claude-native-ui"})
+    conv = store.create_conversation(title="Test", labels={"triune.wrapper": "claude-native-ui"})
     first = pending_inputs.record(
         conv.id,
         [{"type": "input_text", "text": "original"}],

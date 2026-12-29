@@ -1,7 +1,8 @@
+# Modified for Triune.
 """Tests for ``dev/lint/lint_workspace_scoped_cache.py``.
 
-The hook requires module-level caches under omnigent/server and
-omnigent/runtime to be WorkspaceScopedCache / WorkspaceScopedSet so keys can't
+The hook requires module-level caches under triune/server and
+triune/runtime to be WorkspaceScopedCache / WorkspaceScopedSet so keys can't
 leak across tenants. Detection is over ``cachetools`` caches and EMPTY mutable
 collections; constant lookup tables and wrapped caches pass.
 """
@@ -113,10 +114,10 @@ def test_ignores_cache_inside_function_body() -> None:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2014586ea80609"
 )
 def test_scan_skips_files_outside_scanned_roots(tmp_path: Path) -> None:
-    """A cache-like global outside omnigent/server|runtime is not scanned."""
+    """A cache-like global outside triune/server|runtime is not scanned."""
     f = tmp_path / "outside.py"
     f.write_text("_c = {}\n")
-    # Default roots are omnigent/server|runtime; a tmp file matches neither.
+    # Default roots are triune/server|runtime; a tmp file matches neither.
     assert lint.scan(f) == []
 
 

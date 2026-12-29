@@ -12,14 +12,14 @@ from unittest.mock import Mock
 
 import pytest
 
-from omnigent.inner.datamodel import OSEnvSpec, TerminalEnvSpec
-from omnigent.runner import create_runner_app, tool_dispatch
-from omnigent.runner.app import ResolvedSpec
-from omnigent.runtime.claude_questions import CLAUDE_QUESTION_TOOL
-from omnigent.spec.types import AgentSpec, LocalToolInfo, ToolRuntime
-from omnigent.tools import ToolManager
 from tests.runner.conftest import _FakeProcessManager, _runner_client, _ScriptedHarnessClient, _sse
 from tests.runner.helpers import NullServerClient
+from triune.inner.datamodel import OSEnvSpec, TerminalEnvSpec
+from triune.runner import create_runner_app, tool_dispatch
+from triune.runner.app import ResolvedSpec
+from triune.runtime.claude_questions import CLAUDE_QUESTION_TOOL
+from triune.spec.types import AgentSpec, LocalToolInfo, ToolRuntime
+from triune.tools import ToolManager
 
 
 @pytest.mark.posix_only
@@ -33,7 +33,7 @@ def test_metadata_survives_deleted_cwd(
 ) -> None:
     """Unlinked cwd preserves request/relay schemas, all grants, and optional gates."""
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr("omnigent.runtime.get_terminal_registry", Mock)
+    monkeypatch.setattr("triune.runtime.get_terminal_registry", Mock)
     spec = AgentSpec(
         spec_version=1,
         os_env=os_env,
@@ -122,7 +122,7 @@ async def test_cold_turn_schemas_preserve_local_tools_without_os_environment(
 ) -> None:
     """The first web turn keeps its full request schema surface without creating an env."""
     (tmp_path / "local_probe.py").write_text(
-        "from omnigent_client.tools import tool\n"
+        "from triune_client.tools import tool\n"
         "@tool\n"
         "def local_probe(text: str) -> str:\n"
         "    return text\n"
@@ -138,7 +138,7 @@ async def test_cold_turn_schemas_preserve_local_tools_without_os_environment(
         return ResolvedSpec(spec=spec, workdir=tmp_path)
 
     create_env = Mock(side_effect=FileNotFoundError("metadata must not resolve the process cwd"))
-    monkeypatch.setattr("omnigent.inner.os_env.create_os_environment", create_env)
+    monkeypatch.setattr("triune.inner.os_env.create_os_environment", create_env)
     harness = _ScriptedHarnessClient(
         [_sse({"type": "response.completed", "response": {"id": "resp_metadata"}})]
     )
@@ -174,8 +174,8 @@ async def test_cold_turn_schemas_preserve_local_tools_without_os_environment(
 )
 def test_managed_cursor_relay_advertises_canonical_ui_guidance_and_discovery() -> None:
     """Verify the actual relay schema, independent of user/project rule files."""
-    from omnigent.runtime.ui_contract import UI_CONTRACT_VERSION
     from tests.runner.native_helpers import _harness_spec
+    from triune.runtime.ui_contract import UI_CONTRACT_VERSION
 
     schemas = tool_dispatch.build_native_relay_tool_schemas(_harness_spec("cursor-native"))
     schema = next(tool for tool in schemas if tool["name"] == "sys_ui_capabilities")

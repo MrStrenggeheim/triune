@@ -1,8 +1,9 @@
+# Modified for Triune.
 """E2E: the web terminal attaches over loopback when the runner is local.
 
 A relayed attach costs two WAN legs per keystroke (browser → server →
 runner tunnel → tmux). When the browser and the runner share a machine the
-runner's loopback listener (``omnigent/runner/direct_attach.py``) serves the
+runner's loopback listener (``triune/runner/direct_attach.py``) serves the
 same attach handler directly, and the client swaps onto it — see
 ``resolveInitialAttachUrl`` / ``watchDirectUpgrade`` in
 ``web/src/lib/terminals.ts``.

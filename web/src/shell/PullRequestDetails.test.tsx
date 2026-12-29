@@ -1,3 +1,4 @@
+// Modified for Triune.
 // PullRequestTitle and PullRequestDescription against the real details hook, with
 // fetch stubbed: edits post what the editor shows and settle to the host's answer,
 // a draft outlives the Summary tab unmounting, and pasted media upload into the draft.

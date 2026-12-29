@@ -1,7 +1,8 @@
+# Modified for Triune.
 from __future__ import annotations
 
 import pytest
-from omnigent_client._client import OmnigentClient
+from triune_client._client import TriuneClient
 
 
 @pytest.mark.asyncio
@@ -24,7 +25,7 @@ async def test_client_query_threads_reasoning_to_temporary_session(
             captured["stream"] = stream
             return "ok"
 
-    client = OmnigentClient("http://example.invalid")
+    client = TriuneClient("http://example.invalid")
     fake_session = _FakeSession()
     monkeypatch.setattr(client, "session", lambda **kwargs: fake_session)
     try:

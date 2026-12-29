@@ -1,3 +1,4 @@
+// Modified for Triune.
 // The GitHub info query refetches on the focused session's turn end
 // (active → idle), so a PR the agent opened during the turn appears in the
 // status-line indicator without opening the tab. This is the harness-agnostic

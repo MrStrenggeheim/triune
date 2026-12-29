@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Unit tests for the encrypted per-origin credential store (src/token_store.js),
 // run with `node --test`. safeStorage is a reversible stub; HOME is a temp dir.
 
@@ -30,7 +31,7 @@ const { createTokenStore } = require("../src/token_store");
 
 let home;
 beforeEach(() => {
-  home = fs.mkdtempSync(path.join(os.tmpdir(), "omni-token-store-"));
+  home = fs.mkdtempSync(path.join(os.tmpdir(), "triune-token-store-"));
   mock.method(os, "homedir", () => home);
   mock.method(console, "warn", () => {});
   safeStorage.available = true;
@@ -40,7 +41,7 @@ afterEach(() => {
   fs.rmSync(home, { recursive: true, force: true });
 });
 
-const file = () => path.join(home, ".omnigent", "test_tokens.json");
+const file = () => path.join(home, ".triune", "test_tokens.json");
 const store = () => createTokenStore({ fileName: "test_tokens.json", label: "test tokens" });
 
 describe("createTokenStore", () => {

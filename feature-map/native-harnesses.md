@@ -1,4 +1,5 @@
 # Native harnesses
+<!-- Modified for Triune. -->
 
 Triune runs twelve vendor coding CLIs as native harnesses. A user can start
 each one from the web new-session picker or from the command line with
@@ -262,12 +263,12 @@ columns name one journey test per harness; "—" means none exists yet.
 | `claude-native` | `triune claude` | yes | tests/e2e_ui/messages/test_native_claude_render_parity.py::test_native_claude_message_render_parity | tests/e2e/test_claude_native_cli_resume_e2e.py::test_claude_native_cli_resume_restores_history | — |
 | `codex-native` | `triune codex` | yes | tests/e2e_ui/messages/test_native_codex_render_parity.py::test_native_codex_message_render_parity | tests/e2e/test_codex_native_cli_resume_e2e.py::test_codex_native_cli_resume_restores_history | — |
 | `cursor-native` | `triune cursor` | no | tests/e2e_ui/messages/test_native_cursor_render_parity.py::test_native_cursor_message_render_parity | tests/e2e/test_cursor_native_cli_e2e.py::test_cursor_native_cli_smoke | — |
-| `devin-native` | `omnigent devin` | no | — | tests/e2e_ui/chat/test_devin_native_picker.py::test_devin_picker_offers_its_own_models_and_effort | — |
+| `devin-native` | `triune devin` | no | — | tests/e2e_ui/chat/test_devin_native_picker.py::test_devin_picker_offers_its_own_models_and_effort | — |
 | `goose-native` | `triune goose` | no | tests/e2e_ui/messages/test_native_goose_render_parity.py::test_native_goose_message_render_parity | tests/e2e/test_goose_native_cli_e2e.py::test_goose_native_cli_smoke | — |
 | `hermes-native` | `triune hermes` | no | tests/e2e_ui/messages/test_native_hermes_render_parity.py::test_native_hermes_message_render_parity | tests/e2e/test_hermes_native_policy_hook_path_e2e.py::test_hermes_native_policy_hook_path_lets_the_tool_run | — |
 | `kimi-native` | `triune kimi` | no | — | tests/e2e/test_kimi_native_steering_e2e.py::test_midturn_steer_is_applied_not_queued | — |
 | `kiro-native` | `triune kiro` | no | tests/e2e_ui/messages/test_native_kiro_render_parity.py::test_native_kiro_message_render_parity | tests/e2e/test_kiro_native_cli_e2e.py::test_kiro_native_cli_smoke | — |
-| `opencode-native` | `omnigent opencode` | no | — | tests/e2e/test_opencode_native_startup_cancel_leak_e2e.py::test_opencode_native_startup_cancel_reaps_serve | — |
+| `opencode-native` | `triune opencode` | no | — | tests/e2e/test_opencode_native_startup_cancel_leak_e2e.py::test_opencode_native_startup_cancel_reaps_serve | — |
 | `pi-native` | `triune pi` | no | — | tests/e2e/test_pi_native_send_now_steer_e2e.py::test_pi_native_send_now_steers_into_active_turn | [pi-native-e2e-dev](../.claude/skills/pi-native-e2e-dev/SKILL.md) |
 | `qwen-native` | `triune qwen` | no | — | tests/e2e/test_qwen_native_subagent_wake_e2e.py::test_qwen_native_subagent_completion_wakes_parent | — |
 
@@ -338,7 +339,7 @@ Run `tests/harnesses/test_resume_checkpoint.py`, `tests/harnesses/test_replay_bu
 
 ### Product rendering contract
 
-Canonical guidance is packaged in `omnigent/runtime/ui_contract.py`; it needs no personal KB, skill or AGENTS.md.
+Canonical guidance is packaged in `triune/runtime/ui_contract.py`; it needs no personal KB, skill or AGENTS.md.
 Author startup text remains separate from dynamic per-turn policy.
 The registry exposes `ui_contract_delivery`, `ui_contract_version` and adapter notes separately from author `instruction_delivery`.
 
@@ -428,7 +429,7 @@ quality. Broader Smart Routing journeys remain outside this Pi-specific recipe.
 
 **Launch settings (own environment):** connect a host with Claude/Codex
 configured, and put a command and two args under
-`harness.claude-native` / `harness.codex-native` in its `~/.omnigent/config.yaml`.
+`harness.claude-native` / `harness.codex-native` in its `~/.triune/config.yaml`.
 Open **General** on the target machine’s tab and repeat through its direct link.
 Check one Startup
 configuration block with Command, Environment, and Arguments, plus source and
@@ -450,7 +451,7 @@ URL/key or a local Databricks profile. The gateway must speak native Gemini;
 OpenAI Responses and Chat Completions endpoints are not supported.
 `tests/e2e_ui/shells/test_antigravity_gateway_setup.py` owns fresh daemon/host
 processes and a fake Gemini upstream. With agy and tmux installed, run
-`OMNIGENT_E2E_ANTIGRAVITY=mock uv run pytest tests/e2e_ui/shells/test_antigravity_gateway_setup.py --ui-skip-build`.
+`TRIUNE_E2E_ANTIGRAVITY=mock uv run pytest tests/e2e_ui/shells/test_antigravity_gateway_setup.py --ui-skip-build`.
 The journeys check setup, file tools, reload/recall, process resume without
 duplicate history, and browser repair guidance. They use simulated upstreams;
 live external-gateway compatibility remains unverified. See [the gateway
@@ -475,7 +476,7 @@ Cross-harness journeys:
   tests pause real file reads; they are not elapsed-time or live-Claude canaries.
   Legacy-file and role-gating results do not prove other vendor CLIs ran.
 - **`working-status`, Claude (real CLI and browser):** requires Claude Code
-  2.1.295+ for OSC. In an isolated host/runner, leave `OMNIGENT_FEATURES` unset
+  2.1.295+ for OSC. In an isolated host/runner, leave `TRIUNE_FEATURES` unset
   to exercise the enabled default, restart and launch a fresh session. Do not set
   `CLAUDE_CODE_DISABLE_TERMINAL_TITLE`, which also suppresses program status.
   Confirm OSC negotiation and emitted Claude root state in the terminal evidence;
@@ -490,7 +491,7 @@ Cross-harness journeys:
   Separately interrupt active work and complete a follow-up; queue a follow-up
   across completion and check it runs once. Compare Chat with the session REST
   status and keep a recording plus terminal transcript. Restart the isolated
-  runner and repeat with `OMNIGENT_FEATURES=-claude_osc_status` (the kill
+  runner and repeat with `TRIUNE_FEATURES=-claude_osc_status` (the kill
   switch), and separately with a pre-2.1.295 CLI under the default. Record each version, gate, sandbox and surface separately.
   Machine-managed Claude provider settings can prevent the scripted endpoint
   from being used: report that blocker or use an isolated test container.
@@ -514,7 +515,7 @@ Cross-harness journeys:
   `tests/e2e/test_pi_native_cli_version_floor_e2e.py::test_real_pi_cli_version_floor`
   runs real unsupported and supported npm Pi installations through `triune pi`
   and the server's native-terminal launch endpoint. Set
-  `OMNIGENT_E2E_PI_OLD_BINARY` and `OMNIGENT_E2E_PI_CURRENT_BINARY` to their
+  `TRIUNE_E2E_PI_OLD_BINARY` and `TRIUNE_E2E_PI_CURRENT_BINARY` to their
   executable paths. The old release must report its version and upgrade command
   before a terminal starts. The supported release must answer terminal and API
   input through the real Pi process; only model replies are scripted locally.
@@ -534,7 +535,7 @@ Cross-harness journeys:
   Run with the CI-pinned Pi executable:
 
   ```sh
-  OMNIGENT_PI_PATH=/path/to/pi uv run --no-sync pytest tests/e2e/test_pi_native_cold_resume_model_rewrite_e2e.py --reruns 0 -q
+  TRIUNE_PI_PATH=/path/to/pi uv run --no-sync pytest tests/e2e/test_pi_native_cold_resume_model_rewrite_e2e.py --reruns 0 -q
   ```
 
   Explicit append inputs, trust overrides, missing files and replacement
@@ -593,7 +594,7 @@ Cross-harness journeys:
   Open Import sessions and check that only session imports remain.
   For a host without assets, use `tests/e2e_ui/onboarding/test_import_review_modal.py::test_import_modal_stays_closed_without_assets`.
   Both browser cases simulate an enabled server and host inventory.
-  To check the disabled state separately, stop the isolated instance and restart with `OMNIGENT_FEATURES=-import_review verify-env start`.
+  To check the disabled state separately, stop the isolated instance and restart with `TRIUNE_FEATURES=-import_review verify-env start`.
   Check that no review opens automatically and the Harnesses sidebar, gallery link and detail links still work.
   Verify the server response with `tests/server/integration/test_utility_endpoints.py::test_info_returns_expected_fields`.
 
@@ -609,7 +610,7 @@ Cross-harness journeys:
   `opus[1m]` selections retain the exact launch-pinned generation and context.
   It then switches to a managed GLM picker ID and back, opens Claude's model
   picker, and confirms another switch reclaims that surface successfully.
-  Run `OMNIGENT_E2E_CLAUDE_NATIVE=1 uv run --no-sync pytest tests/e2e/test_claude_native_managed_model_switch.py --reruns 0`.
+  Run `TRIUNE_E2E_CLAUDE_NATIVE=1 uv run --no-sync pytest tests/e2e/test_claude_native_managed_model_switch.py --reruns 0`.
   Requires Claude Code and tmux; use a clean container if machine-managed
   settings override the fixture's picker. It makes no model calls and does not
   verify browser rendering or live gateway servability.
@@ -628,7 +629,7 @@ Cross-harness journeys:
 - **`model-and-effort`, Pi inference bindings (component):**
   `tests/runtime/test_inference_routing.py::test_pi_single_model_policy_preserves_literal_ids_and_stays_curated`
   checks default/literal inputs and generated picker options, including a literal
-  ID beginning with `omnigent/`; bare and picker-qualified unlisted IDs are rejected.
+  ID beginning with `triune/`; bare and picker-qualified unlisted IDs are rejected.
   `tests/runtime/test_inference_routing.py::test_pi_picker_preserves_models_with_colliding_ids`
   checks both picker rows when a bare ID and a prefixed literal collide. The allowed
   picker target wins; an exact literal is a fallback when that target is not allowed.
@@ -637,7 +638,7 @@ Cross-harness journeys:
   launch, and confirm Pi reports the model that row represents.
 - **`model-and-effort`, Pi thinking compatibility (own environment):**
   With the CI-pinned Pi on PATH, run
-  `uv run --no-sync pytest tests/e2e/omnigent/test_pi_thinking_compatibility_e2e.py --reruns 0 -q`.
+  `uv run --no-sync pytest tests/e2e/triune/test_pi_thinking_compatibility_e2e.py --reruns 0 -q`.
   Real SDK CLI and native provider-launch/print paths send requests to the shared
   mock provider: Opus 5.5 clamps off to adaptive/low, Sonnet honors high, and
   Haiku retains off and uses budget-based thinking at high. An inference-bound
@@ -675,8 +676,8 @@ Cross-harness journeys:
   real Codex TUI and REST session settings, checking the outgoing Responses
   effort, native settings, private config, and session state. Only the model
   replies are mocked; models absent from the installed CLI are skipped. Set
-  `OMNIGENT_TEST_CODEX_STANDARD_MODEL` (low..xhigh), `OMNIGENT_TEST_CODEX_EXTENDED_MODEL`
-  (max/ultra), and `OMNIGENT_TEST_CODEX_SWITCH_MODEL` (a different default) to
+  `TRIUNE_TEST_CODEX_STANDARD_MODEL` (low..xhigh), `TRIUNE_TEST_CODEX_EXTENDED_MODEL`
+  (max/ultra), and `TRIUNE_TEST_CODEX_SWITCH_MODEL` (a different default) to
   substitute models; a configured model the installed catalog lacks fails
   instead of skipping, and replies stay on the local mock server.
   Existing-session cases also require the picker to show the applied effort
@@ -780,15 +781,15 @@ Cross-harness journeys:
   stale retry after another attempt, and recovery after refreshing the stale tab.
   `tests/e2e_ui/messages/test_kiro_permission_retry.py::test_kiro_legacy_server_does_not_repeat_enter`
   runs the current runner with an older server checkout named by
-  `OMNIGENT_E2E_KIRO_LEGACY_SERVER_CHECKOUT`. With a nine-second input delay,
+  `TRIUNE_E2E_KIRO_LEGACY_SERVER_CHECKOUT`. With a nine-second input delay,
   one approval must send just one Enter; the next identical request stays
   unanswered. The fixture uses the current built SPA and logs the server's
   import path. Without the older checkout, this mixed-version case is skipped.
   After building the current SPA, reproduce with the pre-retry server `511135bc4`:
 
   ```sh
-  git worktree add --detach ../omnigent-kiro-legacy-511135bc4 511135bc4
-  OMNIGENT_E2E_KIRO_LEGACY_SERVER_CHECKOUT="$(cd ../omnigent-kiro-legacy-511135bc4 && pwd)" \
+  git worktree add --detach ../triune-kiro-legacy-511135bc4 511135bc4
+  TRIUNE_E2E_KIRO_LEGACY_SERVER_CHECKOUT="$(cd ../triune-kiro-legacy-511135bc4 && pwd)" \
     uv run --no-sync pytest \
     tests/e2e_ui/messages/test_kiro_permission_retry.py::test_kiro_legacy_server_does_not_repeat_enter \
     --headed --ui-skip-build
@@ -957,10 +958,10 @@ Cross-harness journeys:
 - **`cleanup`:** no single cross-harness test. For each harness in scope, start
   a session, stop it (and separately cancel one during startup), then confirm
   no helper process from that session is still running.
-- **`idle-reap`:** start the instance with `OMNIGENT_NATIVE_PANE_IDLE_TIMEOUT_S=60`
+- **`idle-reap`:** start the instance with `TRIUNE_NATIVE_PANE_IDLE_TIMEOUT_S=60`
   in the environment of `verify-env start`; the runner log then shows
   `native pane reaper started (idle_timeout=60.0s`. A host-launched runner also
-  needs `OMNIGENT_RUNNER_ENV_PASSTHROUGH=OMNIGENT_NATIVE_PANE_IDLE_TIMEOUT_S`.
+  needs `TRIUNE_RUNNER_ENV_PASSTHROUGH=TRIUNE_NATIVE_PANE_IDLE_TIMEOUT_S`.
   Finish one turn in each harness in scope and stop typing in its pane. A pane
   counts as busy for 120 s after its screen last changed and the reaper scans
   every 60 s, so expect the reap 3 to 5 minutes later. Record the Terminal view,
@@ -983,7 +984,7 @@ Cross-harness journeys:
   covers missing native session state and a failed abort. Neither runs
   OpenCode. With the CLI on `PATH`,
   `tests/e2e/test_opencode_native_wire_contract_e2e.py::test_opencode_native_wire_contract_against_real_server`
-  (opt-in `OMNIGENT_E2E_OPENCODE_NATIVE=1`) checks the abort call against a
+  (opt-in `TRIUNE_E2E_OPENCODE_NATIVE=1`) checks the abort call against a
   real server, and the matrix test covers cancelling during startup. No test
   interrupts a running OpenCode turn: configure an OpenAI-compatible loopback
   provider that holds the reply open, interrupt once the request arrives, then

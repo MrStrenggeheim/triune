@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: a long unbroken run of prose or inline code wraps instead of overflowing."""
 
 from __future__ import annotations

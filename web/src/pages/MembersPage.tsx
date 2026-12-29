@@ -1,4 +1,5 @@
 import { HeaderActionButton } from "@/components/HeaderActionButton";
+import { useCompanion } from "@/mobile/CompanionContext";
 // Modified for Triune.
 import { ContentSkeleton } from "@/components/ui/loading";
 /**
@@ -63,6 +64,7 @@ import { withBasePath } from "@/lib/basePath";
 import { isSingleUserMode } from "@/lib/capabilities";
 
 export function MembersPage() {
+  const companion = useCompanion();
   const info = useServerInfo();
   // Password-based management (invite / reset / remove) only exists in
   // accounts mode — OIDC identities are owned by the IdP, so under OIDC
@@ -200,7 +202,7 @@ export function MembersPage() {
         {/* Invite mints a password-backed account — accounts mode only.
         Under OIDC, accounts are provisioned by the IdP on first login, so
         there's nothing to invite here. */}
-        {manageable && (
+        {manageable && !companion && (
           <Button onClick={() => setShowCreateInvite(true)}>
             <UserPlusIcon /> Invite member
           </Button>
@@ -492,7 +494,7 @@ function rebaseUrl(serverUrl: string): string {
     // Apply the deployment base path (e.g. `/proxy/6767`) so the invite link
     // resolves under a subpath proxy. `withBasePath` is idempotent, so a
     // server that already emits a prefixed path (via
-    // OMNIGENT_ACCOUNTS_BASE_URL) is left unchanged.
+    // TRIUNE_ACCOUNTS_BASE_URL) is left unchanged.
     return `${window.location.origin}${withBasePath(parsed.pathname)}${parsed.search}${parsed.hash}`;
   } catch {
     return serverUrl;

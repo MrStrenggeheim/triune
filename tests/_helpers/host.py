@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Owned real host processes; callers retain provider setup and fault injection."""
 
 from __future__ import annotations
@@ -14,9 +15,9 @@ from typing import Any
 import httpx
 import yaml
 
-from omnigent.process_logging import PROCESS_LOG_FILE_ENV_VAR
 from tests._helpers.compat import apply_runner_env, compat_runner_cwd, runner_executable
 from tests._helpers.live_server import isolated_process_env, terminate_process
+from triune.process_logging import PROCESS_LOG_FILE_ENV_VAR
 
 
 @dataclass
@@ -78,16 +79,16 @@ def isolated_host(
     home = root / "home"
     overrides = dict(env or {})
     owned = {
-        "OMNIGENT_CONFIG_HOME",
-        "OMNIGENT_HOST_ID",
-        "OMNIGENT_HOST_NAME",
+        "TRIUNE_CONFIG_HOME",
+        "TRIUNE_HOST_ID",
+        "TRIUNE_HOST_NAME",
         PROCESS_LOG_FILE_ENV_VAR,
     }
     if owned & overrides.keys():
         raise ValueError(f"Host owns these environment keys: {sorted(owned & overrides.keys())}")
     process_env = isolated_process_env(home, overrides, base_env)
     home.mkdir(parents=True, exist_ok=True)
-    config_dir = home / ".omnigent"
+    config_dir = home / ".triune"
     config_dir.mkdir(exist_ok=True)
     host_id = host_id or uuid.uuid4().hex
     name = name or f"e2e-host-{host_id[:12]}"
@@ -95,13 +96,13 @@ def isolated_host(
         yaml.safe_dump({**(config or {}), "host": {"host_id": host_id, "name": name}}, identity)
     log_path = root / "host.log"
     process_env.update(
-        OMNIGENT_CONFIG_HOME=str(config_dir), OMNIGENT_HOST_ID=host_id, OMNIGENT_HOST_NAME=name
+        TRIUNE_CONFIG_HOME=str(config_dir), TRIUNE_HOST_ID=host_id, TRIUNE_HOST_NAME=name
     )
     process_env[PROCESS_LOG_FILE_ENV_VAR] = str(log_path)
     argv = (
         list(command)
         if command is not None
-        else [runner_executable(), "-m", "omnigent.host._daemon_entry", "--server", base_url]
+        else [runner_executable(), "-m", "triune.host._daemon_entry", "--server", base_url]
     )
     # Both stdio and the child logger append; independent offsets must not overwrite.
     log_path.write_bytes(b"")

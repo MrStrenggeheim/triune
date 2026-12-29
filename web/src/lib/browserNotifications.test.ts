@@ -61,7 +61,7 @@ describe("showCompletionNotification", () => {
   it.skip.each([true, false])("returns the native delivery result (%s)", async (shown) => {
     installNotification("granted");
     const notify = vi.fn().mockResolvedValue(shown);
-    vi.stubGlobal("omnigentDesktop", { kind: "electron", notify });
+    vi.stubGlobal("triuneDesktop", { kind: "electron", notify });
     await expect(showCompletionNotification({ title: "Done", navigatePath: "/c/a" })).resolves.toBe(
       shown,
     );
@@ -192,7 +192,7 @@ describe("showNotification", () => {
     // IPC) so the shell can open the conversation on click. No web toast.
     installNotification("granted");
     const electronNotify = vi.fn().mockResolvedValue(true);
-    (window as unknown as Record<string, unknown>).omnigentDesktop = {
+    (window as unknown as Record<string, unknown>).triuneDesktop = {
       kind: "electron",
       setBadgeCount: vi.fn(),
       notify: electronNotify,
@@ -207,7 +207,7 @@ describe("showNotification", () => {
         navigatePath: "/c/a",
       });
     } finally {
-      delete (window as unknown as Record<string, unknown>).omnigentDesktop;
+      delete (window as unknown as Record<string, unknown>).triuneDesktop;
     }
   });
 });

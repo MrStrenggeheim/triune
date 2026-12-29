@@ -1,7 +1,8 @@
 # Design: Organize sessions into Projects in the sidebar
+<!-- Modified for Triune. -->
 
-- Issue: [#863](https://github.com/omnigent-ai/omnigent/issues/863)
-- Builds on: PR [#869](https://github.com/omnigent-ai/omnigent/pull/869) (community implementation of "collections")
+- [Upstream](../NOTICE) issue #863
+- Builds on upstream PR #869 (community implementation of "collections")
 - Status: Draft
 - Author: Serena Ruan
 
@@ -43,9 +44,9 @@ session-start entry point that #869 lacks.
 
 ## 3. Terminology
 
-User-facing term: **`project`**. Internal reserved label key: **`omni_project`**.
+User-facing term: **`project`**. Internal reserved label key: **`triune_project`**.
 
-The label key is namespaced (`omni_*`) to keep the internal storage key distinct from
+The label key is namespaced (`triune_*`) to keep the internal storage key distinct from
 the user-facing term and from any future reserved keys; it is never shown in the UI.
 
 - The issue forbids "folder" (collides with runner workspace folders in the file
@@ -57,7 +58,7 @@ the user-facing term and from any future reserved keys; it is never shown in the
   (workspace dirs are colloquially "projects"); we accept it since the feature is
   explicitly about user-defined grouping, not directories.
 
-> Migration note from #869: rename the reserved key `"collection"` → `"omni_project"`,
+> Migration note from #869: rename the reserved key `"collection"` → `"triune_project"`,
 > the endpoint `/sessions/collections` → `/sessions/projects`, the query param
 > `?collection=` → `?project=`, and the hooks/components accordingly. Since #869 is
 > not merged, this is a straight rename, not a data migration.
@@ -69,22 +70,22 @@ Reuse `conversation_labels` (`SqlConversationLabel`, `db_models.py:507`):
 | column          | value                          |
 |-----------------|--------------------------------|
 | conversation_id | the session id                 |
-| key             | `"omni_project"` (reserved)    |
+| key             | `"triune_project"` (reserved)    |
 | value           | the project name               |
 | updated_at      | last write (epoch seconds)     |
 
-- A session is **in a project** iff it has a `(key="omni_project")` row; the project
+- A session is **in a project** iff it has a `(key="triune_project")` row; the project
   name is that row's `value`.
-- A session is **unfiled** iff it has no `omni_project` row.
+- A session is **unfiled** iff it has no `triune_project` row.
 - "Removing from a project" = deleting the row (not upserting an empty string).
-- Implicit lifecycle falls out for free: distinct `value`s (where `key="omni_project"`)
+- Implicit lifecycle falls out for free: distinct `value`s (where `key="triune_project"`)
   = the set of projects;
   when the last member is moved/deleted, no rows remain and the project vanishes.
 
 ### Label invisibility
-`omni_project` is a reserved key and must be excluded from any surface that renders
+`triune_project` is a reserved key and must be excluded from any surface that renders
 generic session labels (the `labels` dict flows into `SessionListItem` and is used for
-guardrail/sensitivity display). Audit and filter `omni_project` out of those surfaces so
+guardrail/sensitivity display). Audit and filter `triune_project` out of those surfaces so
 it never appears as a label chip. (This is the one gap #869 did not explicitly address.)
 
 ## 5. Backend
@@ -93,14 +94,14 @@ Adopted from #869 (renamed `collection` → `project`):
 
 ### 5.1 Store (`conversation_store/sqlalchemy_store.py`)
 - `list_projects(accessible_by) -> list[str]` — distinct `value` where
-  `key="omni_project"`, ordered alphabetically, ACL-scoped to sessions the user has a
+  `key="triune_project"`, ordered alphabetically, ACL-scoped to sessions the user has a
   permission row for (mirrors `list_conversations`'s ACL filter).
 - `delete_label(conversation_id, key)` — no-op if absent; used for "remove from
-  project" (`key="omni_project"`).
+  project" (`key="triune_project"`).
 - `list_conversations(..., project: str | None)`:
   - `None` → filter disabled.
-  - `""` → only sessions with **no** `omni_project` label (unfiled).
-  - non-empty → only sessions whose `omni_project` label equals it.
+  - `""` → only sessions with **no** `triune_project` label (unfiled).
+  - non-empty → only sessions whose `triune_project` label equals it.
 
 **Add (new vs #869):** per-project **counts**. `list_projects` should return
 `list[{name, count}]` (ACL-scoped `GROUP BY value`) so the sidebar can show accurate
@@ -112,8 +113,8 @@ for the pagination problem in §8.
   before `GET /sessions/{session_id}`** (FastAPI matches in registration order, else
   `projects` is captured as a `session_id` and 404s).
 - `GET /v1/sessions?project=<name>` — filter, incl. `""` for unfiled.
-- `PATCH /v1/sessions/{id}` with `{labels:{omni_project:"X"}}` to set;
-  `{labels:{omni_project:""}}` is special-cased to `delete_label(id, "omni_project")`
+- `PATCH /v1/sessions/{id}` with `{labels:{triune_project:"X"}}` to set;
+  `{labels:{triune_project:""}}` is special-cased to `delete_label(id, "triune_project")`
   before the bulk label upsert so other labels are untouched. (The web API uses the
   internal key in the `labels` map; the user-facing query param / endpoint stay
   `project`.)
@@ -122,7 +123,7 @@ for the pagination problem in §8.
 
 ### 5.3 Set-at-creation
 `POST /v1/sessions` should accept the project in its `labels` (as
-`{omni_project: "X"}`) so the start-time picker sets membership atomically at creation
+`{triune_project: "X"}`) so the start-time picker sets membership atomically at creation
 rather than racing a follow-up PATCH. If the
 create path already threads `labels`, reuse it; otherwise PATCH immediately after
 create (acceptable fallback).
@@ -132,7 +133,7 @@ create (acceptable fallback).
 ### 6.1 Hooks (`hooks/useConversations.ts`) — from #869, renamed
 - `useProjects()` → `GET /v1/sessions/projects`, `queryKey: ["projects"]`,
   `staleTime: 30_000`. Returns `{name, count}[]`.
-- `useMoveToProject()` → `PATCH /v1/sessions/{id}` with `{labels:{omni_project}}`; on
+- `useMoveToProject()` → `PATCH /v1/sessions/{id}` with `{labels:{triune_project}}`; on
   success invalidate **both** `["conversations"]` (rows re-group) and `["projects"]`
   (counts/section list refresh). Empty value removes.
 
@@ -141,7 +142,7 @@ create (acceptable fallback).
 - Project sections render between Pinned and Recent, one per name from `useProjects()`,
   driven by the **server project list** (a stale label with no matching project entry
   stays in Recent — projects are list-driven, not label-driven).
-- Collapsible, persisted in the existing `omnigent:collapsed-sidebar-sections`
+- Collapsible, persisted in the existing `triune:collapsed-sidebar-sections`
   localStorage key. Default: **collapsed** (projects can be numerous).
 - Per-section count from `useProjects()` (server-authoritative, not the loaded page).
 - A collapsed project surfaces the aggregate `SessionStateBadge` of its hidden rows

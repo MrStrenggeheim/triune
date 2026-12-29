@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: Settings default Workspace tab controls a newly opened session."""
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ from playwright.sync_api import Page, expect
 from tests._helpers.session import post_session_bundle
 from tests.e2e_ui.conftest import _build_hello_world_bundle
 
-STORAGE_KEY = "omnigent:default-workspace-tab"
+STORAGE_KEY = "triune:default-workspace-tab"
 
 
 def test_default_workspace_tab_setting_opens_session_on_chosen_tab(

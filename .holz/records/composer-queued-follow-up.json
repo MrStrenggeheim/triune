@@ -38,7 +38,7 @@
     "web/src/lib/messageQueue.ts",
     "web/src/pages/QueuedMessagesStrip.tsx",
     "web/src/store/chatStore.ts",
-    "omnigent/harnesses/codex_native/launch_args.py",
+    "triune/harnesses/codex_native/launch_args.py",
     "tests/browser_ui/chat/test_final_answer_queue.py",
     "tests/e2e/test_codex_native_steer_interrupt_e2e.py"
   ]

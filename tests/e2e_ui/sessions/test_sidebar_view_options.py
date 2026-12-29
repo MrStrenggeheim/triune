@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Sidebar view options and the session tooltip's GitHub rows, with ``sidebar_grouping_ui`` on.
 
 The session list and GitHub resource are stubbed with ``page.route`` so the
@@ -45,7 +46,7 @@ _ROWS = [
         updated_at=100,
         git_branch="fix/payment-retries",
         workspace="/tmp/sidebar-view-options",
-        labels={"omnigent.sandbox.repo.0": "https://github.com/omnigent-ai/omnigent#main"},
+        labels={"triune.sandbox.repo.0": "https://github.com/MrStrenggeheim/triune#main"},
     ),
 ]
 
@@ -225,7 +226,7 @@ def test_grouping_and_show_toggles_persist_across_reload(
     page.get_by_test_id("session-show-repo").click()
     page.keyboard.press("Escape")
     # Environment is icon-only visually; its label remains available to screen readers.
-    meta = "Local machine·omnigent·fix/payment-retries"
+    meta = "Local machine·triune·fix/payment-retries"
     expect(idle_row.get_by_test_id("session-row-meta")).to_have_text(meta)
     expect(idle_row.get_by_text("Local machine", exact=True)).to_have_class("sr-only")
 
@@ -282,7 +283,7 @@ def test_tooltip_fetches_repo_and_pr_only_when_opened(
                 "object": "session.github.info",
                 "available": True,
                 "branch": "fix/payment-retries",
-                "repo": {"name_with_owner": "omnigent-ai/omnigent"},
+                "repo": {"name_with_owner": "MrStrenggeheim/triune"},
                 "pr": {"number": 419, "state": "OPEN", "is_draft": True},
             }
         )
@@ -311,7 +312,7 @@ def test_tooltip_fetches_repo_and_pr_only_when_opened(
 
     page.locator(f'a[href="/c/{_IDLE}"]').hover()
     tooltip = page.get_by_test_id("session-tooltip-content")
-    expect(tooltip.get_by_test_id("session-tooltip-repo")).to_have_text("Repoomnigent")
+    expect(tooltip.get_by_test_id("session-tooltip-repo")).to_have_text("Repotriune")
     expect(tooltip.get_by_test_id("session-tooltip-pr")).to_have_text("PR#419 · Draft")
     expect(tooltip.get_by_test_id("session-tooltip-branch")).to_have_text(
         "Branchfix/payment-retries"

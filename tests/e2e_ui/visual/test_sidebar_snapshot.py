@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Visual-regression snapshot of a *populated* sidebar ("/").
 
 The empty-landing baseline (``test_landing_snapshot.py``) stubs the session list
@@ -24,9 +25,7 @@ plus ``page.route`` stubs and two extra pins, mirroring the landing:
 * The ``WS /v1/sessions/updates`` socket would stream per-row field patches
   (badge/timestamp churn), so it's routed to a no-op that accepts the connection
   and never sends a frame.
-* Pinned membership and the expanded-folder set are localStorage, seeded before
-  boot so the Pinned section and the open "Moonshot" folder render on first
-  paint.
+* The pinned query supplies membership and localStorage opens "Moonshot".
 """
 
 from __future__ import annotations
@@ -52,7 +51,7 @@ _PROJECT_SESSIONS_RE = re.compile(r"/v1/sessions\?[^/]*\bproject=")
 # server-authoritative). Pins live on the server now, so the Pinned section is
 # driven by this query, not localStorage.
 _PINNED_SESSIONS_RE = re.compile(r"/v1/sessions\?[^/]*\bpinned=")
-_PROJECTS_RE = re.compile(r"/v1/sessions/projects$")
+_PROJECTS_RE = re.compile(r"/v1/sessions/projects(?:\?.*)?$")
 _FILESYSTEM_RE = re.compile(r"/v1/hosts/[^/]+/filesystem")
 
 _AGENTS_BODY = {
@@ -104,6 +103,7 @@ def _row(
         "labels": labels or {},
         "permission_level": None,
         "status": status,
+        "latest_error": "clear",
         "pending_elicitations_count": pending,
         "comments_count": 0,
         "archived": False,
@@ -112,9 +112,9 @@ def _row(
 
 
 # Canonical pin label the client reads (the server collapses each viewer's
-# per-user `omnigent.pinned.<user>` key back to this bare key on the wire). Its
+# per-user `triune.pinned.<user>` key back to this bare key on the wire). Its
 # value is the epoch-ms pin time; any non-empty value means pinned.
-_PINNED_LABEL_KEY = "omnigent.pinned"
+_PINNED_LABEL_KEY = "triune.pinned"
 _PINNED_AT_MS = str(_NOW_S * 1000)
 
 # The flat list carries every non-project row: the pinned one (also returned by
@@ -166,7 +166,7 @@ _PROJECT_SESSIONS_BODY = {
             "conv_proj_1",
             "Spike on multi-model routing for the planner",
             updated_at=_NOW_S - 4 * _HOUR,
-            labels={"omni_project": _PROJECT_OPEN},
+            labels={"triune_project": _PROJECT_OPEN},
         ),
     ],
     "first_id": "conv_proj_1",
@@ -221,7 +221,7 @@ def test_populated_sidebar_matches_baseline(
 
     :param snapshot_page: page pinned to a fixed viewport + light palette (see
         the suite ``conftest.py``).
-    :param live_server: Base URL of the spawned ``omnigent server`` serving the
+    :param live_server: Base URL of the spawned ``triune server`` serving the
         built SPA. Every data call the sidebar makes is stubbed below.
     :param fulfill_json: 200-JSON route helper (suite ``conftest.py``).
     :param settle_for_snapshot: fonts + caret settle, run before capture.
@@ -245,6 +245,12 @@ def test_populated_sidebar_matches_baseline(
     # Stub the landing's data endpoints so the view is fully deterministic.
     page.route("**/v1/agents", lambda r: fulfill_json(r, _AGENTS_BODY))
     page.route("**/v1/hosts", lambda r: fulfill_json(r, _HOSTS_BODY))
+    page.route("**/v1/skills?*", lambda r: fulfill_json(r, {"skills": []}))
+    page.route("**/v1/hosts/*/mcp-servers*", lambda r: fulfill_json(r, {"mcp_servers": []}))
+    page.route("**/v1/hosts/*/worktrees?*", lambda r: fulfill_json(r, _EMPTY_LIST_BODY))
+    page.route(
+        "**/v1/hosts/*/harnesses/*/model-options*", lambda r: fulfill_json(r, {"models": []})
+    )
     page.route(_FILESYSTEM_RE, lambda r: fulfill_json(r, _EMPTY_LIST_BODY))
     # Order matters: register the narrower project/pinned routes before the bare
     # list (the bare-list regex already excludes their query params, but keeping
@@ -259,9 +265,9 @@ def test_populated_sidebar_matches_baseline(
     # longer a localStorage pref — the Pinned section is driven by the
     # `?pinned=true` route stubbed above.
     page.add_init_script(
-        f'window.localStorage.setItem("omnigent:recent-workspaces",'
+        f'window.localStorage.setItem("triune:recent-workspaces",'
         f' JSON.stringify({{"{_HOST_ID}": ["/work/repo"]}}));'
-        f'window.localStorage.setItem("omnigent:expanded-project-sections",'
+        f'window.localStorage.setItem("triune:expanded-project-sections",'
         f" {json.dumps(json.dumps([_PROJECT_OPEN]))});"
     )
 
@@ -288,7 +294,12 @@ def test_populated_sidebar_matches_baseline(
     expect(page.get_by_role("button", name=_PROJECT_EMPTY, exact=True)).to_be_visible(
         timeout=30_000
     )
-    expect(page.get_by_text("Spike on multi-model routing")).to_be_visible(timeout=30_000)
+    folder = page.locator('[data-sidebar-drop="project"]').filter(
+        has=page.get_by_role("button", name=_PROJECT_OPEN, exact=True)
+    )
+    expect(folder.get_by_text("Spike on multi-model routing")).to_be_visible(timeout=30_000)
+    expect(page.get_by_role("img", name="2 approval prompts waiting")).to_be_visible()
+    expect(page.get_by_role("img", name="Session running")).to_be_visible()
     expect(page.get_by_text("Organize customer feedback")).to_be_visible(timeout=30_000)
 
     # Settle web fonts + kill the blinking caret (both time-dependent).

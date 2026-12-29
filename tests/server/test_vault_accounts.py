@@ -9,19 +9,19 @@ import pytest
 from fastapi import FastAPI
 from mcp.types import CallToolResult, TextContent
 
-from omnigent.server.mcp_registry import McpRegistry, McpRegistryConfig
-from omnigent.server.registry_gateway import execute_registry_tool
-from omnigent.server.routes.connections_base import ConnectionError
-from omnigent.server.routes.mcp_registry import create_mcp_registry_router
-from omnigent.stores.credential_store.sqlalchemy_store import CredentialStore
 from tests.server.test_credential_store import _FakeCipher
 from tests.server.test_mcp_registry import TestIdentity, service
+from triune.server.mcp_registry import McpRegistry, McpRegistryConfig
+from triune.server.registry_gateway import execute_registry_tool
+from triune.server.routes.connections_base import ConnectionError
+from triune.server.routes.mcp_registry import create_mcp_registry_router
+from triune.stores.credential_store.sqlalchemy_store import CredentialStore
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("auth", ["oauth", "bearer"])
 async def test_named_accounts_do_not_fall_back_to_another_credential(db_uri, monkeypatch, auth):
-    monkeypatch.setenv("OMNIGENT_MCP_OAUTH_STATE_SECRET", "synthetic-state-secret-for-testing")
+    monkeypatch.setenv("TRIUNE_MCP_OAUTH_STATE_SECRET", "synthetic-state-secret-for-testing")
     oauth = {
         "authorize_url": "https://login.example.test/auth",
         "token_url": "https://login.example.test/token",

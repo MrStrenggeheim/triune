@@ -1,3 +1,4 @@
+# Modified for Triune.
 name: UI Snapshot
 
 # Visual-regression gate for the committed UI snapshots
@@ -60,10 +61,10 @@ concurrency:
 env:
   # No SPA build during `uv sync`: this workflow builds the bundle in a
   # dedicated step (mirrors e2e-ui.yml), so the setup.py build would be redundant.
-  OMNIGENT_SKIP_WEB_UI: "true"
+  TRIUNE_SKIP_WEB_UI: "true"
   # The pinned image runs as root, where Chromium needs --no-sandbox; the
   # e2e_ui conftest adds it (+ --disable-dev-shm-usage) when this is set.
-  OMNIGENT_PW_NO_SANDBOX: "1"
+  TRIUNE_PW_NO_SANDBOX: "1"
   # Use the image's Python 3.12 (matches .python-version) instead of letting uv
   # download its own -- no setup-python step needed inside the container.
   UV_PYTHON_PREFERENCE: only-system
@@ -164,7 +165,7 @@ jobs:
           standalone: true
 
       - name: Install uv
-        uses: omnigent-ai/omnigent/.github/actions/setup-uv@25521b2eb074b11ebe51fe5e3eaeb494e20101eb # self-contained setup
+        uses: ./.github/actions/setup-uv
         with:
           enable-cache: true
 

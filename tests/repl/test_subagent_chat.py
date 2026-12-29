@@ -25,18 +25,18 @@ import asyncio
 from typing import Any
 
 import pytest
-from omnigent_client import OmnigentError, PaginatedList
-from omnigent_client._sessions import Session as SessionSnapshot
-from omnigent_client._sessions import SessionsNamespace
-from omnigent_ui_sdk.terminal._host import TerminalHost
+from triune_client import PaginatedList, TriuneError
+from triune_client._sessions import Session as SessionSnapshot
+from triune_client._sessions import SessionsNamespace
+from triune_ui_sdk.terminal._host import TerminalHost
 
-from omnigent.repl._repl import (
+from triune.repl._repl import (
     _refresh_subagent_tree,
     _SessionsChatReplAdapter,
     _should_discover_subagents,
 )
-from omnigent.server.schemas import SessionStatusEvent
-from omnigent.util.session_lifecycle import CLOSED_LABEL_KEY, CLOSED_LABEL_VALUE
+from triune.server.schemas import SessionStatusEvent
+from triune.util.session_lifecycle import CLOSED_LABEL_KEY, CLOSED_LABEL_VALUE
 
 # ── Host-level: chattability + closed status (B / F2 / F5) ─────────────────
 
@@ -400,7 +400,7 @@ async def test_send_guard_refuses_closed_view_but_allows_interactive() -> None:
 async def test_interactive_send_runner_unavailable_surfaces_not_hangs() -> None:
     """A ``RUNNER_UNAVAILABLE`` POST raises out of ``send`` promptly (the REPL
     renders it as an inline error) rather than hanging on the turn-done wait."""
-    client = _ChatClient(post_error=OmnigentError("runner unavailable", code="runner_unavailable"))
+    client = _ChatClient(post_error=TriuneError("runner unavailable", code="runner_unavailable"))
     session = _make_chat_adapter(client)
     try:
         await session.view_session("conv_child", read_only=True, interactive=True)
@@ -409,7 +409,7 @@ async def test_interactive_send_runner_unavailable_surfaces_not_hangs() -> None:
             async for _ in session.send("hello"):
                 pass
 
-        with pytest.raises(OmnigentError):
+        with pytest.raises(TriuneError):
             # Tight timeout: a hang (waiting forever for a turn that never
             # starts) would trip this instead of the expected raise.
             await asyncio.wait_for(_drive(), timeout=5.0)

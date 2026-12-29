@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the runner's load_skill / read_skill_file dispatch."""
 
 from __future__ import annotations
@@ -8,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from omnigent.runner.tool_dispatch import _execute_skill_tool
+from triune.runner.tool_dispatch import _execute_skill_tool
 
 SKILL_MD = (
     "---\nname: example\ndescription: An example skill.\n---\n\nBody of the example skill.\n"
@@ -70,7 +71,7 @@ def test_read_skill_file_resolves_bundled_skill(
     isolated_home: Path,
 ) -> None:
     """Bundled skills keep working — the fix must not regress them."""
-    from omnigent.spec.types import SkillSpec
+    from triune.spec.types import SkillSpec
 
     skill_dir = tmp_path / "bundle" / "skills" / "bundled"
     skill_dir.mkdir(parents=True)

@@ -1,3 +1,4 @@
+# Modified for Triune.
 from __future__ import annotations
 
 import json
@@ -7,8 +8,8 @@ from unittest.mock import Mock
 
 import pytest
 
-from omnigent.spec.codex_plugin_skills import INVENTORY_FAILURE_TTL_SECONDS
-from omnigent.spec.skill_sources import SkillSourceContext, resolve_harness_skills
+from triune.spec.codex_plugin_skills import INVENTORY_FAILURE_TTL_SECONDS
+from triune.spec.skill_sources import SkillSourceContext, resolve_harness_skills
 
 
 def _skill(root: Path, name: str = "review", *, hidden: bool = False) -> Path:
@@ -50,20 +51,18 @@ def _inventory(cli: Mock, *entries: dict[str, object]) -> None:
 
 @pytest.fixture(autouse=True)
 def codex_cli(monkeypatch: pytest.MonkeyPatch) -> Mock:
-    monkeypatch.setattr("omnigent.inner.codex_executor._find_codex_cli", lambda: "/test/codex")
+    monkeypatch.setattr("triune.inner.codex_executor._find_codex_cli", lambda: "/test/codex")
     cli = Mock()
     _inventory(cli, _entry())
-    monkeypatch.setattr("omnigent.spec.codex_plugin_skills.subprocess.run", cli)
-    monkeypatch.setattr("omnigent.spec.codex_plugin_skills._inventory_failures", {})
+    monkeypatch.setattr("triune.spec.codex_plugin_skills.subprocess.run", cli)
+    monkeypatch.setattr("triune.spec.codex_plugin_skills._inventory_failures", {})
     return cli
 
 
 @pytest.fixture(autouse=True)
 def loaded_skills(monkeypatch: pytest.MonkeyPatch) -> Mock:
     query = Mock(return_value=[])
-    monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.skill_discovery.loaded_codex_skills", query
-    )
+    monkeypatch.setattr("triune.harnesses.codex_native.skill_discovery.loaded_codex_skills", query)
     return query
 
 
@@ -241,7 +240,7 @@ def test_unavailable_plugin_inventory_keeps_standalone_and_enabled_plugin_skills
         },
     ]
     if failure is None:
-        monkeypatch.setattr("omnigent.inner.codex_executor._find_codex_cli", lambda: None)
+        monkeypatch.setattr("triune.inner.codex_executor._find_codex_cli", lambda: None)
     else:
         codex_cli.side_effect = failure
 
@@ -266,7 +265,7 @@ def test_failed_inventory_is_retried_only_after_its_ttl(
         {"name": "toolkit:review", "path": str(enabled / "SKILL.md"), "enabled": True}
     ]
     clock = Mock(return_value=1000.0)
-    monkeypatch.setattr("omnigent.spec.codex_plugin_skills.time.monotonic", clock)
+    monkeypatch.setattr("triune.spec.codex_plugin_skills.time.monotonic", clock)
     codex_cli.side_effect = subprocess.TimeoutExpired("codex", 5)
 
     assert _discover(tmp_path) == {"toolkit:review": enabled}

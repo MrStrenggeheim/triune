@@ -19,32 +19,6 @@ import pytest_asyncio
 from fastapi import FastAPI
 from starlette.datastructures import Headers
 
-from omnigent.entities.conversation import ErrorData
-from omnigent.harness_plugins import CLAUDE_NATIVE_CODING_AGENT, CODEX_NATIVE_CODING_AGENT
-from omnigent.host.frames import HostHelloFrame, HostLaunchRunnerFrame, decode_host_frame
-from omnigent.runtime import pending_inputs
-from omnigent.runtime.agent_cache import AgentCache
-from omnigent.server import startup_inputs as startup_inputs_module
-from omnigent.server.app import create_app
-from omnigent.server.managed_hosts import parse_sandbox_config
-from omnigent.server.routes._sessions.helpers import _HostLaunchAttempt
-from omnigent.server.routes.sessions import routes_core
-from omnigent.server.schemas import SessionEventInput
-from omnigent.server.startup_inputs import (
-    STARTUP_LABEL,
-    ManagedStartupInputs,
-    StartupInputContext,
-    wake_startup_worker,
-)
-from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
-from omnigent.stores.artifact_store.local import LocalArtifactStore
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
-from omnigent.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
-from omnigent.stores.host_store import HostStore
-from omnigent.stores.orchestration_preference_store.sqlalchemy_store import (
-    SqlAlchemyOrchestrationPreferenceStore,
-)
-from omnigent.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
 from tests._helpers.polling import poll_until_async
 from tests.server.helpers import build_agent_bundle, create_test_agent
 from tests.server.integration.test_managed_launch_failure_teardown import (
@@ -57,6 +31,32 @@ from tests.server.integration.test_sessions_native_kickoff_duplicate import (
     _simulate_transcript_forwarder_echo,
 )
 from tests.server.integration.test_sessions_web_send_stable_id import _stub_runner
+from triune.entities.conversation import ErrorData
+from triune.harness_plugins import CLAUDE_NATIVE_CODING_AGENT, CODEX_NATIVE_CODING_AGENT
+from triune.host.frames import HostHelloFrame, HostLaunchRunnerFrame, decode_host_frame
+from triune.runtime import pending_inputs
+from triune.runtime.agent_cache import AgentCache
+from triune.server import startup_inputs as startup_inputs_module
+from triune.server.app import create_app
+from triune.server.managed_hosts import parse_sandbox_config
+from triune.server.routes._sessions.helpers import _HostLaunchAttempt
+from triune.server.routes.sessions import routes_core
+from triune.server.schemas import SessionEventInput
+from triune.server.startup_inputs import (
+    STARTUP_LABEL,
+    ManagedStartupInputs,
+    StartupInputContext,
+    wake_startup_worker,
+)
+from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
+from triune.stores.artifact_store.local import LocalArtifactStore
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
+from triune.stores.host_store import HostStore
+from triune.stores.orchestration_preference_store.sqlalchemy_store import (
+    SqlAlchemyOrchestrationPreferenceStore,
+)
+from triune.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
 
 pytestmark = pytest.mark.asyncio
 _TEXT = "Run the saved first message after the browser has gone."
@@ -80,7 +80,7 @@ def auth_app(
     startup_permissions: SqlAlchemyPermissionStore,
 ) -> FastAPI:
     """The shared auth-enabled app, with managed sandboxes configured."""
-    from omnigent.server.auth import UnifiedAuthProvider
+    from triune.server.auth import UnifiedAuthProvider
 
     artifact_store = LocalArtifactStore(str(tmp_path / "artifacts"))
     return create_app(
@@ -99,7 +99,7 @@ def auth_app(
             {
                 "provider": "modal",
                 "server_url": "https://managed-test.example.com",
-                "modal": {"image": "docker.io/test/omnigent-host:latest"},
+                "modal": {"image": "docker.io/test/triune-host:latest"},
             }
         ),
     )
@@ -119,7 +119,7 @@ async def startup_env(teardown_env: _Env, monkeypatch: pytest.MonkeyPatch) -> As
         pass
 
     monkeypatch.setattr(routes_core, "_run_managed_launch", wait_for_provisioning)
-    monkeypatch.setattr("omnigent.server.routes.sessions._ensure_runner_relay_ready", relay_ready)
+    monkeypatch.setattr("triune.server.routes.sessions._ensure_runner_relay_ready", relay_ready)
     yield teardown_env
     await teardown_env.app.state.startup_inputs.shutdown()
     for task in tasks:
@@ -196,7 +196,7 @@ async def test_saved_input_survives_service_recreation_and_dispatches_once(
 async def test_startup_interrupted_before_dispatch_remains_recoverable(
     startup_env: _Env, monkeypatch: pytest.MonkeyPatch, name: str
 ) -> None:
-    from omnigent.server.routes._sessions import orchestration
+    from triune.server.routes._sessions import orchestration
 
     env = startup_env
     forwarded: list[dict[str, Any]] = []
@@ -230,8 +230,8 @@ async def test_startup_interrupted_before_dispatch_remains_recoverable(
 async def test_private_followup_during_startup_waits_for_runner_acceptance(
     auth_app, auth_client, startup_permissions, db_uri, monkeypatch, name, outcome
 ):
-    from omnigent.server.auth import LEVEL_EDIT
-    from omnigent.server.queue_attachments import QUEUE_AUTHOR
+    from triune.server.auth import LEVEL_EDIT
+    from triune.server.queue_attachments import QUEUE_AUTHOR
 
     auth_client.headers["X-Forwarded-Email"] = "owner"
     agent = await create_test_agent(auth_client, name=name)
@@ -283,10 +283,10 @@ async def test_private_followup_during_startup_waits_for_runner_acceptance(
         transport=httpx.MockTransport(handle), base_url="http://runner"
     ) as runner:
         monkeypatch.setattr(
-            "omnigent.server.routes.sessions._get_runner_client", AsyncMock(return_value=runner)
+            "triune.server.routes.sessions._get_runner_client", AsyncMock(return_value=runner)
         )
         monkeypatch.setattr(
-            "omnigent.server.routes.sessions._ensure_runner_relay_ready", AsyncMock()
+            "triune.server.routes.sessions._ensure_runner_relay_ready", AsyncMock()
         )
         if outcome == "interrupted":
             with pytest.raises(asyncio.CancelledError):
@@ -311,8 +311,8 @@ async def test_private_followup_during_startup_waits_for_runner_acceptance(
 
 
 async def test_sdk_direct_retry_cannot_bypass_startup_claim(startup_env: _Env) -> None:
-    from omnigent.server.routes._sessions.orchestration import _forward_event_to_runner
-    from omnigent.server.session_command_receipts import DispatchRefused
+    from triune.server.routes._sessions.orchestration import _forward_event_to_runner
+    from triune.server.session_command_receipts import DispatchRefused
 
     env = startup_env
     sid = await _create(env)
@@ -349,7 +349,7 @@ async def test_sdk_direct_retry_cannot_bypass_startup_claim(startup_env: _Env) -
 async def test_sdk_startup_admission_preserves_queue_identity(
     startup_env: _Env, monkeypatch: pytest.MonkeyPatch, status: int | None, waiting: bool
 ) -> None:
-    from omnigent.server import message_delivery
+    from triune.server import message_delivery
 
     env = startup_env
     sid = await _create(env)
@@ -362,7 +362,7 @@ async def test_sdk_startup_admission_preserves_queue_identity(
     during_submit: list[tuple[str, str]] = []
     consumed = Mock()
     monkeypatch.setattr(
-        "omnigent.server.routes._sessions.orchestration._publish_input_consumed", consumed
+        "triune.server.routes._sessions.orchestration._publish_input_consumed", consumed
     )
 
     def handle(request: httpx.Request) -> httpx.Response:
@@ -385,7 +385,7 @@ async def test_sdk_startup_admission_preserves_queue_identity(
         transport=httpx.MockTransport(handle), base_url="http://runner"
     ) as runner:
         monkeypatch.setattr(
-            "omnigent.server.routes.sessions._get_runner_client", AsyncMock(return_value=runner)
+            "triune.server.routes.sessions._get_runner_client", AsyncMock(return_value=runner)
         )
         result = await startup._deliver(env.app, sid, first)
         assert during_submit == [(first.id, "incomplete"), (second.id, "in_progress")]
@@ -428,7 +428,7 @@ async def test_sdk_startup_message_survives_a_server_restart_during_its_handover
     startup_env: _Env, monkeypatch: pytest.MonkeyPatch, arrived: bool
 ) -> None:
     """The server died before the runner answered, so it asks the runner what it has."""
-    from omnigent.server import message_delivery
+    from triune.server import message_delivery
 
     env = startup_env
     sid = await _create(env)
@@ -454,7 +454,7 @@ async def test_sdk_startup_message_survives_a_server_restart_during_its_handover
         transport=httpx.MockTransport(handle), base_url="http://runner"
     ) as runner:
         monkeypatch.setattr(
-            "omnigent.server.routes.sessions._get_runner_client", AsyncMock(return_value=runner)
+            "triune.server.routes.sessions._get_runner_client", AsyncMock(return_value=runner)
         )
         with pytest.raises(asyncio.CancelledError):
             await startup._deliver(env.app, sid, first)
@@ -490,7 +490,7 @@ async def test_refused_delivery_retains_input_until_explicit_retry(
         return {"verdict": "deny", "reason": "Blocked test input"} if denied else None
 
     monkeypatch.setattr(
-        "omnigent.server.routes.sessions.routes_events._evaluate_input_policy", evaluate
+        "triune.server.routes.sessions.routes_events._evaluate_input_policy", evaluate
     )
     forwarded: list[dict[str, Any]] = []
     runner = _stub_runner(monkeypatch, forwarded)
@@ -604,7 +604,7 @@ async def test_external_host_initial_input_is_saved_and_delivered_over_http(
         registered_with_managed_token=False,
     )
     monkeypatch.setattr(
-        "omnigent.server.routes._workspace_validation._ask_host_stat",
+        "triune.server.routes._workspace_validation._ask_host_stat",
         AsyncMock(
             return_value={
                 "status": "ok",
@@ -721,8 +721,8 @@ async def test_cancelled_worker_leaves_unsent_input_for_restart(startup_env: _En
 async def test_interrupt_losing_turn_during_runner_lookup_preserves_startup(
     startup_env: _Env, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from omnigent.server.routes.sessions import _session_active_response_cache
-    from omnigent.server.session_orchestration import PEER_STOP_LABEL
+    from triune.server.routes.sessions import _session_active_response_cache
+    from triune.server.session_orchestration import PEER_STOP_LABEL
 
     env = startup_env
     sid = await _create(env, name=CODEX_NATIVE_CODING_AGENT.agent_name)
@@ -733,7 +733,7 @@ async def test_interrupt_losing_turn_during_runner_lookup_preserves_startup(
         monkeypatch.setitem(_session_active_response_cache, sid, "codex_successor")
         return Mock()
 
-    monkeypatch.setattr("omnigent.server.routes.sessions._get_runner_client", changed_turn)
+    monkeypatch.setattr("triune.server.routes.sessions._get_runner_client", changed_turn)
     response = await env.client.post(f"/v1/sessions/{sid}/events", json={"type": "interrupt"})
     assert response.status_code == 409, response.text
     assert [row.id for row in env.conv_store.list_pending_inputs(sid)] == [saved.id]
@@ -743,12 +743,12 @@ async def test_interrupt_losing_turn_during_runner_lookup_preserves_startup(
 async def test_saved_user_after_child_wake_waits_for_idle(
     startup_env: _Env, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from omnigent.server.routes.sessions import _session_status_cache
+    from triune.server.routes.sessions import _session_status_cache
 
     env = startup_env
     sid = await _create(env, name=CODEX_NATIVE_CODING_AGENT.agent_name, initial_input=None)
     env.conv_store.set_labels(
-        sid, {STARTUP_LABEL: "ready", "omnigent.codex_native.child_completion_wake": uuid4().hex}
+        sid, {STARTUP_LABEL: "ready", "triune.codex_native.child_completion_wake": uuid4().hex}
     )
     startup = env.app.state.startup_inputs
     saved = await startup.enqueue(
@@ -816,8 +816,8 @@ async def test_stop_retains_waiting_and_submitted_inputs_through_restart(
 ) -> None:
     from starlette.datastructures import Headers
 
-    from omnigent.runner.identity import RUNNER_TUNNEL_TOKEN_HEADER, token_bound_runner_id
-    from omnigent.server.startup_inputs import restore_pending_inputs
+    from triune.runner.identity import RUNNER_TUNNEL_TOKEN_HEADER, token_bound_runner_id
+    from triune.server.startup_inputs import restore_pending_inputs
 
     env = startup_env
     session_id = await _create(env)
@@ -890,7 +890,7 @@ async def test_stop_retains_waiting_and_submitted_inputs_through_restart(
     assert env.conv_store.list_pending_inputs(session_id) == []
     assert env.conv_store.list_items(session_id).data == []
     assert (
-        env.conv_store.get_conversation(session_id).labels["omnigent.startup_inputs_retained"]
+        env.conv_store.get_conversation(session_id).labels["triune.startup_inputs_retained"]
         == "true"
     )
     assert (await env.client.post(url + "/events", json={"type": "interrupt"})).status_code == 202
@@ -1197,12 +1197,12 @@ async def test_host_refusal_keeps_startup_input_without_repeated_launches(
         )
     )
     monkeypatch.setattr(
-        "omnigent.server.routes.sessions._get_runner_client", AsyncMock(return_value=None)
+        "triune.server.routes.sessions._get_runner_client", AsyncMock(return_value=None)
     )
-    monkeypatch.setattr("omnigent.server.routes.sessions._launch_runner_on_host", launch)
+    monkeypatch.setattr("triune.server.routes.sessions._launch_runner_on_host", launch)
     startup = env.app.state.startup_inputs
     sandbox_status = Mock()
-    monkeypatch.setattr("omnigent.server.routes.sessions._publish_sandbox_status", sandbox_status)
+    monkeypatch.setattr("triune.server.routes.sessions._publish_sandbox_status", sandbox_status)
     await startup._deliver(env.app, session_id, saved)
     await startup._deliver(env.app, session_id, saved)
     assert launch.await_count == 1
@@ -1248,7 +1248,7 @@ async def test_saved_sdk_skill_resolves_after_launch_and_replaces_pending_bubble
         async def get_runner(*_: Any, **__: Any) -> httpx.AsyncClient:
             return runner
 
-        monkeypatch.setattr("omnigent.server.routes.sessions._get_runner_client", get_runner)
+        monkeypatch.setattr("triune.server.routes.sessions._get_runner_client", get_runner)
         agent = await create_test_agent(
             env.client,
             skills=[{"name": "review", "description": "Review a change", "content": meta_text}],
@@ -1347,7 +1347,7 @@ def _stub_launch(
         return _HostLaunchAttempt(runner_id=runner_id, error_code=error_code, error=error)
 
     stub = AsyncMock(side_effect=launch)
-    monkeypatch.setattr("omnigent.server.routes.sessions._launch_runner_on_host", stub)
+    monkeypatch.setattr("triune.server.routes.sessions._launch_runner_on_host", stub)
     return stub
 
 
@@ -1493,7 +1493,7 @@ async def test_failed_create_launch_is_visible_to_every_replica(
     env.conv_store.set_host_id(session_id, host_id, "/tmp/managed-workspace")
     startup = env.app.state.startup_inputs
     sandbox_status = Mock()
-    monkeypatch.setattr("omnigent.server.routes.sessions._publish_sandbox_status", sandbox_status)
+    monkeypatch.setattr("triune.server.routes.sessions._publish_sandbox_status", sandbox_status)
     await startup.record_launch_failure(session_id, "spend limit reached")
     sandbox_status.assert_called_once()
     assert sandbox_status.call_args.args[:2] == (session_id, "failed")
@@ -1589,7 +1589,7 @@ async def test_launch_cancelled_at_shutdown_before_binding_fails_its_saved_input
 ) -> None:
     """A launch shutdown gives up on before it binds a host leaves no replica to deliver
     the saved first message, so the session reports that instead of waiting forever."""
-    from omnigent.server.routes.sessions import cancel_managed_launch_tasks
+    from triune.server.routes.sessions import cancel_managed_launch_tasks
 
     env = startup_env
     session_id = await _create(env)
@@ -1636,7 +1636,7 @@ async def test_refused_input_does_not_hold_back_the_next_one(
         )
 
     monkeypatch.setattr(
-        "omnigent.server.routes.sessions.routes_events._evaluate_input_policy", evaluate
+        "triune.server.routes.sessions.routes_events._evaluate_input_policy", evaluate
     )
     forwarded: list[dict[str, Any]] = []
     runner = _stub_runner(monkeypatch, forwarded)
@@ -1687,7 +1687,7 @@ async def test_native_receipt_wakes_the_host_worker(
     assert env.conv_store.list_pending_inputs(session_id)[0].status == "incomplete"
     woken: list[str] = []
     monkeypatch.setattr(
-        "omnigent.server.routes._sessions.orchestration.wake_startup_worker", woken.append
+        "triune.server.routes._sessions.orchestration.wake_startup_worker", woken.append
     )
     pending_inputs.reset_for_tests()
     await _simulate_transcript_forwarder_echo(env.client, session_id, _TEXT)
@@ -1767,7 +1767,7 @@ async def test_shutdown_keeps_next_system_input_durable_without_spawning_replace
     monkeypatch: pytest.MonkeyPatch,
     start_dispatch: bool,
 ) -> None:
-    from omnigent.entities.communication import MessageCommunication
+    from triune.entities.communication import MessageCommunication
 
     env = startup_env
     session_id = await _create(env)

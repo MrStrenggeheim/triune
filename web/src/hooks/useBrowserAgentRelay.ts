@@ -3,14 +3,13 @@
  *  Electron WebContentsView via a claim-first protocol: on a
  *  `browser.action_request` SSE event every renderer races to CLAIM the action
  *  (atomic CAS on the server), and only the `{claimed:true, claim_token}` winner
- *  dispatches to `window.omnigentDesktop.browser*` and POSTs the result back
+ *  dispatches to `window.triuneDesktop.browser*` and POSTs the result back
  *  with its token — so multiple windows can't double-execute.
  *  Gated on `supportsBrowser()`: without a WebContentsView the hook registers
  *  nothing and actions time out cleanly (no headless fallback). An older
  *  desktop build that predates the `browser*` bridge is treated as unsupported,
  *  so the relay never claims an action it couldn't fulfill. */
 import { useEffect } from "react";
-import { buildBrowserActionScript } from "../../electron/src/browserActionScript.mjs";
 import { onBrowserActionRequest } from "@/lib/browserActionBus";
 import type { BrowserActionRequestEvent } from "@/lib/events";
 import type { BrowserNavigationBridge } from "@/lib/nativeBridge";
@@ -26,11 +25,6 @@ interface BrowserDesktopBridge extends BrowserNavigationBridge {
   browserScreenshot?: (
     conversationId: string,
   ) => Promise<{ ok: boolean; dataUrl?: string; error?: string }>;
-  /** @deprecated Compatibility with pre-typed desktops until v0.21. */
-  browserExecute?: (
-    conversationId: string,
-    script: string,
-  ) => Promise<{ ok: boolean; result?: string; error?: string }>;
   browserPerformAction?: (
     conversationId: string,
     action: "snapshot" | "click" | "type",
@@ -40,8 +34,8 @@ interface BrowserDesktopBridge extends BrowserNavigationBridge {
 
 function getBrowserDesktop(): BrowserDesktopBridge | null {
   if (!supportsBrowser()) return null;
-  const w: Window & { omnigentDesktop?: BrowserDesktopBridge } = window;
-  return w.omnigentDesktop ?? null;
+  const w: Window & { triuneDesktop?: BrowserDesktopBridge } = window;
+  return w.triuneDesktop ?? null;
 }
 
 /** The shape the relay POSTs back to the server as the action `result`. Normalized
@@ -61,10 +55,6 @@ async function performAction(
 ) {
   if (desktop.browserPerformAction) {
     return desktop.browserPerformAction(conversationId, action, args);
-  }
-  // Pre-typed desktops retain their existing executor until the v0.21 transition.
-  if (desktop.browserExecute) {
-    return desktop.browserExecute(conversationId, buildBrowserActionScript(action, args));
   }
   return { ok: false, error: "this desktop shell does not support the browser pane" };
 }

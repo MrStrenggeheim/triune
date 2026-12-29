@@ -112,7 +112,7 @@ Choose **SVG** or **PNG** to convert the rendered diagram into a vector or raste
 
 ## Driving it with the repro environment
 
-Preconditions: follow the [verification skill](skills/verify-omnigent/SKILL.md), build the checkout once and use temporary HTML files with an isolated authenticated chat.
+Preconditions: follow the [verification skill](skills/verify-triune/SKILL.md), build the checkout once and use temporary HTML files with an isolated authenticated chat.
 
 - Script execution and opaque browser boundary: `tests/browser_ui/chat/test_inline_artifact_boundary.py` uses a browser document without the Triune SPA/server.
 - Canonical fences, code examples and invalid path/URL references: `web/src/artifacts/artifactProtocol.test.ts`.

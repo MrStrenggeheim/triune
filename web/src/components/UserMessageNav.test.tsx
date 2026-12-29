@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Invariants:
 // - hidden=true → returns null.
 // - canPrev/canNext drive the `disabled` attribute (asserted explicitly

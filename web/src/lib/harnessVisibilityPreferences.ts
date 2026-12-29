@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Persisted, per-device preference for which harnesses the new-chat picker
 // shows.
 //
@@ -9,7 +10,7 @@
 // host state is changed — so it lives in localStorage like the other
 // `*Preferences` helpers.
 
-const STORAGE_KEY = "omnigent:hide-unconfigured-harnesses";
+const STORAGE_KEY = "triune:hide-unconfigured-harnesses";
 
 export const DEFAULT_HIDE_UNCONFIGURED_HARNESSES = false;
 

@@ -1,3 +1,4 @@
+# Modified for Triune.
 import importlib.util
 import json
 import os
@@ -6,9 +7,9 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.runtime.prompt import build_instructions
-from omnigent.spec import load
-from omnigent.tools.builtins.load_skill import LoadSkillTool
+from triune.runtime.prompt import build_instructions
+from triune.spec import load
+from triune.tools.builtins.load_skill import LoadSkillTool
 
 _AGENT = Path(__file__).resolve().parents[2] / "dev" / "feature-agent"
 _SHARED = _AGENT.parent / "agent-skills"
@@ -162,7 +163,7 @@ def test_feature_handoff_passes_the_shared_review_gate() -> None:
             "AGENTS.md",
             [
                 "You do **not** merge or approve.",
-                "The target is always `omnigent-ai/omnigent`",
+                "The target is always `MrStrenggeheim/triune`",
                 "re-record that CUJ's demo",
             ],
         ),
@@ -178,7 +179,7 @@ def test_feature_handoff_passes_the_shared_review_gate() -> None:
             "feature-publish",
             [
                 "**ready for review, never a draft**",
-                "`<!-- omnigent-feature-managed -->`",
+                "`<!-- triune-feature-managed -->`",
                 "Never approve or merge",
                 "**never** commit `recordings/`",
                 "`gh pr comment <pr> --body-file <file> --attach <clip> …`",
@@ -202,8 +203,8 @@ def test_feature_procedures_keep_their_contract(skill: str, phrases: list[str]) 
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9a5e599f5b32b7"
 )
 def test_feature_agent_bundle_ships_the_shared_skills(tmp_path: Path) -> None:
-    from omnigent.cli import _bundle
-    from omnigent.spec.tar_utils import extract_safe
+    from triune.cli import _bundle
+    from triune.spec.tar_utils import extract_safe
 
     extracted = tmp_path / "bundle"
     extract_safe(_bundle(_AGENT), extracted)

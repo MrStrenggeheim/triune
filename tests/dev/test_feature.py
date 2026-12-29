@@ -1,3 +1,4 @@
+# Modified for Triune; inherited notices remain applicable.
 """Tests for the feature-agent driver (``dev/feature.py``)."""
 
 from __future__ import annotations
@@ -13,16 +14,16 @@ import pytest
 
 import dev.feature as feature
 import dev.resolve as resolve
-import omnigent.host.git_worktree as git_worktree
+import triune.host.git_worktree as git_worktree
 from dev.feature import build_payload, ticket_key
 
 
 @pytest.mark.parametrize(
     ("url", "key"),
     [
-        ("https://linear.app/omnigent/issue/OMNI-1234", "omni-1234"),
-        ("https://linear.app/omnigent/issue/OMNI-1234/add-session-rename", "omni-1234"),
-        ("  https://linear.app/omnigent/issue/omni-7/  ", "omni-7"),
+        ("https://linear.app/example/issue/ENG-1234", "eng-1234"),
+        ("https://linear.app/example/issue/ENG-1234/add-session-rename", "eng-1234"),
+        ("  https://linear.app/example/issue/eng-7/  ", "eng-7"),
     ],
 )
 @pytest.mark.skipif(
@@ -36,12 +37,12 @@ def test_ticket_key_from_linear_issue_url(url: str, key: str) -> None:
     "url",
     [
         "",
-        "OMNI-1234",
-        "https://github.com/omnigent-ai/omnigent/issues/1234",
-        "https://linear.app/omnigent/project/OMNI-1234",
-        "http://linear.app/omnigent/issue/OMNI-1234",
-        "https://evil.example.com/linear.app/omnigent/issue/OMNI-1234",
-        "https://linear.app/omnigent/issue/OMNI-1234/slug/extra",
+        "ENG-1234",
+        "https://github.com/MrStrenggeheim/triune/issues/1234",
+        "https://linear.app/example/project/ENG-1234",
+        "http://linear.app/example/issue/ENG-1234",
+        "https://evil.example.com/linear.app/example/issue/ENG-1234",
+        "https://linear.app/example/issue/ENG-1234/slug/extra",
     ],
 )
 @pytest.mark.skipif(
@@ -56,7 +57,7 @@ def test_ticket_key_rejects_non_linear_issue_urls(url: str) -> None:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-518883638f48f1"
 )
 def test_payload_carries_the_ticket_and_only_enabled_flags() -> None:
-    url = "https://linear.app/omnigent/issue/OMNI-1234/slug"
+    url = "https://linear.app/example/issue/ENG-1234/slug"
     assert json.loads(build_payload(f" {url} ")) == {"feature_url": url}
     assert json.loads(build_payload(url, skip_push=True, public=True)) == {
         "feature_url": url,
@@ -64,10 +65,10 @@ def test_payload_carries_the_ticket_and_only_enabled_flags() -> None:
         "public": True,
     }
     with pytest.raises(ValueError):
-        build_payload("https://github.com/omnigent-ai/omnigent/issues/1")
+        build_payload("https://github.com/MrStrenggeheim/triune/issues/1")
 
 
-URL = "https://linear.app/omnigent/issue/OMNI-1234/slug"
+URL = "https://linear.app/example/issue/ENG-1234/slug"
 
 
 @pytest.fixture
@@ -110,24 +111,24 @@ def test_main_runs_the_agent_in_a_feat_worktree(
     monkeypatch.setenv("LINEAR_API_KEY", "lin-key")
     monkeypatch.delenv("DATABRICKS_LINEAR_API_KEY", raising=False)
     monkeypatch.delenv("DATABRICKS_REPRO_LINEAR_TOKEN", raising=False)
-    monkeypatch.delenv("OMNIGENT_RUNNER_ENV_PASSTHROUGH", raising=False)
+    monkeypatch.delenv("TRIUNE_RUNNER_ENV_PASSTHROUGH", raising=False)
 
     with pytest.raises(SystemExit) as exit_info:
         feature.main()
 
     assert exit_info.value.code == 3
-    assert launch["branch"] == ("omni-1234", "feat")
+    assert launch["branch"] == ("eng-1234", "feat")
     assert launch["worktree"] == {
         "repo_path": str(feature._REPO_ROOT),
-        "branch_name": "feat/omni-1234",
+        "branch_name": "feat/eng-1234",
         "base_branch": "a" * 40,
     }
     cmd, cwd, env = launch["run"]
     # --server runners only see the Linear key under its allowlisted name.
     assert env["DATABRICKS_LINEAR_API_KEY"] == "lin-key"
-    assert env["OMNIGENT_RUNNER_ENV_PASSTHROUGH"] == "DATABRICKS_LINEAR_API_KEY"
+    assert env["TRIUNE_RUNNER_ENV_PASSTHROUGH"] == "DATABRICKS_LINEAR_API_KEY"
     assert cwd == str(tmp_path)
-    assert cmd[:3] == ["omnigent", "run", str(feature._REPO_ROOT / "dev/feature-agent")]
+    assert cmd[:3] == ["triune", "run", str(feature._REPO_ROOT / "dev/feature-agent")]
     assert json.loads(cmd[cmd.index("-p") + 1]) == {"feature_url": URL, "skip_push": True}
     assert cmd[cmd.index("--server") + 1] == "http://s"
 
@@ -156,11 +157,11 @@ def test_main_stops_before_creating_a_worktree_when_declined(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e0fab66a1ef839"
 )
-def test_main_prints_the_cleanup_hint_when_omnigent_cannot_start(
+def test_main_prints_the_cleanup_hint_when_triune_cannot_start(
     launch: dict[str, object], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     def missing(*args: object, **kwargs: object) -> None:
-        raise FileNotFoundError("omnigent")
+        raise FileNotFoundError("triune")
 
     monkeypatch.setattr(sys, "argv", ["dev/feature.py", URL, "--yes"])
     monkeypatch.setattr(feature.subprocess, "run", missing)

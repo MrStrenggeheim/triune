@@ -1,3 +1,4 @@
+// Modified for Triune.
 "use strict";
 
 const { describe, it } = require("node:test");
@@ -14,6 +15,17 @@ const {
 } = require("../src/managed_preferences");
 
 describe("managed server preferences", () => {
+  it("keeps server presets independent of the internal feature switch", () => {
+    const preferences = { serverUrls: ["https://team.example.com/"] };
+    const options = { platform: "darwin", getUserDefault: (key) => preferences[key] };
+    assert.deepEqual(getManagedServerUrls(options), preferences.serverUrls);
+    assert.equal(getDatabricksInternalFeaturesEnabled(options), false);
+    preferences.databricksInternalFeaturesEnabled = true;
+    assert.equal(getDatabricksInternalFeaturesEnabled(options), true);
+    preferences.databricksInternalFeaturesEnabled = false;
+    assert.equal(getDatabricksInternalFeaturesEnabled(options), false);
+  });
+
   // TRIUNE-FULL-AUDIT-2608a5e56de53a
   it.skip("reads the macOS serverUrls array and preserves workspace paths", () => {
     const calls = [];
@@ -21,14 +33,14 @@ describe("managed server preferences", () => {
       platform: "darwin",
       getUserDefault: (...args) => {
         calls.push(args);
-        return ["omnigent.example.com", "https://workspace.example.com/ml/omnigents?o=123"];
+        return ["triune.example.com", "https://workspace.example.com/ml/triune?o=123"];
       },
     });
 
     assert.deepEqual(calls, [[SERVER_URLS_KEY, "array"]]);
     assert.deepEqual(urls, [
-      "https://omnigent.example.com/",
-      "https://workspace.example.com/ml/omnigents?o=123",
+      "https://triune.example.com/",
+      "https://workspace.example.com/ml/triune?o=123",
     ]);
   });
 
@@ -39,7 +51,7 @@ describe("managed server preferences", () => {
       platform: "win32",
       getUserDefault: () => {
         reads += 1;
-        return ["https://omnigent.example.com"];
+        return ["https://triune.example.com"];
       },
     });
 
@@ -51,17 +63,17 @@ describe("managed server preferences", () => {
   it.skip("deduplicates by origin while keeping the first configured URL", () => {
     assert.deepEqual(
       parseManagedServerUrls([
-        "https://workspace.example.com/ml/omnigents",
+        "https://workspace.example.com/ml/triune",
         "https://workspace.example.com/another-mount",
         "https://other.example.com",
       ]),
-      ["https://workspace.example.com/ml/omnigents", "https://other.example.com/"],
+      ["https://workspace.example.com/ml/triune", "https://other.example.com/"],
     );
   });
 
   // TRIUNE-FULL-AUDIT-cf28c6409e5b2c
   it.skip("rejects an invalid configuration as a whole", () => {
-    assert.deepEqual(parseManagedServerUrls("https://omnigent.example.com"), []);
+    assert.deepEqual(parseManagedServerUrls("https://triune.example.com"), []);
     assert.deepEqual(
       parseManagedServerUrls(["https://valid.example.com", "http://insecure.example.com"]),
       [],
@@ -137,13 +149,13 @@ describe("managed server preferences", () => {
   });
 
   // TRIUNE-FULL-AUDIT-4801cdc63c7eb0
-  it.skip("reads display names from an omnigentServerName query parameter", () => {
+  it.skip("reads display names from an triuneServerName query parameter", () => {
     const calls = [];
     const getUserDefault = (...args) => {
       calls.push(args);
       return [
-        "https://workspace.example.com/?o=123&omnigentServerName=%20Team%20A%20",
-        "https://other.example.com/ml?omnigentServerName=",
+        "https://workspace.example.com/?o=123&triuneServerName=%20Team%20A%20",
+        "https://other.example.com/ml?triuneServerName=",
         "plain.example.com",
       ];
     };
@@ -166,13 +178,13 @@ describe("managed server preferences", () => {
   it.skip("names only the servers the list keeps", () => {
     const getUserDefault = () => [
       "https://team.example.com/",
-      "https://team.example.com/other?omnigentServerName=Dropped",
+      "https://team.example.com/other?triuneServerName=Dropped",
     ];
     assert.deepEqual(getManagedServerNames({ platform: "darwin", getUserDefault }), {});
     assert.deepEqual(
       getManagedServerNames({
         platform: "darwin",
-        getUserDefault: () => ["https://team.example.com/?omnigentServerName=Team", "http://bad"],
+        getUserDefault: () => ["https://team.example.com/?triuneServerName=Team", "http://bad"],
       }),
       {},
     );
@@ -189,7 +201,7 @@ describe("managed server preferences", () => {
           "hand-edited-invalid-value",
           null,
         ],
-        ["https://workspace.example.com/ml/omnigents"],
+        ["https://workspace.example.com/ml/triune"],
       ),
       ["https://personal.example.com/", "hand-edited-invalid-value"],
     );

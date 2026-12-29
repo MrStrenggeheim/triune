@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: commenting on a *rendered* HTML file (the bridge path).
 
 HTML files open in the sandboxed preview iframe (opaque origin, no
@@ -21,7 +22,7 @@ pins that round-trip end to end:
      agent (which edits the source) can locate it.
 
 If this goes red, the regression is most likely in the bridge handshake or the
-selection relay: iframe load → MessageChannel init → ``omni:selection`` →
+selection relay: iframe load → MessageChannel init → ``triune:selection`` →
 parent offset resolution → ``onSetActiveSelection`` → add-comment POST.
 """
 
@@ -189,7 +190,7 @@ def test_html_comment_external_runtime_connects_under_strict_csp(
     """The emitted external bridge connects when inherited CSP blocks inline JS."""
     del built_spa
     assets = list(
-        (_REPO_ROOT / "omnigent/server/static/web-ui/assets").glob("htmlCommentBridgeRuntime-*.js")
+        (_REPO_ROOT / "triune/server/static/web-ui/assets").glob("htmlCommentBridgeRuntime-*.js")
     )
     assert len(assets) == 1, f"expected one emitted bridge asset, found {assets}"
 
@@ -214,15 +215,15 @@ def test_html_comment_external_runtime_connects_under_strict_csp(
         r"""
         ({ assetUrl, nonce }) => {
           const protocol = JSON.stringify({
-            source: "omni-html-comment",
+            source: "triune-html-comment",
             types: {
-              init: "omni:init",
-              ready: "omni:ready",
-              setComments: "omni:setComments",
-              setActive: "omni:setActive",
-              selection: "omni:selection",
-              commentClick: "omni:commentClick",
-              selectionCleared: "omni:selectionCleared",
+              init: "triune:init",
+              ready: "triune:ready",
+              setComments: "triune:setComments",
+              setActive: "triune:setActive",
+              selection: "triune:selection",
+              commentClick: "triune:commentClick",
+              selectionCleared: "triune:selectionCleared",
             },
           }).replaceAll("&", "&amp;").replaceAll('"', "&quot;");
           const iframe = document.createElement("iframe");
@@ -234,23 +235,23 @@ def test_html_comment_external_runtime_connects_under_strict_csp(
             channel.port1.onmessage = (event) => {
               const message = event.data;
               if (
-                message?.source === "omni-html-comment" &&
+                message?.source === "triune-html-comment" &&
                 message?.nonce === nonce &&
-                message?.type === "omni:ready"
+                message?.type === "triune:ready"
               ) {
                 iframe.dataset.ready = "true";
               }
             };
             iframe.contentWindow.postMessage(
-              { source: "omni-html-comment", nonce, type: "omni:init" },
+              { source: "triune-html-comment", nonce, type: "triune:init" },
               "*",
               [channel.port2],
             );
           });
           iframe.srcdoc = `<!doctype html><html><body>
-            <script>window.__omniCspInlineCanary = true;<\/script>
-            <script src="${assetUrl}" data-omni-nonce="${nonce}"
-              data-omni-protocol="${protocol}"><\/script>
+            <script>window.__triuneCspInlineCanary = true;<\/script>
+            <script src="${assetUrl}" data-triune-nonce="${nonce}"
+              data-triune-protocol="${protocol}"><\/script>
           </body></html>`;
           document.body.append(iframe);
         }
@@ -261,10 +262,10 @@ def test_html_comment_external_runtime_connects_under_strict_csp(
     iframe_el = page.locator("#external-bridge-probe")
     expect(iframe_el).to_have_attribute("data-ready", "true", timeout=10_000)
     preview = page.frame_locator("#external-bridge-probe")
-    expect(preview.locator(f'script[src="{asset_url}"][data-omni-nonce="{nonce}"]')).to_have_count(
-        1
-    )
-    canary_ran = preview.locator("body").evaluate("() => window.__omniCspInlineCanary === true")
+    expect(
+        preview.locator(f'script[src="{asset_url}"][data-triune-nonce="{nonce}"]')
+    ).to_have_count(1)
+    canary_ran = preview.locator("body").evaluate("() => window.__triuneCspInlineCanary === true")
     assert not canary_ran, "inline canary ran; CSP did not reach the srcdoc frame"
 
 
@@ -515,5 +516,5 @@ def _highlight_count(preview) -> int:
     """Number of ranges the bridge registered under the base comment highlight."""
     return preview.locator("body").evaluate(
         "() => { const h = (typeof CSS !== 'undefined' && CSS.highlights)"
-        " ? CSS.highlights.get('omni-comment') : null; return h ? h.size : 0; }"
+        " ? CSS.highlights.get('triune-comment') : null; return h ? h.size : 0; }"
     )

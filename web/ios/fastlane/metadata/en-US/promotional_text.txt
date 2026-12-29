@@ -1,1 +1,1 @@
-Connect your iPhone or iPad to Triune and keep agent sessions, chats, files, and terminals within reach wherever your server is running.
+Follow your agents, send messages and review files on your own Triune server from iPhone or iPad.

@@ -1,5 +1,6 @@
+// Modified for Triune.
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { userEvent, within } from "storybook/test";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 import { CapabilitiesProvider } from "@/lib/CapabilitiesContext";
 import { FALLBACK_SERVER_INFO } from "@/lib/capabilities";
 import { ChatStoreSeed, StoryQueryRouter } from "@/storybook/StoryProviders";
@@ -71,8 +72,11 @@ export const SmartRouting: Story = {
   play: async ({ canvasElement }) => {
     const page = within(canvasElement.ownerDocument.body);
     await userEvent.click(within(canvasElement).getByTestId("composer-config-gear"));
-    await userEvent.click(await page.findByTestId("composer-agent-edit"));
-    await page.findByRole("menuitem", { name: "Smart Routing" });
+    const menu = within(await page.findByTestId("composer-agent-menu"));
+    const mobileEdit = menu.queryByTestId("composer-agent-edit");
+    if (mobileEdit) await userEvent.click(mobileEdit);
+    const routing = await menu.findByRole("menuitem", { name: "Smart Routing" });
+    await waitFor(() => expect(routing).toBeVisible());
   },
 };
 

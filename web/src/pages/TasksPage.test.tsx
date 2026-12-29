@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Tests for the Scheduled tasks page (`/tasks`): list rendering, the
 // Active/Paused filter + search, the Paused badge/dimming, the New automation
 // manual create action, and the pause/delete row actions dispatching the
@@ -310,13 +311,13 @@ describe("New automation button", () => {
   });
 
   // TRIUNE-FULL-AUDIT-dc692607533629
-  it.skip("does not offer a 'Create with Omnigent' entry point", () => {
+  it.skip("does not offer a 'Create with Triune' entry point", () => {
     setTasks([]);
     renderPage();
     // No dropdown and no deferred create option: the manual dialog is the only
     // create path on this page.
     fireEvent.pointerDown(screen.getByTestId("new-task-button"), { button: 0 });
-    expect(screen.queryByTestId("new-task-omnigent")).toBeNull();
+    expect(screen.queryByTestId("new-task-triune")).toBeNull();
     expect(screen.queryByTestId("new-task-manual")).toBeNull();
   });
 });

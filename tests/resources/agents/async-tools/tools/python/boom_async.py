@@ -1,8 +1,9 @@
+# Modified for Triune.
 """boom_async fixture tool (always raises, to exercise the async failure path)."""
 
 from __future__ import annotations
 
-from omnigent_client.tools import tool
+from triune_client.tools import tool
 
 
 @tool

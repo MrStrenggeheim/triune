@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Latest-message errors use the error headline's red in the sidebar icon."""
 
 from __future__ import annotations
@@ -9,8 +10,8 @@ import httpx
 import pytest
 from playwright.sync_api import Locator, Page, expect
 
-from omnigent.entities import ErrorData, NewConversationItem
 from tests.e2e_ui.conftest import seed_committed_items, seed_committed_turn
+from triune.entities import ErrorData, NewConversationItem
 
 _ERROR_MESSAGE = "API Error: Request rejected (429): Exceeded input tokens per minute rate limit."
 _ERROR_RESPONSE_ID = "resp_sidebar_error"

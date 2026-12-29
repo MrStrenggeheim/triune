@@ -1,3 +1,4 @@
+# Modified for Triune.
 """
 Bundled-agent launch under a non-UTF-8 locale.
 
@@ -5,10 +6,10 @@ Reproduces the reported crash: on a machine whose preferred encoding is not
 UTF-8 (the reporter's Chinese Windows 10 install defaults to cp936/GBK),
 every bundled agent dies at launch::
 
-    $ omnigent debby -p "hello"
+    $ triune debby -p "hello"
     UnicodeDecodeError: 'gbk' codec can't decode byte 0x94 in position 10
 
-``_bundled_agent_brain_harness`` (``omnigent/cli.py``) reads the bundled
+``_bundled_agent_brain_harness`` (``triune/cli.py``) reads the bundled
 agent's ``config.yaml`` with ``Path.read_text()`` and no ``encoding=``, so
 the read uses ``locale.getpreferredencoding()``. The file begins with a
 UTF-8 em-dash (``# Debby — ...``), and the ``except (OSError,
@@ -17,7 +18,7 @@ yaml.YAMLError)`` guard around the read does not cover
 escapes the handler and crashes the CLI before any credential or provider
 is consulted.
 
-This test drives the real user journey: it spawns ``python -m omnigent
+This test drives the real user journey: it spawns ``python -m triune
 <agent> -p "hello"`` under a pseudo-TTY with the child forced onto a
 non-UTF-8 preferred encoding — ``LC_ALL=C`` with PEP 538 locale coercion
 and PEP 540 UTF-8 mode explicitly off, which resolves to ASCII on Linux,
@@ -61,11 +62,11 @@ def _non_utf8_env(home: Path) -> dict[str, str]:
     the portable equivalent: the POSIX locale (ASCII preferred encoding),
     with PEP 538 C-locale coercion and PEP 540 UTF-8 mode explicitly
     disabled so Python does not silently rescue the locale. HOME points at
-    a fresh directory so no local omnigent config alters the journey, and
-    ambient OMNIGENT_* runner/host vars are stripped so the child behaves
+    a fresh directory so no local triune config alters the journey, and
+    ambient TRIUNE_* runner/host vars are stripped so the child behaves
     like a user's own shell.
     """
-    env = {k: v for k, v in os.environ.items() if not k.startswith("OMNIGENT_")}
+    env = {k: v for k, v in os.environ.items() if not k.startswith("TRIUNE_")}
     env.pop("RUNNER_SERVER_URL", None)
     env["HOME"] = str(home)
     env["XDG_CONFIG_HOME"] = str(home / ".config")
@@ -73,7 +74,7 @@ def _non_utf8_env(home: Path) -> dict[str, str]:
     env["LANG"] = "C"
     env["PYTHONUTF8"] = "0"
     env["PYTHONCOERCECLOCALE"] = "0"
-    # Resolve `-m omnigent` to this worktree, not a shadowing install.
+    # Resolve `-m triune` to this worktree, not a shadowing install.
     env["PYTHONPATH"] = str(_REPO_ROOT)
     return env
 
@@ -93,7 +94,7 @@ def _preferred_encoding(env: dict[str, str]) -> str:
 
 @pytest.mark.parametrize("agent", ["debby", "polly"])
 def test_bundled_agent_launch_survives_non_utf8_locale(agent: str, tmp_path: Path) -> None:
-    """``omnigent debby|polly -p "hello"`` must not die decoding its own config."""
+    """``triune debby|polly -p "hello"`` must not die decoding its own config."""
     home = tmp_path / "home"
     home.mkdir()
     env = _non_utf8_env(home)
@@ -107,7 +108,7 @@ def test_bundled_agent_launch_survives_non_utf8_locale(agent: str, tmp_path: Pat
 
     child = pexpect.spawn(
         sys.executable,
-        ["-m", "omnigent", agent, "-p", "hello"],
+        ["-m", "triune", agent, "-p", "hello"],
         cwd=str(tmp_path),
         env=env,
         encoding="utf-8",
@@ -128,7 +129,7 @@ def test_bundled_agent_launch_survives_non_utf8_locale(agent: str, tmp_path: Pat
                 (child.before or "") + (child.after if isinstance(child.after, str) else "")
             )[:2000]
             pytest.fail(
-                f'`omnigent {agent} -p "hello"` crashed with UnicodeDecodeError under a '
+                f'`triune {agent} -p "hello"` crashed with UnicodeDecodeError under a '
                 f"non-UTF-8 locale (preferred encoding {encoding!r}): the bundled "
                 f"config.yaml is read with locale-dependent Path.read_text() and the "
                 f"decode error is not swallowed. Crash detail: UnicodeDecodeError{detail}"

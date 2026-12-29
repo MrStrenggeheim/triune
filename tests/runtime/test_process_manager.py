@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Unit tests for :class:`HarnessProcessManager` model-change respawn.
 
 The harness model is a fixed process env var (``HARNESS_<H>_MODEL``), baked
@@ -17,8 +18,8 @@ from pathlib import Path
 import httpx
 import pytest
 
-from omnigent.runner.identity import RUNNER_TUNNEL_BINDING_TOKEN_ENV_VAR
-from omnigent.runtime.harnesses.process_manager import (
+from triune.runner.identity import RUNNER_TUNNEL_BINDING_TOKEN_ENV_VAR
+from triune.runtime.harnesses.process_manager import (
     HarnessProcessManager,
     _acp_startup_config,
     _build_harness_spawn_env,

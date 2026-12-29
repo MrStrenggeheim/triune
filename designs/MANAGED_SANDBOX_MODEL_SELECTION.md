@@ -1,4 +1,5 @@
 # Model and provider selection for managed sandboxes
+<!-- Modified for Triune. -->
 
 Operators can bind each harness to a named provider and expose a short model
 list in both session composers. For example, Claude Code can use Databricks
@@ -65,7 +66,7 @@ Use a sandbox image containing the same inference-profile support as the server.
 ```yaml
 sandbox:
   provider: agent_sandbox # or kubernetes
-  server_url: https://omnigent.example.com
+  server_url: https://triune.example.com
   kubernetes:
     secret_name: harness-credentials
 
@@ -141,7 +142,7 @@ Gateway catalogs have three modes:
 | Present | Present | Allowlist intersected with the compatible live catalog |
 | Absent | Present | Full compatible live catalog |
 
-Without discovery, Omnigent enforces the saved allowlist but cannot confirm
+Without discovery, Triune enforces the saved allowlist but cannot confirm
 availability or model capabilities in advance; errors surface when the harness
 uses the model. A gateway with neither setting is rejected. Connected Unity
 always uses its owner's live catalog, independently of `model_discovery`.
@@ -163,7 +164,7 @@ protocol/capabilities, and the allowlist when present.
   legacy executor Databricks profile is rejected. Smart Routing cannot replace
   the bound provider.
 - Unconfigured targets and harnesses retain existing behavior. These settings
-  govern Omnigent model selection; they are not a network boundary for arbitrary
+  govern Triune model selection; they are not a network boundary for arbitrary
   code running in a sandbox.
 
 | Harness | Gateway transport |
@@ -218,7 +219,7 @@ it requires the user to submit again.
 
 Creation saves the actual harness identity, target/revision, provider settings,
 model policy, credential references, and workspace identity as compressed JSON in
-Omnigent's conversation metadata. Server-only discovery settings are also saved
+Triune's conversation metadata. Server-only discovery settings are also saved
 there. The nullable `inference_snapshot` column uses `BLOB` on MySQL, with a
 65,535-byte limit including compression framing. Reads accept legacy uncompressed
 JSON. New snapshots exceeding the compressed limit are rejected before session
@@ -252,7 +253,7 @@ lifecycle settings. Unbound harnesses on a profile-enabled target save that
 unbound baseline. Legacy sessions without snapshots do not acquire newly added
 inference bindings on restore; their pre-existing provider-default behavior is
 unchanged. The host sends only runtime settings to a private runner
-configuration file, selected through `OMNIGENT_INFERENCE_CONFIG`. It never
+configuration file, selected through `TRIUNE_INFERENCE_CONFIG`. It never
 sends server discovery settings. Runner initialization verifies that the
 process configuration matches the session; assigning a session to a different
 profile's runner is rejected.
@@ -263,9 +264,9 @@ policy. Model reset chooses the saved default. Rejected native model changes
 restore the previous stored selection. Native adapters retain their actual
 harness identity and translate only their own framework provider prefixes.
 
-The shared code is in `omnigent/inference_config.py`; server discovery and
-materialization are in `omnigent/server/inference_catalog.py`. The route boundary
-is `omnigent/server/routes/sandbox_inference.py`.
+The shared code is in `triune/inference_config.py`; server discovery and
+materialization are in `triune/server/inference_catalog.py`. The route boundary
+is `triune/server/routes/sandbox_inference.py`.
 
 ## Future Harnesses page
 

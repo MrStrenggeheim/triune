@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Unit tests for the URL builder used by the host filesystem hook.
 // Pins the path encoding so a regression doesn't silently produce
 // URLs that the FastAPI route rejects (404) or that double-encode

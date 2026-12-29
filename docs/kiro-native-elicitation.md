@@ -1,7 +1,8 @@
 # Kiro-native Elicitation
+<!-- Modified for Triune. -->
 
 **Status:** implemented for one-time tool approvals observed on Kiro CLI 2.8.1.
-**Code:** `omnigent/harnesses/kiro_native/permissions.py`, `omnigent/harnesses/kiro_native/bridge.py`, runner wiring in `omnigent/runner/app.py`.
+**Code:** `triune/harnesses/kiro_native/permissions.py`, `triune/harnesses/kiro_native/bridge.py`, runner wiring in `triune/runner/app.py`.
 
 ## Behavior
 
@@ -24,7 +25,7 @@ Not surfaced today:
 
 Kiro's persisted CLI session JSONL under `~/.kiro/sessions/cli` mirrors transcript records, but during the characterization probe it did not contain pending permission records. It contained conversation/tool-result records such as `Prompt`, `AssistantMessage`, and `ToolResults`.
 
-The usable permission signal is Kiro's TUI ACP recorder. The runner sets `KIRO_ACP_RECORD_PATH` to a per-session file under the Kiro bridge directory, then `omnigent/harnesses/kiro_native/permissions.py` tails that JSONL file. The observed record wrapper is:
+The usable permission signal is Kiro's TUI ACP recorder. The runner sets `KIRO_ACP_RECORD_PATH` to a per-session file under the Kiro bridge directory, then `triune/harnesses/kiro_native/permissions.py` tails that JSONL file. The observed record wrapper is:
 
 ```json
 {"dir":"out","msg":"{...json-rpc message...}","ts":"..."}

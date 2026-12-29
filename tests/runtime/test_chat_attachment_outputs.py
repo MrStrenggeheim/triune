@@ -9,22 +9,22 @@ from unittest.mock import Mock
 
 import pytest
 
-from omnigent.db.db_models import SqlFile, current_workspace_id, normalize_uuid, workspace_scope
-from omnigent.entities.conversation import (
+from tests._image_fixtures import _TINY_JPEG_BASE64, _TINY_PNG_BASE64, _TINY_WEBP_BASE64
+from triune.db.db_models import SqlFile, current_workspace_id, normalize_uuid, workspace_scope
+from triune.entities.conversation import (
     ConversationItem,
     MessageData,
     NativeToolData,
     NewConversationItem,
 )
-from omnigent.runtime import _globals
-from omnigent.runtime import chat_attachments as outputs
-from omnigent.runtime.content_resolver import resolve_content_references
-from omnigent.runtime.prompt import history_to_input_items
-from omnigent.stores.artifact_store.local import LocalArtifactStore
-from omnigent.stores.conversation_store import PENDING_INPUT_RESPONSE_ID, sqlalchemy_store
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
-from omnigent.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
-from tests._image_fixtures import _TINY_JPEG_BASE64, _TINY_PNG_BASE64, _TINY_WEBP_BASE64
+from triune.runtime import _globals
+from triune.runtime import chat_attachments as outputs
+from triune.runtime.content_resolver import resolve_content_references
+from triune.runtime.prompt import history_to_input_items
+from triune.stores.artifact_store.local import LocalArtifactStore
+from triune.stores.conversation_store import PENDING_INPUT_RESPONSE_ID, sqlalchemy_store
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
 
 SESSION = "79b22ebd2309e48fdeb450c65611d51b"
 OTHER_SESSION = "c" * 32
@@ -278,7 +278,7 @@ def test_native_images_detect_actual_mime_and_strip_client_metadata_on_replay(
     original = _native(payload, revised_prompt="original metadata")
     result = ingest(SESSION, [original])[0]
     native = result.data.item
-    attachment = native["omnigent_attachments"][0]
+    attachment = native["triune_attachments"][0]
     record = files.get(attachment["file_id"], session_id=SESSION)
     assert record.content_type == mime
     assert record.filename == filename
@@ -286,7 +286,7 @@ def test_native_images_detect_actual_mime_and_strip_client_metadata_on_replay(
     assert "result" not in native
     replay = resolve_content_references([_persisted(result)], files, artifacts, session_id=SESSION)
     assert history_to_input_items(replay) == [original.data.item]
-    assert "omnigent_attachments" not in original.data.item
+    assert "triune_attachments" not in original.data.item
     assert ingest(SESSION, [result]) == [result]
     assert len(files.list(SESSION).data) == 1
 
@@ -298,12 +298,12 @@ def test_bad_native_images_keep_other_messages_and_return_error_card(stores, ing
     result = ingest(SESSION, [text, _native(payload), text])
     assert result[0] == result[2] == text
     native = result[1].data.item
-    error = native["omnigent_attachments"][0]
+    error = native["triune_attachments"][0]
     assert error["error"].startswith("Attachment error:")
     assert "file_id" not in error
     assert "result" not in native
     assert files.list(SESSION).data == []
-    assert "omnigent_attachments" not in history_to_input_items([_persisted(result[1])])[0]
+    assert "triune_attachments" not in history_to_input_items([_persisted(result[1])])[0]
     assert ingest(SESSION, result) == result
 
 
@@ -315,14 +315,14 @@ def test_native_oversize_is_bounded_and_artifact_failure_preserves_replay(
     monkeypatch.setattr(artifacts, "put_if_absent", put)
     result = ingest(SESSION, [_native()])[0]
     assert "result" not in result.data.item
-    attachment = result.data.item["omnigent_attachments"][0]
+    attachment = result.data.item["triune_attachments"][0]
     assert attachment["image_url"] == f"data:image/png;base64,{_TINY_PNG_BASE64}"
     assert history_to_input_items([_persisted(result)]) == [_native().data.item]
     assert files.list(SESSION).data == []
     put.reset_mock()
     monkeypatch.setattr(outputs, "_MAX_OUTPUT_BYTES", 4)
     result = ingest(SESSION, [_native()])[0]
-    assert "exceeds 50 MB" in result.data.item["omnigent_attachments"][0]["error"]
+    assert "exceeds 50 MB" in result.data.item["triune_attachments"][0]["error"]
     put.assert_not_called()
 
 
@@ -368,10 +368,10 @@ def test_conversation_append_persists_text_error_and_original_native_image(store
     assert reloaded[0].data.content[0] == TEXT
     assert "Attachment error:" in reloaded[0].data.content[1]["text"]
     assert reloaded[0].data.resource_scope["workspace"] == "/original-workspace"
-    attached = reloaded[1].data.item["omnigent_attachments"][0]
+    attached = reloaded[1].data.item["triune_attachments"][0]
     record = files.get(attached["file_id"], session_id=conversation.id)
     assert artifacts.get(record.blob_key) == base64.b64decode(_TINY_PNG_BASE64)
-    assert "omnigent_attachments" not in history_to_input_items(reloaded)[1]
+    assert "triune_attachments" not in history_to_input_items(reloaded)[1]
 
 
 def test_pending_user_attachment_becomes_session_file_only_on_transcript_append(stores, db_uri):
@@ -484,7 +484,7 @@ def test_rejected_append_rolls_back_file_metadata_and_retry_reuses_staged_bytes(
 
     [accepted] = conversations.append(session.id, [item])
     block = (
-        accepted.data.item["omnigent_attachments"][0]
+        accepted.data.item["triune_attachments"][0]
         if kind == "native"
         else accepted.data.content[0]
     )

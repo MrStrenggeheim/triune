@@ -1,3 +1,4 @@
+# Modified for Triune.
 """
 End-to-end guard: Kubernetes managed sandboxes must carry a node-disk bound.
 
@@ -66,8 +67,8 @@ def _write_server_config(tmp_path: Path, port: int, resources: dict[str, dict[st
                     "server_url": f"http://127.0.0.1:{port}",
                     "provider": "kubernetes",
                     "kubernetes": {
-                        "image": "ghcr.io/omnigent-ai/omnigent-host:e2e",
-                        "namespace": "omnigent-sandboxes",
+                        "image": "registry.invalid/triune-host:e2e",
+                        "namespace": "triune-sandboxes",
                         "in_cluster": False,
                         "kubeconfig": str(tmp_path / "kubeconfig"),
                         # The stub never reports a running pod; keep the
@@ -87,7 +88,7 @@ def _write_server_config(tmp_path: Path, port: int, resources: dict[str, dict[st
 def _spawn_server(
     tmp_path: Path, config_path: Path, port: int, capture_path: Path
 ) -> tuple[subprocess.Popen[bytes], Path]:
-    """Start a real ``omnigent server`` subprocess wired to the stub SDK."""
+    """Start a real ``triune server`` subprocess wired to the stub SDK."""
     stub_root = _write_stub_sdk(tmp_path)
     pythonpath = os.pathsep.join(
         [
@@ -103,7 +104,7 @@ def _spawn_server(
         "PYTHONPATH": pythonpath,
         _CAPTURE_ENV_VAR: str(capture_path),
         "OPENAI_API_KEY": "unused-no-turn-runs",
-        "OMNIGENT_BUILTIN_AGENT_DIRS": str(
+        "TRIUNE_BUILTIN_AGENT_DIRS": str(
             _REPO_ROOT / "tests" / "resources" / "agents" / "sdk-chat-builtin.yaml"
         ),
     }
@@ -113,7 +114,7 @@ def _spawn_server(
         [
             sys.executable,
             "-m",
-            "omnigent.cli",
+            "triune.cli",
             "server",
             "--port",
             str(port),

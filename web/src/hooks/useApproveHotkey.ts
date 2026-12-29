@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { registerShortcutHandlers } from "@/lib/shortcutDispatcher";
 import { shortcutEnvironment } from "@/lib/keybindingPreferences";
 // Cmd+Enter (Ctrl+Enter on Win/Linux) accepts the pending harness approval

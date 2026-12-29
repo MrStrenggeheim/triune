@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: a sidecar ``tools/mcp/*.yaml`` per-server ``tools:`` allow-list
 must actually restrict the agent's tool surface.
 
@@ -6,7 +7,7 @@ declared **inline** under ``tools:`` in ``config.yaml``, but was
 **silently ignored** when the same server is declared in a **sidecar**
 ``tools/mcp/*.yaml`` file. The inline parser reads and validates the
 key; both sidecar parsers (``_parse_stdio_mcp_server`` /
-``_parse_http_mcp_server`` in ``omnigent/spec/parser.py``) build the
+``_parse_http_mcp_server`` in ``triune/spec/parser.py``) build the
 ``MCPServerConfig`` without ``tools=``, so the allow-list disappears
 before it reaches the enforcement seam. The failure is *open*: the
 agent gets MORE tools than the spec asked for, with no warning.

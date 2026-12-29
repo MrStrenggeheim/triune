@@ -48,7 +48,7 @@ def identity(release: str) -> dict:
         wheel = current / filename
         if (
             not re.fullmatch(
-                rf"wheels/(triune|omnigent|omnigent_client|omnigent_ui_sdk)-{re.escape(version)}"
+                rf"wheels/(triune|triune_client|triune_ui_sdk)-{re.escape(version)}"
                 r"-[A-Za-z0-9_.]+-[A-Za-z0-9_.]+-[A-Za-z0-9_.]+\.whl",
                 filename,
             )

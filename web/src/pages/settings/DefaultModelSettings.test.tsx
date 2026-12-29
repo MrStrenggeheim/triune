@@ -69,7 +69,7 @@ it.each(["pi-native", "devin-native", "cursor-native", "kiro-native"])(
 
 // TRIUNE-FULL-AUDIT-0e40d15972792f
 it("configures independent model defaults without changing the default agent", async () => {
-  localStorage.setItem("omnigent:default-agent-id", "chosen-agent");
+  localStorage.setItem("triune:default-agent-id", "chosen-agent");
   const { rerender } = render(<DefaultModelSettings harness="codex-native" hostId="host-a" />);
   await choose("Default model", "Model A");
   expect(readDefaultModel("codex-native")).toBe("model-a");
@@ -86,7 +86,7 @@ it("configures independent model defaults without changing the default agent", a
   await choose("Default model", "Harness default");
   expect(readDefaultModel("claude-native")).toBe("");
   expect(readDefaultModel("codex-native")).toBe("model-a");
-  expect(localStorage.getItem("omnigent:default-agent-id")).toBe("chosen-agent");
+  expect(localStorage.getItem("triune:default-agent-id")).toBe("chosen-agent");
   await choose("Default model", "Use last selected model");
   expect(readDefaultModel("claude-native")).toBeUndefined();
   expect(useHostModelOptions).toHaveBeenLastCalledWith("host-a", "claude-native", true, {
@@ -96,7 +96,7 @@ it("configures independent model defaults without changing the default agent", a
 // TRIUNE-FULL-AUDIT-9b1007a71df0c9
 it("retains an unavailable configured model while explaining the startup fallback", () => {
   localStorage.setItem(
-    "omnigent:default-model-by-harness",
+    "triune:default-model-by-harness",
     JSON.stringify({ "codex-native": "retired" }),
   );
   render(<DefaultModelSettings harness="codex-native" hostId="host-a" />);

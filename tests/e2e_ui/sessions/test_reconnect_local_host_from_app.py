@@ -1,3 +1,4 @@
+# Modified for Triune.
 """The initial reconnect action starts this desktop's host without a modal.
 
 The real SPA/server journey uses an injected desktop bridge and an offline
@@ -29,7 +30,7 @@ _OLD_CREATED_AT = 1_700_000_000
 _DESKTOP_BRIDGE_INIT_SCRIPT = f"""
 window.__controlHostCalls = [];
 window.__hostStatusListeners = [];
-window.omnigentDesktop = {{
+window.triuneDesktop = {{
   kind: "electron",
   setBadgeCount: function () {{}},
   notify: function () {{ return Promise.resolve(false); }},
@@ -219,7 +220,7 @@ def test_desktop_reconnect_failure_offers_retry(
     expect(dialog).to_be_visible()
     expect(dialog.get_by_role("alert")).to_contain_text("Finish signing in")
     expect(page.get_by_text("This machine is back online.", exact=True)).not_to_be_visible()
-    expect(dialog.get_by_test_id("reconnect-session-command")).to_contain_text("omnigent host")
+    expect(dialog.get_by_test_id("reconnect-session-command")).to_contain_text("triune host")
 
     dialog.get_by_role("button", name="Retry reconnect", exact=True).click()
     page.wait_for_function("() => window.__controlHostCalls.length === 2")

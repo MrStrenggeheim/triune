@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Browser e2e for the agent-info popover's hover interaction.
 
 The top-right agent-info (i) icon opens its panel on mouse hover and keeps it

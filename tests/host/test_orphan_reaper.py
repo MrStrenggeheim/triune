@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Child-process ownership and runner reporting during orphan cleanup."""
 
 from __future__ import annotations
@@ -14,18 +15,18 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.host.connect import HostProcess, _RunnerHandle
-from omnigent.host.frames import HostLaunchRunnerFrame
-from omnigent.host.identity import HostIdentity
-from omnigent.host.runner_zygote import ZygoteManager, ZygoteRunnerProc
+from triune.host.connect import HostProcess, _RunnerHandle
+from triune.host.frames import HostLaunchRunnerFrame
+from triune.host.identity import HostIdentity
+from triune.host.runner_zygote import ZygoteManager, ZygoteRunnerProc
 
 pytestmark = pytest.mark.posix_only
 
 
 @pytest.fixture
 def host(monkeypatch: pytest.MonkeyPatch) -> HostProcess:
-    monkeypatch.setenv("OMNIGENT_RUNNER_ZYGOTE", "0")
-    monkeypatch.setattr("omnigent.host.connect._RUNNER_WATCH_INTERVAL_S", 0.01)
+    monkeypatch.setenv("TRIUNE_RUNNER_ZYGOTE", "0")
+    monkeypatch.setattr("triune.host.connect._RUNNER_WATCH_INTERVAL_S", 0.01)
     return HostProcess(
         identity=HostIdentity(host_id="host_reaper_test", name="reaper-test"),
         server_url="http://localhost:8000",
@@ -350,7 +351,7 @@ async def test_discovery_rechecks_ownership_before_reaping(
 
         monkeypatch.setattr(host, "_orphan_child_pids", paused_discovery)
         monkeypatch.setattr(host, "_reap_orphans_once", observed_sweep)
-        monkeypatch.setattr("omnigent.host.connect._ORPHAN_REAP_INTERVAL_S", 0.01)
+        monkeypatch.setattr("triune.host.connect._ORPHAN_REAP_INTERVAL_S", 0.01)
         reaper = asyncio.create_task(host._orphan_reaper_loop())
         try:
             assert await asyncio.wait_for(asyncio.to_thread(started.wait, 5.0), timeout=6.0)

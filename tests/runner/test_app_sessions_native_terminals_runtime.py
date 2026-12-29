@@ -24,34 +24,6 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 
-from omnigent.entities.session_resources import SessionResourceView
-from omnigent.harnesses.antigravity_native.bridge import (
-    is_placeholder_conversation_id as bridge_mod_is_placeholder,
-)
-from omnigent.harnesses.claude_native import bridge as claude_native_bridge
-from omnigent.harnesses.claude_native.bridge import (
-    bridge_dir_for_bridge_id,
-    prepare_bridge_dir,
-)
-from omnigent.harnesses.codex_native import bridge as codex_native_bridge
-from omnigent.harnesses.cursor_native import bridge as cursor_native_bridge
-from omnigent.harnesses.kiro_native import bridge as kiro_native_bridge
-from omnigent.runner import create_runner_app
-from omnigent.runner.app import (
-    ResolvedSpec,
-    _auto_create_antigravity_terminal,
-    _auto_create_codex_terminal,
-)
-from omnigent.runner.resource_registry import (
-    ANTIGRAVITY_NATIVE_TERMINAL_ROLE,
-    CODEX_NATIVE_TERMINAL_ROLE,
-    SessionResourceRegistry,
-)
-from omnigent.runner.session_init_protocol import (
-    RunnerSessionInitEnvelope,
-    RunnerSessionInitSnapshot,
-)
-from omnigent.spec.types import AgentSpec, ExecutorSpec
 from tests.budgets import budget
 from tests.runner.conftest import (
     _FakeProcessManager,
@@ -60,6 +32,34 @@ from tests.runner.conftest import (
     _sse,
 )
 from tests.runner.helpers import NullServerClient
+from triune.entities.session_resources import SessionResourceView
+from triune.harnesses.antigravity_native.bridge import (
+    is_placeholder_conversation_id as bridge_mod_is_placeholder,
+)
+from triune.harnesses.claude_native import bridge as claude_native_bridge
+from triune.harnesses.claude_native.bridge import (
+    bridge_dir_for_bridge_id,
+    prepare_bridge_dir,
+)
+from triune.harnesses.codex_native import bridge as codex_native_bridge
+from triune.harnesses.cursor_native import bridge as cursor_native_bridge
+from triune.harnesses.kiro_native import bridge as kiro_native_bridge
+from triune.runner import create_runner_app
+from triune.runner.app import (
+    ResolvedSpec,
+    _auto_create_antigravity_terminal,
+    _auto_create_codex_terminal,
+)
+from triune.runner.resource_registry import (
+    ANTIGRAVITY_NATIVE_TERMINAL_ROLE,
+    CODEX_NATIVE_TERMINAL_ROLE,
+    SessionResourceRegistry,
+)
+from triune.runner.session_init_protocol import (
+    RunnerSessionInitEnvelope,
+    RunnerSessionInitSnapshot,
+)
+from triune.spec.types import AgentSpec, ExecutorSpec
 
 # Synthetic id of the session whose Codex bridge a rotated session shares.
 _ROTATED_BRIDGE_ID = "5f1c0a9e7b2d4c36a8e4d1f0b9a72c15"
@@ -84,7 +84,7 @@ async def test_create_session_threads_cursor_bridge_dir_without_dead_guard_env(
     monkeypatch.setattr(cursor_native_bridge, "_BRIDGE_ROOT", tmp_path / "cursor-bridge")
     terminal = AsyncMock()
     monkeypatch.setattr(
-        "omnigent.runner.native.orchestration._auto_create_cursor_terminal", terminal
+        "triune.runner.native.orchestration._auto_create_cursor_terminal", terminal
     )
     spec = AgentSpec(
         spec_version=1,
@@ -141,9 +141,7 @@ async def test_create_session_threads_kiro_bridge_dir(
     """Kiro-native session pre-spawn emits the Kiro bridge dir env."""
     monkeypatch.setattr(kiro_native_bridge, "_BRIDGE_ROOT", tmp_path / "kiro-bridge")
     terminal = AsyncMock()
-    monkeypatch.setattr(
-        "omnigent.runner.native.orchestration._auto_create_kiro_terminal", terminal
-    )
+    monkeypatch.setattr("triune.runner.native.orchestration._auto_create_kiro_terminal", terminal)
     spec = AgentSpec(
         spec_version=1,
         name="kiro-native-agent",
@@ -195,7 +193,7 @@ async def test_create_session_threads_workspace_to_pi_cwd(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Pi pre-spawn receives the session workspace, not the bundle dir."""
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path / "config-home"))
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path / "config-home"))
     # Isolate $HOME too: ambient provider detection reads ~/.databrickscfg,
     # which on a multi-profile Databricks dev box otherwise 400s the create
     # with "match <host>; use --profile" (issue #4279).
@@ -271,7 +269,7 @@ async def test_create_session_threads_runner_workspace_to_pi_cwd_when_session_wo
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Pi pre-spawn falls back to runner workspace when session workspace is empty."""
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path / "config-home"))
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path / "config-home"))
     # Isolate $HOME too: ambient provider detection reads ~/.databrickscfg,
     # which on a multi-profile Databricks dev box otherwise 400s the create
     # with "match <host>; use --profile" (issue #4279).
@@ -363,10 +361,10 @@ async def test_codex_top_level_session_needs_runner_terminal_for_all_session_sha
 
     A top-level CLI session has no ``host_id`` and no parent, but the
     runner must still create the app-server and TUI terminal. If the old
-    host-id gate returns ``False`` here, ``omnigent codex`` falls back to
+    host-id gate returns ``False`` here, ``triune codex`` falls back to
     a CLI-owned app-server.
     """
-    from omnigent.runner.app import _codex_session_needs_runner_terminal
+    from triune.runner.app import _codex_session_needs_runner_terminal
 
     class _Client:
         async def get(
@@ -414,7 +412,7 @@ async def test_codex_native_launch_config_reads_the_bridge_id_label(
     ignores the label publishes its state where no turn looks. An unlabelled
     session keeps ``None`` so its bridge stays keyed by the session id.
     """
-    from omnigent.runner.native.orchestration import _codex_native_launch_config
+    from triune.runner.native.orchestration import _codex_native_launch_config
 
     monkeypatch.setenv("RUNNER_SERVER_URL", "http://ap.example")
     session_id = "76cbdcbbf84d4149b2a7d7441b6966c1"
@@ -446,7 +444,7 @@ async def test_auto_create_codex_terminal_keeps_loop_responsive_during_credentia
     dependency: str,
 ) -> None:
     """A blocking builder dependency must not stop the runner's event loop."""
-    import omnigent.harnesses.codex_native.app_server as codex_app_mod
+    import triune.harnesses.codex_native.app_server as codex_app_mod
 
     loop = asyncio.get_running_loop()
     lookup_started = asyncio.Event()
@@ -474,18 +472,18 @@ async def test_auto_create_codex_terminal_keeps_loop_responsive_during_credentia
         return codex_app_mod.NativeCodexLaunch([], model, "test-profile")
 
     monkeypatch.setattr(codex_native_bridge, "_BRIDGE_ROOT", tmp_path / "codex-bridge")
-    monkeypatch.setenv("OMNIGENT_RUNNER_WORKSPACE", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_RUNNER_WORKSPACE", str(tmp_path))
     monkeypatch.setenv("RUNNER_SERVER_URL", "http://ap.example")
-    monkeypatch.setattr("omnigent.runner._entry._make_auth_token_factory", lambda: None)
+    monkeypatch.setattr("triune.runner._entry._make_auth_token_factory", lambda: None)
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.process_registry.reap_codex_native_processes_for_state_dir",
+        "triune.harnesses.codex_native.process_registry.reap_codex_native_processes_for_state_dir",
         lambda _bridge_dir: None,
     )
     monkeypatch.setattr(
-        "omnigent.inner.codex_executor.populate_codex_skills_from_bundle",
+        "triune.inner.codex_executor.populate_codex_skills_from_bundle",
         lambda *_args, **_kwargs: None,
     )
-    monkeypatch.setattr("omnigent.inner.codex_executor._find_codex_cli", lambda: "codex")
+    monkeypatch.setattr("triune.inner.codex_executor._find_codex_cli", lambda: "codex")
     monkeypatch.setattr(codex_app_mod, "_find_codex_cli", lambda: "codex")
     monkeypatch.setattr(codex_app_mod, "_clean_codex_env", dict)
     monkeypatch.setattr(codex_app_mod, "_databricks_gateway_host", resolve_host)
@@ -564,7 +562,7 @@ async def test_auto_create_codex_terminal_uses_persisted_resume_launch_config(
 
     The CLI now persists launch intent and asks the runner to ensure the
     terminal. This test exercises the runner helper directly: it must read
-    ``terminal_launch_args`` and ``external_session_id`` from the Omnigent snapshot,
+    ``terminal_launch_args`` and ``external_session_id`` from the Triune snapshot,
     start the app-server itself, launch the TUI as ``codex ... resume
     --remote <runner-ws> <thread>``, and run the known-thread forwarder. If
     this regresses, the CLI falls back into split ownership or loses user
@@ -578,25 +576,25 @@ async def test_auto_create_codex_terminal_uses_persisted_resume_launch_config(
     :param monkeypatch: Pytest monkeypatch fixture.
     :returns: None.
     """
-    import omnigent.harness_startup_config as startup_config_mod
-    import omnigent.harnesses.codex_native.app_server as codex_app_mod
-    from omnigent.runner import app as runner_app_mod
-    from omnigent.runner.native import orchestration
+    import triune.harness_startup_config as startup_config_mod
+    import triune.harnesses.codex_native.app_server as codex_app_mod
+    from triune.runner import app as runner_app_mod
+    from triune.runner.native import orchestration
 
     session_id = "76cbdcbbf84d4149b2a7d7441b6966c1"
     thread_id = "019e96aa-0be2-7343-8d3b-6f914d60936b"
     monkeypatch.setattr(codex_native_bridge, "_BRIDGE_ROOT", tmp_path / "codex-bridge")
-    monkeypatch.setenv("OMNIGENT_RUNNER_WORKSPACE", str(tmp_path / "workspace"))
+    monkeypatch.setenv("TRIUNE_RUNNER_WORKSPACE", str(tmp_path / "workspace"))
     monkeypatch.setenv("RUNNER_SERVER_URL", "http://ap.example")
     monkeypatch.delenv("DATABRICKS_CONFIG_PROFILE", raising=False)
-    monkeypatch.setattr("omnigent.runner._entry._make_auth_token_factory", lambda: None)
+    monkeypatch.setattr("triune.runner._entry._make_auth_token_factory", lambda: None)
     session_reap_calls: list[Path] = []
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.process_registry.reap_codex_native_processes_for_state_dir",
+        "triune.harnesses.codex_native.process_registry.reap_codex_native_processes_for_state_dir",
         lambda bridge_dir: session_reap_calls.append(bridge_dir),
     )
-    caplog.set_level(logging.INFO, logger="omnigent.runner.app")
-    caplog.set_level(logging.INFO, logger="omnigent.runner.native.orchestration")
+    caplog.set_level(logging.INFO, logger="triune.runner.app")
+    caplog.set_level(logging.INFO, logger="triune.runner.native.orchestration")
     bridge_id = _ROTATED_BRIDGE_ID if rotated else session_id
     bridge_dir = codex_native_bridge.bridge_dir_for_bridge_id(bridge_id)
     session_dir = codex_native_bridge.bridge_dir_for_bridge_id(session_id)
@@ -880,7 +878,7 @@ async def test_auto_create_codex_terminal_uses_persisted_resume_launch_config(
         name="codex",
         instructions="Be a concise, careful coding assistant.",
         executor=ExecutorSpec(
-            type="omnigent",
+            type="triune",
             config={"harness": "codex-native", "model": "gpt-5-default"},
         ),
     )
@@ -970,12 +968,12 @@ async def test_auto_create_codex_terminal_uses_persisted_resume_launch_config(
     assert launch_events[0].session_id == session_id
     assert launch_events[0].attributes["command"] == "codex-wrapper"
     assert launch_events[0].attributes["resume"] is True
-    from omnigent.harnesses.codex_native.launch_args import redact_codex_launch_args
+    from triune.harnesses.codex_native.launch_args import redact_codex_launch_args
 
     assert launch_events[0].attributes["args"] == shlex.join(
         redact_codex_launch_args(launched.args)
     )
-    from omnigent.harnesses.codex_native.app_server import _format_codex_version
+    from triune.harnesses.codex_native.app_server import _format_codex_version
 
     assert launch_events[0].attributes["codex_cli_version"] == _format_codex_version(version)
     assert preload_calls == [
@@ -983,7 +981,7 @@ async def test_auto_create_codex_terminal_uses_persisted_resume_launch_config(
             app_server.listen_url,
             thread_id,
             ["--config", "approval_policy=on-request"],
-            "omnigent_databricks" if provider_profile else None,
+            "triune_databricks" if provider_profile else None,
         )
     ]
     assert published_events[0]["type"] == "session.resource.created"
@@ -1045,14 +1043,14 @@ async def test_auto_create_codex_terminal_fork_uses_captured_history_despite_new
     :param monkeypatch: Pytest monkeypatch fixture.
     :returns: None.
     """
-    import omnigent.harnesses.codex_native.app_server as codex_app_mod
-    from omnigent.harnesses.codex_native import main as codex_native
-    from omnigent.harnesses.codex_native.bridge import (
+    import triune.harnesses.codex_native.app_server as codex_app_mod
+    from triune.harnesses.codex_native import main as codex_native
+    from triune.harnesses.codex_native.bridge import (
         bridge_dir_for_bridge_id,
         codex_home_for_bridge_dir,
     )
-    from omnigent.runner import app as runner_app_mod
-    from omnigent.stores.conversation_store import (
+    from triune.runner import app as runner_app_mod
+    from triune.stores.conversation_store import (
         FORK_SOURCE_EXTERNAL_SESSION_LABEL_KEY,
         FORK_SOURCE_LABEL_KEY,
     )
@@ -1064,10 +1062,10 @@ async def test_auto_create_codex_terminal_fork_uses_captured_history_despite_new
     workspace.mkdir()
 
     monkeypatch.setattr(codex_native_bridge, "_BRIDGE_ROOT", tmp_path / "codex-bridge")
-    monkeypatch.setenv("OMNIGENT_RUNNER_WORKSPACE", str(workspace))
+    monkeypatch.setenv("TRIUNE_RUNNER_WORKSPACE", str(workspace))
     monkeypatch.setenv("RUNNER_SERVER_URL", "http://ap.example")
     monkeypatch.delenv("DATABRICKS_CONFIG_PROFILE", raising=False)
-    monkeypatch.setattr("omnigent.runner._entry._make_auth_token_factory", lambda: None)
+    monkeypatch.setattr("triune.runner._entry._make_auth_token_factory", lambda: None)
     bridge_dir = bridge_dir_for_bridge_id(session_id)
     codex_native_bridge.write_bridge_state(
         bridge_dir,
@@ -1309,7 +1307,7 @@ async def test_auto_create_codex_terminal_fork_uses_captured_history_despite_new
         spec_version=1,
         name="codex",
         executor=ExecutorSpec(
-            type="omnigent",
+            type="triune",
             config={"harness": "codex-native", "model": "gpt-5-default"},
         ),
     )
@@ -1384,7 +1382,7 @@ async def test_auto_create_codex_terminal_fork_builds_rollout_from_items_and_res
     """A carry-history codex session builds from items when no source rollout exists.
 
     This covers a non-Codex source with no source thread id, an imported Codex
-    source whose rollout lives outside Omnigent's private ``CODEX_HOME``, and a
+    source whose rollout lives outside Triune's private ``CODEX_HOME``, and a
     ``session import`` copy that has import labels but no fork source.
 
     :param tmp_path: Temporary directory for isolated bridge state.
@@ -1394,16 +1392,16 @@ async def test_auto_create_codex_terminal_fork_builds_rollout_from_items_and_res
     :param switched: Whether the chat switched in place from another harness.
     :returns: None.
     """
-    import omnigent.harnesses.codex_native.app_server as codex_app_mod
-    from omnigent.harnesses.codex_native import main as codex_native
-    from omnigent.harnesses.codex_native.bridge import (
+    import triune.harnesses.codex_native.app_server as codex_app_mod
+    from triune.harnesses.codex_native import main as codex_native
+    from triune.harnesses.codex_native.bridge import (
         bridge_dir_for_bridge_id,
         codex_home_for_bridge_dir,
     )
-    from omnigent.runner import app as runner_app_mod
-    from omnigent.runtime.prompt import BRANCH_REFERENCE_INSTRUCTIONS
-    from omnigent.session_import.models import IMPORT_SOURCE_LABEL_KEY
-    from omnigent.stores.conversation_store import (
+    from triune.runner import app as runner_app_mod
+    from triune.runtime.prompt import BRANCH_REFERENCE_INSTRUCTIONS
+    from triune.session_import.models import IMPORT_SOURCE_LABEL_KEY
+    from triune.stores.conversation_store import (
         FORK_CARRY_HISTORY_LABEL_KEY,
         FORK_SOURCE_EXTERNAL_SESSION_LABEL_KEY,
         FORK_SOURCE_LABEL_KEY,
@@ -1417,10 +1415,10 @@ async def test_auto_create_codex_terminal_fork_builds_rollout_from_items_and_res
     workspace.mkdir()
 
     monkeypatch.setattr(codex_native_bridge, "_BRIDGE_ROOT", tmp_path / "codex-bridge")
-    monkeypatch.setenv("OMNIGENT_RUNNER_WORKSPACE", str(workspace))
+    monkeypatch.setenv("TRIUNE_RUNNER_WORKSPACE", str(workspace))
     monkeypatch.setenv("RUNNER_SERVER_URL", "http://ap.example")
     monkeypatch.delenv("DATABRICKS_CONFIG_PROFILE", raising=False)
-    monkeypatch.setattr("omnigent.runner._entry._make_auth_token_factory", lambda: None)
+    monkeypatch.setattr("triune.runner._entry._make_auth_token_factory", lambda: None)
 
     patched_external_ids: list[str] = []
     patched_headers: list[dict[str, str] | None] = []
@@ -1428,7 +1426,7 @@ async def test_auto_create_codex_terminal_fork_builds_rollout_from_items_and_res
 
     class _ItemsForkSnapshotClient:
         """Server client: clone snapshot (carry-history, no source thread)
-        plus the copied Omnigent items the rollout is built from."""
+        plus the copied Triune items the rollout is built from."""
 
         async def get(
             self,
@@ -1455,7 +1453,7 @@ async def test_auto_create_codex_terminal_fork_builds_rollout_from_items_and_res
                 }
                 labels = {FORK_CARRY_HISTORY_LABEL_KEY: "1"}
                 if switched:
-                    labels = {"omnigent.codex_native.bridge_id": bridge_id}
+                    labels = {"triune.codex_native.bridge_id": bridge_id}
                 elif forked:
                     labels[FORK_SOURCE_LABEL_KEY] = source_id
                 else:
@@ -1634,7 +1632,7 @@ async def test_auto_create_codex_terminal_fork_builds_rollout_from_items_and_res
         spec_version=1,
         name="codex",
         executor=ExecutorSpec(
-            type="omnigent",
+            type="triune",
             config={"harness": "codex-native", "model": "gpt-5-default"},
         ),
     )
@@ -1688,7 +1686,7 @@ async def test_auto_create_codex_terminal_fork_builds_rollout_from_items_and_res
 
     # The rollout was BUILT (not cloned) in the clone's CODEX_HOME under the
     # minted id, carrying the source conversation's codeword — proving the
-    # copied Omnigent items, not a source rollout, seeded the history.
+    # copied Triune items, not a source rollout, seeded the history.
     clone_home = codex_home_for_bridge_dir(bridge_dir_for_bridge_id(bridge_id))
     built = list(clone_home.glob(f"sessions/**/rollout-*-{minted}.jsonl"))
     assert len(built) == 1, f"expected one built rollout under {clone_home}, found {built}"
@@ -1699,7 +1697,7 @@ async def test_auto_create_codex_terminal_fork_builds_rollout_from_items_and_res
     assert BRANCH_REFERENCE_INSTRUCTIONS in body
     assert codeword in body, (
         "Built rollout must carry the source conversation's text from the "
-        "copied Omnigent items; missing it means history was not seeded."
+        "copied Triune items; missing it means history was not seeded."
     )
 
 
@@ -1728,14 +1726,14 @@ async def test_auto_create_codex_terminal_uses_worktree_workspace_not_bundle_dir
     :param monkeypatch: Pytest monkeypatch fixture.
     :returns: None.
     """
-    import omnigent.harness_startup_config as startup_config_mod
-    import omnigent.harnesses.codex_native.app_server as codex_app_mod
-    from omnigent.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
-    from omnigent.runner import app as runner_app_mod
+    import triune.harness_startup_config as startup_config_mod
+    import triune.harnesses.codex_native.app_server as codex_app_mod
+    from triune.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
+    from triune.runner import app as runner_app_mod
 
     session_id = "54e4d4410c43954c11e702f5a8646483"
     # Three distinct dirs so the assertion can only pass for the worktree:
-    #   runner_env  — OMNIGENT_RUNNER_WORKSPACE (claude-native's source)
+    #   runner_env  — TRIUNE_RUNNER_WORKSPACE (claude-native's source)
     #   bundle_dir  — ResolvedSpec.workdir (what the bug used)
     #   worktree    — the session's stored workspace (correct answer)
     runner_env = tmp_path / "runner_workspace"
@@ -1746,10 +1744,10 @@ async def test_auto_create_codex_terminal_uses_worktree_workspace_not_bundle_dir
     worktree.mkdir(parents=True)
 
     monkeypatch.setattr(codex_native_bridge, "_BRIDGE_ROOT", tmp_path / "codex-bridge")
-    monkeypatch.setenv("OMNIGENT_RUNNER_WORKSPACE", str(runner_env))
+    monkeypatch.setenv("TRIUNE_RUNNER_WORKSPACE", str(runner_env))
     monkeypatch.setenv("RUNNER_SERVER_URL", "http://ap.example")
     monkeypatch.delenv("DATABRICKS_CONFIG_PROFILE", raising=False)
-    monkeypatch.setattr("omnigent.runner._entry._make_auth_token_factory", lambda: None)
+    monkeypatch.setattr("triune.runner._entry._make_auth_token_factory", lambda: None)
     bridge_dir = codex_native_bridge.bridge_dir_for_bridge_id(session_id)
     codex_native_bridge.write_bridge_state(
         bridge_dir,
@@ -1940,7 +1938,7 @@ async def test_auto_create_codex_terminal_uses_worktree_workspace_not_bundle_dir
             name="codex",
             instructions="Be a concise, careful coding assistant.",
             executor=ExecutorSpec(
-                type="omnigent",
+                type="triune",
                 config={"harness": "codex-native", "model": "gpt-5-default"},
             ),
             os_env=codex_os_env,
@@ -1995,7 +1993,7 @@ async def test_auto_create_codex_terminal_uses_worktree_workspace_not_bundle_dir
     assert launch_captured["parent_os_env"] is codex_os_env
 
     # A transient / unparseable version probe must not strand a runner-owned
-    # session behind Codex's terminal-only hook review screen. Omnigent's
+    # session behind Codex's terminal-only hook review screen. Triune's
     # supported Codex floor is newer than the release that added this flag.
     assert app_server.codex_cli_version is None
     assert launch_captured["spec"].args[:3] == [
@@ -2026,18 +2024,18 @@ async def test_auto_create_codex_terminal_fresh_launch_loads_relaunch_graph(
     :param monkeypatch: Pytest monkeypatch fixture.
     :returns: None.
     """
-    import omnigent.harness_startup_config as startup_config_mod
-    import omnigent.harnesses.codex_native.app_server as codex_app_mod
-    from omnigent.runner import app as runner_app_mod
+    import triune.harness_startup_config as startup_config_mod
+    import triune.harnesses.codex_native.app_server as codex_app_mod
+    from triune.runner import app as runner_app_mod
 
     session_id = "3f5b8d1e2a4c6b7d8e9f0a1b2c3d4e5f"
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     monkeypatch.setattr(codex_native_bridge, "_BRIDGE_ROOT", tmp_path / "codex-bridge")
-    monkeypatch.setenv("OMNIGENT_RUNNER_WORKSPACE", str(workspace))
+    monkeypatch.setenv("TRIUNE_RUNNER_WORKSPACE", str(workspace))
     monkeypatch.setenv("RUNNER_SERVER_URL", "http://ap.example")
     monkeypatch.delenv("DATABRICKS_CONFIG_PROFILE", raising=False)
-    monkeypatch.setattr("omnigent.runner._entry._make_auth_token_factory", lambda: None)
+    monkeypatch.setattr("triune.runner._entry._make_auth_token_factory", lambda: None)
 
     class _FreshSnapshotClient:
         """Server client whose snapshot describes a brand-new session."""
@@ -2151,13 +2149,13 @@ async def test_auto_create_codex_terminal_fresh_launch_loads_relaunch_graph(
         spec_version=1,
         name="codex",
         executor=ExecutorSpec(
-            type="omnigent",
+            type="triune",
             config={"harness": "codex-native", "model": "gpt-5-default"},
         ),
     )
 
-    main_module_name = "omnigent.harnesses.codex_native.main"
-    codex_native_pkg = sys.modules["omnigent.harnesses.codex_native"]
+    main_module_name = "triune.harnesses.codex_native.main"
+    codex_native_pkg = sys.modules["triune.harnesses.codex_native"]
     original_module = sys.modules.pop(main_module_name, None)
     original_attr = codex_native_pkg.__dict__.get("main")
     try:
@@ -2196,7 +2194,7 @@ def test_auto_create_codex_terminal_imports_branch_codex_native_modules_at_entry
 
     :returns: None.
     """
-    import omnigent.runner.native.orchestration as orchestration_mod
+    import triune.runner.native.orchestration as orchestration_mod
 
     source = Path(cast(str, orchestration_mod.__file__)).read_text()
     tree = ast.parse(source)
@@ -2219,13 +2217,13 @@ def test_auto_create_codex_terminal_imports_branch_codex_native_modules_at_entry
         if id(node) in entry_imports:
             continue
         if isinstance(node, ast.ImportFrom) and node.module:
-            if node.module.startswith("omnigent.harnesses.codex_native"):
+            if node.module.startswith("triune.harnesses.codex_native"):
                 branch_modules.add(node.module)
         elif isinstance(node, ast.Import):
             branch_modules.update(
                 alias.name
                 for alias in node.names
-                if alias.name.startswith("omnigent.harnesses.codex_native")
+                if alias.name.startswith("triune.harnesses.codex_native")
             )
     missing = branch_modules - entry_modules
     assert not missing, (
@@ -2279,22 +2277,22 @@ async def test_auto_create_codex_terminal_starts_relay_at_session_creation(
     :param monkeypatch: Pytest monkeypatch fixture.
     :returns: None.
     """
-    import omnigent.harness_startup_config as startup_config_mod
-    import omnigent.harnesses.codex_native.app_server as codex_app_mod
-    from omnigent.runner import app as runner_app_mod
-    from omnigent.runner.native import orchestration
+    import triune.harness_startup_config as startup_config_mod
+    import triune.harnesses.codex_native.app_server as codex_app_mod
+    from triune.runner import app as runner_app_mod
+    from triune.runner.native import orchestration
 
     session_id = "de154ca6405fb8912623984a14a2b044"
     monkeypatch.setattr(codex_native_bridge, "_BRIDGE_ROOT", tmp_path / "codex-bridge")
-    monkeypatch.setenv("OMNIGENT_RUNNER_WORKSPACE", str(tmp_path / "workspace"))
+    monkeypatch.setenv("TRIUNE_RUNNER_WORKSPACE", str(tmp_path / "workspace"))
     monkeypatch.setenv("RUNNER_SERVER_URL", "http://ap.example")
     monkeypatch.delenv("DATABRICKS_CONFIG_PROFILE", raising=False)
-    monkeypatch.setattr("omnigent.runner._entry._make_auth_token_factory", lambda: None)
+    monkeypatch.setattr("triune.runner._entry._make_auth_token_factory", lambda: None)
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.process_registry.reap_codex_native_processes_for_state_dir",
+        "triune.harnesses.codex_native.process_registry.reap_codex_native_processes_for_state_dir",
         lambda _bridge_dir: pytest.fail("fresh Codex launch ran stale-writer recovery"),
     )
-    caplog.set_level(logging.INFO, logger="omnigent.runner.app")
+    caplog.set_level(logging.INFO, logger="triune.runner.app")
     bridge_id = _ROTATED_BRIDGE_ID if rotated else session_id
     bridge_dir = codex_native_bridge.bridge_dir_for_bridge_id(bridge_id)
     session_labels: dict[str, str] = (
@@ -2436,7 +2434,7 @@ async def test_auto_create_codex_terminal_starts_relay_at_session_creation(
         spec_version=1,
         name="codex",
         executor=ExecutorSpec(
-            type="omnigent",
+            type="triune",
             config={"harness": "codex-native", "model": "gpt-5-default"},
         ),
     )
@@ -2522,7 +2520,7 @@ async def test_claude_native_first_turn_not_blocked_by_cold_bridge_notify(
     spec = AgentSpec(
         spec_version=1,
         name="claude",
-        executor=ExecutorSpec(type="omnigent", config={"harness": "claude-native"}),
+        executor=ExecutorSpec(type="triune", config={"harness": "claude-native"}),
     )
 
     async def _resolver(agent_id: str, session_id: str | None = None) -> AgentSpec:
@@ -2637,7 +2635,7 @@ async def _run_antigravity_auto_create(
     :param tmp_path: Temporary directory for isolated bridge state.
     :param monkeypatch: Pytest monkeypatch fixture.
     :param session_id: Session/conversation id under test.
-    :param snapshot: The Omnigent session snapshot the helper should read.
+    :param snapshot: The Triune session snapshot the helper should read.
     :param candidate_ports: Ports ``_candidate_agy_rpc_ports`` yields (``[]`` →
         the bootstrap never finds a candidate port).
     :param pane: ``(tmux_socket, tmux_target)`` ``_terminal_tmux_pane`` returns,
@@ -2655,19 +2653,19 @@ async def _run_antigravity_auto_create(
     :returns: ``(bridge_state_after, start_cascade_calls, reader_calls,
         external_session_id_patch_calls)``.
     """
-    import omnigent.harnesses.antigravity_native.launch as launch_mod
-    import omnigent.harnesses.antigravity_native.reader as reader_mod
-    import omnigent.harnesses.antigravity_native.rpc as rpc_mod
-    from omnigent.harnesses.antigravity_native import bridge as bridge_mod
-    from omnigent.runner import app as runner_app_mod
+    import triune.harnesses.antigravity_native.launch as launch_mod
+    import triune.harnesses.antigravity_native.reader as reader_mod
+    import triune.harnesses.antigravity_native.rpc as rpc_mod
+    from triune.harnesses.antigravity_native import bridge as bridge_mod
+    from triune.runner import app as runner_app_mod
 
     monkeypatch.setattr(bridge_mod, "_BRIDGE_ROOT", tmp_path / "antigravity-native")
     monkeypatch.setenv("RUNNER_SERVER_URL", "http://ap.example")
-    monkeypatch.setenv("OMNIGENT_RUNNER_WORKSPACE", str(tmp_path / "workspace"))
+    monkeypatch.setenv("TRIUNE_RUNNER_WORKSPACE", str(tmp_path / "workspace"))
     (tmp_path / "workspace").mkdir(parents=True, exist_ok=True)
     monkeypatch.delenv("DATABRICKS_CONFIG_PROFILE", raising=False)
     monkeypatch.setattr(
-        "omnigent.runner._entry._make_auth_token_factory", lambda: auth_token_factory
+        "triune.runner._entry._make_auth_token_factory", lambda: auth_token_factory
     )
 
     # No-op the launch builder + onboarding seed so nothing tries to find agy.
@@ -2682,7 +2680,7 @@ async def _run_antigravity_auto_create(
     # ``supervise_reader`` at its definition module (the helper imports it lazily)
     # so the test does not start a real one. The reader is wrapped in
     # ``_run_antigravity_reader``, which still opens (and, on teardown, closes) a
-    # real Omnigent client around this stub — fine, since nothing posts here.
+    # real Triune client around this stub — fine, since nothing posts here.
     reader_calls: list[dict[str, Any]] = []
 
     def _counting_reader(*args: Any, **kwargs: Any) -> Any:
@@ -2922,13 +2920,13 @@ async def test_auto_create_kimi_forwards_launch_args_to_kimi_argv(
     as plain ``kimi``, and every risky tool call parks on an approval prompt
     no headless pane can answer.
     """
-    import omnigent.harnesses.kimi_native.credentials as kimi_creds_mod
-    import omnigent.harnesses.kimi_native.forwarder as kimi_fwd_mod
-    import omnigent.harnesses.kimi_native.main as kimi_mod
-    from omnigent.harnesses.kimi_native import bridge as kimi_bridge_mod
-    from omnigent.runner import app as runner_app_mod
-    from omnigent.runner.app import _auto_create_kimi_terminal
-    from omnigent.runner.resource_registry import KIMI_NATIVE_TERMINAL_ROLE
+    import triune.harnesses.kimi_native.credentials as kimi_creds_mod
+    import triune.harnesses.kimi_native.forwarder as kimi_fwd_mod
+    import triune.harnesses.kimi_native.main as kimi_mod
+    from triune.harnesses.kimi_native import bridge as kimi_bridge_mod
+    from triune.runner import app as runner_app_mod
+    from triune.runner.app import _auto_create_kimi_terminal
+    from triune.runner.resource_registry import KIMI_NATIVE_TERMINAL_ROLE
 
     session_id = "92c6f9222c7ac0f45ba2736b57b51f88"
     workspace = tmp_path / "workspace"
@@ -2946,7 +2944,7 @@ async def test_auto_create_kimi_forwards_launch_args_to_kimi_argv(
         return "mock-hook-token"
 
     monkeypatch.setattr(
-        "omnigent.runner._entry._make_auth_token_factory",
+        "triune.runner._entry._make_auth_token_factory",
         lambda: auth_factory if authenticated else None,
     )
     monkeypatch.setattr(kimi_mod, "resolve_kimi_executable", lambda: "/fake/bin/kimi")
@@ -3217,7 +3215,7 @@ async def test_auto_create_antigravity_resume_skips_cold_start(
     session_id = "ac8a43ec8a770428cdb9eb718114efc5"
     resume_id = "68caaeac-2eaf-4e2c-9b95-721b022f4903"
     monkeypatch.setattr(
-        "omnigent.harnesses.terminal_history._antigravity_matches",
+        "triune.harnesses.terminal_history._antigravity_matches",
         lambda identity, rows: identity == resume_id and bool(rows),
     )
     state, start_cascade_calls, _reader_calls, patch_calls = await _run_antigravity_auto_create(
@@ -3248,9 +3246,9 @@ async def test_cold_start_agy_conversation_returns_early_on_real_id_in_bridge_st
     early-return BEFORE probing for a port or calling ``StartCascade`` — so even a
     future caller that forgets the resume gate cannot cold-start over a real id.
     """
-    import omnigent.harnesses.antigravity_native.rpc as rpc_mod
-    from omnigent.harnesses.antigravity_native import bridge as bridge_mod
-    from omnigent.runner import app as runner_app_mod
+    import triune.harnesses.antigravity_native.rpc as rpc_mod
+    from triune.harnesses.antigravity_native import bridge as bridge_mod
+    from triune.runner import app as runner_app_mod
 
     monkeypatch.setattr(bridge_mod, "_BRIDGE_ROOT", tmp_path / "antigravity-native")
     session_id = "0f44894f77886259ee71e892a9e2afd7"
@@ -3307,9 +3305,9 @@ async def test_cold_start_agy_conversation_waits_for_model_readiness(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """StartCascade runs only after models appear and the settling delay passes."""
-    import omnigent.harnesses.antigravity_native.rpc as rpc_mod
-    from omnigent.harnesses.antigravity_native import bridge as bridge_mod
-    from omnigent.runner.native import orchestration as runner_app_mod
+    import triune.harnesses.antigravity_native.rpc as rpc_mod
+    from triune.harnesses.antigravity_native import bridge as bridge_mod
+    from triune.runner.native import orchestration as runner_app_mod
 
     monkeypatch.setattr(bridge_mod, "_BRIDGE_ROOT", tmp_path / "antigravity-native")
     session_id = "158889f76b7143cd97d1c564db115235"
@@ -3382,9 +3380,9 @@ async def test_cold_start_agy_conversation_model_timeout_keeps_placeholder(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A bound RPC port without models never receives StartCascade."""
-    import omnigent.harnesses.antigravity_native.rpc as rpc_mod
-    from omnigent.harnesses.antigravity_native import bridge as bridge_mod
-    from omnigent.runner.native import orchestration as runner_app_mod
+    import triune.harnesses.antigravity_native.rpc as rpc_mod
+    from triune.harnesses.antigravity_native import bridge as bridge_mod
+    from triune.runner.native import orchestration as runner_app_mod
 
     monkeypatch.setattr(bridge_mod, "_BRIDGE_ROOT", tmp_path / "antigravity-native")
     session_id = "4908a3a50e4c4323a3f0183013ea79ba"
@@ -3467,22 +3465,22 @@ async def test_auto_create_antigravity_wires_reader_task_and_interaction_bridge(
       with ``{elicitation_id, params}``, then — on the human verdict — delivers
       the answer to agy via ``handle_user_interaction`` (the bridge default).
     """
-    import omnigent.harnesses.antigravity_native.launch as launch_mod
-    import omnigent.harnesses.antigravity_native.reader as reader_mod
-    import omnigent.harnesses.antigravity_native.rpc as rpc_mod
-    from omnigent.harnesses.antigravity_native import bridge as bridge_mod
-    from omnigent.harnesses.antigravity_native import interactions as interactions_mod
-    from omnigent.harnesses.antigravity_native.interactions import agy_elicitation_id
-    from omnigent.harnesses.antigravity_native.steps import pending_interaction
-    from omnigent.runner import app as runner_app_mod
+    import triune.harnesses.antigravity_native.launch as launch_mod
+    import triune.harnesses.antigravity_native.reader as reader_mod
+    import triune.harnesses.antigravity_native.rpc as rpc_mod
+    from triune.harnesses.antigravity_native import bridge as bridge_mod
+    from triune.harnesses.antigravity_native import interactions as interactions_mod
+    from triune.harnesses.antigravity_native.interactions import agy_elicitation_id
+    from triune.harnesses.antigravity_native.steps import pending_interaction
+    from triune.runner import app as runner_app_mod
 
     session_id = "b68c3f1da613f48fb4126e965ab594a3"
     monkeypatch.setattr(bridge_mod, "_BRIDGE_ROOT", tmp_path / "antigravity-native")
     monkeypatch.setenv("RUNNER_SERVER_URL", "http://ap.example")
-    monkeypatch.setenv("OMNIGENT_RUNNER_WORKSPACE", str(tmp_path / "workspace"))
+    monkeypatch.setenv("TRIUNE_RUNNER_WORKSPACE", str(tmp_path / "workspace"))
     (tmp_path / "workspace").mkdir(parents=True, exist_ok=True)
     monkeypatch.delenv("DATABRICKS_CONFIG_PROFILE", raising=False)
-    monkeypatch.setattr("omnigent.runner._entry._make_auth_token_factory", lambda: None)
+    monkeypatch.setattr("triune.runner._entry._make_auth_token_factory", lambda: None)
     monkeypatch.setattr(
         launch_mod, "build_agy_launch", lambda **_kwargs: (("agy",), {"AGY_ENV": "1"})
     )
@@ -3491,7 +3489,7 @@ async def test_auto_create_antigravity_wires_reader_task_and_interaction_bridge(
     # Skip the 11a cold-start network work (resume launch → no StartCascade).
     resume_id = "efb134b2-d69f-43de-bb54-c9ece346d8a3"
     monkeypatch.setattr(
-        "omnigent.harnesses.terminal_history._antigravity_matches",
+        "triune.harnesses.terminal_history._antigravity_matches",
         lambda identity, rows: identity == resume_id and bool(rows),
     )
     monkeypatch.setattr(rpc_mod, "_candidate_agy_rpc_ports", list)
@@ -3514,7 +3512,7 @@ async def test_auto_create_antigravity_wires_reader_task_and_interaction_bridge(
 
     monkeypatch.setattr(reader_mod, "supervise_reader", _capturing_reader)
 
-    # Control the reader's Omnigent client transport: record the elicitation hook
+    # Control the reader's Triune client transport: record the elicitation hook
     # POST and return the human's ACCEPT verdict as an ElicitationResult body.
     hook_posts: list[tuple[str, dict[str, Any]]] = []
 
@@ -3644,11 +3642,11 @@ async def test_auto_create_antigravity_wires_reader_task_and_interaction_bridge(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7c3d2cc30ad661"
 )
-async def test_auto_create_antigravity_wires_omnigent_mcp_relay(
+async def test_auto_create_antigravity_wires_triune_mcp_relay(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Auto-create wires the Omnigent MCP relay so agy gets the sys_* tools (#1194).
+    """Auto-create wires the Triune MCP relay so agy gets the sys_* tools (#1194).
 
     Asserts the three wiring points end-to-end against fakes:
 
@@ -3662,19 +3660,19 @@ async def test_auto_create_antigravity_wires_omnigent_mcp_relay(
       env does not override ``HOME``, so agy keeps platform auth such as macOS
       Keychain but loads the bridge-scoped config.
     """
-    import omnigent.harnesses.antigravity_native.launch as launch_mod
-    import omnigent.harnesses.antigravity_native.reader as reader_mod
-    import omnigent.harnesses.antigravity_native.rpc as rpc_mod
-    from omnigent.harnesses.antigravity_native import bridge as bridge_mod
-    from omnigent.runner import app as runner_app_mod
+    import triune.harnesses.antigravity_native.launch as launch_mod
+    import triune.harnesses.antigravity_native.reader as reader_mod
+    import triune.harnesses.antigravity_native.rpc as rpc_mod
+    from triune.harnesses.antigravity_native import bridge as bridge_mod
+    from triune.runner import app as runner_app_mod
 
     session_id = "1fd85439049bbfc88cbf04221bad5079"
     monkeypatch.setattr(bridge_mod, "_BRIDGE_ROOT", tmp_path / "antigravity-native")
     monkeypatch.setenv("RUNNER_SERVER_URL", "http://ap.example")
-    monkeypatch.setenv("OMNIGENT_RUNNER_WORKSPACE", str(tmp_path / "workspace"))
+    monkeypatch.setenv("TRIUNE_RUNNER_WORKSPACE", str(tmp_path / "workspace"))
     (tmp_path / "workspace").mkdir(parents=True, exist_ok=True)
     monkeypatch.delenv("DATABRICKS_CONFIG_PROFILE", raising=False)
-    monkeypatch.setattr("omnigent.runner._entry._make_auth_token_factory", lambda: None)
+    monkeypatch.setattr("triune.runner._entry._make_auth_token_factory", lambda: None)
     monkeypatch.setattr(bridge_mod, "ensure_agy_onboarding_complete", lambda: None)
     monkeypatch.setattr(runner_app_mod, "_terminal_tmux_pane", lambda *_a, **_k: (None, None))
     monkeypatch.setattr(rpc_mod, "_candidate_agy_rpc_ports", list)
@@ -3761,11 +3759,11 @@ async def test_auto_create_antigravity_wires_omnigent_mcp_relay(
     mcp_config = iso_home / ".gemini" / "config" / "mcp_config.json"
     assert mcp_config.is_file()
     payload = json.loads(mcp_config.read_text(encoding="utf-8"))
-    server = payload["mcpServers"]["omnigent"]
+    server = payload["mcpServers"]["triune"]
     assert server["args"][:4] == [
         "-I",
         "-m",
-        "omnigent.harnesses.claude_native.bridge",
+        "triune.harnesses.claude_native.bridge",
         "serve-mcp",
     ]
     assert str(bridge_dir) in server["args"]
@@ -3809,19 +3807,19 @@ async def test_auto_create_antigravity_prepends_gemini_dir_to_generated_flags(
     argv is preserved verbatim. This guards that invariant against a future change
     to the argv-composition line in ``_auto_create_antigravity_terminal``.
     """
-    import omnigent.harnesses.antigravity_native.launch as launch_mod
-    import omnigent.harnesses.antigravity_native.reader as reader_mod
-    import omnigent.harnesses.antigravity_native.rpc as rpc_mod
-    from omnigent.harnesses.antigravity_native import bridge as bridge_mod
-    from omnigent.runner import app as runner_app_mod
+    import triune.harnesses.antigravity_native.launch as launch_mod
+    import triune.harnesses.antigravity_native.reader as reader_mod
+    import triune.harnesses.antigravity_native.rpc as rpc_mod
+    from triune.harnesses.antigravity_native import bridge as bridge_mod
+    from triune.runner import app as runner_app_mod
 
     session_id = "976793baf55bcdf96830aa376e394f80"
     monkeypatch.setattr(bridge_mod, "_BRIDGE_ROOT", tmp_path / "antigravity-native")
     monkeypatch.setenv("RUNNER_SERVER_URL", "http://ap.example")
-    monkeypatch.setenv("OMNIGENT_RUNNER_WORKSPACE", str(tmp_path / "workspace"))
+    monkeypatch.setenv("TRIUNE_RUNNER_WORKSPACE", str(tmp_path / "workspace"))
     (tmp_path / "workspace").mkdir(parents=True, exist_ok=True)
     monkeypatch.delenv("DATABRICKS_CONFIG_PROFILE", raising=False)
-    monkeypatch.setattr("omnigent.runner._entry._make_auth_token_factory", lambda: None)
+    monkeypatch.setattr("triune.runner._entry._make_auth_token_factory", lambda: None)
     monkeypatch.setattr(bridge_mod, "ensure_agy_onboarding_complete", lambda: None)
     monkeypatch.setattr(runner_app_mod, "_terminal_tmux_pane", lambda *_a, **_k: (None, None))
     monkeypatch.setattr(rpc_mod, "_candidate_agy_rpc_ports", list)
@@ -3930,14 +3928,14 @@ async def test_codex_subagent_always_needs_runner_terminal(
 
     The ``parent_host_id=None`` case is the regression: gating the child
     on the parent's ``host_id`` made codex-native sub-agents under a CLI-driven
-    parent (e.g. nessie run via ``omnigent run --server``) silently never get
+    parent (e.g. nessie run via ``triune run --server``) silently never get
     a terminal, so ``sys_session_send`` dispatch no-op'd. If that case returns
     ``False``, the regression has reappeared.
 
     :param parent_host_id: The parent session's ``host_id`` value to simulate;
         ``"21506f91db53823dba9a99e9b0db742d"`` (web-UI parent) or ``None`` (CLI-driven parent).
     """
-    from omnigent.runner.app import _codex_session_needs_runner_terminal
+    from triune.runner.app import _codex_session_needs_runner_terminal
 
     class _Client:
         async def get(
@@ -3950,10 +3948,10 @@ async def test_codex_subagent_always_needs_runner_terminal(
             """
             Return child then parent session snapshots.
 
-            :param url: Omnigent session snapshot URL.
+            :param url: Triune session snapshot URL.
             :param timeout: HTTP timeout in seconds.
             :param params: Snapshot metadata projection flags.
-            :returns: Fake Omnigent session response.
+            :returns: Fake Triune session response.
             """
             del timeout, params
             if url.endswith("/ff5cac23d0beb79fad914046049f32ff"):
@@ -3991,7 +3989,7 @@ async def test_codex_session_needs_runner_terminal_false_without_client() -> Non
     host-spawned or sub-agent session, so it returns ``False`` — skipping
     auto-create rather than risking a competing setup.
     """
-    from omnigent.runner.app import _codex_session_needs_runner_terminal
+    from triune.runner.app import _codex_session_needs_runner_terminal
 
     assert (
         await _codex_session_needs_runner_terminal(None, "8af356d908005a65f872c246158c6293")
@@ -4005,9 +4003,9 @@ async def test_codex_known_thread_forwarder_closes_retained_subscription(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, outcome: str
 ) -> None:
     """Ownership transfer must close the preload client on every forwarder exit."""
-    from omnigent.harnesses.codex_native import forwarder as codex_forwarder
-    from omnigent.runner import _entry
-    from omnigent.runner.native import orchestration
+    from triune.harnesses.codex_native import forwarder as codex_forwarder
+    from triune.runner import _entry
+    from triune.runner.native import orchestration
 
     closed: list[str] = []
 
@@ -4065,16 +4063,16 @@ async def test_codex_forwarder_auth_keeps_tunnel_pings_responsive(
     forward_path: str,
     dependency: str,
 ) -> None:
-    from omnigent.harnesses.codex_native import forwarder
-    from omnigent.runner import _entry
-    from omnigent.runner.native import orchestration
-    from omnigent.runner.transports.ws_tunnel.frames import (
+    from triune.harnesses.codex_native import forwarder
+    from triune.runner import _entry
+    from triune.runner.native import orchestration
+    from triune.runner.transports.ws_tunnel.frames import (
         PingFrame,
         PongFrame,
         decode_frame,
         encode_frame,
     )
-    from omnigent.runner.transports.ws_tunnel.serve import _handle_tunnel_frame
+    from triune.runner.transports.ws_tunnel.serve import _handle_tunnel_frame
 
     loop = asyncio.get_running_loop()
     auth_started = asyncio.Event()
@@ -4161,7 +4159,7 @@ async def test_codex_forwarder_auth_keeps_tunnel_pings_responsive(
     assert decode_frame(sent[0]) == PongFrame(ts=123)
     assert forwarded[0]["headers"] == {
         "Authorization": "Bearer mock-forwarder-token",
-        "X-Omnigent-Runner-Tunnel-Token": "mock-runner-binding",
+        "X-Triune-Runner-Tunnel-Token": "mock-runner-binding",
     }
     assert forwarded[0]["client"] is client
     assert forwarded[0]["auth"]._factory is token
@@ -4188,9 +4186,9 @@ async def test_codex_known_thread_forwarder_marks_its_pane_for_replacement(
     app-server a newer launch has already replaced: that launch keeps its registry
     entry, and only the retiring forwarder's own server is closed.
     """
-    from omnigent.harnesses.codex_native import forwarder as codex_forwarder
-    from omnigent.runner import _entry
-    from omnigent.runner.native import orchestration
+    from triune.harnesses.codex_native import forwarder as codex_forwarder
+    from triune.runner import _entry
+    from triune.runner.native import orchestration
 
     closed: list[str] = []
 
@@ -4272,8 +4270,8 @@ async def test_codex_discover_thread_and_forward_marks_its_pane_for_replacement(
     gone. A cancel records nothing, and neither does a forwarder whose app-server a
     newer launch has already replaced: that launch owns the bridge now.
     """
-    from omnigent.harnesses.codex_native import forwarder as codex_native_forwarder
-    from omnigent.runner.app import (
+    from triune.harnesses.codex_native import forwarder as codex_native_forwarder
+    from triune.runner.app import (
         _AUTO_CODEX_APP_SERVERS,
         _codex_discover_thread_and_forward,
     )
@@ -4307,7 +4305,7 @@ async def test_codex_discover_thread_and_forward_marks_its_pane_for_replacement(
     monkeypatch.setattr(codex_native_forwarder, "wait_for_thread_started", _fake_wait)
     monkeypatch.setattr(codex_native_forwarder, "supervise_forwarder", _fake_supervise)
     monkeypatch.setenv("RUNNER_SERVER_URL", "http://ap.example")
-    monkeypatch.setattr("omnigent.runner._entry._make_auth_token_factory", lambda: None)
+    monkeypatch.setattr("triune.runner._entry._make_auth_token_factory", lambda: None)
     monkeypatch.setattr(httpx, "AsyncClient", _mock_client)
 
     session_id = "9f1f7f7bd7f24f80a621d9a3ba3fbc10"
@@ -4352,8 +4350,8 @@ async def test_codex_discover_thread_and_forward_cleans_up_on_discovery_failure(
     Otherwise each failed host-spawned codex session orphans an app-server
     subprocess (and a dangling listener) for the runner's lifetime.
     """
-    from omnigent.harnesses.codex_native import forwarder as codex_native_forwarder
-    from omnigent.runner.app import (
+    from triune.harnesses.codex_native import forwarder as codex_native_forwarder
+    from triune.runner.app import (
         _AUTO_CODEX_APP_SERVERS,
         _codex_discover_thread_and_forward,
     )
@@ -4425,12 +4423,12 @@ async def test_codex_discover_thread_and_forward_records_accurate_startup_error(
     reads as "startup timed out", while a RuntimeError (TUI exited / event
     stream ended) must NOT be mislabeled as a timeout.
     """
-    from omnigent.harnesses.codex_native import forwarder as codex_native_forwarder
-    from omnigent.harnesses.codex_native.bridge import (
+    from triune.harnesses.codex_native import forwarder as codex_native_forwarder
+    from triune.harnesses.codex_native.bridge import (
         read_bridge_startup_error,
         read_bridge_startup_failure,
     )
-    from omnigent.runner.app import (
+    from triune.runner.app import (
         _AUTO_CODEX_APP_SERVERS,
         _codex_discover_thread_and_forward,
     )
@@ -4509,8 +4507,8 @@ async def test_codex_discover_thread_and_forward_waits_while_terminal_alive(
     from the pane when it shows one), waits without a deadline, and clears the
     record once the thread starts.
     """
-    from omnigent.harnesses.codex_native import forwarder as codex_native_forwarder
-    from omnigent.runner.app import (
+    from triune.harnesses.codex_native import forwarder as codex_native_forwarder
+    from triune.runner.app import (
         _AUTO_CODEX_APP_SERVERS,
         _codex_discover_thread_and_forward,
     )
@@ -4568,7 +4566,7 @@ async def test_codex_discover_thread_and_forward_waits_while_terminal_alive(
     monkeypatch.setattr(codex_native_forwarder, "wait_for_thread_started", _fake_wait)
     monkeypatch.setattr(codex_native_forwarder, "supervise_forwarder", _fake_supervise)
     monkeypatch.setenv("RUNNER_SERVER_URL", "http://ap.example")
-    monkeypatch.setattr("omnigent.runner._entry._make_auth_token_factory", lambda: None)
+    monkeypatch.setattr("triune.runner._entry._make_auth_token_factory", lambda: None)
     monkeypatch.setattr(httpx, "AsyncClient", _mock_client)
 
     session_id = "3c0a9d4e6b8f4a2c9e1d7b5a3f6c8e0d"
@@ -4620,7 +4618,7 @@ async def test_codex_discover_thread_and_forward_waits_while_terminal_alive(
         (
             "dbcert: Logging in via SSO...\n"
             "dbcert: If the browser does not open automatically, please open the following URL:\n"
-            "https://databricks.okta.com/oauth2/v1/authorize?client_id=abc&state=xyz\n",
+            "https://example.okta.com/oauth2/v1/authorize?client_id=abc&state=xyz\n",
             True,
         ),
         ("Codex requirements updated at /etc/codex/requirements.toml\n", False),
@@ -4641,12 +4639,12 @@ async def test_codex_discover_thread_and_forward_records_a_sign_in_prompt_before
     startup output is never mistaken for a prompt: that pane still waits for
     the full budget before the generic pending cause is recorded.
     """
-    from omnigent.harnesses.codex_native import forwarder as codex_native_forwarder
-    from omnigent.runner.app import (
+    from triune.harnesses.codex_native import forwarder as codex_native_forwarder
+    from triune.runner.app import (
         _AUTO_CODEX_APP_SERVERS,
         _codex_discover_thread_and_forward,
     )
-    from omnigent.runner.native import orchestration
+    from triune.runner.native import orchestration
 
     thread_id = "019e96aa-abcd-7343-8d3b-6f914d60936b"
     wait_calls: list[dict[str, object]] = []
@@ -4703,7 +4701,7 @@ async def test_codex_discover_thread_and_forward_records_a_sign_in_prompt_before
     monkeypatch.setattr(codex_native_forwarder, "wait_for_thread_started", _fake_wait)
     monkeypatch.setattr(codex_native_forwarder, "supervise_forwarder", _fake_supervise)
     monkeypatch.setenv("RUNNER_SERVER_URL", "http://ap.example")
-    monkeypatch.setattr("omnigent.runner._entry._make_auth_token_factory", lambda: None)
+    monkeypatch.setattr("triune.runner._entry._make_auth_token_factory", lambda: None)
     monkeypatch.setattr(httpx, "AsyncClient", _mock_client)
 
     session_id = "4d1b0e5f7c9a4b3d8f2e6c0a1b3d5f7e"
@@ -4781,12 +4779,12 @@ def test_codex_terminal_reuse_requires_a_live_backend_after_a_startup_failure(
     id label's. A record under the session's own id (an earlier launch's) is stale
     and must not count either way.
     """
-    from omnigent.runner.app import _AUTO_CODEX_APP_SERVERS
-    from omnigent.runner.native.orchestration import (
+    from triune.runner.app import _AUTO_CODEX_APP_SERVERS
+    from triune.runner.native.orchestration import (
         _AUTO_CODEX_BRIDGE_DIRS,
         _is_runner_owned_codex_terminal,
     )
-    from omnigent.runner.resource_registry import CODEX_NATIVE_TERMINAL_ROLE
+    from triune.runner.resource_registry import CODEX_NATIVE_TERMINAL_ROLE
 
     session_id = "6f2e1d0c9b8a47f6a5e4d3c2b1a09f8e"
     monkeypatch.setattr(codex_native_bridge, "_BRIDGE_ROOT", tmp_path / "codex-bridge")
@@ -4827,7 +4825,7 @@ def test_codex_terminal_reuse_requires_a_live_backend_after_a_startup_failure(
 )
 async def test_codex_app_server_teardown_forgets_the_launch_bridge_dir(tmp_path: Path) -> None:
     """Tearing a session down drops its remembered bridge dir, so the map stays bounded."""
-    from omnigent.runner.native import orchestration
+    from triune.runner.native import orchestration
 
     session_id = "a1b2c3d4e5f60718293a4b5c6d7e8f90"
     orchestration._AUTO_CODEX_BRIDGE_DIRS[session_id] = tmp_path
@@ -4855,8 +4853,8 @@ async def test_codex_discover_thread_and_forward_persists_workspace_as_bridge_cw
     own working directory (the runner service's cwd), so web-driven shell
     commands run from the wrong directory instead of the selected workspace.
     """
-    from omnigent.harnesses.codex_native import forwarder as codex_native_forwarder
-    from omnigent.runner.app import (
+    from triune.harnesses.codex_native import forwarder as codex_native_forwarder
+    from triune.runner.app import (
         _AUTO_CODEX_APP_SERVERS,
         _codex_discover_thread_and_forward,
     )
@@ -4892,7 +4890,7 @@ async def test_codex_discover_thread_and_forward_persists_workspace_as_bridge_cw
     monkeypatch.setattr(codex_native_forwarder, "wait_for_thread_started", _fake_wait)
     monkeypatch.setattr(codex_native_forwarder, "supervise_forwarder", _fake_supervise)
     monkeypatch.setenv("RUNNER_SERVER_URL", "http://ap.example")
-    monkeypatch.setattr("omnigent.runner._entry._make_auth_token_factory", lambda: None)
+    monkeypatch.setattr("triune.runner._entry._make_auth_token_factory", lambda: None)
     monkeypatch.setattr(httpx, "AsyncClient", _mock_client)
 
     session_id = "9f1f7f7bd7f24f80a621d9a3ba3fbc10"
@@ -4945,9 +4943,9 @@ async def test_cold_start_agy_conversation_rejects_a_foreign_agy_cascade(
     never arrive. Refusing leaves the placeholder, which the reader's own
     discovery later resolves correctly.
     """
-    import omnigent.harnesses.antigravity_native.rpc as rpc_mod
-    from omnigent.harnesses.antigravity_native import bridge as bridge_mod
-    from omnigent.runner import app as runner_app_mod
+    import triune.harnesses.antigravity_native.rpc as rpc_mod
+    from triune.harnesses.antigravity_native import bridge as bridge_mod
+    from triune.runner import app as runner_app_mod
 
     monkeypatch.setattr(bridge_mod, "_BRIDGE_ROOT", tmp_path / "antigravity-native")
     session_id = "aa44894f77886259ee71e892a9e2af00"
@@ -4983,10 +4981,10 @@ async def test_cold_start_agy_conversation_accepts_a_locally_owned_cascade(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The happy path still persists: our own agy wrote the conversation here."""
-    import omnigent.harnesses.antigravity_native.rpc as rpc_mod
-    from omnigent.harnesses.antigravity_native import bridge as bridge_mod
-    from omnigent.runner import app as runner_app_mod
-    from omnigent.runner.native import orchestration as orchestration_mod
+    import triune.harnesses.antigravity_native.rpc as rpc_mod
+    from triune.harnesses.antigravity_native import bridge as bridge_mod
+    from triune.runner import app as runner_app_mod
+    from triune.runner.native import orchestration as orchestration_mod
 
     monkeypatch.setattr(bridge_mod, "_BRIDGE_ROOT", tmp_path / "antigravity-native")
     session_id = "bb44894f77886259ee71e892a9e2af11"
@@ -5050,18 +5048,18 @@ async def test_auto_create_codex_terminal_default_pin_requires_a_fresh_catalog(
     import os
     import time
 
-    import omnigent.harnesses.codex_native.app_server as codex_app_mod
-    from omnigent.models import model_catalog_store
-    from omnigent.runner import app as runner_app_mod
+    import triune.harnesses.codex_native.app_server as codex_app_mod
     from tests.runner.conftest import REAL_CODEX_LAUNCH_CATALOG
+    from triune.models import model_catalog_store
+    from triune.runner import app as runner_app_mod
 
     session_id = "83acdbadf84d4149b2a7d7441b6966aa"
     thread_id = "019e96aa-0be2-7343-8d3b-6f914d60936c"
     monkeypatch.setattr(codex_native_bridge, "_BRIDGE_ROOT", tmp_path / "codex-bridge")
-    monkeypatch.setenv("OMNIGENT_RUNNER_WORKSPACE", str(tmp_path / "workspace"))
+    monkeypatch.setenv("TRIUNE_RUNNER_WORKSPACE", str(tmp_path / "workspace"))
     monkeypatch.setenv("RUNNER_SERVER_URL", "http://ap.example")
     monkeypatch.delenv("DATABRICKS_CONFIG_PROFILE", raising=False)
-    monkeypatch.setattr("omnigent.runner._entry._make_auth_token_factory", lambda: None)
+    monkeypatch.setattr("triune.runner._entry._make_auth_token_factory", lambda: None)
 
     # A bare subscription default shape, with the real store-backed catalog
     # serving the seeded rows; the re-probe is stubbed off the real CLI.
@@ -5261,7 +5259,7 @@ async def test_auto_create_codex_terminal_default_pin_requires_a_fresh_catalog(
     agent_spec = AgentSpec(
         spec_version=1,
         name="codex",
-        executor=ExecutorSpec(type="omnigent", config={"harness": "codex-native"}),
+        executor=ExecutorSpec(type="triune", config={"harness": "codex-native"}),
     )
     try:
         await _auto_create_codex_terminal(
@@ -5305,19 +5303,19 @@ async def test_auto_create_codex_terminal_accepts_gateway_spelled_override(
     between the two, so the pre-launch check must match by codex's vocabulary,
     not string equality — a raw membership test refuses a model this host serves.
     """
-    import omnigent.harnesses.codex_native.app_server as codex_app_mod
-    from omnigent.models import model_catalog_store
-    from omnigent.runner import app as runner_app_mod
+    import triune.harnesses.codex_native.app_server as codex_app_mod
     from tests.runner.conftest import REAL_CODEX_LAUNCH_CATALOG
+    from triune.models import model_catalog_store
+    from triune.runner import app as runner_app_mod
 
     session_id = "5b0c7e2a9d1f4c3b8e6a7d5f4c3b2a1e"
     thread_id = "019e96aa-0be2-7343-8d3b-6f914d60937f"
     override = "databricks-gpt-5-6-sol"
     monkeypatch.setattr(codex_native_bridge, "_BRIDGE_ROOT", tmp_path / "codex-bridge")
-    monkeypatch.setenv("OMNIGENT_RUNNER_WORKSPACE", str(tmp_path / "workspace"))
+    monkeypatch.setenv("TRIUNE_RUNNER_WORKSPACE", str(tmp_path / "workspace"))
     monkeypatch.setenv("RUNNER_SERVER_URL", "http://ap.example")
     monkeypatch.delenv("DATABRICKS_CONFIG_PROFILE", raising=False)
-    monkeypatch.setattr("omnigent.runner._entry._make_auth_token_factory", lambda: None)
+    monkeypatch.setattr("triune.runner._entry._make_auth_token_factory", lambda: None)
 
     monkeypatch.setattr(
         codex_app_mod,
@@ -5485,7 +5483,7 @@ async def test_auto_create_codex_terminal_accepts_gateway_spelled_override(
     agent_spec = AgentSpec(
         spec_version=1,
         name="codex",
-        executor=ExecutorSpec(type="omnigent", config={"harness": "codex-native"}),
+        executor=ExecutorSpec(type="triune", config={"harness": "codex-native"}),
     )
     try:
         await _auto_create_codex_terminal(
@@ -5521,9 +5519,9 @@ async def test_codex_tui_recovery_preserves_live_control_plane(
     from types import SimpleNamespace
     from unittest.mock import AsyncMock
 
-    from omnigent.harnesses.codex_native.bridge import CodexNativeBridgeState
-    from omnigent.runner.native import orchestration as native
-    from omnigent.runner.native.orchestration import (
+    from triune.harnesses.codex_native.bridge import CodexNativeBridgeState
+    from triune.runner.native import orchestration as native
+    from triune.runner.native.orchestration import (
         _CodexNativeLaunchConfig,
         _CodexNativeTuiLaunch,
     )

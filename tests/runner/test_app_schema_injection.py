@@ -1,9 +1,10 @@
+# Modified for Triune.
 """Tests for ``_inject_mcp_schemas`` — the proxy_stream merge helper.
 
 The runner injects MCP tool schemas into the harness request body
 right before forwarding (designs/RUNNER_MCP.md §Schema injection).
 The merge must append, not replace, so builtins / client-side tools
-from the Omnigent server survive. A future refactor that swaps ``+`` for
+from the Triune server survive. A future refactor that swaps ``+`` for
 ``=`` would silently clobber those tools — these tests fail loudly
 on that regression.
 """
@@ -15,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from omnigent.runner.app import _inject_mcp_schemas
+from triune.runner.app import _inject_mcp_schemas
 
 
 def _schema(name: str) -> dict[str, Any]:
@@ -32,7 +33,7 @@ def _schema(name: str) -> dict[str, Any]:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f882347aed9b04"
 )
 def test_inject_appends_after_existing_tools() -> None:
-    """MCP schemas land AFTER the Omnigent server's tools, in order.
+    """MCP schemas land AFTER the Triune server's tools, in order.
 
     Order matters: the harness's tool list defines a deterministic
     iteration order downstream; flipping it could change which tool

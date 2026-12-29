@@ -1,10 +1,11 @@
+# Modified for Triune.
 """Tests for llms.types — dataclass construction and edge cases."""
 
 import os
 
 import pytest
 
-from omnigent.llms.types import (
+from triune.llms.types import (
     NATIVE_TOOL_OUTPUT_TYPES,
     FunctionCallOutput,
     MessageOutput,

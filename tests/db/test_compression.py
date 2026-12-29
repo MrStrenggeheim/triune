@@ -1,4 +1,5 @@
-"""Tests for the opaque-column compression codec (``omnigent.db.compression``).
+# Modified for Triune.
+"""Tests for the opaque-column compression codec (``triune.db.compression``).
 
 Covers the frame format, the raw/zstd threshold, and — critically — that
 values written before a column was migrated (unframed ``TEXT``) still decode
@@ -12,7 +13,7 @@ import os
 
 import pytest
 
-from omnigent.db.compression import _MIN_COMPRESS_BYTES, decode, encode
+from triune.db.compression import _MIN_COMPRESS_BYTES, decode, encode
 
 
 @pytest.mark.parametrize("write_content_size", [False, True])

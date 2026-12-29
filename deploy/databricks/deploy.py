@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Deploy Omnigent to a Databricks App via Databricks Asset Bundles.
+# Modified for Triune.
+"""Deploy Triune to a Databricks App via Databricks Asset Bundles.
 
 End-to-end orchestrator that wraps `databricks bundle deploy` +
 `databricks bundle run`. The build pieces (version stamp, wheel
@@ -12,11 +13,11 @@ every step is idempotent.
 
 Usage example:
     python deploy/databricks/deploy.py \\
-        --app-name omnigent --profile <your-profile> \\
-        --lakebase-branch projects/omnigent/branches/production \\
+        --app-name triune --profile <your-profile> \\
+        --lakebase-branch projects/triune/branches/production \\
         --lakebase-database \\
-            projects/omnigent/branches/production/databases/databricks-postgres \\
-        --volume-name main.omnigent.artifacts
+            projects/triune/branches/production/databases/databricks-postgres \\
+        --volume-name main.triune.artifacts
 
 See ``README.md`` in the same directory for the full guide,
 including first-time infrastructure setup.
@@ -75,9 +76,9 @@ _ENV_VARS_TO_CLEAR = (
 )
 
 # Must match the `resources.apps.<key>` and `bundle.name` in databricks.yml.
-_BUNDLE_RESOURCE_KEY = "omnigent"
+_BUNDLE_RESOURCE_KEY = "triune"
 
-_WHEEL_PREFIXES = ("omnigent-", "omnigent_client-", "omnigent_ui_sdk-")
+_WHEEL_PREFIXES = ("triune-", "triune_client-", "triune_ui_sdk-")
 
 
 def _log(msg: str) -> None:
@@ -107,7 +108,7 @@ def _pyproject_paths() -> list[Path]:
 
 
 def _version_py_path() -> Path:
-    return _repo_root() / "omnigent" / "version.py"
+    return _repo_root() / "triune" / "version.py"
 
 
 def _read_base_version() -> str:
@@ -142,8 +143,8 @@ def _compute_deploy_version(base: str, explicit: str | None) -> str:
     base = re.sub(r"(\.post\d+|\.dev\d+)+$", "", base)
     # Post-release, not dev: pip treats `.dev` as a pre-release and
     # ignores it when resolving `>=` constraints, so a deploy that
-    # bumps via `.dev` clashes with `omnigent-ui-sdk` declaring
-    # `omnigent-client>=0.1.0`. `.post` is a final release and
+    # bumps via `.dev` clashes with `triune-ui-sdk` declaring
+    # `triune-client>=0.1.0`. `.post` is a final release and
     # sorts strictly above the base. The local segment names the commit
     # so a debug-log row's app_version (and a runner's hello) says which
     # build it came from.
@@ -182,7 +183,7 @@ def set_version_in_pyproject(path: Path, new_version: str) -> str:
     """Rewrite the version line and lockstep sibling pins in a pyproject.
 
     The release process pins the sibling SDK packages in lockstep
-    (e.g. ``"omnigent-client==0.1.0rc2"``). Stamping only the
+    (e.g. ``"triune-client==0.1.0rc2"``). Stamping only the
     ``version = "..."`` line would leave those exact pins pointing at
     the unstamped base version, which no built wheel carries — so the
     app-level ``uv lock`` becomes unsatisfiable. Rewrite both.
@@ -201,11 +202,11 @@ def set_version_in_pyproject(path: Path, new_version: str) -> str:
     )
     if count != 1:
         raise RuntimeError(f"could not rewrite version in {path}")
-    # The lockstep graph is circular: omnigent pins both SDKs, the
-    # client pins omnigent back, and the ui-sdk pins the client. All
+    # The lockstep graph is circular: triune pins both SDKs, the
+    # client pins triune back, and the ui-sdk pins the client. All
     # three names must be stamped or the resolver still dead-ends.
     updated = re.sub(
-        r'"(omnigent(?:-client|-ui-sdk)?)==[^"]+"',
+        r'"(triune(?:-client|-ui-sdk)?)==[^"]+"',
         rf'"\1=={new_version}"',
         updated,
     )
@@ -219,12 +220,12 @@ _VERSION_CONSTANT = re.compile(r'^VERSION = "[^"]*"$', re.MULTILINE)
 def set_version_constant(path: Path, new_version: str) -> str:
     """Rewrite the ``VERSION`` constant the runtime imports.
 
-    ``omnigent/version.py`` is what debug-log rows (``app_version``), the
-    runner hello and ``omnigent --version`` report; the wheel build reads
+    ``triune/version.py`` is what debug-log rows (``app_version``), the
+    runner hello and ``triune --version`` report; the wheel build reads
     only the pyprojects, so the stamped version has to be written here too
     or the deployed processes keep announcing the unstamped base version.
 
-    :param path: ``<repo>/omnigent/version.py``.
+    :param path: ``<repo>/triune/version.py``.
     :param new_version: Stamped deploy version, e.g.
         ``"0.16.0.post1790000000+g1a2b3c4"``.
     :returns: The original file text, for restore after the build.
@@ -259,17 +260,17 @@ def _restore_versions(backups: dict[Path, str]) -> None:
 def _clean_build_artifacts() -> None:
     """Remove stale build outputs.
 
-    Old Vite bundles in ``omnigent/server/static/web-ui/``
+    Old Vite bundles in ``triune/server/static/web-ui/``
     accumulate uniquely-hashed JS chunk filenames between builds.
     Without this sweep, orphan files get bundled into the main wheel
     and push it over the 10 MB Workspace upload limit.
     """
     root = _repo_root()
     targets = [
-        root / "omnigent" / "server" / "static" / "web-ui",
+        root / "triune" / "server" / "static" / "web-ui",
         root / "dist",
         root / "build",
-        root / "omnigent.egg-info",
+        root / "triune.egg-info",
     ]
     for target in targets:
         if target.exists():
@@ -296,7 +297,7 @@ def _build_wheels(skip_web_ui: bool) -> list[Path]:
         # so no caller-controlled path reaches rm or mv.
         env["EXTERNALIZE_WEB_UI"] = "1"
         env.pop("SKIP_WEB_UI", None)
-        env.pop("OMNIGENT_SKIP_WEB_UI", None)
+        env.pop("TRIUNE_SKIP_WEB_UI", None)
     mode = "SKIP_WEB_UI=1" if skip_web_ui else "EXTERNALIZE_WEB_UI=1"
     _log(f"$ {build_sh} ({mode})")
     subprocess.run([str(build_sh)], cwd=root, env=env, check=True)
@@ -310,7 +311,7 @@ def _build_wheels(skip_web_ui: bool) -> list[Path]:
 class _ClassifiedWheels:
     """Result of sorting built wheels by size for upload routing.
 
-    :param main: The top-level ``omnigent`` wheel — always uploaded
+    :param main: The top-level ``triune`` wheel — always uploaded
         with the ``[databricks,tracing]`` extras.
     :param small: Wheels ≤ 10 MB. Uploaded into the bundle's
         ``source_code_path`` and referenced by relative path.
@@ -325,7 +326,7 @@ class _ClassifiedWheels:
 
 
 def _classify_wheels(wheels: Iterable[Path]) -> _ClassifiedWheels:
-    main_wheel = next(w for w in wheels if w.name.startswith("omnigent-"))
+    main_wheel = next(w for w in wheels if w.name.startswith("triune-"))
     small: list[Path] = []
     oversize: list[Path] = []
     for wheel in wheels:
@@ -360,11 +361,11 @@ def _core_release_wheels(
 
 
 def _wheel_version(wheel: Path, prefix: str) -> str:
-    """Extract a deploy version from an Omnigent wheel filename.
+    """Extract a deploy version from a Triune wheel filename.
 
     :param wheel: Built wheel path, e.g.
-        ``dist/omnigent-0.1.0.post123-py3-none-any.whl``.
-    :param prefix: Expected wheel filename prefix, e.g. ``"omnigent-"``.
+        ``dist/triune-0.1.0.post123-py3-none-any.whl``.
+    :param prefix: Expected wheel filename prefix, e.g. ``"triune-"``.
     :returns: Version embedded in the wheel filename, e.g.
         ``"0.1.0.post123"``.
     :raises RuntimeError: If the wheel filename does not match the
@@ -385,7 +386,7 @@ def _derive_deploy_version_from_wheels(wheels: list[Path]) -> str:
     :raises RuntimeError: If any required wheel is missing or the
         wheel versions do not match.
     """
-    expected_prefixes = ("omnigent-", "omnigent_client-", "omnigent_ui_sdk-")
+    expected_prefixes = ("triune-", "triune_client-", "triune_ui_sdk-")
     versions = []
     for prefix in expected_prefixes:
         matching = [wheel for wheel in wheels if wheel.name.startswith(prefix)]
@@ -398,7 +399,7 @@ def _derive_deploy_version_from_wheels(wheels: list[Path]) -> str:
 
 
 def _sweep_local_src_wheels(keep: set[str]) -> None:
-    """Delete Omnigent wheels from src/ whose filename is not in `keep`.
+    """Delete Triune wheels from src/ whose filename is not in `keep`.
 
     Old deploys accumulate wheels here. Databricks Apps installs the
     source directory as a project, so stale wheels can keep local path
@@ -423,7 +424,7 @@ def _stage_web_ui(skip_web_ui: bool) -> Path | None:
     A previous version staged the SPA as hundreds of loose files. The archive
     keeps the same source-code sync path while reducing the Workspace upload
     round-trips to one file. ``src/app.py`` extracts it before importing the
-    server and points ``OMNIGENT_WEB_UI_DIST`` at the extracted directory.
+    server and points ``TRIUNE_WEB_UI_DIST`` at the extracted directory.
     """
     src = _src_dir()
     stale_dir = src / _WEB_UI_DIR_NAME
@@ -476,7 +477,7 @@ def _toml_string(value: str) -> str:
     """Return ``value`` encoded as a TOML basic string.
 
     :param value: String to encode for generated TOML, e.g.
-        ``"./omnigent-0.1.0-py3-none-any.whl"``.
+        ``"./triune-0.1.0-py3-none-any.whl"``.
     :returns: TOML string literal with quotes and backslashes escaped.
     """
     return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
@@ -486,7 +487,7 @@ def _wheel_source_path(wheel: Path) -> str:
     """Return the path Databricks Apps should use for a wheel source.
 
     :param wheel: Built wheel path, e.g.
-        ``dist/omnigent-0.1.0-py3-none-any.whl``.
+        ``dist/triune-0.1.0-py3-none-any.whl``.
     :returns: Relative source path for bundled wheels.
     :raises SystemExit: If ``wheel`` is oversize.
     """
@@ -503,8 +504,8 @@ def _wheel_name_version(wheel: Path) -> tuple[str, str]:
     Return the normalized distribution name and version from a wheel filename.
 
     :param wheel: Wheel path, e.g.
-        ``dist/omnigent_hello_extension-0.1.0-py3-none-any.whl``.
-    :returns: ``("omnigent-hello-extension", "0.1.0")``.
+        ``dist/triune_hello_extension-0.1.0-py3-none-any.whl``.
+    :returns: ``("triune-hello-extension", "0.1.0")``.
     """
     name, version = wheel.name.split("-")[:2]
     return name.lower().replace("_", "-"), version
@@ -518,8 +519,8 @@ def _uv_source_lines(
 ) -> list[str]:
     """Build ``[tool.uv.sources]`` lines for the three deploy wheels.
 
-    :param main_wheel: Top-level ``omnigent`` wheel path, e.g.
-        ``dist/omnigent-0.1.0-py3-none-any.whl``.
+    :param main_wheel: Top-level ``triune`` wheel path, e.g.
+        ``dist/triune-0.1.0-py3-none-any.whl``.
     :param small_wheels: Wheels copied into the app source directory.
     :param oversize_wheels: Wheels too large for the app source directory.
     :returns: TOML lines mapping package names to wheel paths.
@@ -529,14 +530,14 @@ def _uv_source_lines(
         raise RuntimeError(f"main wheel {main_wheel.name} was not classified for deployment")
     source_lines = []
     for package_name, wheel_prefix in (
-        ("omnigent", "omnigent-"),
-        ("omnigent-client", "omnigent_client-"),
-        ("omnigent-ui-sdk", "omnigent_ui_sdk-"),
+        ("triune", "triune-"),
+        ("triune-client", "triune_client-"),
+        ("triune-ui-sdk", "triune_ui_sdk-"),
     ):
         wheel = next(wheel for name, wheel in wheels.items() if name.startswith(wheel_prefix))
         source = _wheel_source_path(wheel)
         source_lines.append(f"{package_name} = {{ path = {_toml_string(source)} }}")
-    core_names = {"omnigent", "omnigent-client", "omnigent-ui-sdk"}
+    core_names = {"triune", "triune-client", "triune-ui-sdk"}
     seen: set[str] = set()
     for wheel in extension_wheels:
         package_name, _ = _wheel_name_version(wheel)
@@ -563,29 +564,29 @@ def build_uv_pyproject(
 ) -> str:
     """Compose the app-level ``pyproject.toml`` for Databricks Apps.
 
-    :param main_wheel: Top-level ``omnigent`` wheel path, e.g.
-        ``dist/omnigent-0.1.0-py3-none-any.whl``.
+    :param main_wheel: Top-level ``triune`` wheel path, e.g.
+        ``dist/triune-0.1.0-py3-none-any.whl``.
     :param small_wheels: Wheels copied into the app source directory.
     :param oversize_wheels: Wheels too large for the app source directory.
     :param deploy_version: Version stamped into the wheels, e.g.
         ``"0.1.0.post123"``.
-    :param extension_wheels: Omnigent extension wheels (``omnigent.extensions``
+    :param extension_wheels: Triune extension wheels (``triune.extensions``
         entry points) installed alongside the server, e.g.
-        ``src/omnigent_hello_extension-0.1.0-py3-none-any.whl``.
+        ``src/triune_hello_extension-0.1.0-py3-none-any.whl``.
     :returns: Complete TOML text for ``src/pyproject.toml``.
     """
     source_lines = _uv_source_lines(main_wheel, small_wheels, oversize_wheels, extension_wheels)
     dependencies = [
-        f'"omnigent[databricks,tracing]=={deploy_version}"',
-        f'"omnigent-client=={deploy_version}"',
-        f'"omnigent-ui-sdk=={deploy_version}"',
+        f'"triune[databricks,tracing]=={deploy_version}"',
+        f'"triune-client=={deploy_version}"',
+        f'"triune-ui-sdk=={deploy_version}"',
     ]
     for wheel in extension_wheels:
         package_name, version = _wheel_name_version(wheel)
         dependencies.append(f'"{package_name}=={version}"')
     return (
         "[project]\n"
-        'name = "omnigent-databricks-app"\n'
+        'name = "triune-databricks-app"\n'
         'version = "0.0.0"\n'
         f"requires-python = {_toml_string(_APP_REQUIRES_PYTHON)}\n"
         "dependencies = [\n"
@@ -642,8 +643,8 @@ def write_uv_dependency_files(
     """Write the uv dependency files Databricks Apps should install.
 
     :param src: App source directory, e.g. ``deploy/databricks/src``.
-    :param main_wheel: Top-level ``omnigent`` wheel path, e.g.
-        ``dist/omnigent-0.1.0-py3-none-any.whl``.
+    :param main_wheel: Top-level ``triune`` wheel path, e.g.
+        ``dist/triune-0.1.0-py3-none-any.whl``.
     :param small_wheels: Wheels copied into ``src``.
     :param oversize_wheels: Wheels too large for ``src``.
     :param deploy_version: Version stamped into the wheels, e.g.
@@ -779,19 +780,19 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--app-name",
         required=True,
-        help="Databricks App name, e.g. 'omnigent'.",
+        help="Databricks App name, e.g. 'triune'.",
     )
     parser.add_argument(
         "--lakebase-branch",
         required=True,
-        help=("Full Lakebase branch resource path, e.g. 'projects/omnigent/branches/production'."),
+        help=("Full Lakebase branch resource path, e.g. 'projects/triune/branches/production'."),
     )
     parser.add_argument(
         "--lakebase-database",
         required=True,
         help=(
             "Full Lakebase database resource path, e.g. "
-            "'projects/omnigent/branches/production/databases/databricks-postgres'."
+            "'projects/triune/branches/production/databases/databricks-postgres'."
         ),
     )
     parser.add_argument(
@@ -799,7 +800,7 @@ def _parse_args() -> argparse.Namespace:
         required=True,
         help=(
             "UC Volume full name (catalog.schema.volume) for artifact storage, "
-            "e.g. 'main.omnigent.artifacts'."
+            "e.g. 'main.triune.artifacts'."
         ),
     )
     parser.add_argument(
@@ -810,7 +811,7 @@ def _parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--otel-table-schema",
-        default="main.omnigent_logs",
+        default="main.triune_logs",
         help=(
             "UC schema (catalog.schema) holding the OTel destination tables. "
             "The Databricks Apps platform writes logs/metrics/spans to "
@@ -859,7 +860,7 @@ def _parse_args() -> argparse.Namespace:
         default=None,
         help=(
             "Explicit PEP 440 version to stamp into the pyprojects and "
-            "omnigent/version.py for this deploy. Default: "
+            "triune/version.py for this deploy. Default: "
             "<base-version>.post<unix-ts>+g<short-sha>."
         ),
     )
@@ -880,9 +881,9 @@ def _parse_args() -> argparse.Namespace:
         type=Path,
         metavar="WHEEL",
         help=(
-            "Prebuilt Omnigent extension wheel to install alongside the server "
-            "(repeatable), e.g. dist-ext/omnigent_hello_extension-0.1.0-py3-none-any.whl. "
-            "The server discovers it through its omnigent.extensions entry point."
+            "Prebuilt Triune extension wheel to install alongside the server "
+            "(repeatable), e.g. dist-ext/triune_hello_extension-0.1.0-py3-none-any.whl. "
+            "The server discovers it through its triune.extensions entry point."
         ),
     )
     parser.add_argument(
@@ -1187,7 +1188,7 @@ def main() -> int:
         wheel.stat().st_size > _WORKSPACE_WHEEL_LIMIT_BYTES for wheel in extension_wheels
     ):
         raise SystemExit(
-            "uv-based Databricks Apps deploys require every Omnigent wheel to "
+            "uv-based Databricks Apps deploys require every Triune wheel to "
             "fit under the 10 MB Workspace file cap. Reduce the Python payload "
             "or pass --skip-web-ui; the SPA ships outside the wheel."
         )

@@ -1,12 +1,13 @@
 # Sidebar cache configuration
+<!-- Modified for Triune. -->
 
-Embedded hosts can pass `sidebarConfig` to `OmnigentApp`. The prop accepts a
+Embedded hosts can pass `sidebarConfig` to `TriuneApp`. The prop accepts a
 `Partial<SidebarConfig>` and can change at runtime. A host that renders
 `SidebarDataProvider` directly passes a complete configuration through its
 `config` prop. Defaults live in `web/src/appConfig.ts`.
 
 ```tsx
-<OmnigentApp
+<TriuneApp
   {...hostProps}
   sidebarConfig={{
     sharedAvailable: true,
@@ -63,7 +64,7 @@ cached rows; when none remain hidden, it fetches the next backend page (`session
 Pins and project folders keep their independent display and pagination.
 
 ```tsx
-<OmnigentApp
+<TriuneApp
   {...hostProps}
   sidebarConfig={{ sharedDisplayPageSize: 30 }}
 />
@@ -100,7 +101,7 @@ that configured size, even if optimistic filtering hides some or all rows.
 loaded rows remain cached beyond the cap. Both settings are injectable at runtime:
 
 ```tsx
-<OmnigentApp
+<TriuneApp
   {...hostProps}
   sidebarConfig={{ sessionPageSize: 50, maxRefreshSessions: 100 }}
 />

@@ -1,4 +1,5 @@
-"""Tests for the friendly crash handler + UI (``omnigent.crash_handler``).
+# Modified for Triune.
+"""Tests for the friendly crash handler + UI (``triune.crash_handler``).
 
 Covers: report building, token redaction, save + rotation, plain
 (non-TTY) rendering, the interactive yes/no bug-filing flow with
@@ -7,8 +8,8 @@ pre-filled GitHub issue URL (template + title + version + OS +
 description).
 
 These run under the project's normal pytest invocation. The data dir is
-isolated via ``OMNIGENT_DATA_DIR`` so no reports are written to the
-developer's real ``~/.omnigent``.
+isolated via ``TRIUNE_DATA_DIR`` so no reports are written to the
+developer's real ``~/.triune``.
 """
 
 from __future__ import annotations
@@ -21,9 +22,9 @@ from pathlib import Path
 
 import pytest
 
-from omnigent import crash_handler as ch
-from omnigent import crash_ui
-from omnigent.version import VERSION
+from triune import crash_handler as ch
+from triune import crash_ui
+from triune.version import VERSION
 
 
 # --------------------------------------------------------------------------- #
@@ -31,8 +32,8 @@ from omnigent.version import VERSION
 # --------------------------------------------------------------------------- #
 @pytest.fixture
 def data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    d = tmp_path / "omnigent-data"
-    monkeypatch.setenv("OMNIGENT_DATA_DIR", str(d))
+    d = tmp_path / "triune-data"
+    monkeypatch.setenv("TRIUNE_DATA_DIR", str(d))
     return d
 
 
@@ -63,21 +64,21 @@ def _make_exc(msg: str = "boom") -> ValueError:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b2680b583664cd"
 )
 def test_build_report_contains_required_fields(data_dir: Path) -> None:
-    ch.install_crash_handler("omnigent", "omnigent-ai/omnigent")
+    ch.install_crash_handler("triune", "MrStrenggeheim/triune")
     exc = _make_exc("the frobnicator failed")
     report = ch._build_report(
         exc, "Traceback...\nValueError: the frobnicator failed\n", source="uncaught"
     )
-    assert "# Crash Report — omnigent" in report
+    assert "# Crash Report — triune" in report
     assert "ValueError" in report
-    assert f"omnigent {VERSION}" in report or "omnigent unknown" in report  # version line
-    assert "https://github.com/omnigent-ai/omnigent" in report
+    assert f"triune {VERSION}" in report or "triune unknown" in report  # version line
+    assert "https://github.com/MrStrenggeheim/triune" in report
     assert "Source:** uncaught" in report
     assert "the frobnicator failed" in report
 
 
 def test_redact_strips_common_tokens(data_dir: Path) -> None:
-    ch.install_crash_handler("omnigent", "omnigent-ai/omnigent")
+    ch.install_crash_handler("triune", "MrStrenggeheim/triune")
     assert ch._redact("sk-abc123def456ghi789jkl") == "sk-a***"
     assert "sk-" not in ch._redact("sk-abc123def456ghi789jkl").replace("sk-a***", "")
     # Use the redaction regex directly to avoid putting a PAT-shaped
@@ -93,7 +94,7 @@ def test_command_line_redacts_tokens_in_argv(
     data_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
-        sys, "argv", ["omnigent", "run", "a.yaml", "--api-key", "sk-supersecret123456"]
+        sys, "argv", ["triune", "run", "a.yaml", "--api-key", "sk-supersecret123456"]
     )
     cmd = ch._command_line()
     assert "sk-supersecret123456" not in cmd
@@ -107,7 +108,7 @@ def test_command_line_redacts_tokens_in_argv(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d3a51deb0e715d"
 )
 def test_save_report_writes_and_rotates(data_dir: Path) -> None:
-    ch.install_crash_handler("omnigent", "omnigent-ai/omnigent", keep_reports=2)
+    ch.install_crash_handler("triune", "MrStrenggeheim/triune", keep_reports=2)
     paths = [ch._save_report(f"report {i}\n") for i in range(5)]
     # The newest report always survives its own rotation pass. Earlier paths
     # may legitimately be gone: rotation prunes between saves, which also frees
@@ -133,7 +134,7 @@ def test_save_report_keeps_every_same_second_report(data_dir: Path) -> None:
     report but the last was silently destroyed. Rotation is held wide here so
     only overwriting could lose a report.
     """
-    ch.install_crash_handler("omnigent", "omnigent-ai/omnigent", keep_reports=10)
+    ch.install_crash_handler("triune", "MrStrenggeheim/triune", keep_reports=10)
     paths = [ch._save_report(f"report {i}\n") for i in range(5)]
 
     assert len(set(paths)) == 5
@@ -146,7 +147,7 @@ def test_save_report_keeps_every_same_second_report(data_dir: Path) -> None:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1286d0ea3e72a8"
 )
 def test_save_report_collision_disambiguates(data_dir: Path) -> None:
-    ch.install_crash_handler("omnigent", "omnigent-ai/omnigent")
+    ch.install_crash_handler("triune", "MrStrenggeheim/triune")
     a = ch._save_report("x\n")
     b = ch._save_report("y\n")  # same second → pid-suffixed
     assert a != b
@@ -167,7 +168,7 @@ def test_render_non_tty_is_plain_no_box(data_dir: Path) -> None:
     exc = _make_exc("plain path crash")
     buf = io.StringIO()
     crash_ui.render_crash_screen(
-        app_name="omnigent",
+        app_name="triune",
         report_path="/tmp/crash-x.md",
         exc=exc,
         tb=exc.__traceback__,
@@ -177,7 +178,7 @@ def test_render_non_tty_is_plain_no_box(data_dir: Path) -> None:
     assert "╭" not in out and "│" not in out  # no box
     assert "⚠" not in out  # no emoji
     assert "\x1b[" not in out  # no ANSI
-    assert "Omnigent ran into an issue." in out
+    assert "Triune ran into an issue." in out
     assert "A crash report was saved to:" in out
     assert "/tmp/crash-x.md" in out
     assert "ValueError: plain path crash" in out
@@ -190,7 +191,7 @@ def test_render_tty_shows_header_and_copyable_path(data_dir: Path) -> None:
     exc = _make_exc("tty path crash")
     buf = FakeTTY()
     crash_ui.render_crash_screen(
-        app_name="omnigent",
+        app_name="triune",
         report_path="/tmp/crash-y.md",
         exc=exc,
         tb=exc.__traceback__,
@@ -199,7 +200,7 @@ def test_render_tty_shows_header_and_copyable_path(data_dir: Path) -> None:
     out = buf.getvalue()
     plain = _strip_ansi(out)
     # Header present.
-    assert "Omnigent ran into an issue." in plain
+    assert "Triune ran into an issue." in plain
     # No box borders — path must be cleanly selectable.
     assert "╭" not in plain and "│" not in plain and "╰" not in plain
     # The path is on its own line, indented, no wrapping.
@@ -264,7 +265,7 @@ def test_traceback_collapses_library_frames(data_dir: Path) -> None:
 def test_full_traceback_env_disables_collapsing(
     data_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("OMNIGENT_FULL_TRACEBACK", "1")
+    monkeypatch.setenv("TRIUNE_FULL_TRACEBACK", "1")
     exc, tb = _traceback_with_library_frames()
     out = crash_ui.format_traceback(exc, tb, colored=False, unicode_ok=True)
     assert "frames hidden in" not in out
@@ -285,9 +286,9 @@ def test_first_party_sdk_shown_even_in_site_packages(
 ) -> None:
     """A core SDK package installed into site-packages stays visible.
 
-    In a shipped wheel the SDKs (``omnigent_client``, ``omnigent_ui_sdk``)
+    In a shipped wheel the SDKs (``triune_client``, ``triune_ui_sdk``)
     live under site-packages next to click/yaml. The default first-party
-    prefix ``("omnigent",)`` must keep their frames shown rather than
+    prefix ``("triune",)`` must keep their frames shown rather than
     collapsed — otherwise a crash inside an SDK would be hidden from the
     user (and from the on-screen triage).
     """
@@ -298,12 +299,12 @@ def test_first_party_sdk_shown_even_in_site_packages(
     sp.mkdir()
     monkeypatch.syspath_prepend(str(sp))
     assert crash_ui._site_packages_dir() == str(sp)
-    fake = os.path.join(sp, "omnigent_client")
+    fake = os.path.join(sp, "triune_client")
     os.makedirs(fake, exist_ok=True)
     probe = os.path.join(fake, "_probe.py")
     with open(probe, "w") as f:
         f.write('def boom(): raise RuntimeError("sdk probe")\n')
-    spec = importlib.util.spec_from_file_location("omnigent_client._probe", probe)
+    spec = importlib.util.spec_from_file_location("triune_client._probe", probe)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     try:
@@ -313,8 +314,8 @@ def test_first_party_sdk_shown_even_in_site_packages(
     # cwd outside site-packages, as in a real install.
     monkeypatch.chdir(tmp_path)
     out = crash_ui.format_traceback(exc, tb, colored=False, unicode_ok=True)
-    assert "omnigent_client/_probe.py" in out  # shown, not collapsed
-    assert "frames hidden in omnigent_client" not in out
+    assert "triune_client/_probe.py" in out  # shown, not collapsed
+    assert "frames hidden in triune_client" not in out
     assert "sdk probe" in out
 
 
@@ -327,7 +328,7 @@ def test_first_party_sdk_shown_even_in_site_packages(
 def test_interactive_yes_copies_and_opens_browser(
     data_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    ch.install_crash_handler("omnigent", "omnigent-ai/omnigent")
+    ch.install_crash_handler("triune", "MrStrenggeheim/triune")
     calls: dict = {}
 
     def fake_copy(text: str) -> bool:
@@ -345,7 +346,7 @@ def test_interactive_yes_copies_and_opens_browser(
 
     out = _strip_ansi(stream.getvalue())
     assert "copied" in calls and "yes-branch" in calls["copied"]
-    assert calls["url"].startswith("https://github.com/omnigent-ai/omnigent/issues/new?")
+    assert calls["url"].startswith("https://github.com/MrStrenggeheim/triune/issues/new?")
     assert "template=bug_report.yml" in calls["url"]
     assert "review and submit" in out
 
@@ -356,7 +357,7 @@ def test_interactive_yes_copies_and_opens_browser(
 def test_interactive_no_saves_path_and_link(
     data_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    ch.install_crash_handler("omnigent", "omnigent-ai/omnigent")
+    ch.install_crash_handler("triune", "MrStrenggeheim/triune")
     monkeypatch.setattr(ch, "_copy_to_clipboard", lambda text: True)
     monkeypatch.setattr(ch, "_open_browser", lambda url: True)
 
@@ -373,7 +374,7 @@ def test_interactive_no_saves_path_and_link(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2795371cbb5984"
 )
 def test_interactive_default_enter_is_yes(data_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    ch.install_crash_handler("omnigent", "omnigent-ai/omnigent")
+    ch.install_crash_handler("triune", "MrStrenggeheim/triune")
     calls: dict = {}
 
     def fake_copy(text: str) -> bool:
@@ -395,7 +396,7 @@ def test_interactive_default_enter_is_yes(data_dir: Path, monkeypatch: pytest.Mo
 def test_noninteractive_falls_back_to_link(
     data_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    ch.install_crash_handler("omnigent", "omnigent-ai/omnigent")
+    ch.install_crash_handler("triune", "MrStrenggeheim/triune")
     monkeypatch.setattr(sys, "stdin", io.StringIO(""))
     ch.handle_crash(
         _make_exc("ci-mode"),
@@ -414,14 +415,14 @@ def test_noninteractive_falls_back_to_link(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c18a359a09e2db"
 )
 def test_issue_url_is_prefilled_title(data_dir: Path) -> None:
-    ch.install_crash_handler("omnigent", "omnigent-ai/omnigent")
+    ch.install_crash_handler("triune", "MrStrenggeheim/triune")
     exc = _make_exc("oops: bad [brackets] & spaces")
     url, body_included = ch._issue_url(
         exc, ch._issue_body(exc, "Traceback...\nValueError: oops\n")
     )
     # Uses the repo's bug-report template.
     assert "template=bug_report.yml" in url
-    assert url.startswith("https://github.com/omnigent-ai/omnigent/issues/new?")
+    assert url.startswith("https://github.com/MrStrenggeheim/triune/issues/new?")
     # Title is URL-encoded and prefilled.
     assert "%5BCrash%5D" in url
     # Version and OS fields prefilled from the crash context.
@@ -441,7 +442,7 @@ def test_excepthook_defers_keyboard_interrupt(
     data_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """KeyboardInterrupt must not render the crash screen — it defers."""
-    ch.install_crash_handler("omnigent", "omnigent-ai/omnigent")
+    ch.install_crash_handler("triune", "MrStrenggeheim/triune")
     fired: list = []
     monkeypatch.setattr(ch, "handle_crash", lambda *a, **k: fired.append(1))
     try:
@@ -459,7 +460,7 @@ def test_excepthook_defers_keyboard_interrupt(
 )
 def test_issue_url_drops_body_when_too_long(data_dir: Path) -> None:
     """A traceback so large it would blow the URL limit drops the body."""
-    ch.install_crash_handler("omnigent", "omnigent-ai/omnigent")
+    ch.install_crash_handler("triune", "MrStrenggeheim/triune")
     huge_tb = "X" * 30000  # would produce a ~30KB URL
     url, body_included = ch._issue_url(
         _make_exc("big crash"), ch._issue_body(_make_exc("big crash"), huge_tb)
@@ -474,7 +475,7 @@ def test_issue_url_drops_body_when_too_long(data_dir: Path) -> None:
 )
 def test_issue_url_drops_non_ascii_body_when_too_long(data_dir: Path) -> None:
     """Non-ASCII content expands 6x under URL-encoding — body must be dropped."""
-    ch.install_crash_handler("omnigent", "omnigent-ai/omnigent")
+    ch.install_crash_handler("triune", "MrStrenggeheim/triune")
     huge_non_ascii = "é" * 30000
     url, body_included = ch._issue_url(
         _make_exc("crash"), ch._issue_body(_make_exc("crash"), huge_non_ascii)
@@ -488,7 +489,7 @@ def test_issue_url_drops_non_ascii_body_when_too_long(data_dir: Path) -> None:
 )
 def test_issue_url_keeps_short_body_intact(data_dir: Path) -> None:
     """A normal-sized traceback is kept in the URL."""
-    ch.install_crash_handler("omnigent", "omnigent-ai/omnigent")
+    ch.install_crash_handler("triune", "MrStrenggeheim/triune")
     short_tb = 'Traceback (most recent call last):\n  File "app.py", line 10\nValueError: boom\n'
     url, body_included = ch._issue_url(
         _make_exc("boom"), ch._issue_body(_make_exc("boom"), short_tb)

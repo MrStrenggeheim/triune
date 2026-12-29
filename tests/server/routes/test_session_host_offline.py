@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Unit tests for ``_session_host_offline`` — when a failed send blames the host.
 
 A native-terminal message that finds no runner is reported as an offline host
@@ -14,9 +15,9 @@ from typing import Any
 
 import pytest
 
-from omnigent.entities.conversation import Conversation
-from omnigent.server.routes.sessions.routes_events import _session_host_offline
-from omnigent.stores.host_store import HOST_LIVENESS_TTL_S, Host
+from triune.entities.conversation import Conversation
+from triune.server.routes.sessions.routes_events import _session_host_offline
+from triune.stores.host_store import HOST_LIVENESS_TTL_S, Host
 
 pytestmark = pytest.mark.asyncio
 

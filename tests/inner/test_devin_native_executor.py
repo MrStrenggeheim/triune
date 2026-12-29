@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the devin-native executor (web-UI turn -> Devin TUI)."""
 
 from __future__ import annotations
@@ -7,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.inner.devin_native_executor import DevinNativeExecutor
-from omnigent.inner.executor import ExecutorConfig, ExecutorError, TurnComplete
+from triune.inner.devin_native_executor import DevinNativeExecutor
+from triune.inner.executor import ExecutorConfig, ExecutorError, TurnComplete
 
 
 @pytest.fixture()
@@ -23,10 +24,10 @@ def injections(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
         calls.append(("model", model))
 
     monkeypatch.setattr(
-        "omnigent.inner.devin_native_executor.inject_user_message", _inject_user_message
+        "triune.inner.devin_native_executor.inject_user_message", _inject_user_message
     )
     monkeypatch.setattr(
-        "omnigent.inner.devin_native_executor.inject_model_command", _inject_model_command
+        "triune.inner.devin_native_executor.inject_model_command", _inject_model_command
     )
     return calls
 
@@ -106,7 +107,7 @@ class TestRunTurn:
             return f"{family}-{effort}" if effort else family
 
         monkeypatch.setattr(
-            "omnigent.harnesses.devin_native.main.resolve_devin_launch_model", _resolve
+            "triune.harnesses.devin_native.main.resolve_devin_launch_model", _resolve
         )
         await _run(
             _executor(tmp_path),
@@ -126,7 +127,7 @@ class TestRunTurn:
         # Changing only the effort on the same family must re-apply /model — the
         # variant id changed, which is the whole point of an in-chat effort dial.
         monkeypatch.setattr(
-            "omnigent.harnesses.devin_native.main.resolve_devin_launch_model",
+            "triune.harnesses.devin_native.main.resolve_devin_launch_model",
             lambda family, effort: f"{family}-{effort}" if effort else family,
         )
         executor = _executor(tmp_path)
@@ -162,7 +163,7 @@ class TestRunTurn:
             return f"{family}-{effort}"
 
         monkeypatch.setattr(
-            "omnigent.harnesses.devin_native.main.resolve_devin_launch_model", _resolve
+            "triune.harnesses.devin_native.main.resolve_devin_launch_model", _resolve
         )
         executor = _executor(tmp_path)
         cfg = ExecutorConfig(model="swe-2", extra={"reasoning_effort": "high"})
@@ -178,7 +179,7 @@ class TestRunTurn:
         def _boom(_bridge_dir: Path, *, content: str, **_kw: object) -> None:
             raise RuntimeError("the Devin terminal is no longer running")
 
-        monkeypatch.setattr("omnigent.inner.devin_native_executor.inject_user_message", _boom)
+        monkeypatch.setattr("triune.inner.devin_native_executor.inject_user_message", _boom)
         events = await _run(_executor(tmp_path), "hi")
         assert isinstance(events[0], ExecutorError)
         assert "no longer running" in events[0].message

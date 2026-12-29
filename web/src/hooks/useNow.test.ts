@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Unit tests for useNow — the shared, slowly-ticking wall clock that keeps
 // relative time labels ("Next run in 3 hours") fresh. Exercised with fake timers
 // so the ticking is deterministic. Each assertion is chosen so that removing the

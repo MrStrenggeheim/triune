@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for TunnelRegistry session lifecycle + newest-wins + abort semantics.
 
 Pinning:
@@ -19,14 +20,14 @@ from collections.abc import Callable
 
 import pytest
 
-from omnigent.runner.transports.ws_tunnel.frames import (
+from tests.budgets import budget
+from triune.runner.transports.ws_tunnel.frames import (
     HelloFrame,
     ResponseBodyFrame,
     ResponseEndFrame,
     ResponseHeadFrame,
 )
-from omnigent.runner.transports.ws_tunnel.registry import TunnelRegistry
-from tests.budgets import budget
+from triune.runner.transports.ws_tunnel.registry import TunnelRegistry
 
 
 class _NoopWS:

@@ -1,3 +1,4 @@
+// Modified for Triune.
 export { ChipAction as PullRequestChipAction } from "@/components/ui/chip";
 // Pieces the Summary tab's Reviewers and Labels sections share, so the two sit level
 // side by side and their chips look and behave alike.

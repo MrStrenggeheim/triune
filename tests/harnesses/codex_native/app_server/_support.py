@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Shared support for Codex app server tests."""
 
 from __future__ import annotations
@@ -9,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from omnigent.harnesses.codex_native.app_server import (
+from triune.harnesses.codex_native.app_server import (
     CodexAppServerClient,
     CodexNativeAppServer,
 )
@@ -23,7 +24,7 @@ _CWD = "/home/user/repo"
 
 
 _OUR_COMMAND = (
-    "/venv/bin/python -m omnigent.harnesses.codex_native.hook evaluate-policy --bridge-dir /b"
+    "/venv/bin/python -m triune.harnesses.codex_native.hook evaluate-policy --bridge-dir /b"
 )
 
 
@@ -205,5 +206,5 @@ def _set_codex_version(
         return version
 
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server._codex_cli_version", _fake_version
+        "triune.harnesses.codex_native.app_server._codex_cli_version", _fake_version
     )

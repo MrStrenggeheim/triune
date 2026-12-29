@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Shared fixtures for the native Codex app server tests."""
 
 from __future__ import annotations
@@ -19,5 +20,5 @@ def _isolate_ucode_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
     :param monkeypatch: Fixture used to redirect the state path.
     """
     monkeypatch.setattr(
-        "omnigent.onboarding.ucode_state._STATE_PATH", tmp_path / "no-ucode-state.json"
+        "triune.onboarding.ucode_state._STATE_PATH", tmp_path / "no-ucode-state.json"
     )

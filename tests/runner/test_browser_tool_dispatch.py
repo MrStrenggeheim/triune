@@ -7,7 +7,7 @@ Covers the runner-side half of the feature:
   server ``/browser/action_request`` route — correct URL / ``action`` /
   ``args`` payload, verbatim JSON passthrough, and the clean timeout
   error on ``httpx.ReadTimeout``.
-- Registration in ``omnigent.tools.builtins``: the five ``browser_*``
+- Registration in ``triune.tools.builtins``: the five ``browser_*``
   names are always registered.
 - Native-relay exposure: ``build_native_relay_tool_schemas`` surfaces the
   five ``browser_*`` schemas when the spec declares them — native
@@ -23,15 +23,15 @@ import os
 import httpx
 import pytest
 
-import omnigent.tools.builtins as builtins_mod
-from omnigent.runner.tool_dispatch import (
+import triune.tools.builtins as builtins_mod
+from triune.runner.tool_dispatch import (
     _BROWSER_TOOLS,
     _NATIVE_RELAY_BUILTIN_TOOLS,
     _execute_browser_tool,
     build_native_relay_tool_schemas,
     strip_browser_tool_schemas,
 )
-from omnigent.spec.types import AgentSpec
+from triune.spec.types import AgentSpec
 
 # ── Helpers ──────────────────────────────────────────────────────
 
@@ -245,7 +245,7 @@ def test_toolmanager_always_registers_browser_tools() -> None:
     the invariant the earlier per-spec registration missed (agents fell
     back to WebFetch because no shipped spec declared browser_*).
     """
-    from omnigent.tools.manager import ToolManager
+    from triune.tools.manager import ToolManager
 
     mgr = ToolManager(AgentSpec(spec_version=1))  # empty tools.builtins
     for name in sorted(_EXPECTED_BROWSER_NAMES):
@@ -331,9 +331,9 @@ def test_strip_browser_tool_schemas_covers_every_browser_name() -> None:
 @pytest.mark.asyncio
 async def test_screenshot_preserves_image_bytes_and_all_metadata() -> None:
     """Browser metadata and the decoded screenshot survive delivery and replay."""
-    from omnigent.inner.codex_executor import _dynamic_tool_result_payload
-    from omnigent.runtime.tool_result_replay import tool_result_content_blocks
     from tests._image_fixtures import _TINY_PNG_BASE64
+    from triune.inner.codex_executor import _dynamic_tool_result_payload
+    from triune.runtime.tool_result_replay import tool_result_content_blocks
 
     metadata = {
         "ok": True,
@@ -413,9 +413,9 @@ async def test_other_browser_results_do_not_interpret_image_shaped_json(tool: st
 async def test_screenshot_history_cap_keeps_metadata_and_explicit_image_omission(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import omnigent.runtime.tool_output as caps
-    from omnigent.runtime.tool_result_replay import tool_result_content_blocks
+    import triune.runtime.tool_output as caps
     from tests._image_fixtures import _TINY_PNG_BASE64
+    from triune.runtime.tool_result_replay import tool_result_content_blocks
 
     metadata = {"ok": True, "note": "Required late fact: amber"}
     response = _RecordingResponse(
@@ -451,8 +451,8 @@ async def test_screenshot_history_cap_keeps_metadata_and_explicit_image_omission
 async def test_screenshot_never_overrides_existing_failure_status(
     status: dict[str, object],
 ) -> None:
-    from omnigent.inner.executor import classify_tool_result
     from tests._image_fixtures import _TINY_PNG_BASE64
+    from triune.inner.executor import classify_tool_result
 
     body = {"ok": True, "data_url": f"data:image/png;base64,{_TINY_PNG_BASE64}", **status}
     response = _RecordingResponse(body=body)
@@ -471,8 +471,8 @@ async def test_screenshot_never_overrides_existing_failure_status(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-73690d014a20d3"
 )
 async def test_screenshot_normalizes_base64_without_changing_image_bytes() -> None:
-    from omnigent.inner.codex_executor import _dynamic_tool_result_payload
     from tests._image_fixtures import _TINY_PNG_BASE64
+    from triune.inner.codex_executor import _dynamic_tool_result_payload
 
     wrapped = "\n".join(
         _TINY_PNG_BASE64[i : i + 12] for i in range(0, len(_TINY_PNG_BASE64), 12)

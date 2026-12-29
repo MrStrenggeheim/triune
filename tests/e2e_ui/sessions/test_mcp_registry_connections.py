@@ -152,7 +152,7 @@ async def _drive_launch(base_url: str, session_id: str, width: int, managed: boo
             )
             if not managed:
                 await page.add_init_script(
-                    "localStorage.setItem('omnigent:recent-workspaces', "
+                    "localStorage.setItem('triune:recent-workspaces', "
                     f"JSON.stringify({json.dumps({_HOST_ID: ['/work/repo']})}));"
                 )
                 await page.route(

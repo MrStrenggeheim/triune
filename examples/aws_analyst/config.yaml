@@ -22,7 +22,7 @@ description: >-
   and Amazon S3 Tables — through the official awslabs MCP servers (read-only).
 
 executor:
-  type: omnigent
+  type: triune
   config:
     harness: claude-sdk
 

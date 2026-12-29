@@ -1,13 +1,14 @@
-import { getOmnigentServerIdentity } from "./host";
+// Modified for Triune.
+import { getTriuneServerIdentity } from "./host";
 
 export type TerminalClipboardPreference = "ask" | "allow" | "block";
 
-const STORAGE_PREFIX = "omnigent:terminal-clipboard:v1:";
-const CHANGE_EVENT = "omnigent:terminal-clipboard-change";
+const STORAGE_PREFIX = "triune:terminal-clipboard:v1:";
+const CHANGE_EVENT = "triune:terminal-clipboard-change";
 
 function storageKey(): string | null {
   if (typeof window === "undefined") return null;
-  const server = getOmnigentServerIdentity();
+  const server = getTriuneServerIdentity();
   return server ? `${STORAGE_PREFIX}${JSON.stringify(server)}` : null;
 }
 
@@ -20,7 +21,7 @@ export function canRememberTerminalClipboardPreference(): boolean {
   return storageKey() !== null;
 }
 
-/** Clipboard trust stays local to this browser/app and Omnigent server. */
+/** Clipboard trust stays local to this browser/app and Triune server. */
 export function readTerminalClipboardPreference(): TerminalClipboardPreference {
   const key = storageKey();
   if (key === null) return "ask";

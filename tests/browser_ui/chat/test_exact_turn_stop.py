@@ -146,7 +146,7 @@ def test_stop_after_codex_steer(
     successor = "codex_019ae13c-735f-70fe-babd-7d05d2691d63"
     chat.update_session(status="running", active_response_id=target, can_steer=True)
     page.set_viewport_size({"width": width, "height": 844})
-    page.add_init_script("localStorage.setItem('omnigent:always-steer', 'true')")
+    page.add_init_script("localStorage.setItem('triune:always-steer', 'true')")
     page.goto(chat.url)
     chat.wait_for_stream()
     composer = page.get_by_label("Message the agent")

@@ -1,27 +1,32 @@
+// Modified for Triune.
 // Tests for the auth gate in src/server_manager.js (`ensureServerAuth`), run
 // with `node --test`. The spawning functions need a real binary + live server
 // and are covered by the manual verification flow; here we test the pure
 // decision logic: loopback skip → /v1/me probe → (idempotent) login → error.
 //
-// `server_manager` captures the `omnigent_cli` module object once at require
+// `server_manager` captures the `triune_cli` module object once at require
 // time, so mocking methods on that same shared object (via `mock.method`) is
 // seen by the code under test.
 
 const { describe, it, mock, afterEach } = require("node:test");
 const assert = require("node:assert/strict");
 
-const cli = require("../src/omnigent_cli");
+const cli = require("../src/triune_cli");
 const { ensureServerAuth } = require("../src/server_manager");
 
 const SERVER = "https://app.example.com";
-const CLI_PATH = "/bin/omnigent";
+const CLI_PATH = "/bin/triune";
 
 describe("ensureServerAuth", () => {
   it("prepares managed-host credentials even when a legacy token passes the probe", async () => {
     mock.method(cli, "probeServerAuth", async () => ({ authed: true, reachable: true }));
     const login = mock.method(cli, "loginServer", async () => ({ ok: false, output: "SECRET" }));
-    const command = { executable: "/bin/isaac", prefixArgs: ["omni"], displayName: "Custom label" };
-    const result = await ensureServerAuth(command, "https://account.databricks.com/omnigent?o=123");
+    const command = {
+      executable: "/bin/isaac",
+      prefixArgs: ["triune"],
+      displayName: "Custom label",
+    };
+    const result = await ensureServerAuth(command, "https://account.databricks.com/triune?o=123");
     assert.equal(result.authError, true);
     assert.equal(login.mock.callCount(), 1);
     assert.doesNotMatch(result.error, /SECRET/);
@@ -29,7 +34,7 @@ describe("ensureServerAuth", () => {
   it("does not infer managed-host auth from a cosmetic label", async () => {
     mock.method(cli, "probeServerAuth", async () => ({ authed: true, reachable: true }));
     const login = mock.method(cli, "loginServer", async () => ({ ok: true }));
-    const command = { executable: CLI_PATH, displayName: "isaac omni" };
+    const command = { executable: CLI_PATH, displayName: "isaac triune" };
     assert.deepEqual(await ensureServerAuth(command, SERVER), { ok: true });
     assert.equal(login.mock.callCount(), 0);
   });
@@ -90,28 +95,28 @@ describe("ensureServerAuth", () => {
     assert.deepEqual(login.mock.calls[0].arguments, [CLI_PATH, SERVER]);
   });
 
-  it("passes an isaac omni descriptor through login and names it in the safe error", async () => {
+  it("passes an isaac triune descriptor through login and names it in the safe error", async () => {
     mock.method(cli, "isLoopbackServer", () => false);
     mock.method(cli, "probeServerAuth", async () => ({ authed: false, reachable: true }));
     const login = mock.method(cli, "loginServer", async () => ({ ok: false, output: "SECRET" }));
     const command = {
       executable: "/usr/local/bin/isaac",
-      prefixArgs: ["omni"],
-      displayName: "isaac omni",
+      prefixArgs: ["triune"],
+      displayName: "isaac triune",
     };
 
     const res = await ensureServerAuth(command, SERVER);
 
     assert.deepEqual(login.mock.calls[0].arguments, [command, SERVER]);
     assert.equal(res.authError, true);
-    assert.match(res.error, /isaac omni login https:\/\/app\.example\.com/);
+    assert.match(res.error, /isaac triune login https:\/\/app\.example\.com/);
     assert.doesNotMatch(res.error, /SECRET/);
   });
 
   it("returns an authError with a generic message and does NOT surface raw login output", async () => {
     mock.method(cli, "isLoopbackServer", () => false);
     mock.method(cli, "probeServerAuth", async () => ({ authed: false, reachable: true }));
-    // `omnigent login` stdout on the OIDC path can carry the login-ticket URL
+    // `triune login` stdout on the OIDC path can carry the login-ticket URL
     // (auth material); it must never reach the renderer via the error string.
     mock.method(cli, "loginServer", async () => ({
       ok: false,
@@ -123,7 +128,7 @@ describe("ensureServerAuth", () => {
     assert.equal(res.ok, false);
     assert.equal(res.authError, true);
     assert.doesNotMatch(res.error, /ticket=|SECRET123/);
-    assert.match(res.error, /omnigent login https:\/\/app\.example\.com/);
+    assert.match(res.error, /triune login https:\/\/app\.example\.com/);
   });
 
   it("uses the same generic message when login fails with no output", async () => {
@@ -135,6 +140,6 @@ describe("ensureServerAuth", () => {
 
     assert.equal(res.ok, false);
     assert.equal(res.authError, true);
-    assert.match(res.error, /omnigent login https:\/\/app\.example\.com/);
+    assert.match(res.error, /triune login https:\/\/app\.example\.com/);
   });
 });

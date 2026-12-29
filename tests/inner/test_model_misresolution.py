@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Databricks profile-to-executor checks using a local HTTP catalog and mocked SDK startup."""
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ from unittest.mock import patch
 
 import pytest
 
-from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
+from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
 
 class _FakeWorkspace(BaseHTTPRequestHandler):
@@ -107,7 +108,7 @@ async def test_databricks_profile_model_selection(
         captured.append(model)
         raise _StopAfterModelCapture()
 
-    caplog.set_level(logging.WARNING, logger="omnigent.inner.claude_sdk_executor")
+    caplog.set_level(logging.WARNING, logger="triune.inner.claude_sdk_executor")
     try:
         with patch.object(executor, "_get_or_create_client", side_effect=capture_model):
             for _ in range(2):

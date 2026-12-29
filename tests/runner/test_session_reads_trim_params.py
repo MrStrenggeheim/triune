@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Runner-owned session reads ask the server for a trimmed snapshot.
 
 These readers need stored-row fields only, so each ``GET /v1/sessions/{id}``
@@ -16,7 +17,7 @@ from typing import Any
 
 import pytest
 
-from omnigent.runner.native.orchestration import (
+from triune.runner.native.orchestration import (
     _SESSION_METADATA_PARAMS,
     _claude_native_session_wants_rebuild,
     _fetch_native_launch_snapshot,

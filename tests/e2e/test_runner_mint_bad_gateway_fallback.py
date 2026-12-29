@@ -1,3 +1,4 @@
+# Modified for Triune.
 """End-to-end regression test: a 502 on the managed-mint endpoint.
 
 Scenario: ``POST /v1/runners/{id}/token`` (the managed-mint endpoint) is
@@ -37,7 +38,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import httpx
 import pytest
 
-from omnigent.runner._entry import _ManagedMintTokenFactory, _RunnerDatabricksAuth
+from triune.runner._entry import _ManagedMintTokenFactory, _RunnerDatabricksAuth
 
 # ---------------------------------------------------------------------------
 # Fake 502 server (stands in for the relay / intermediary)

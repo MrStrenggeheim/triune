@@ -1,4 +1,5 @@
-"""Unit tests for :mod:`omnigent.tools.builtins.agents`.
+# Modified for Triune.
+"""Unit tests for :mod:`triune.tools.builtins.agents`.
 
 These tools are runner-dispatched (schema-only); tests verify schema
 shapes, name/description class methods, and that the base-class
@@ -9,8 +10,8 @@ from __future__ import annotations
 
 import pytest
 
-from omnigent.tools.base import ToolContext
-from omnigent.tools.builtins.agents import (
+from triune.tools.base import ToolContext
+from triune.tools.builtins.agents import (
     SysAgentDownloadTool,
     SysAgentGetTool,
     SysAgentListTool,

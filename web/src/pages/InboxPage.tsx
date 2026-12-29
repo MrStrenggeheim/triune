@@ -101,7 +101,7 @@ import {
 import { latestOutputPreview } from "@/lib/lastAssistantText";
 import { relativeTime } from "@/lib/relativeTime";
 import { Link } from "@/lib/routing";
-import { useOmnigentAnalytics } from "@/lib/analytics";
+import { useTriuneAnalytics } from "@/lib/analytics";
 import {
   ApiError,
   approve,
@@ -166,7 +166,7 @@ const TILE_TONES = {
 
 export function InboxPage() {
   const queryClient = useQueryClient();
-  const { trackClick } = useOmnigentAnalytics();
+  const { trackClick } = useTriuneAnalytics();
   const {
     inbox: conversationsQuery,
     inboxRows: allRows,

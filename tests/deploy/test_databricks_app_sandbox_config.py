@@ -1,10 +1,11 @@
+# Modified for Triune.
 """The Databricks Apps entry point honors the server config's ``sandbox:`` section.
 
-``omnigent server`` parses ``sandbox:`` and passes the result to ``create_app``
+``triune server`` parses ``sandbox:`` and passes the result to ``create_app``
 so a deployment can offer managed sandbox hosts (``host_type: "managed"``).
 The Databricks Apps entry point built ``create_app()`` without it, so the same
-section in ``OMNIGENT_CONFIG`` was silently ignored and every user had to run
-``omnigent host`` locally before starting a session.
+section in ``TRIUNE_CONFIG`` was silently ignored and every user had to run
+``triune host`` locally before starting a session.
 
 Boots the real module-level entry point (``deploy/databricks/src/app.py``)
 through the cold-start test's harness, with ``create_app`` replaced by a
@@ -21,17 +22,17 @@ from unittest.mock import MagicMock
 import pytest
 import yaml
 
-import omnigent.connections.databricks as connections
-import omnigent.stores.credential_store as credential_store
-from omnigent.server.managed_hosts import ManagedSandboxDeployment
+import triune.connections.databricks as connections
+import triune.stores.credential_store as credential_store
 from tests.deploy.test_databricks_app_lakebase_cold_start import (  # noqa: F401 — registers the fixture
     _APP_MODULE,
     _patch_migrations,
     _stub_downstream_boot,
     boot_exit_codes,
 )
+from triune.server.managed_hosts import ManagedSandboxDeployment
 
-_SANDBOX = {"provider": "modal", "server_url": "https://omnigent.example.com"}
+_SANDBOX = {"provider": "modal", "server_url": "https://triune.example.com"}
 
 
 def _boot_with_config(
@@ -45,15 +46,15 @@ def _boot_with_config(
     :returns: The recording ``create_app`` mock after the boot ran.
     """
     if config is None:
-        monkeypatch.delenv("OMNIGENT_CONFIG", raising=False)
-        monkeypatch.setenv("OMNIGENT_DATA_DIR", str(tmp_path / "no-config"))
+        monkeypatch.delenv("TRIUNE_CONFIG", raising=False)
+        monkeypatch.setenv("TRIUNE_DATA_DIR", str(tmp_path / "no-config"))
     else:
         path = tmp_path / "config.yaml"
         path.write_text(yaml.safe_dump(config))
-        monkeypatch.setenv("OMNIGENT_CONFIG", str(path))
+        monkeypatch.setenv("TRIUNE_CONFIG", str(path))
     _patch_migrations(monkeypatch, lambda _attempt: None)
     _stub_downstream_boot(monkeypatch)
-    import omnigent.server.app as server_app
+    import triune.server.app as server_app
 
     create_app = MagicMock(return_value=MagicMock())
     monkeypatch.setattr(server_app, "create_app", create_app)
@@ -92,7 +93,7 @@ def test_no_sandbox_section_keeps_managed_hosts_off(
 def test_invalid_sandbox_section_fails_startup(
     request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """A malformed section stops the boot, matching ``omnigent server``.
+    """A malformed section stops the boot, matching ``triune server``.
 
     Failing here is the point: a typo must not surface as a 502 on the first
     managed session, and the app must never come up pretending the section
@@ -111,9 +112,9 @@ def test_databricks_account_connection_reaches_create_app(
 ) -> None:
     """With OAuth client env and a cipher, owner-identity sandboxes get a token store."""
     exit_codes = request.getfixturevalue("boot_exit_codes")
-    monkeypatch.setenv("OMNIGENT_DATABRICKS_CLIENT_ID", "client-id")
-    monkeypatch.setenv("OMNIGENT_DATABRICKS_CLIENT_SECRET", "client-secret")
-    monkeypatch.setenv("OMNIGENT_DATABRICKS_REDIRECT_URI", "https://app.example.com/cb")
+    monkeypatch.setenv("TRIUNE_DATABRICKS_CLIENT_ID", "client-id")
+    monkeypatch.setenv("TRIUNE_DATABRICKS_CLIENT_SECRET", "client-secret")
+    monkeypatch.setenv("TRIUNE_DATABRICKS_REDIRECT_URI", "https://app.example.com/cb")
 
     store = MagicMock()
     monkeypatch.setattr(credential_store, "build_secret_cipher", lambda: MagicMock())
@@ -131,9 +132,9 @@ def test_databricks_account_connection_needs_a_cipher(
 ) -> None:
     """Without a credential cipher the store stays off rather than holding plaintext."""
     exit_codes = request.getfixturevalue("boot_exit_codes")
-    monkeypatch.setenv("OMNIGENT_DATABRICKS_CLIENT_ID", "client-id")
-    monkeypatch.setenv("OMNIGENT_DATABRICKS_CLIENT_SECRET", "client-secret")
-    monkeypatch.setenv("OMNIGENT_DATABRICKS_REDIRECT_URI", "https://app.example.com/cb")
+    monkeypatch.setenv("TRIUNE_DATABRICKS_CLIENT_ID", "client-id")
+    monkeypatch.setenv("TRIUNE_DATABRICKS_CLIENT_SECRET", "client-secret")
+    monkeypatch.setenv("TRIUNE_DATABRICKS_REDIRECT_URI", "https://app.example.com/cb")
 
     monkeypatch.setattr(credential_store, "build_secret_cipher", lambda: None)
     create_app = _boot_with_config(monkeypatch, tmp_path, None)

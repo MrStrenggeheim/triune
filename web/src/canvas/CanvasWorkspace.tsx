@@ -24,7 +24,7 @@ import { CANVAS_QUERY_PARAM, canvasLocation } from "./canvasNavigation";
 const CanvasPage = lazy(() =>
   import("@/pages/CanvasPage").then((m) => ({ default: m.CanvasPage })),
 );
-const RATIO_KEY = "omnigent:canvas-split-ratio";
+const RATIO_KEY = "triune:canvas-split-ratio";
 const DEFAULT_RATIO = 0.54;
 const MIN_CANVAS_WIDTH = 320;
 export const CANVAS_CONVERSATION_MIN_WIDTH = 380;
@@ -157,7 +157,7 @@ export function CanvasWorkspace({
           style={
             {
               width: conversationId && !compact ? canvasWidth : "100%",
-              "--omnigent-header-height": "0px",
+              "--triune-header-height": "0px",
             } as CSSProperties
           }
         >

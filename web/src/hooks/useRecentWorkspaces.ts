@@ -1,10 +1,11 @@
+// Modified for Triune.
 // localStorage-backed recent workspace directories, keyed per host
 // (paths are host-specific). Feeds the combobox "Recent" group.
 
 import { useCallback, useMemo, useState } from "react";
 
-const STORAGE_KEY = "omnigent:recent-workspaces";
-const ORDERED_STORAGE_KEY = "omnigent:recent-workspace-order";
+const STORAGE_KEY = "triune:recent-workspaces";
+const ORDERED_STORAGE_KEY = "triune:recent-workspace-order";
 const MAX_PER_HOST = 8;
 const MAX_ORDERED = 64;
 

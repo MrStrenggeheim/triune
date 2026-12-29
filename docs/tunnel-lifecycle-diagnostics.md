@@ -1,4 +1,5 @@
 # Tunnel lifecycle diagnostics
+<!-- Modified for Triune. -->
 
 Structured fields that explain a host or runner tunnel drop end to end: what closed
 the socket, how long the runner was gone, whether the server failed the turn,
@@ -36,7 +37,7 @@ closure. Retirement is captured before disconnect cleanup, so cleanup itself
 does not become the explanation.
 
 `host_ping_timeout` is emitted by the server's `_ping_loop` in
-`omnigent/server/routes/host_tunnel.py` when no host frame has arrived for more
+`triune/server/routes/host_tunnel.py` when no host frame has arrived for more
 than `PING_INTERVAL_S * PING_MISS_THRESHOLD` (currently 90 seconds). Any host
 frame counts as liveness, not just pongs. It records the silence, actual
 application keepalive budget, pending sends/queue, last ping/pong observations,
@@ -173,7 +174,7 @@ uv run --no-sync python - <<'PY'
 import asyncio
 import logging
 import time
-from omnigent.util.event_loop_watchdog import monitor_event_loop
+from triune.util.event_loop_watchdog import monitor_event_loop
 
 handler = logging.StreamHandler()
 handler.setFormatter(logging.Formatter(
@@ -447,7 +448,7 @@ Databricks App deploys append the checked-out commit to the stamped version
 (`0.16.0.post1790000000+g1a2b3c4`, with `.dirty` when the tree has
 uncommitted or untracked non-ignored files, which only `--allow-dirty`
 permits). The stamp is written to the pyprojects and to
-`omnigent/version.py`, the constant the runtime imports, so `app_version` on
+`triune/version.py`, the constant the runtime imports, so `app_version` on
 every row and `version` on the server's `runner_tunnel` connected row name
 the build. The generated version is itself valid for
 `--skip-build --version <version>`.

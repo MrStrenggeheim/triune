@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the connections migration (ga1b2c3d4e5f).
 
 The single-head test is the guard: a stacked PR whose migration chains off a
@@ -16,7 +17,7 @@ import sqlalchemy as sa
 from alembic import command
 from alembic.script import ScriptDirectory
 
-from omnigent.db.utils import _build_alembic_config, clear_engine_cache
+from triune.db.utils import _build_alembic_config, clear_engine_cache
 
 
 def _upgrade(uri: str, engine: sa.Engine, revision: str) -> None:

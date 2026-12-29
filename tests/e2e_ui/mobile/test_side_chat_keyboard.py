@@ -1,4 +1,5 @@
-"""Verify the iOS side-chat drawer keeps its composer above the soft keyboard.
+# Modified for Triune.
+"""Verify the iOS side-chat tab keeps its composer above the soft keyboard.
 
 A bridge stub stands in for the iOS shell and its keyboard viewport API.
 """
@@ -23,7 +24,7 @@ _IOS_SHELL_INIT_SCRIPT = """
 (() => {
   const listeners = new Set();
   let keyboardHeight = 0;
-  window.omnigentNative = {
+  window.triuneNative = {
     kind: "ios",
     setBadgeCount: function () {},
     notify: function () { return Promise.resolve(false); },
@@ -92,11 +93,10 @@ def test_side_chat_input_stays_above_ios_keyboard(
 
         composer.fill(f"/side {question}")
         page.get_by_role("button", name="Send", exact=True).click()
-        drawer = page.get_by_test_id("side-chats-panel-drawer")
-        expect(drawer).to_have_attribute("data-state", "open")
-        expect(drawer.locator(_ASSISTANT).filter(has_text=reply)).to_be_visible(timeout=30_000)
+        panel = page.get_by_role("tabpanel").filter(has_text=question)
+        expect(panel.locator(_ASSISTANT).filter(has_text=reply)).to_be_visible(timeout=30_000)
 
-        side_input = drawer.get_by_test_id("side-chat-input")
+        side_input = panel.get_by_role("textbox", name="Message the agent", exact=True)
         side_input.tap()
         expect(side_input).to_be_focused()
         _set_keyboard_height(page, _KEYBOARD_HEIGHT)
@@ -105,8 +105,8 @@ def test_side_chat_input_stays_above_ios_keyboard(
         side_input.press_sequentially("typed")
         expect(side_input).to_have_value("typed")
         input_box = side_input.bounding_box()
-        send_box = drawer.get_by_test_id("side-chat-send").bounding_box()
-        header_box = drawer.get_by_role("heading", name="Side chats").bounding_box()
+        send_box = panel.get_by_role("button", name="Send", exact=True).bounding_box()
+        header_box = panel.get_by_role("navigation", name="Conversation ancestry").bounding_box()
         assert input_box is not None and send_box is not None and header_box is not None
         print(f"[side-chat-kb] keyboard top {keyboard_top}; input {input_box}; send {send_box}")
         assert input_box["y"] + input_box["height"] <= keyboard_top, (
@@ -115,7 +115,7 @@ def test_side_chat_input_stays_above_ios_keyboard(
         assert send_box["y"] + send_box["height"] <= keyboard_top, (
             f"side-chat Send extends under the keyboard (top {keyboard_top}): {send_box}"
         )
-        assert header_box["y"] >= 0, f"drawer header moved off-screen: {header_box}"
+        assert header_box["y"] >= 0, f"subchat header moved off-screen: {header_box}"
 
         # Dismissing the keyboard returns the composer to the bottom edge.
         _set_keyboard_height(page, 0)

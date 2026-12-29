@@ -1,3 +1,4 @@
+// Modified for Triune.
 // The transcript's scrollbar.
 //
 // The native bar is hidden (the transcript is lazily paginated and the native

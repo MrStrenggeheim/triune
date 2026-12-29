@@ -138,7 +138,7 @@ it.each(["Unfinished side draft", "  \n "])(
   "keeps Up Arrow as native caret navigation in side composer: %j",
   (text) => {
     localStorage.setItem(
-      `omnigent:prompt-history:${childId}`,
+      `triune:prompt-history:${childId}`,
       JSON.stringify(["Previous side prompt"]),
     );
     renderPane(<SideChatPane childId={childId} />);
@@ -1453,14 +1453,14 @@ describe("unsent composer state survives the pane moving", () => {
 
 describe("side chat sealed by the server", () => {
   it("keeps a restored durable Codex subchat editable in the legacy rail", () => {
-    sessionLabels.current = { "omnigent.subchat.conversation_id": childId };
+    sessionLabels.current = { "triune.subchat.conversation_id": childId };
     renderPane(<SideChatPane childId={childId} readOnly />);
     expect(screen.getByTestId("side-chat-input")).toBeVisible();
     expect(screen.queryByText("This side chat has ended and can’t be continued.")).toBeNull();
   });
 
   it("is read-only once the server marks the child closed", () => {
-    sessionLabels.current = { "omnigent.closed": "true" };
+    sessionLabels.current = { "triune.closed": "true" };
     renderPane(<SideChatPane childId={childId} />);
 
     expect(
@@ -1625,7 +1625,7 @@ describe("side-chat slash commands", () => {
     // The child names its parent, but that snapshot is still loading, so the skill
     // target is unresolved. Reporting discovery as in-flight (not "unavailable")
     // is what later gates a quickly typed /skill from going out as plaintext.
-    sessionLabels.current = { "omnigent.side_chat.source_id": "conv_parent" };
+    sessionLabels.current = { "triune.side_chat.source_id": "conv_parent" };
     loadingSession.id = "conv_parent";
     skillsFixture.current = { skills: [], skillsStatus: "loading" };
     renderPane(<SideChatPane childId={childId} />);

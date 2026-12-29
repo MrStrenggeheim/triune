@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Optional Git discovery must not prevent ordinary file-change tracking."""
 
 from __future__ import annotations
@@ -8,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.runtime.filesystem_registry import (
+from triune.runtime.filesystem_registry import (
     AgentEditFilesystemRegistry,
     create_filesystem_registry,
 )

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: per-harness permission picks survive switching agents on the landing composer.
 
 Pick Codex and "Bypass approvals & sandbox", switch to Claude Code and pick
@@ -71,7 +72,7 @@ async def _drive(base_url: str, session_id: str) -> None:
             )
             await page.add_init_script(
                 f"""window.localStorage.setItem(
-                    "omnigent:recent-workspaces",
+                    "triune:recent-workspaces",
                     JSON.stringify({{ {_HOST_ID}: ["/work/repo"] }})
                 );"""
             )

@@ -1,9 +1,10 @@
-"""E2E: ``omnigent codex`` honors an ambient Codex-native built-in Bedrock config.
+# Modified for Triune.
+"""E2E: ``triune codex`` honors an ambient Codex-native built-in Bedrock config.
 
 With ``~/.codex/config.toml`` selecting ``model_provider = "amazon-bedrock"``, no
-Omnigent provider and no Codex login, plain ``codex`` runs (Codex resolves the
-AWS credential chain itself). ``omnigent codex`` must route the same way instead
-of failing the first turn with "Codex is not signed in and no Omnigent provider
+Triune provider and no Codex login, plain ``codex`` runs (Codex resolves the
+AWS credential chain itself). ``triune codex`` must route the same way instead
+of failing the first turn with "Codex is not signed in and no Triune provider
 routes the codex harness". The rig mirrors
 ``test_codex_native_headless_login_timeout.py``: a dedicated server + runner
 under a redirected ``HOME`` so nothing leaks into other tests.
@@ -59,7 +60,7 @@ region = "us-east-1"
 # Turn executor failures carry this prefix; pre-turn rig notices do not.
 _TURN_EXECUTOR_ERROR = "inner executor error"
 # Both claim nothing routes the codex harness, which the ambient config refutes.
-_NO_ROUTE_MARKER = "no Omnigent provider routes the codex harness"
+_NO_ROUTE_MARKER = "no Triune provider routes the codex harness"
 _NO_PROVIDER_SUMMARY_MARKER = "no provider configured for the codex harness"
 
 
@@ -70,7 +71,7 @@ _client = httpx.Client(trust_env=False)
 def _clean_env() -> dict[str, str]:
     """Ambient env with loopback proxy-excluded and launch-routing inputs stripped.
 
-    Leaked ``OMNIGENT_RUNNER_*`` / ``OMNIGENT_HOST_*`` vars would send the child
+    Leaked ``TRIUNE_RUNNER_*`` / ``TRIUNE_HOST_*`` vars would send the child
     runner down the zygote-fork path; vendor keys and ``CODEX_HOME`` would mask
     the no-provider state under test.
     """
@@ -79,12 +80,12 @@ def _clean_env() -> dict[str, str]:
         existing = env.get(var, "")
         env[var] = ",".join(filter(None, [existing, "127.0.0.1,localhost"]))
     for key in list(env):
-        if key.startswith(("OMNIGENT_RUNNER_", "OMNIGENT_HOST_")):
+        if key.startswith(("TRIUNE_RUNNER_", "TRIUNE_HOST_")):
             del env[key]
     for key in (
         "RUNNER_SERVER_URL",
-        "OMNIGENT_PROCESS_LOG_FILE",
-        "OMNIGENT_DATA_DIR",
+        "TRIUNE_PROCESS_LOG_FILE",
+        "TRIUNE_DATA_DIR",
         "CODEX_HOME",
         "OPENAI_API_KEY",
         "ANTHROPIC_API_KEY",
@@ -97,7 +98,7 @@ def _clean_env() -> dict[str, str]:
 
 
 def _write_isolated_codex_shim(work: Path, codex_path: str) -> Path:
-    """Disable AWS credential discovery after Omnigent filters subprocess env."""
+    """Disable AWS credential discovery after Triune filters subprocess env."""
     aws_config = work / "empty-aws-config"
     aws_config.write_text("", encoding="utf-8")
     shim = work / "isolated-codex"
@@ -141,10 +142,10 @@ def ambient_bedrock_codex_session(
     """A codex-native wrapper session on a rig carrying the ambient Bedrock config.
 
     The dedicated server + runner see a ``HOME`` with the Bedrock ``config.toml``
-    and no ``auth.json``, plus an empty ``OMNIGENT_CONFIG_HOME``.
+    and no ``auth.json``, plus an empty ``TRIUNE_CONFIG_HOME``.
 
     :returns: ``(base_url, session_id, home_dir)``; *home_dir* holds the
-        ``.omnigent/codex-native`` bridge state that records thread start.
+        ``.triune/codex-native`` bridge state that records thread start.
     """
     # Shared conftest helpers use env-trusting httpx calls; keep loopback off any proxy.
     for var in ("NO_PROXY", "no_proxy"):
@@ -168,24 +169,24 @@ def ambient_bedrock_codex_session(
     base_url = f"http://127.0.0.1:{port}"
     binding_token = secrets.token_urlsafe(32)
 
-    from omnigent.runner.identity import token_bound_runner_id
+    from triune.runner.identity import token_bound_runner_id
 
     runner_id = token_bound_runner_id(binding_token)
 
     shared_env = {
         **_clean_env(),
         "PYTHONPATH": f"{_REPO_ROOT}{os.pathsep}{os.environ.get('PYTHONPATH', '')}",
-        "OMNIGENT_CONFIG_HOME": str(config_home),
-        "OMNIGENT_CODEX_NATIVE_STATE_DIR": str(state_dir),
-        "OMNIGENT_CODEX_PATH": str(codex_shim),
+        "TRIUNE_CONFIG_HOME": str(config_home),
+        "TRIUNE_CODEX_NATIVE_STATE_DIR": str(state_dir),
+        "TRIUNE_CODEX_PATH": str(codex_shim),
         "HOME": str(home_dir),
     }
-    server_env = {**shared_env, "OMNIGENT_RUNNER_TUNNEL_TOKEN": binding_token}
+    server_env = {**shared_env, "TRIUNE_RUNNER_TUNNEL_TOKEN": binding_token}
     runner_env = {
         **shared_env,
-        "OMNIGENT_RUNNER_ID": runner_id,
-        "OMNIGENT_RUNNER_TUNNEL_BINDING_TOKEN": binding_token,
-        "OMNIGENT_RUNNER_PARENT_PID": str(os.getpid()),
+        "TRIUNE_RUNNER_ID": runner_id,
+        "TRIUNE_RUNNER_TUNNEL_BINDING_TOKEN": binding_token,
+        "TRIUNE_RUNNER_PARENT_PID": str(os.getpid()),
         "RUNNER_SERVER_URL": base_url,
     }
 
@@ -201,7 +202,7 @@ def ambient_bedrock_codex_session(
             [
                 sys.executable,
                 "-m",
-                "omnigent.cli",
+                "triune.cli",
                 "server",
                 "--host",
                 "127.0.0.1",
@@ -218,7 +219,7 @@ def ambient_bedrock_codex_session(
             cwd=str(_REPO_ROOT),
         )
         runner_proc = subprocess.Popen(
-            [sys.executable, "-m", "omnigent.runner._entry"],
+            [sys.executable, "-m", "triune.runner._entry"],
             env=runner_env,
             stdout=runner_handle,
             stderr=subprocess.STDOUT,
@@ -288,7 +289,7 @@ def test_ambient_bedrock_codex_config_routes_the_native_launch(
 
     # A terminal turn outcome settles the wait; so does the thread starting, since a
     # rig without live AWS credentials may keep the routed Bedrock turn in flight.
-    bridge_root = home_dir / ".omnigent" / "codex-native"
+    bridge_root = home_dir / ".triune" / "codex-native"
     deadline = time.monotonic() + _TURN_OUTCOME_TIMEOUT_S
     settled = False
     thread_started = False

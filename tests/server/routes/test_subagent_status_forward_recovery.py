@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Unit tests for sub-agent terminal-status forward recovery.
 
 Covers :func:`_recover_subagent_status_forward_via_parent`, the server-side
@@ -15,12 +16,12 @@ from typing import Any
 import httpx
 import pytest
 
-from omnigent.server.routes import sessions as sessions_mod
-from omnigent.server.routes.sessions import (
+from triune.server.routes import sessions as sessions_mod
+from triune.server.routes.sessions import (
     _recover_subagent_status_forward_via_parent,
     _RunnerForwardResult,
 )
-from omnigent.stores.conversation_store import ConversationNotFoundError
+from triune.stores.conversation_store import ConversationNotFoundError
 
 
 def _conv(
@@ -130,7 +131,7 @@ async def test_recover_never_rebinds_a_side_chat(
         "conv_child",
         runner_id="runner_old",
         parent_id="conv_parent",
-        labels={"omnigent.codex_native.agent_nickname": "Side chat"},
+        labels={"triune.codex_native.agent_nickname": "Side chat"},
     )
     store = _FakeStore(_conv("conv_parent", runner_id="runner_new"))
 

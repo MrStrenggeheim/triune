@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Guard: the boot-time capabilities log line survives a managed sandbox.
 
 ``build_app`` logs the flags ``/v1/info`` exposes so a missing ``sandbox:``
@@ -20,8 +21,13 @@ import logging
 from pathlib import Path
 
 import pytest
+import yaml
 
-from omnigent.server.managed_hosts import ManagedSandboxConfig, ManagedSandboxDeployment
+from triune.server.managed_hosts import (
+    ManagedSandboxConfig,
+    ManagedSandboxDeployment,
+    parse_sandbox_config,
+)
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -42,7 +48,7 @@ def _deployment(*, launch_supported: bool) -> ManagedSandboxDeployment:
     """A single-provider deployment, as ``parse_sandbox_config`` builds one."""
     return ManagedSandboxDeployment.single(
         ManagedSandboxConfig(
-            server_url="http://omnigent.example.svc.cluster.local",
+            server_url="http://triune.example.svc.cluster.local",
             launcher_factory=lambda: None,  # never called: nothing launches here
             token_ttl_s=600,
             managed_launch_supported=launch_supported,
@@ -60,7 +66,7 @@ def test_capabilities_logs_the_provider_for_a_launch_capable_deployment(
     exposes no ``provider`` of its own, so a bare ``sandbox_config.provider``
     raises ``AttributeError`` and kills the server at boot.
     """
-    with caplog.at_level(logging.INFO, logger="omnigent-docker"):
+    with caplog.at_level(logging.INFO, logger="triune-docker"):
         entrypoint.log_capabilities(_deployment(launch_supported=True), None, None)
 
     assert "managed_sandboxes=True" in caplog.text
@@ -71,18 +77,47 @@ def test_capabilities_reports_no_provider_when_launch_is_unsupported(
     entrypoint, caplog: pytest.LogCaptureFixture
 ) -> None:
     """A staged-only provider reports the flag false and no provider."""
-    with caplog.at_level(logging.INFO, logger="omnigent-docker"):
+    with caplog.at_level(logging.INFO, logger="triune-docker"):
         entrypoint.log_capabilities(_deployment(launch_supported=False), None, None)
 
     assert "managed_sandboxes=False" in caplog.text
     assert "provider=None" in caplog.text
 
 
+@pytest.mark.parametrize(
+    ("overlay", "config", "provider"),
+    [
+        ("sandbox-runners", "sandbox-config.yaml", "kubernetes"),
+        ("openshell", "server-config.yaml", "openshell"),
+    ],
+)
+def test_sandbox_overlay_accepts_operator_images(
+    entrypoint, caplog: pytest.LogCaptureFixture, overlay: str, config: str, provider: str
+) -> None:
+    directory = _REPO_ROOT / "deploy/kubernetes/overlays" / overlay
+    patch = yaml.safe_load((directory / "deployment-patch.yaml").read_text())
+    server = patch["spec"]["template"]["spec"]["containers"][0]
+    assert server["name"] == "triune"
+    assert server["image"] == f"registry.invalid/triune-server-{provider}:replace-me"
+
+    config_map = yaml.safe_load((directory / config).read_text())
+    sandbox = yaml.safe_load(config_map["data"]["config.yaml"])["sandbox"]
+    # A checked-in image would shadow the server's provider environment variable.
+    assert "image" not in sandbox[provider]
+    sandbox[provider]["image"] = "registry.example.test/team/triune-host:v1"
+    deployment = parse_sandbox_config(sandbox)
+    with caplog.at_level(logging.INFO, logger="triune-docker"):
+        entrypoint.log_capabilities(deployment, None, None)
+
+    assert "managed_sandboxes=True" in caplog.text
+    assert f"provider={provider}" in caplog.text
+
+
 def test_capabilities_handles_no_sandbox_block(
     entrypoint, caplog: pytest.LogCaptureFixture
 ) -> None:
     """No ``sandbox:`` block at all is the common deployment, and must be safe."""
-    with caplog.at_level(logging.INFO, logger="omnigent-docker"):
+    with caplog.at_level(logging.INFO, logger="triune-docker"):
         entrypoint.log_capabilities(None, None, None)
 
     assert "managed_sandboxes=False" in caplog.text

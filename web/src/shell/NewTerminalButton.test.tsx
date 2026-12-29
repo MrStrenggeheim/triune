@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Tests for the gated "new shell" affordance.
 //
 // The component is rendered with a real QueryClient and a stubbed

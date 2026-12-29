@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { TooltipButton } from "@/components/ui/tooltip";
 // Find-in-file bar for the rendered markdown / notebook preview.
 //

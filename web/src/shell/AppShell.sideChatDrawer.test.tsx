@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { SidebarDataProvider } from "@/hooks/useSidebarData";
 // The mobile side-chats drawer: who may open it, and when it must stay shut.
 // The rail is hidden below `md`, so on a phone the drawer is the only surface

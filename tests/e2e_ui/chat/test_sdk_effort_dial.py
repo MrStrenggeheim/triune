@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: a claude-sdk session gets the composer's reasoning-effort dial.
 
 A real Claude SDK session exposes the Anthropic effort ladder and persists a

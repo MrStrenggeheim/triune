@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Scoring helpers shared by the routing CUJs.
 
 Every assertion in this suite is a routing artifact — a decision item, a
@@ -168,7 +169,7 @@ def same_arm(left: str | None, right: str | None) -> bool:
     :param right: A model id, or ``None``.
     :returns: ``True`` when both name the same arm.
     """
-    from omnigent.models.codex_model_vocabulary import comparable_model_id
+    from triune.models.codex_model_vocabulary import comparable_model_id
 
     if not left or not right:
         return False
@@ -194,7 +195,7 @@ def claude_bridge_dir(session_id: str) -> Path:
     :param session_id: Session id, which is also the bridge id.
     :returns: The bridge directory path (may not exist yet).
     """
-    from omnigent.harnesses.claude_native.bridge import bridge_dir_for_bridge_id
+    from triune.harnesses.claude_native.bridge import bridge_dir_for_bridge_id
 
     return bridge_dir_for_bridge_id(session_id)
 
@@ -205,7 +206,7 @@ def codex_bridge_dir(session_id: str) -> Path:
     :param session_id: Session id, which is also the bridge id.
     :returns: The bridge directory path (may not exist yet).
     """
-    from omnigent.harnesses.codex_native.bridge import bridge_dir_for_bridge_id
+    from triune.harnesses.codex_native.bridge import bridge_dir_for_bridge_id
 
     return bridge_dir_for_bridge_id(session_id)
 
@@ -278,7 +279,7 @@ def capture_pane(socket_path: str, target: str, *, lines: int = 2000) -> str:
     """Capture a tmux pane's visible text plus recent scrollback.
 
     :param socket_path: The tmux server socket the pane lives on.
-    :param target: The pane target, e.g. ``"omnigent-abc:0.0"``.
+    :param target: The pane target, e.g. ``"triune-abc:0.0"``.
     :param lines: How many scrollback lines to include.
     :returns: The pane text, or ``""`` when the pane is gone.
     """
@@ -330,7 +331,7 @@ def wait_for_pane_identifier(
 ) -> str:
     """Wait until *identifier* shows up in the pane, ignoring line wrapping.
 
-    A long MCP tool name (``mcp__omnigent__sys_session_create``) is routinely
+    A long MCP tool name (``mcp__triune__sys_session_create``) is routinely
     broken across pane lines, so the comparison drops all whitespace on both
     sides. Anything shorter would be a false red on a narrow pane.
 
@@ -396,7 +397,7 @@ def codex_config_model(session_id: str) -> str | None:
     :param session_id: Session id.
     :returns: The top-level ``model`` value, or ``None``.
     """
-    from omnigent.harnesses.codex_native.bridge import read_codex_config_model
+    from triune.harnesses.codex_native.bridge import read_codex_config_model
 
     return read_codex_config_model(codex_bridge_dir(session_id))
 
@@ -440,7 +441,7 @@ def rollout_turn_contexts(session_id: str) -> list[dict[str, Any]]:
     :returns: The decoded ``turn_context`` payloads in file order; empty when
         no rollout exists yet.
     """
-    from omnigent.harnesses.codex_native.bridge import codex_home_for_bridge_dir
+    from triune.harnesses.codex_native.bridge import codex_home_for_bridge_dir
 
     sessions_dir = codex_home_for_bridge_dir(codex_bridge_dir(session_id)) / "sessions"
     rollouts = sorted(sessions_dir.rglob("rollout-*.jsonl"), key=lambda p: p.stat().st_mtime)

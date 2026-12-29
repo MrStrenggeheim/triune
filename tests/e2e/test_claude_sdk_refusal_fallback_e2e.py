@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E regression test: claude-sdk refusal-fallback routes to a served model.
 
 Claude Code's safeguards can flag a message (e.g. a security-reproduction
@@ -5,7 +6,7 @@ prompt) and return an API *refusal*. On a refusal the CLI arms its
 refusal-fallback and re-issues the turn on a different family — Opus for the
 ``cyber`` category — resolving that family through
 ``ANTHROPIC_DEFAULT_OPUS_MODEL``. On a gateway that serves Claude under its own
-ids, that env is only set if Omnigent pins it: unpinned, the alias resolves to
+ids, that env is only set if Triune pins it: unpinned, the alias resolves to
 a **canonical** vendor id (``claude-opus-4-8``) the gateway does not serve, so
 the fallback request fails ``model_not_found`` and the whole turn dies with
 ``inner executor error: There's an issue with the selected model
@@ -43,7 +44,6 @@ import httpx
 import pytest
 import yaml
 
-from omnigent.runner.identity import OMNIGENT_INTERNAL_WS_ORIGIN
 from tests._helpers.compat import release_tuple
 from tests._helpers.session import bundle_files, post_session_bundle
 from tests.e2e.conftest import (
@@ -55,6 +55,7 @@ from tests.e2e.conftest import (
     send_user_message_to_session,
     set_mock_served_models,
 )
+from triune.runner.identity import TRIUNE_INTERNAL_WS_ORIGIN
 
 # The Claude ids the mock gateway serves under its own spelling — the launch
 # model and the Opus the refusal-fallback must route to. Deliberately not a
@@ -97,7 +98,7 @@ def _register_claude_sdk_agent(
         "description": "claude-sdk refusal-fallback regression agent",
         "instructions": "You are a helpful assistant. Answer the user directly.",
         "executor": {
-            "type": "omnigent",
+            "type": "triune",
             "model": model,
             "config": {"harness": "claude-sdk"},
             "auth": {
@@ -110,7 +111,7 @@ def _register_claude_sdk_agent(
     data = yaml.safe_dump(config).encode()
     bundle_bytes = bundle_files({"config.yaml": data})
     resp = post_session_bundle(
-        client.post, "/v1/sessions", bundle_bytes, headers={"Origin": OMNIGENT_INTERNAL_WS_ORIGIN}
+        client.post, "/v1/sessions", bundle_bytes, headers={"Origin": TRIUNE_INTERNAL_WS_ORIGIN}
     )
     if resp.status_code not in (200, 201, 409):
         raise RuntimeError(f"agent register failed: {resp.status_code} {resp.text[:500]}")
@@ -211,7 +212,7 @@ def test_claude_sdk_refusal_reasks_the_served_model(
     """From 2.1.280, a refusal re-asks the refused model under the server's fallback.
 
     The CLI no longer switches models itself: it re-sends the turn on the same
-    model and leaves any model switch to the gateway. Omnigent must still keep
+    model and leaves any model switch to the gateway. Triune must still keep
     every request on a served id and let the turn complete.
     """
     if _claude_code_version() < _SERVER_MEDIATED_FALLBACK_SINCE:

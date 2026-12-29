@@ -1,3 +1,4 @@
+// Modified for Triune.
 /**
  * Unit tests for TipTap table action commands (addRowAfter, deleteRow,
  * addColumnAfter, deleteColumn) and for the freshCellPos helper that

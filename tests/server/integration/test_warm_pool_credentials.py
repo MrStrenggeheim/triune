@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Owner-bound credentials across native warm activation, wake, and teardown.
 
 Kubernetes allocation/exec and the external cipher are test doubles. Managed
@@ -20,27 +21,27 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from omnigent.connections.databricks import DatabricksConnectionStore
-from omnigent.connections.github import GithubConnectionStore
-from omnigent.db.utils import now_epoch
-from omnigent.host.identity import MANAGED_HOST_TOKEN_HEADER
-from omnigent.onboarding.sandboxes.agent_sandbox import WORKSPACE_SIZE_ENV_VAR
-from omnigent.onboarding.sandboxes.agent_sandbox_warm_pool import (
+from triune.connections.databricks import DatabricksConnectionStore
+from triune.connections.github import GithubConnectionStore
+from triune.db.utils import now_epoch
+from triune.host.identity import MANAGED_HOST_TOKEN_HEADER
+from triune.onboarding.sandboxes.agent_sandbox import WORKSPACE_SIZE_ENV_VAR
+from triune.onboarding.sandboxes.agent_sandbox_warm_pool import (
     AgentSandboxWarmPoolLauncher,
     WarmPoolHandle,
 )
-from omnigent.onboarding.sandboxes.types import RepoWorkspace
-from omnigent.server.databricks_app import DatabricksTokenSet
-from omnigent.server.github_app import GitHubTokenSet
-from omnigent.server.managed_hosts import (
+from triune.onboarding.sandboxes.types import RepoWorkspace
+from triune.server.databricks_app import DatabricksTokenSet
+from triune.server.github_app import GitHubTokenSet
+from triune.server.managed_hosts import (
     ManagedSandboxConfig,
     ManagedSandboxDeployment,
     launch_managed_host,
     resume_managed_host,
     terminate_managed_host,
 )
-from omnigent.server.routes.host_credentials import create_host_credentials_router
-from omnigent.stores.host_store import HostStore
+from triune.server.routes.host_credentials import create_host_credentials_router
+from triune.stores.host_store import HostStore
 
 
 class _Pod:
@@ -131,7 +132,7 @@ class _WarmCluster:
             warm_pool="shared-hosts-v1",
             namespace="pool-test",
             env=[],
-            image="example.com/omnigent-host:pool-test",
+            image="example.com/triune-host:pool-test",
         )
         self.monkeypatch.setattr(launcher, "prepare", lambda: None)
         self.monkeypatch.setattr(launcher, "provision", lambda name: self._provision(launcher))

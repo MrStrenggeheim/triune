@@ -157,7 +157,7 @@ describe("HostBadge", () => {
       useSessionMock.mockReturnValue({
         session: {
           hostId: "host_a1b2",
-          labels: source === "managed snapshot" ? { "omnigent.host_type": "managed" } : {},
+          labels: source === "managed snapshot" ? { "triune.host_type": "managed" } : {},
         },
       });
       useHostsMock.mockReturnValue({
@@ -387,13 +387,13 @@ describe("HostBadge", () => {
   // TRIUNE-FULL-AUDIT-ce162da7f6cb58
   it.skip("names an Arclet in the composer tooltip by its own host name", async () => {
     useHostsMock.mockReturnValue({
-      data: [host({ name: "omnigent-arclet-1234567890", sandbox_provider: "arclet" })],
+      data: [host({ name: "triune-arclet-1234567890", sandbox_provider: "arclet" })],
     });
     render(<HostBadge sessionId="conv_1" appearance="composer" />);
     fireEvent.focus(screen.getByTestId("composer-host-select"));
     const tooltip = await screen.findByTestId("composer-host-tooltip");
     expect(tooltip).toHaveTextContent("Host: Arclet Sandbox");
-    expect(tooltip).toHaveTextContent("Name: omnigent-arclet-1234567890");
+    expect(tooltip).toHaveTextContent("Name: triune-arclet-1234567890");
     expect(tooltip).toHaveTextContent("Status: Connected");
   });
 
@@ -589,7 +589,7 @@ describe("HostBadge", () => {
 
   it("stays passive for a dormant resumable managed host", () => {
     // A resumable sandbox host reads offline while idle-stopped, but the next
-    // message wakes it — offering `omnigent host` there would be wrong.
+    // message wakes it — offering `triune host` there would be wrong.
     useSessionMock.mockReturnValue({
       session: { hostId: "host_a1b2", hostResumable: true },
       isLoading: false,
@@ -600,7 +600,7 @@ describe("HostBadge", () => {
     render(<HostBadge sessionId="conv_1" onReconnect={onReconnect} />);
     const badge = screen.getByTestId("host-badge");
     expect(badge.textContent).toBe("mac-laptop, offline");
-    // `omnigent host` is the wrong instruction here, so the click must not
+    // `triune host` is the wrong instruction here, so the click must not
     // reach reconnect — it opens the switch dialog like any non-reconnect host.
     fireEvent.click(badge);
     expect(onReconnect).not.toHaveBeenCalled();

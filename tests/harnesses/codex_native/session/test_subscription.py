@@ -13,12 +13,6 @@ import click
 import httpx
 import pytest
 
-from omnigent.harnesses.codex_native import app_server as codex_native_app_server
-from omnigent.harnesses.codex_native import forwarder as codex_native_forwarder
-from omnigent.harnesses.codex_native import main as codex_native
-from omnigent.harnesses.codex_native.bridge import (
-    read_bridge_state,
-)
 from tests.harnesses.codex_native.session._support import (
     _elicitation_tracker,
     _expected_status_data,
@@ -26,6 +20,12 @@ from tests.harnesses.codex_native.session._support import (
     _recording_forwarder_client,
     _usage_coalescer,
     _write_forwarder_bridge,
+)
+from triune.harnesses.codex_native import app_server as codex_native_app_server
+from triune.harnesses.codex_native import forwarder as codex_native_forwarder
+from triune.harnesses.codex_native import main as codex_native
+from triune.harnesses.codex_native.bridge import (
+    read_bridge_state,
 )
 
 
@@ -152,7 +152,7 @@ def test_codex_app_server_client_responds_to_server_requests(
     The Codex websocket client can answer server-to-client requests.
 
     Native Codex elicitations arrive as JSON-RPC requests from the
-    app-server to the Omnigent client. After AP/web resolves the
+    app-server to the Triune client. After AP/web resolves the
     prompt, the forwarder must send a result envelope with the same
     request id; otherwise Codex never observes the answer.
     """
@@ -245,7 +245,7 @@ def test_wait_for_thread_started_uses_tui_created_thread() -> None:
 def test_wait_for_thread_started_fails_when_stream_ends() -> None:
     """
     A Codex TUI that exits before creating a thread fails loudly instead
-    of leaving the Omnigent session without a bridge state.
+    of leaving the Triune session without a bridge state.
     """
     fake_client = _FakeCodexAppServerClient(events=[])
 
@@ -360,7 +360,7 @@ def test_supervise_forwarder_resumes_when_it_opens_client(
     # Patch at the source: the forwarder builds its fallback client via
     # client_for_transport, which constructs the app_server module's class.
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server.CodexAppServerClient", fake_client_factory
+        "triune.harnesses.codex_native.app_server.CodexAppServerClient", fake_client_factory
     )
 
     async def run() -> None:
@@ -509,7 +509,7 @@ def test_subscribe_until_ready_replays_completed_turn_status(
     Host-spawned codex-native suppresses the runner's injection-task ``idle``
     edge, so a reconnect that misses both ``turn/started`` and
     ``turn/completed`` must recover the terminal status from explicit resume
-    turn state instead of leaving the Omnigent session running forever.
+    turn state instead of leaving the Triune session running forever.
 
     :param tmp_path: Temporary bridge directory.
     :returns: None.
@@ -741,8 +741,8 @@ def test_supervise_forwarder_continues_after_event_handler_failure(
         """
         Fail the first event and record subsequent events.
 
-        :param _client: Omnigent HTTP client.
-        :param session_id: Omnigent session id, e.g. ``"conv_123"``.
+        :param _client: Triune HTTP client.
+        :param session_id: Triune session id, e.g. ``"conv_123"``.
         :param bridge_dir: Native Codex bridge directory.
         :param event: Codex event payload.
         :param delta_coalescer: Optional text-delta coalescer.
@@ -799,9 +799,9 @@ def test_codex_discover_thread_and_forward_writes_routing_summary_on_timeout(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """A startup timeout records the launch routing summary in the bridge error (#2745)."""
-    from omnigent.harnesses.codex_native import forwarder as _fwd
-    from omnigent.harnesses.codex_native.bridge import read_bridge_startup_error
-    from omnigent.runner.native import orchestration as native_orch
+    from triune.harnesses.codex_native import forwarder as _fwd
+    from triune.harnesses.codex_native.bridge import read_bridge_startup_error
+    from triune.runner.native import orchestration as native_orch
 
     bridge_dir = tmp_path / "bridge"
     bridge_dir.mkdir()
@@ -847,9 +847,9 @@ def test_codex_discover_thread_login_required_records_error_before_waiting(
     immediately with an actionable message instead of burning the 30s
     thread-start timeout (the "Codex TUI never started a thread" hang).
     """
-    from omnigent.harnesses.codex_native import forwarder as _fwd
-    from omnigent.harnesses.codex_native.bridge import read_bridge_startup_error
-    from omnigent.runner.native import orchestration as native_orch
+    from triune.harnesses.codex_native import forwarder as _fwd
+    from triune.harnesses.codex_native.bridge import read_bridge_startup_error
+    from triune.runner.native import orchestration as native_orch
 
     bridge_dir = tmp_path / "bridge"
     bridge_dir.mkdir()
@@ -901,12 +901,12 @@ def test_codex_discover_thread_login_required_clears_error_on_thread_start(
     attached terminal starts the thread, and the stale fail-fast cause must
     not shadow the now-working bridge state.
     """
-    from omnigent.harnesses.codex_native import forwarder as _fwd
-    from omnigent.harnesses.codex_native.bridge import (
+    from triune.harnesses.codex_native import forwarder as _fwd
+    from triune.harnesses.codex_native.bridge import (
         read_bridge_startup_error,
         read_bridge_state,
     )
-    from omnigent.runner.native import orchestration as native_orch
+    from triune.runner.native import orchestration as native_orch
 
     bridge_dir = tmp_path / "bridge"
     bridge_dir.mkdir()

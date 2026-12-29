@@ -1,3 +1,4 @@
+# Modified for Triune.
 """A bad automatic model verdict cannot break a real native Codex turn."""
 
 from __future__ import annotations
@@ -19,8 +20,8 @@ from tests.e2e.conftest import get_mock_requests, set_fallback_mock_llm
 _SERVER_BOOTSTRAP = """
 import json, os
 from pathlib import Path
-import omnigent.server.routing_backend as backend
-from omnigent.server.smart_routing import RoutingResult
+import triune.server.routing_backend as backend
+from triune.server.smart_routing import RoutingResult
 
 class Router:
     async def route(self, message, available_models):
@@ -28,7 +29,7 @@ class Router:
         return RoutingResult(model='databricks-gpt-5-4-nano', rationale='short task')
 
 backend.backends_from_caps = lambda caps: backend.RoutingBackends(local=Router())
-from omnigent.cli import main
+from triune.cli import main
 main()
 """
 
@@ -53,13 +54,13 @@ def test_native_turn_survives_an_unsupported_automatic_model_verdict(
         server_bootstrap=_SERVER_BOOTSTRAP,
         server_env={
             "KPI3_ROUTING_OFFER_FILE": str(offered),
-            "OMNIGENT_HARNESS_TMP_PARENT": os.environ.get("OMNIGENT_HARNESS_TMP_PARENT"),
+            "TRIUNE_HARNESS_TMP_PARENT": os.environ.get("TRIUNE_HARNESS_TMP_PARENT"),
         },
     ) as stack:
         stack.start_runner(
             env={
                 "CODEX_HOME": str(source),
-                "OMNIGENT_HARNESS_TMP_PARENT": os.environ.get("OMNIGENT_HARNESS_TMP_PARENT"),
+                "TRIUNE_HARNESS_TMP_PARENT": os.environ.get("TRIUNE_HARNESS_TMP_PARENT"),
             }
         )
         with httpx.Client(base_url=stack.base_url, trust_env=False, timeout=30) as client:

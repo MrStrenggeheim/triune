@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Compare isolated model discovery with a real Codex CLI using its source home."""
 
 from __future__ import annotations
@@ -10,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.harnesses.codex_native import app_server
+from triune.harnesses.codex_native import app_server
 
 
 @pytest.mark.skipif(shutil.which("codex") is None, reason="requires the Codex CLI")
@@ -73,7 +74,7 @@ async def test_codex_source_catalog_and_default(
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.setattr(app_server, "_codex_home_config_source_from_env", lambda: source)
     monkeypatch.setattr(app_server, "_clean_codex_env", lambda: dict(env))
-    # Resolve the override through Codex's config/read, without an Omnigent pin.
+    # Resolve the override through Codex's config/read, without a Triune pin.
     launch = app_server.NativeCodexLaunch(
         ['model="catalog-first"'] if override else [], None, None
     )

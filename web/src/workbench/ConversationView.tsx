@@ -52,9 +52,9 @@ export function conversationBranchSource(
 ): string | null {
   return (
     session.branch?.source_conversation_id ??
-    session.labels?.["omnigent.branch.source_conversation_id"] ??
-    session.labels?.["omnigent.side_chat.source_id"] ??
-    session.labels?.["omnigent.fork.source_id"] ??
+    session.labels?.["triune.branch.source_conversation_id"] ??
+    session.labels?.["triune.side_chat.source_id"] ??
+    session.labels?.["triune.fork.source_id"] ??
     session.parentSessionId ??
     null
   );

@@ -1,37 +1,35 @@
-"""E2E: iOS server selection lives in the sidebar, not the chat header.
+# Modified for Triune.
+"""E2E: iOS server selection lives in Settings, not the chat header.
 
 In the iOS app the native server-switcher pill used to float top-center over
 the WebView, directly inside the chat header band, where it crowded the
-floating header controls (sidebar toggle, overflow kebab) and overlapped the
-Plan tracker's title row on a notched iPhone. The fix moves server selection
-into the navigation drawer (the same in-sidebar picker the desktop shell
-uses) and stops requesting the floating pill over the chat surface on shells
-that host that picker.
+header controls and overlapped the plan title on a notched iPhone.
+The server picker now lives in Settings on shells that expose it over the bridge.
 
 The pill itself is native SwiftUI chrome (``ServerSwitcher`` in
-``web/ios/Omnigent/WebShellView.swift``) that Playwright cannot render, but
+``web/ios/Triune/WebShellView.swift``) that Playwright cannot render, but
 its placement is a web-visible contract:
 
 * the shell pushes the pill's exact footprint over the bridge
-  (``onNativeInsets`` -> ``--omnigent-native-top-bar``, see
+  (``onNativeInsets`` -> ``--triune-native-top-bar``, see
   ``web/src/lib/nativeInsets.ts``),
 * the web app *requests* the pill shown over the chat surface
   (``setNativeServerSwitcherHidden(false)`` ->
-  ``--omnigent-top-bar-visible: 1``) whenever the transcript is frontmost
+  ``--triune-top-bar-visible: 1``) whenever the transcript is frontmost
   (``web/src/hooks/useNativeServerSwitcher.ts``,
   ``web/src/pages/ChatPage.tsx``), and
 * the shell exposes the sidebar picker's data over ``getServerPicker`` (the
   same bridge surface the desktop shell provides), which the SPA renders as
-  the sidebar's server row (``web/src/shell/SidebarServerPicker.tsx``).
+  the server row in Settings (``web/src/shell/SidebarServerPicker.tsx``).
 
 These tests drive the SPA the way the fixed WKWebView shell does — iPhone
-viewport, an injected ``window.omnigentNative`` bridge pushing the shell's
+viewport, an injected ``window.triuneNative`` bridge pushing the shell's
 real inset metrics plus the server-picker payload, and a notch-sized OS
 safe-area inset — and assert both halves of the revised design: while the
 chat surface is frontmost the web must not ask the shell to float the server
 switcher inside the chat-header band (where it would overlap the Plan
-title), and server selection must instead be reachable from the navigation
-drawer, switching servers through the shell bridge.
+title), and server selection must be reachable through Settings and the
+shell bridge.
 """
 
 from __future__ import annotations
@@ -47,11 +45,11 @@ _MOBILE_VIEWPORT: ViewportSize = {"width": 390, "height": 844}
 # OS safe-area top inset of a notched iPhone (Dynamic Island class), CSS px.
 # WKWebView delivers this via env(safe-area-inset-top); Chromium cannot
 # emulate env(), so the test injects the same value into the shared fold var
-# the layout actually consumes (--omnigent-safe-top, index.css).
+# the layout actually consumes (--triune-safe-top, index.css).
 _SAFE_TOP_PX = 59
 
 # The native bars' footprints the iOS shell pushes over the bridge — mirror of
-# InsetMetrics in web/ios/Omnigent/WebShellView.swift:
+# InsetMetrics in web/ios/Triune/WebShellView.swift:
 #   topBar    = serverSwitcherHeight (28) + serverSwitcherTopPadding (8) = 36
 #   bottomBar = barSegmentHeight (34) + barCapsulePadding*2 (8)
 #               + barBottomPadding (6) = 48
@@ -76,7 +74,7 @@ _ALT_SERVER_HOST = "alt-server.example.test:8443"
 _IOS_SHELL_INIT_SCRIPT = f"""
 window.__switcherHiddenCalls = [];
 window.__switchServerCalls = [];
-window.omnigentNative = {{
+window.triuneNative = {{
   kind: "ios",
   setBadgeCount: function () {{}},
   notify: function () {{ return Promise.resolve(false); }},
@@ -135,7 +133,7 @@ def _switcher_band(inner_width: float) -> dict[str, float]:
     """Compute the native server-switcher pill's floating band, in CSS px.
 
     Mirrors ``ServerSwitcherMetrics.maxWidth`` and the ``.padding(.top, 8)`` /
-    28 px height placement in ``web/ios/Omnigent/WebShellView.swift``: the
+    28 px height placement in ``web/ios/Triune/WebShellView.swift``: the
     pill is horizontally centered at ``min(172, max(120, 0.38 * width))`` wide,
     floating ``serverSwitcherTopPadding`` below the OS safe-area inset.
 
@@ -194,10 +192,10 @@ def _open_ios_session(page: Page, base_url: str, session_id: str) -> None:
 
     # Inject the notch's OS safe-area inset. On device WKWebView supplies it
     # via env(safe-area-inset-top); here it goes straight into the shared fold
-    # var every consumer reads (chat-header top, --omnigent-inset-top).
+    # var every consumer reads (chat-header top, --triune-inset-top).
     page.evaluate(
         "() => document.documentElement.style"
-        f".setProperty('--omnigent-safe-top', '{_SAFE_TOP_PX}px')"
+        f".setProperty('--triune-safe-top', '{_SAFE_TOP_PX}px')"
     )
 
 
@@ -228,21 +226,21 @@ def test_ios_server_switcher_stays_out_of_chat_header(
 
     _open_ios_session(page, base_url, session_id)
 
-    tracker = page.locator('[data-testid="plan-tracker"]')
-    expect(tracker).to_be_visible(timeout=15_000)
-    header = page.locator(".chat-header")
-    expect(header).to_be_visible()
+    tracker = page.get_by_role("button", name="Plan: 1 of 3 completed", exact=True)
+    expect(tracker).to_be_in_viewport(timeout=15_000)
+    header = page.get_by_role("banner", name="Application")
+    expect(header).to_be_in_viewport()
 
     # The web half of "the pill shows over the chat": if the web requests the
     # native switcher visible while the transcript is frontmost,
-    # --omnigent-top-bar-visible flips to 1. With the selector moved to the
+    # --triune-top-bar-visible flips to 1. With the selector moved to the
     # drawer this never happens, the wait times out, and the switcher is
     # treated as not shown.
     switcher_requested = True
     try:
         page.wait_for_function(
             "() => getComputedStyle(document.documentElement)"
-            ".getPropertyValue('--omnigent-top-bar-visible').trim() === '1'",
+            ".getPropertyValue('--triune-top-bar-visible').trim() === '1'",
             timeout=10_000,
         )
     except PlaywrightTimeoutError:
@@ -254,7 +252,7 @@ def test_ios_server_switcher_stays_out_of_chat_header(
     inner_width = float(page.evaluate("() => window.innerWidth"))
     pill = _switcher_band(inner_width)
     header_box = header.bounding_box()
-    plan_box = tracker.locator("summary").bounding_box()
+    plan_box = tracker.bounding_box()
     assert header_box is not None and plan_box is not None
 
     violations: list[str] = []
@@ -283,17 +281,13 @@ def test_ios_server_switcher_stays_out_of_chat_header(
     )
 
 
-def test_ios_server_selection_lives_in_the_sidebar(
+def test_ios_server_selection_from_settings(
     page: Page,
     seeded_session: tuple[str, str],
 ) -> None:
-    """Server selection is reachable from the iOS navigation drawer.
+    """Server selection is reachable from Settings on iOS.
 
-    The revised design's other half: with the floating pill gone, the sidebar
-    must carry the server picker (the desktop shell's treatment, adapted to
-    the drawer). Opens the drawer from the chat header, picks another recent
-    server from the picker's menu, and asserts the switch is requested
-    through the shell bridge.
+    Open Settings, pick another recent server and check the exact bridge request.
 
     :param page: Playwright page fixture (fresh context per test).
     :param seeded_session: ``(base_url, session_id)`` of a runner-bound session.
@@ -303,11 +297,10 @@ def test_ios_server_selection_lives_in_the_sidebar(
 
     _open_ios_session(page, base_url, session_id)
 
-    # The drawer starts closed on a phone viewport; the chat header's toggle
-    # is the way in.
-    page.get_by_role("button", name="Open sidebar").click()
-
-    picker = page.get_by_test_id("sidebar-server-picker")
+    page.get_by_role("button", name="Open navigation", exact=True).click()
+    page.get_by_role("link", name="Settings", exact=True).click()
+    directory = page.get_by_role("navigation", name="Settings sections")
+    picker = directory.get_by_test_id("sidebar-server-picker")
     expect(picker).to_be_visible()
     picker.click()
 

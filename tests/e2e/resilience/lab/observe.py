@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Record what a user would see of one session, independent of the faulted links.
 
 :class:`SessionWatcher` subscribes to the session's live stream and polls its
@@ -173,7 +174,7 @@ def _snapshot_observation(snapshot: dict[str, Any]) -> Observation:
         wall=time.time(),
         source="snapshot",
         status=snapshot.get("status"),
-        error_code=labels.get("omnigent.last_task_error_code") or None,
+        error_code=labels.get("triune.last_task_error_code") or None,
         runner_online=snapshot.get("runner_online"),
         host_online=snapshot.get("host_online"),
         pending_approvals=len(pending) if isinstance(pending, list) else None,

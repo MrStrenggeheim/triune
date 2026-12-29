@@ -1,10 +1,11 @@
+// Modified for Triune.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { OmnigentHostConfig } from "./host";
+import type { TriuneHostConfig } from "./host";
 
 const fetchMock = vi.fn();
-const getHostConfig = vi.fn<() => OmnigentHostConfig>();
+const getHostConfig = vi.fn<() => TriuneHostConfig>();
 const isWorkspace = vi.fn(() => true);
-const SLICE_KEY = "X-Databricks-Omnigent-Slice-Key";
+const SLICE_KEY = "X-Triune-Slice-Key";
 const SESSION_ID = "managed-session";
 const EVENTS_URL = `/v1/sessions/${SESSION_ID}/events`;
 
@@ -23,7 +24,7 @@ beforeEach(() => {
   isWorkspace.mockReturnValue(true);
   vi.doUnmock("./sessionHost");
   vi.doMock("./host", () => ({
-    getOmnigentHostConfig: getHostConfig,
+    getTriuneHostConfig: getHostConfig,
     hostFetch: fetchMock,
     isDatabricksWorkspace: isWorkspace,
     isHostRoutingEnabled: isWorkspace,
@@ -270,7 +271,7 @@ describe("managed create routing by a chosen host id", () => {
 
   it("routes a session by its chosen host id until the host binds", async () => {
     const { authenticatedFetch, sessionRoutingHostId, setSessionHost } = await setup();
-    const labels = { "omnigent.sandbox.requested_host_id": "0123456789abcdef0123456789abcdef" };
+    const labels = { "triune.sandbox.requested_host_id": "0123456789abcdef0123456789abcdef" };
     setSessionHost(SESSION_ID, sessionRoutingHostId(null, labels));
     fetchMock.mockResolvedValue(Response.json({ queued: true }));
 

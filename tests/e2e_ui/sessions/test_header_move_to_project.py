@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Browser e2e for moving a session into a project from the chat header.
 
 The session title's leading folder icon is a Slack-style "Move session"

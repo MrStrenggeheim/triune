@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Tests for MonacoDiffViewer's DiffEditor wiring. Monaco can't mount in jsdom,
 // so @monaco-editor/react's DiffEditor is mocked to capture the props it
 // receives; we assert the original/modified content and layout→renderSideBySide

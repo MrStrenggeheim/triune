@@ -74,7 +74,7 @@ def _history(chat: ChatSessionContract, folded: bool) -> list[dict]:
 
 # Leave input and rendering on the browser event loop while a mocked response is in flight.
 _PROBE = """(() => {
-    localStorage.setItem("omnigent:list-density", "compact");
+    localStorage.setItem("triune:list-density", "compact");
     const fetch = window.fetch.bind(window);
     const trace = window.paging = {
         reads: [], frames: [], sizes: {}, phase: "open", lastInput: null

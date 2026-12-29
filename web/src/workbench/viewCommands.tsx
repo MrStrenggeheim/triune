@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { createContext, useContext, useEffect, useSyncExternalStore, type ReactNode } from "react";
 import type { ActionCommand } from "@/shell/contextSearch/actions";
 

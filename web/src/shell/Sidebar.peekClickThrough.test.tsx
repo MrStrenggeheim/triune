@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { conversation as conv, conversationPage } from "@/test/sidebarMockHelpers";
 import { SidebarDataProvider } from "@/hooks/useSidebarData";
 // Behaviour tests for the peek card's entry window: while the card is still

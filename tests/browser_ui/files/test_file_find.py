@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Repeated Cmd+F refocuses Find in the real code and diff editors."""
 
 import os

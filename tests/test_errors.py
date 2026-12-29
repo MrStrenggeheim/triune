@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the centralized error code / HTTP status mapping."""
 
 from __future__ import annotations
@@ -6,7 +7,7 @@ import errno
 
 import pytest
 
-from omnigent.errors import (
+from triune.errors import (
     _CODE_TO_CATEGORY,
     _CODE_TO_HTTP_STATUS,
     _CODE_TO_IMPACT,
@@ -16,8 +17,8 @@ from omnigent.errors import (
     ErrorCode,
     ErrorImpact,
     ErrorPhase,
-    OmnigentError,
     StaleCursorError,
+    TriuneError,
     category_for_code,
     classify_exception,
     impact_for_code,
@@ -58,15 +59,15 @@ def test_harness_protocol_violation_maps_to_500() -> None:
     assert _CODE_TO_HTTP_STATUS[ErrorCode.HARNESS_PROTOCOL_VIOLATION] == 500
 
 
-def test_omnigent_error_with_harness_violation_code_returns_500() -> None:
-    """End-to-end: OmnigentError(code=HARNESS_PROTOCOL_VIOLATION).http_status == 500.
+def test_triune_error_with_harness_violation_code_returns_500() -> None:
+    """End-to-end: TriuneError(code=HARNESS_PROTOCOL_VIOLATION).http_status == 500.
 
     Exercises the public API path that FastAPI's exception handler uses
     to map an error to an HTTP status. If this fails, harness protocol
     violations would surface to clients as 500-with-default rather than
     500-with-the-right-code, masking the bug class.
     """
-    err = OmnigentError(
+    err = TriuneError(
         "harness emitted response.completed with outstanding elicitations",
         code=ErrorCode.HARNESS_PROTOCOL_VIOLATION,
     )
@@ -94,7 +95,7 @@ def test_all_error_codes_have_http_status_mapping(code: str, expected_status: in
     """Every public ErrorCode value MUST appear in the mapping.
 
     A code without a mapping silently defaults to 500 in
-    OmnigentError.http_status — not wrong, but it hides drift.
+    TriuneError.http_status — not wrong, but it hides drift.
     This parametrized test makes adding a new ErrorCode without
     updating the mapping a noisy failure rather than a silent
     default.
@@ -141,19 +142,19 @@ def test_code_category_mapping(code: str, expected_category: ErrorCategory) -> N
     assert category_for_code(code) == expected_category
 
 
-def test_omnigent_error_category_defaults_from_code() -> None:
-    """An OmnigentError inherits its code's category when none is passed."""
-    assert OmnigentError("boom").category is ErrorCategory.SERVER  # default code
-    assert OmnigentError("nope", code=ErrorCode.NOT_FOUND).category is ErrorCategory.USER
+def test_triune_error_category_defaults_from_code() -> None:
+    """An TriuneError inherits its code's category when none is passed."""
+    assert TriuneError("boom").category is ErrorCategory.SERVER  # default code
+    assert TriuneError("nope", code=ErrorCode.NOT_FOUND).category is ErrorCategory.USER
 
 
-def test_omnigent_error_category_override() -> None:
+def test_triune_error_category_override() -> None:
     """The override wins over the code's default category.
 
     A NOT_FOUND raised while the server itself generated a bad id is a server
     fault, not the user's stale reference.
     """
-    err = OmnigentError(
+    err = TriuneError(
         "internally generated id not found",
         code=ErrorCode.NOT_FOUND,
         category=ErrorCategory.SERVER,
@@ -218,23 +219,23 @@ def test_code_impact_mapping(code: str, expected_impact: ErrorImpact) -> None:
     assert impact_for_code(code) == expected_impact
 
 
-def test_omnigent_error_impact_and_blocking_flag() -> None:
+def test_triune_error_impact_and_blocking_flag() -> None:
     """``impact`` defaults from the code; ``blocking`` is the simple boolean."""
-    internal = OmnigentError("boom")  # default code INTERNAL_ERROR
+    internal = TriuneError("boom")  # default code INTERNAL_ERROR
     assert internal.impact is ErrorImpact.BLOCKING
     assert internal.blocking is True
 
-    unavailable = OmnigentError("asleep", code=ErrorCode.RUNNER_UNAVAILABLE)
+    unavailable = TriuneError("asleep", code=ErrorCode.RUNNER_UNAVAILABLE)
     assert unavailable.impact is ErrorImpact.TRANSIENT
     assert unavailable.blocking is False
 
 
-def test_omnigent_error_impact_override() -> None:
+def test_triune_error_impact_override() -> None:
     """A raise site that knows the real outcome can override the code default.
 
     A normally-benign invalid_input that aborted the turn is blocking.
     """
-    err = OmnigentError(
+    err = TriuneError(
         "aborted mid-turn",
         code=ErrorCode.INVALID_INPUT,
         impact=ErrorImpact.BLOCKING,
@@ -243,9 +244,9 @@ def test_omnigent_error_impact_override() -> None:
     assert err.blocking is True
 
 
-def test_classify_exception_omnigent_error_passthrough() -> None:
-    """An OmnigentError classifies to its own axes."""
-    err = OmnigentError("gone", code=ErrorCode.HARNESS_NOT_CONFIGURED)
+def test_classify_exception_triune_error_passthrough() -> None:
+    """An TriuneError classifies to its own axes."""
+    err = TriuneError("gone", code=ErrorCode.HARNESS_NOT_CONFIGURED)
     assert classify_exception(err) == (ErrorCategory.CONFIG, ErrorImpact.BLOCKING)
 
 
@@ -253,7 +254,7 @@ def test_classify_exception_transport_is_transient_upstream() -> None:
     """Stdlib transport failures read as a transient upstream blip.
 
     ``ConnectionError`` / ``TimeoutError`` are caught directly; httpx / starlette
-    types are matched by name (see :data:`omnigent.errors._TRANSPORT_EXC_NAMES`)
+    types are matched by name (see :data:`triune.errors._TRANSPORT_EXC_NAMES`)
     without importing those packages, exercised in the debug-logging tests.
     """
     assert classify_exception(ConnectionError("reset")) == (
@@ -286,7 +287,7 @@ def test_classify_exception_arbitrary_is_unknown() -> None:
 )
 def test_classify_exception_disk_full_is_blocking_host(code: int) -> None:
     """A full disk or quota is the host machine's fault, e.g. a runner log or bridge dir."""
-    exc = OSError(code, "No space left on device", "/home/x/.omnigent/logs/r.log")
+    exc = OSError(code, "No space left on device", "/home/x/.triune/logs/r.log")
     assert classify_exception(exc) == (ErrorCategory.HOST, ErrorImpact.BLOCKING)
 
 
@@ -452,14 +453,14 @@ def test_code_phase_and_harness_boundary(
     assert is_before_harness_start(expected_phase) is before_start
 
 
-def test_omnigent_error_phase_default_and_override() -> None:
+def test_triune_error_phase_default_and_override() -> None:
     """`phase` follows the code by default; a raise-site override wins."""
     assert (
-        OmnigentError("no harness", code=ErrorCode.HARNESS_NOT_CONFIGURED).phase
+        TriuneError("no harness", code=ErrorCode.HARNESS_NOT_CONFIGURED).phase
         is ErrorPhase.HARNESS_SETUP
     )
     assert (
-        OmnigentError("boom", code=ErrorCode.INTERNAL_ERROR, phase=ErrorPhase.TURN).phase
+        TriuneError("boom", code=ErrorCode.INTERNAL_ERROR, phase=ErrorPhase.TURN).phase
         is ErrorPhase.TURN
     )
 

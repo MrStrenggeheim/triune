@@ -1,3 +1,4 @@
+# Modified for Triune.
 name: e2e-prompt-policy
 description: |
   E2E fixture: prompt_policy builtin with the real LLM-backed
@@ -16,7 +17,7 @@ policies:
   deny_canada:
     type: function
     function:
-      path: omnigent.policies.builtins.prompt.prompt_policy
+      path: triune.policies.builtins.prompt.prompt_policy
       arguments:
         prompt: |
           You are a strict content filter. Look at the user's

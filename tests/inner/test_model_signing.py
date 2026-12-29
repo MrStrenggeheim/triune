@@ -1,11 +1,12 @@
+# Modified for Triune.
 """Request reconstruction tests for the model signer."""
 
 from __future__ import annotations
 
 import pytest
 
-from omnigent.inner.model_egress import FrozenModelRoute
-from omnigent.inner.model_signing import SigningRejected, reconstruct_signed_request
+from triune.inner.model_egress import FrozenModelRoute
+from triune.inner.model_signing import SigningRejected, reconstruct_signed_request
 
 _HOST = "workspace.cloud.databricks.com"
 _PATH = "/serving-endpoints/openai/responses"

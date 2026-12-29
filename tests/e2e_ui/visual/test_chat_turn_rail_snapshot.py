@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Visual-regression snapshot of a multi-turn chat with the left-edge TurnRail.
 
 A committed baseline of the chat surface for a fixed, fully-mocked transcript of
@@ -11,20 +12,18 @@ renders at a narrower viewport than the rest of the suite so the conversation
 area lands in the crowded regime where that inset actually engages (see the
 test body).
 
-The determinism strategy is identical to ``test_chat_snapshot.py`` (see its
-module docstring): every bind call is ``page.route``-stubbed, the stream is
-answered with the ``[DONE]`` sentinel, and the sidebar list is empty. This
-transcript uses plain prose only (no fenced code) so the capture needs no Shiki
-token-color settle -- the rail spacing, not code rendering, is what it guards.
+As in ``test_chat_snapshot.py``, the socket stays open while HTTP supplies the transcript.
+The plain prose transcript needs no syntax highlighting before capture.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import re
 
 import pytest
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Page, WebSocketRoute, expect
 
 _SESSION_ID = "conv_rail_e2e"
 _AGENT_ID = "ag_claude_e2e"
@@ -37,9 +36,10 @@ _SESSIONS_LIST_RE = re.compile(r"/v1/sessions(\?.*)?$")
 _FILESYSTEM_RE = re.compile(r"/v1/hosts/[^/]+/filesystem")
 _SESSION_DETAIL_RE = re.compile(rf"/v1/sessions/{_SESSION_ID}(\?.*)?$")
 _ITEMS_RE = re.compile(rf"/v1/sessions/{_SESSION_ID}/items")
-_STREAM_RE = re.compile(rf"/v1/sessions/{_SESSION_ID}/stream")
 _AGENT_RE = re.compile(rf"/v1/sessions/{_SESSION_ID}/agent")
-_SUBRESOURCE_RE = re.compile(rf"/v1/sessions/{_SESSION_ID}/(child_sessions|resources)")
+_SUBRESOURCE_RE = re.compile(
+    rf"/v1/sessions/{_SESSION_ID}/(branch-lineage|child_sessions|resources|runtime-notices)"
+)
 _HEALTH_RE = re.compile(r"/health(\?.*)?$")
 
 _AGENTS_BODY = {
@@ -95,6 +95,7 @@ def _items_body() -> dict:
                 "response_id": f"resp_{i}",
                 "type": "message",
                 "role": "user",
+                "user_authored": True,
                 "status": "completed",
                 "content": [{"type": "input_text", "text": user_text}],
             }
@@ -126,7 +127,7 @@ _SESSION_BODY = {
     "status": "idle",
     "created_at": 1704067200,
     "updated_at": 1704067200,
-    "labels": {"omnigent.wrapper": "claude-code-native-ui"},
+    "labels": {"triune.wrapper": "claude-code-native-ui"},
     "harness": "claude",
     "llm_model": "system.ai.claude-sonnet-5",
     "model_options": _MODEL_OPTIONS,
@@ -142,7 +143,6 @@ _AGENT_BODY = {
     "terminals": [],
 }
 _HEALTH_BODY = {"sessions": {_SESSION_ID: {"runner_online": True, "host_online": True}}}
-_DONE_SSE = "data: [DONE]\n\n"
 
 _BUBBLE = '[data-testid="message-bubble"]'
 _TURN_TICK = "[data-turn-tick]"
@@ -178,19 +178,41 @@ def test_chat_turn_rail_matches_baseline(
     page = snapshot_page
     page.set_viewport_size({"width": 1024, "height": 800})
 
+    # Closing the stream during bootstrap cancels the outstanding items read.
+    subscriptions: list[str] = []
+
+    def updates(socket: WebSocketRoute) -> None:
+        def receive(raw: str | bytes) -> None:
+            command = json.loads(raw)
+            if command["type"] == "subscribe":
+                subscriptions.append(command["session_id"])
+
+        socket.on_message(receive)
+        socket.send(json.dumps({"type": "capabilities", "transcript_stream": 1}))
+
+    page.route_web_socket("**/v1/sessions/updates*", updates)
     page.route("**/v1/agents", lambda r: fulfill_json(r, _AGENTS_BODY))
     page.route("**/v1/hosts", lambda r: fulfill_json(r, _HOSTS_BODY))
+    page.route("**/v1/skills?*", lambda r: fulfill_json(r, {"skills": []}))
+    page.route("**/v1/hosts/*/mcp-servers*", lambda r: fulfill_json(r, {"mcp_servers": []}))
     page.route(_FILESYSTEM_RE, lambda r: fulfill_json(r, _EMPTY_LIST_BODY))
     page.route(_SESSIONS_LIST_RE, lambda r: fulfill_json(r, _EMPTY_LIST_BODY))
     page.route(_ITEMS_RE, lambda r: fulfill_json(r, _ITEMS_BODY))
     page.route(_AGENT_RE, lambda r: fulfill_json(r, _AGENT_BODY))
     page.route(_SUBRESOURCE_RE, lambda r: fulfill_json(r, _EMPTY_LIST_BODY))
+    session = f"**/v1/sessions/{_SESSION_ID}"
+    page.route(
+        f"{session}/queued-messages", lambda r: fulfill_json(r, {"data": [], "recovered": []})
+    )
+    page.route(f"{session}/vault-requests", lambda r: fulfill_json(r, {"requests": []}))
+    page.route(f"{session}/read-state", lambda r: r.fulfill(status=204))
+    # This chat uses session resources and has no separate Workbench workspace.
+    page.route(
+        "**/v1/workbench-workspaces/resolve",
+        lambda r: r.fulfill(status=403, json={"detail": "Session resources only"}),
+    )
     page.route(_SESSION_DETAIL_RE, lambda r: fulfill_json(r, _SESSION_BODY))
     page.route(_HEALTH_RE, lambda r: fulfill_json(r, _HEALTH_BODY))
-    page.route(
-        _STREAM_RE,
-        lambda r: r.fulfill(status=200, content_type="text/event-stream", body=_DONE_SSE),
-    )
 
     page.goto(f"{live_server}/c/{_SESSION_ID}")
 
@@ -198,6 +220,7 @@ def test_chat_turn_rail_matches_baseline(
     expect(page.locator(f'{_BUBBLE}[data-role="user"]')).to_have_count(len(_TURNS), timeout=30_000)
     expect(page.locator(f'{_BUBBLE}[data-role="assistant"]')).to_have_count(len(_TURNS))
     expect(page.locator('[data-testid="working-indicator"]')).to_have_count(0)
+    assert _SESSION_ID in subscriptions
     # The rail mounts one tick per turn once two or more turns exist. Waiting on
     # the ticks is what proves this baseline actually captures the rail.
     expect(page.locator(_TURN_TICK)).to_have_count(len(_TURNS), timeout=30_000)

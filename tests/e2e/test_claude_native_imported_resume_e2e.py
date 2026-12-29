@@ -1,7 +1,8 @@
+# Modified for Triune.
 """Import and resume a held transcript through real Claude, CLI and runner processes.
 
 Only the model and the background holder's registry entry are scripted. Claude's
-own refusal, transcript loading, hooks and Omnigent delivery run normally.
+own refusal, transcript loading, hooks and Triune delivery run normally.
 """
 
 from __future__ import annotations
@@ -76,7 +77,7 @@ def test_imported_background_session_resumes_without_reimporting_its_copy(
     claude_config = tmp_path / "claude-config"
     claude_config.mkdir()
     runtime_env = {
-        "OMNIGENT_CONFIG_HOME": str(config),
+        "TRIUNE_CONFIG_HOME": str(config),
         "CLAUDE_CONFIG_DIR": str(claude_config),
         "ANTHROPIC_BASE_URL": isolated_mock_llm_server_url,
         "ANTHROPIC_API_KEY": "local-test-key",
@@ -138,7 +139,7 @@ def test_imported_background_session_resumes_without_reimporting_its_copy(
         registry.write_text(json.dumps({"sessionId": source_id, "kind": "bg", "jobId": "held"}))
         registry_bytes = registry.read_bytes()
         cli_env = isolated_process_env(stack.runner_home, runtime_env, base_env)
-        cli_env["OMNIGENT_DATA_DIR"] = str(stack.root)
+        cli_env["TRIUNE_DATA_DIR"] = str(stack.root)
 
         refused = spawn_cli_background(
             [claude, "--resume", source_id], env=cli_env, cwd=str(stack.workspace)
@@ -158,7 +159,7 @@ def test_imported_background_session_resumes_without_reimporting_its_copy(
                 [
                     sys.executable,
                     "-m",
-                    "omnigent",
+                    "triune",
                     "import",
                     "--harness",
                     "claude",
@@ -182,7 +183,7 @@ def test_imported_background_session_resumes_without_reimporting_its_copy(
         if launch_path == "cli":
             terminate_process(stack.server)
             running = spawn_cli_background(
-                [sys.executable, "-m", "omnigent", "claude", "--resume", session_id],
+                [sys.executable, "-m", "triune", "claude", "--resume", session_id],
                 env=cli_env,
                 cwd=str(stack.workspace),
             )
@@ -190,7 +191,7 @@ def test_imported_background_session_resumes_without_reimporting_its_copy(
             try:
                 poll_until(lambda: "Web UI: http://127.0.0.1:" in running.output(), timeout_s=90)
             finally:
-                (tmp_path / "omnigent-cli.txt").write_text(running.output())
+                (tmp_path / "triune-cli.txt").write_text(running.output())
             launched = re.search(r"Web UI: (http://127\.0\.0\.1:\d+)", running.output())
             assert launched is not None, running.output()
             base_url = launched.group(1)

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Upgrade binds existing durable authority to an account generation."""
 
 from pathlib import Path
@@ -6,7 +7,7 @@ import pytest
 import sqlalchemy as sa
 from alembic import command
 
-from omnigent.db.utils import _build_alembic_config, get_or_create_engine
+from triune.db.utils import _build_alembic_config, get_or_create_engine
 
 
 def test_account_revocation_migration_preserves_identity_and_grants(tmp_path: Path) -> None:
@@ -72,13 +73,13 @@ def test_account_revocation_migration_preserves_identity_and_grants(tmp_path: Pa
 
 @pytest.mark.parametrize("column", ["account_generation", "deleted_at"])
 def test_mysql_account_migration_resumes_after_committed_column(db_uri, column):
-    from omnigent.db.utils import _get_current_db_revision, _initialize_or_verify_schema
-    from omnigent.server.accounts_store import SqlAlchemyAccountStore
-    from omnigent.server.device_grant_store import DeviceGrantStore
+    from triune.db.utils import _get_current_db_revision, _initialize_or_verify_schema
+    from triune.server.accounts_store import SqlAlchemyAccountStore
+    from triune.server.device_grant_store import DeviceGrantStore
 
     engine = get_or_create_engine(db_uri)
     if engine.dialect.name != "mysql":
-        pytest.skip("requires OMNIGENT_TEST_DB_URI pointing to MySQL")
+        pytest.skip("requires TRIUNE_TEST_DB_URI pointing to MySQL")
     accounts = SqlAlchemyAccountStore(db_uri)
     accounts.create_user_with_password("migration-user", "original-password-hash")
     grants = DeviceGrantStore(db_uri)

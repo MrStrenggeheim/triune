@@ -7,8 +7,7 @@ export interface CodexRuntimeApprovalPreset {
 }
 
 /** Label written from native-observed future-turn permission settings. */
-export const CODEX_NATIVE_APPROVAL_MODE_LABEL_KEY =
-  "omnigent.codex_native.next_turn_permissions_v1";
+export const CODEX_NATIVE_APPROVAL_MODE_LABEL_KEY = "triune.codex_native.next_turn_permissions_v1";
 
 /**
  * Built-in future-turn presets; the runner checks native profile availability.

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Dispatch tests for the ``web_read`` builtin (runner-local, like web_search).
 
 Lock in that ``web_read`` dispatches locally (a non-OpenAI model's call
@@ -15,7 +16,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from omnigent.runner.tool_dispatch import (
+from triune.runner.tool_dispatch import (
     _ALL_LOCAL_TOOLS,
     _NATIVE_RELAY_BUILTIN_TOOLS,
     _execute_web_read_tool,
@@ -82,7 +83,7 @@ def test_dispatch_executes_backend_with_spec_config() -> None:
     fake_response.text = "Dispatched page body."
     spec = _spec_with_web_read({"read_provider": "jina"})
 
-    with patch("omnigent.tools.builtins.web_read_jina.httpx.get") as mock_get:
+    with patch("triune.tools.builtins.web_read_jina.httpx.get") as mock_get:
         mock_get.return_value = fake_response
         out = asyncio.run(
             _execute_web_read_tool(

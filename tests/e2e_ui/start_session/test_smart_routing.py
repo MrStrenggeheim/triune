@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: Smart Routing on the new-chat landing screen.
 
 Two independent ways to hand a new session to the router, both reachable from
@@ -174,7 +175,7 @@ async def _register_routing_routes(
     # stubbed host has no browsable filesystem.
     await page.add_init_script(
         f"""window.localStorage.setItem(
-            "omnigent:recent-workspaces",
+            "triune:recent-workspaces",
             JSON.stringify({{ {_HOST_ID}: ["/work/repo"] }})
         );"""
     )
@@ -233,7 +234,7 @@ async def _drive_smart_routing_harness(base_url: str, session_id: str) -> None:
             assert body.get("terminal_launch_args") is None, body
             assert re.fullmatch(
                 r"[0-9a-f]{32}",
-                body["labels"]["omnigent.client_create_token"],
+                body["labels"]["triune.client_create_token"],
             ), body
         finally:
             await browser.close()

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Opt-in HTTP fault controls for real-process runner lifecycle journeys."""
 
 from __future__ import annotations
@@ -8,8 +9,8 @@ from typing import Any
 
 from fastapi import APIRouter, Request
 
-import omnigent
-from omnigent.server import session_live_state
+import triune
+from triune.server import session_live_state
 
 router = APIRouter()
 
@@ -20,7 +21,7 @@ async def state(request: Request, runner_id: str, host_id: str = "") -> dict[str
     registry = request.app.state.tunnel_registry
     return {
         "pid": os.getpid(),
-        "source_file": str(Path(omnigent.__file__).resolve()),
+        "source_file": str(Path(triune.__file__).resolve()),
         "runner_local": registry.get(runner_id) is not None,
         "last_liveness_stamp": session_live_state.last_liveness_stamp(runner_id),
         "host_local": bool(host_id and request.app.state.host_registry.get(host_id)),

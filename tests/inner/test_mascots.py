@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for static terminal mascots."""
 
 from __future__ import annotations
@@ -6,7 +7,7 @@ import os
 
 import pytest
 
-from omnigent.inner.mascots import (
+from triune.inner.mascots import (
     MASCOT_ART_COL_WIDTH,
     MASCOT_ART_COLOR,
     MASCOT_ART_LINES,

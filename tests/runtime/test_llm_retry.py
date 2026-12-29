@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for LLM retry logic: classification, backoff, and retry loop."""
 
 from __future__ import annotations
@@ -9,21 +10,21 @@ from unittest.mock import MagicMock
 import httpx
 import pytest
 
-from omnigent.errors import ErrorCategory, ErrorImpact, ErrorPhase
-from omnigent.llms.errors import (
+from triune.errors import ErrorCategory, ErrorImpact, ErrorPhase
+from triune.llms.errors import (
     ContextWindowExceededError,
     LLMErrorDetail,
     PermanentLLMError,
     RetryableLLMError,
     llm_error_category,
 )
-from omnigent.runtime.llm_retry import (
+from triune.runtime.llm_retry import (
     classify_llm_error,
     compute_backoff_delay,
     detail_to_dict,
     execute_with_retry,
 )
-from omnigent.spec.types import RetryPolicy
+from triune.spec.types import RetryPolicy
 
 
 @pytest.fixture()
@@ -287,7 +288,7 @@ def test_execute_with_retry_retries_on_timeout(
     Timeout on first call must trigger one retry; second success is returned.
     """
     # Patch time.sleep to avoid real delays in tests.
-    monkeypatch.setattr("omnigent.runtime.llm_retry.time.sleep", lambda _: None)
+    monkeypatch.setattr("triune.runtime.llm_retry.time.sleep", lambda _: None)
 
     call_fn = MagicMock(side_effect=[httpx.TimeoutException("timeout"), "recovered"])
     on_retry = MagicMock()
@@ -337,7 +338,7 @@ def test_execute_with_retry_exhausted_raises(
     When all attempts fail with retryable errors, RetryableLLMError is raised.
     """
     # Patch time.sleep to avoid real delays in tests.
-    monkeypatch.setattr("omnigent.runtime.llm_retry.time.sleep", lambda _: None)
+    monkeypatch.setattr("triune.runtime.llm_retry.time.sleep", lambda _: None)
 
     call_fn = MagicMock(
         side_effect=httpx.TimeoutException("timeout"),
@@ -373,7 +374,7 @@ def test_retry_event_structure_on_timeout(
     to ``on_retry`` when a timeout triggers a retry.
     """
     # Patch time.sleep to avoid real delays in tests.
-    monkeypatch.setattr("omnigent.runtime.llm_retry.time.sleep", lambda _: None)
+    monkeypatch.setattr("triune.runtime.llm_retry.time.sleep", lambda _: None)
 
     call_fn = MagicMock(
         side_effect=[httpx.TimeoutException("timeout"), "ok"],
@@ -438,7 +439,7 @@ def test_retry_event_structure_on_http_429(
     rate-limit response triggers a retry.
     """
     # Patch time.sleep to avoid real delays in tests.
-    monkeypatch.setattr("omnigent.runtime.llm_retry.time.sleep", lambda _: None)
+    monkeypatch.setattr("triune.runtime.llm_retry.time.sleep", lambda _: None)
 
     exc = _make_http_status_error(429, body="rate limited")
     call_fn = MagicMock(side_effect=[exc, "ok"])

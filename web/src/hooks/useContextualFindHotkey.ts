@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { registerShortcutHandlers } from "@/lib/shortcutDispatcher";
 import { shortcutEnvironment } from "@/lib/keybindingPreferences";
 import { useEffect, useRef } from "react";

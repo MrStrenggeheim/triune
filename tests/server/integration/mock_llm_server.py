@@ -87,10 +87,10 @@ _evidence_journals_lock = threading.Lock()
 
 
 def _evidence_directory() -> Path | None:
-    attempt = os.environ.get("OMNIGENT_REPRO_ATTEMPT_DIR")
+    attempt = os.environ.get("TRIUNE_REPRO_ATTEMPT_DIR")
     if attempt:
         return Path(attempt)
-    runtime = os.environ.get("OMNIGENT_REPRO_EVIDENCE_ROOT")
+    runtime = os.environ.get("TRIUNE_REPRO_EVIDENCE_ROOT")
     if runtime and (Path(runtime) / "execution-context.json").is_file():
         return Path(runtime) / "execution/service"
     return None

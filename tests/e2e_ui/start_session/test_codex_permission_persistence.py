@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Codex launch permissions survive reloads and visits to other harnesses."""
 
 from __future__ import annotations
@@ -70,7 +71,7 @@ async def _drive(
                 lambda route: route.fulfill(json={"data": []}),
             )
             await page.add_init_script(
-                "localStorage.setItem('omnigent:recent-workspaces', "
+                "localStorage.setItem('triune:recent-workspaces', "
                 f"JSON.stringify({{{_HOST_ID}: ['/work/repo']}}))"
             )
             await page.goto(base_url)
@@ -107,7 +108,7 @@ async def _drive(
                 await page.get_by_test_id("new-chat-landing-submit").click()
             body = (await created.value).post_data_json
             assert body.get("terminal_launch_args") == args
-            assert body["labels"].get("omnigent.codex_native.bypass_sandbox") == (
+            assert body["labels"].get("triune.codex_native.bypass_sandbox") == (
                 "1" if mode == "bypass" else None
             )
         finally:

@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { useEffect, type RefObject } from "react";
 
 /** Let an inner menu or dialog consume Escape before dismissing its panel. */

@@ -157,9 +157,7 @@ describe("MessageResponse", () => {
     it("doesn't treat a raw parked-image tag as a GitHub image", async () => {
       render(
         <MessageResponse allowGitHubAttachmentImages>
-          {
-            'before <omnigent-github-image src="https://evil.example/x.png"></omnigent-github-image>'
-          }
+          {'before <triune-github-image src="https://evil.example/x.png"></triune-github-image>'}
         </MessageResponse>,
       );
 
@@ -353,7 +351,7 @@ describe.each([true, false])("Mermaid fullscreen (embedded=%s)", (embedded) => {
         value: () => ({ x: 0, y: 0, width: 100, height: 40 }),
       });
       const root = document.createElement("div");
-      root.className = "omnigent-app";
+      root.className = "triune-app";
       document.body.appendChild(root);
       setEmbedRoot(embedded ? root : null);
       try {

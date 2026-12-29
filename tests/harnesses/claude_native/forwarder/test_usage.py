@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Usage tests for Claude-native forwarding."""
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
-import omnigent.harnesses.claude_native.forwarder as forwarder
+import triune.harnesses.claude_native.forwarder as forwarder
 
 
 @pytest.mark.skipif(
@@ -70,7 +71,7 @@ def otel_exporter(monkeypatch: pytest.MonkeyPatch) -> Iterator[InMemorySpanExpor
     Restores the previous provider on teardown so OTel's set-once
     semantics do not leak into later tests in the same process.
     """
-    monkeypatch.setenv("OMNIGENT_TELEMETRY_ENABLED", "true")
+    monkeypatch.setenv("TRIUNE_TELEMETRY_ENABLED", "true")
     previous = otel_trace._TRACER_PROVIDER  # type: ignore[attr-defined]
     previous_done = otel_trace._TRACER_PROVIDER_SET_ONCE._done  # type: ignore[attr-defined]
     in_mem = InMemorySpanExporter()
@@ -96,7 +97,7 @@ def _ok_usage_client() -> httpx.AsyncClient:
     """
     return httpx.AsyncClient(
         transport=httpx.MockTransport(lambda _request: httpx.Response(200, json={})),
-        base_url="http://omnigent.test",
+        base_url="http://triune.test",
     )
 
 
@@ -768,7 +769,7 @@ async def test_plan_limits_post_once_and_again_after_change_failure_or_new_sessi
         )
         assert posted == []
 
-        from omnigent.runner.native import account_profiles
+        from triune.runner.native import account_profiles
 
         with monkeypatch.context() as profile:
             profile.setattr(account_profiles, "runner_account_id", lambda: "a" * 32)

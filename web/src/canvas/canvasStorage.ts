@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Persisted card positions and the selected canvas for the Canvas page. The
 // view itself is not saved: every canvas opens fitted to its cards.
 //
@@ -8,15 +9,15 @@
 // missing, malformed, or older-version entry reads as an empty layout. Writes
 // may throw (quota); callers surface that as a warning.
 
-import { getOmnigentServerIdentity } from "@/lib/host";
+import { getTriuneServerIdentity } from "@/lib/host";
 import type { CanvasPosition, CanvasPositions } from "./canvasLayout";
 
 export const LAYOUT_VERSION = 1;
 /** Hard cap on remembered card spots; the oldest entries beyond it are dropped. */
 export const MAX_SAVED_POSITIONS = 5_000;
 const MAX_ABS_COORDINATE = 1_000_000;
-const STORAGE_KEY_PREFIX = "omnigent:canvas-layout";
-const ACTIVE_CANVAS_KEY_PREFIX = "omnigent:canvas-active";
+const STORAGE_KEY_PREFIX = "triune:canvas-layout";
+const ACTIVE_CANVAS_KEY_PREFIX = "triune:canvas-active";
 
 export interface CanvasLayout {
   positions: CanvasPositions;
@@ -30,11 +31,11 @@ interface StoredLayout {
 export const EMPTY_CANVAS_LAYOUT: CanvasLayout = { positions: {} };
 
 export function canvasLayoutStorageKey(viewerId: string | null): string {
-  return `${STORAGE_KEY_PREFIX}:${getOmnigentServerIdentity() ?? "default"}:${viewerId ?? "anonymous"}`;
+  return `${STORAGE_KEY_PREFIX}:${getTriuneServerIdentity() ?? "default"}:${viewerId ?? "anonymous"}`;
 }
 
 export function activeCanvasStorageKey(viewerId: string | null): string {
-  return `${ACTIVE_CANVAS_KEY_PREFIX}:${getOmnigentServerIdentity() ?? "default"}:${viewerId ?? "anonymous"}`;
+  return `${ACTIVE_CANVAS_KEY_PREFIX}:${getTriuneServerIdentity() ?? "default"}:${viewerId ?? "anonymous"}`;
 }
 
 /** The canvas last selected on this server, or null when none is remembered. */

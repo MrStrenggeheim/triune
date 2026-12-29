@@ -1,13 +1,15 @@
 # Managed Preferences (macOS)
 
+<!-- Modified for Triune. -->
+
 Administrators can use macOS MDM Managed Preferences to provide server URLs to
-Omnigent Desktop. People can then choose their organization’s server instead of
+Triune Desktop. People can then choose their organization’s server instead of
 typing it.
 
 The preference domain is the desktop bundle identifier:
 
 ```text
-ai.omnigent.desktop
+io.github.mrstrenggeheim.triune.desktop
 ```
 
 ## Keys
@@ -21,17 +23,17 @@ A schemeless host is accepted and interpreted as `https://`. Paths are
 preserved, so an administrator can provide a workspace mount directly:
 
 ```text
-https://my-workspace.cloud.databricks.com/ml/omnigents
+https://team.example.com/triune
 ```
 
 Entries with the same origin are collapsed, keeping the first. An invalid type,
 an insecure or malformed entry, or more than 10 entries rejects the whole list.
 
-To give a server a display name, add an `omnigentServerName` query parameter
-to its entry. Omnigent removes the parameter before connecting:
+To give a server a display name, add a `triuneServerName` query parameter
+to its entry. Triune removes the parameter before connecting:
 
 ```text
-https://my-workspace.cloud.databricks.com/?o=123&omnigentServerName=Engineering
+https://team.example.com/triune?triuneServerName=Engineering
 ```
 
 Encode spaces as `%20`, and write `&` as `&amp;` inside a plist. Unnamed servers
@@ -44,7 +46,7 @@ dropdown and in the in-app server switcher.
 Managed servers appear under **Provided by your organization** on the connect
 screen and in the in-app server switcher. They are offered, not enforced:
 
-- Omnigent does not connect automatically.
+- Triune does not connect automatically.
 - People can still enter another server URL.
 - Managed values are read from macOS on demand rather than copied wholesale
   into `settings.json`.
@@ -60,18 +62,19 @@ When `databricksInternalFeaturesEnabled` is `true`, macOS apps, including unpack
 development, default to V2 onboarding for new and existing profiles. This does not require
 `serverUrls` or a connected server. An explicit selector choice still wins,
 and saved servers still reconnect on launch. Other platforms
-keep the legacy default; `OMNIGENT_SERVER_SELECTOR_V2=1` still
+keep the legacy default; `TRIUNE_SERVER_SELECTOR_V2=1` still
 forces V2.
 
-With this preference enabled, local runner enrollment uses `isaac omni` for Databricks-managed HTTPS servers.
+With this preference enabled, local runner enrollment uses `isaac triune` for Databricks-managed HTTPS servers.
 These include workspace mounts on `*.databricks.com` and `*.azuredatabricks.net`, and Databricks Apps on `*.databricksapps.com`.
 Onboarding skips the separate CLI installation for these servers.
-Other servers use the configured or detected Omnigent CLI.
+Other servers use the configured or detected Triune CLI.
+This preference does not configure [Databricks OAuth](../README.md#optional-databricks-sign-in).
 
 ## MDM profile example
 
 Use the standard `com.apple.ManagedClient.preferences` payload and the
-`ai.omnigent.desktop` application preference domain. Most MDM products expose
+`io.github.mrstrenggeheim.triune.desktop` application preference domain. Most MDM products expose
 this as a custom settings or managed preferences payload.
 
 ```xml
@@ -85,7 +88,7 @@ this as a custom settings or managed preferences payload.
     <dict>
       <key>PayloadContent</key>
       <dict>
-        <key>ai.omnigent.desktop</key>
+        <key>io.github.mrstrenggeheim.triune.desktop</key>
         <dict>
           <key>Forced</key>
           <array>
@@ -94,8 +97,8 @@ this as a custom settings or managed preferences payload.
               <dict>
                 <key>serverUrls</key>
                 <array>
-                  <string>https://omnigent.corp.example.com/?omnigentServerName=Engineering</string>
-                  <string>https://my-workspace.cloud.databricks.com/ml/omnigents</string>
+                  <string>https://triune.corp.example.com/?triuneServerName=Engineering</string>
+                  <string>https://team.example.com/triune</string>
                 </array>
                 <key>databricksInternalFeaturesEnabled</key>
                 <false/>
@@ -105,9 +108,9 @@ this as a custom settings or managed preferences payload.
         </dict>
       </dict>
       <key>PayloadDisplayName</key>
-      <string>Omnigent Desktop Managed Preferences</string>
+      <string>Triune Desktop Managed Preferences</string>
       <key>PayloadIdentifier</key>
-      <string>com.example.omnigent.preferences</string>
+      <string>com.example.triune.preferences</string>
       <key>PayloadType</key>
       <string>com.apple.ManagedClient.preferences</string>
       <key>PayloadUUID</key>
@@ -117,9 +120,9 @@ this as a custom settings or managed preferences payload.
     </dict>
   </array>
   <key>PayloadDisplayName</key>
-  <string>Omnigent Desktop</string>
+  <string>Triune Desktop</string>
   <key>PayloadIdentifier</key>
-  <string>com.example.omnigent</string>
+  <string>com.example.triune</string>
   <key>PayloadScope</key>
   <string>User</string>
   <key>PayloadType</key>
@@ -137,33 +140,31 @@ Replace the example organization identifiers and UUIDs before deployment.
 ## Local verification
 
 For local verification, set the preference in the domain for the app you run.
-Packaged release builds use `ai.omnigent.desktop`; packaged local builds and
-`just electron-dev` use `ai.omnigent.desktop-dev`. The unpackaged Electron
+Packaged release builds use `io.github.mrstrenggeheim.triune.desktop`; packaged local builds and
+`just electron-dev` use `io.github.mrstrenggeheim.triune.desktop-dev`. The unpackaged Electron
 binary retains Electron's bundle identifier, so the shell reads the dev domain
 explicitly via `defaults` (packaged builds use Electron's native user defaults
 API). For example, with a release build closed:
 
 ```bash
-defaults write ai.omnigent.desktop serverUrls -array \
-  "https://omnigent.corp.example.com/?omnigentServerName=Engineering" \
-  "https://my-workspace.cloud.databricks.com/ml/omnigents"
-defaults write ai.omnigent.desktop databricksInternalFeaturesEnabled -bool true
+defaults write io.github.mrstrenggeheim.triune.desktop serverUrls -array \
+  "https://triune.corp.example.com/?triuneServerName=Engineering" \
+  "https://team.example.com/triune"
 ```
 
 Remove the test values with:
 
 ```bash
-defaults delete ai.omnigent.desktop serverUrls
-defaults delete ai.omnigent.desktop databricksInternalFeaturesEnabled
+defaults delete io.github.mrstrenggeheim.triune.desktop serverUrls
 ```
 
-For development, substitute `ai.omnigent.desktop-dev` in the commands above.
-A profile for `ai.omnigent.desktop` doesn't apply to local builds, so they can
+For development, substitute `io.github.mrstrenggeheim.triune.desktop-dev` in the commands above.
+A profile for `io.github.mrstrenggeheim.triune.desktop` doesn't apply to local builds, so they can
 be tested on a machine that already has one. `just electron-mdm` manages the
 development values:
 
 ```bash
-just electron-mdm set "https://omnigent.corp.example.com/?omnigentServerName=Engineering" --internal
+just electron-mdm set "https://triune.corp.example.com/?triuneServerName=Engineering"
 just electron-mdm import   # copy this Mac's managed values for the release app
 just electron-mdm show
 just electron-mdm clear

@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Shell-owned "Reconnecting to Databricks…" overlay.
 //
 // While a Databricks workspace is briefly unreachable (VPN reconnecting after
@@ -98,7 +99,7 @@ function createReconnectOverlay({ WebContentsView, ipcMain, overlayPage, preload
   }
 
   function registerIpc() {
-    ipcMain.on("omnigent:reconnect-overlay-cancel", (event) => {
+    ipcMain.on("triune:reconnect-overlay-cancel", (event) => {
       const parent = parentForSender(event);
       if (!parent || parent.isDestroyed() || !isShown(parent)) return;
       onCancel(parent);

@@ -5,11 +5,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Button, buttonVariants } from "./button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./collapsible";
-import { setOmnigentHostConfig } from "@/lib/host";
+import { setTriuneHostConfig } from "@/lib/host";
 
 afterEach(() => {
   cleanup();
-  setOmnigentHostConfig({});
+  setTriuneHostConfig({});
 });
 
 // Matches a Tailwind translate utility (`translate-y-px`, `-translate-x-1/2`,
@@ -354,7 +354,7 @@ describe("Button analytics (componentId)", () => {
   // TRIUNE-FULL-AUDIT-dadfe7a94c296a
   it.skip("reports a click to the host sink and still calls the caller's onClick", () => {
     const analytics = vi.fn();
-    setOmnigentHostConfig({ analytics });
+    setTriuneHostConfig({ analytics });
     const onClick = vi.fn();
     render(
       <Button componentId="composer.send" onClick={onClick}>
@@ -373,7 +373,7 @@ describe("Button analytics (componentId)", () => {
   // TRIUNE-FULL-AUDIT-9c16bba4710fcc
   it.skip("emits nothing when componentId is absent", () => {
     const analytics = vi.fn();
-    setOmnigentHostConfig({ analytics });
+    setTriuneHostConfig({ analytics });
     render(<Button>Send</Button>);
     fireEvent.click(screen.getByRole("button"));
     expect(analytics).not.toHaveBeenCalled();

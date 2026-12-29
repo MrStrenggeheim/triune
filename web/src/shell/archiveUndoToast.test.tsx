@@ -181,7 +181,7 @@ describe("showArchiveUndoToast", () => {
     { title: null, labels: undefined, prompt: undefined, expected: "New session" },
     {
       title: null,
-      labels: { "omnigent.wrapper": "codex-native-ui" },
+      labels: { "triune.wrapper": "codex-native-ui" },
       prompt: undefined,
       expected: "Codex",
     },

@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { isMacPlatform } from "@/lib/hotkeys";
 import { matchesShortcutCommand, shortcutEnvironment } from "@/lib/keybindingPreferences";
 import { useShortcutHandlers } from "@/lib/shortcutDispatcher";

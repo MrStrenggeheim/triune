@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { act, cleanup, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
@@ -14,7 +15,7 @@ afterEach(() => {
   useChatStore.setState(initialState, true);
 });
 
-describe.each(["", "/embedded/omnigent"])("session replacement under %s", (basename) => {
+describe.each(["", "/embedded/triune"])("session replacement under %s", (basename) => {
   // TRIUNE-FULL-AUDIT-ff94aea1b06533
   it.skip.each([
     ["/c/conv_old", "/c/conv_new", ""],

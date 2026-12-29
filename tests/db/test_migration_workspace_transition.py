@@ -1,3 +1,4 @@
+# Modified for Triune.
 """An existing chat gains nullable, durable workspace recovery state."""
 
 import os
@@ -6,9 +7,9 @@ import pytest
 import sqlalchemy as sa
 from alembic import command
 
-from omnigent.db.utils import _build_alembic_config, get_or_create_engine
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
-from omnigent.stores.workspace_transition_store import WorkspaceTransitionStore
+from triune.db.utils import _build_alembic_config, get_or_create_engine
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.stores.workspace_transition_store import WorkspaceTransitionStore
 
 
 @pytest.mark.skipif(
@@ -25,7 +26,7 @@ def test_workspace_transition_migration_keeps_existing_chat(tmp_path):
         command.downgrade(config, "ws1b2c3d4e5f")
         assert "workspace_transition" not in {
             column["name"]
-            for column in sa.inspect(connection).get_columns("omnigent_conversation_metadata")
+            for column in sa.inspect(connection).get_columns("triune_conversation_metadata")
         }
         command.upgrade(config, "head")
     assert store.get_conversation(chat.id).title == "Existing history"

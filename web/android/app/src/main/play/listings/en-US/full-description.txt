@@ -1,0 +1,11 @@
+Triune is a free Android companion for people who already have access to a self-hosted Triune server.
+
+Enter the HTTPS address supplied by your server operator and sign in with your existing account.
+Your server must support Triune mobile companion version 1.
+
+Continue conversations, review replies and share files from your phone.
+Switch between saved servers in the Android app.
+Available agents and tools depend on your server.
+
+Your server runs the agents and determines which services process your requests.
+Review its privacy information before sending messages or files.

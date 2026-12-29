@@ -1,4 +1,5 @@
 # Azure DevOps pull requests
+<!-- Modified for Triune. -->
 
 The session pull request panel works with repositories on Azure DevOps Services
 alongside GitHub and GitLab. The workspace's git remote selects the provider. This page
@@ -21,7 +22,7 @@ uses the first one it finds:
    one is signed in, it tries again after a minute.
 
 Before either of these, `resolve_token` reads
-`~/.config/omnigent/azure-devops/token.json` (`access_token` and `expires_at`,
+`~/.config/triune/azure-devops/token.json` (`access_token` and `expires_at`,
 in epoch seconds) and uses its token until `expires_at` passes. Nothing writes
 this file yet, and it is reserved for a later sandbox credential part.
 
@@ -30,7 +31,7 @@ The host looks for `az` on `PATH`, then at `/opt/homebrew/bin/az` and
 often run without Homebrew on `PATH`.
 
 Requests and the `az` call time out after 15 seconds. Set
-`OMNIGENT_AZURE_DEVOPS_TIMEOUT_SECONDS` to change that. Panel requests use an
+`TRIUNE_AZURE_DEVOPS_TIMEOUT_SECONDS` to change that. Panel requests use an
 eight-second budget when starting REST calls and waiting for background fetches,
 and show the data loaded within that budget. Individual network phases and local
 Git commands can outlast it, so slow requests may reach the runner proxy's timeout.

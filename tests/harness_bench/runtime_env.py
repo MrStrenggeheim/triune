@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Resolve the runtime environment used by harness bench processes."""
 
 from __future__ import annotations
@@ -22,23 +23,23 @@ class BenchRuntimeEnv:
 
 
 def _profile_from_config() -> str | None:
-    """Return the Databricks profile ``omni run`` would use, or ``None``.
+    """Return the Databricks profile ``triune run`` would use, or ``None``.
 
-    Mirrors ``omni run``'s profile sources, in the same precedence:
+    Mirrors ``triune run``'s profile sources, in the same precedence:
 
-    1. the user-level ``auth:`` block (``omni setup`` writes this);
+    1. the user-level ``auth:`` block (``triune setup`` writes this);
     2. a top-level ``profile:`` key;
     3. the default ``providers:`` entry of ``kind: databricks`` — the common
        case for a machine configured through the provider wizard rather than
        ``auth:`` (e.g. ``providers.databricks {default: true, profile: DEFAULT}``).
-       ``omni run`` resolves creds from this entry's ``profile`` (see
+       ``triune run`` resolves creds from this entry's ``profile`` (see
        ``runtime/workflow.py`` ``DATABRICKS_KIND`` branch), so the bench must too
-       or a no-flag run would go offline where ``omni run`` goes live.
+       or a no-flag run would go offline where ``triune run`` goes live.
 
-    All imports are lazy so importing this module never drags in ``omnigent.cli``
+    All imports are lazy so importing this module never drags in ``triune.cli``
     at load time.
     """
-    from omnigent.config import load_effective_config, load_global_config
+    from triune.config import load_effective_config, load_global_config
 
     try:
         global_config = load_global_config()
@@ -61,7 +62,7 @@ def _profile_from_config() -> str | None:
 
     # Reuse the runtime resolver so bench and normal launches select identically.
     try:
-        from omnigent.onboarding.provider_config import (
+        from triune.onboarding.provider_config import (
             DATABRICKS_KIND,
             default_provider_for_harness,
         )
@@ -80,19 +81,19 @@ def _profile_from_config() -> str | None:
 def resolve_bench_env(
     explicit_profile: str | None, *, require_gateway: bool = True
 ) -> BenchRuntimeEnv:
-    """Build the bench runtime env, mirroring ``omni run``'s credential layering.
+    """Build the bench runtime env, mirroring ``triune run``'s credential layering.
 
     Precedence:
 
     1. **Ambient wins.** If both ``OPENAI_BASE_URL`` and ``OPENAI_API_KEY`` are
        already in the environment, use them and skip credential resolution
-       entirely — the same short-circuit ``omni run`` has
+       entirely — the same short-circuit ``triune run`` has
        (``inner/databricks_executor.py``). This also lets a run with an
        exported gateway token work with no profile configured.
     2. **Profile.** ``explicit_profile`` (the ``--profile`` flag) wins; else the
        config-derived profile (``auth:``/``profile`` in
-       ``~/.omnigent/config.yaml``). May be ``None`` (the resolver then uses the
-       SDK / ``[DEFAULT]`` path, as ``omni run`` does).
+       ``~/.triune/config.yaml``). May be ``None`` (the resolver then uses the
+       SDK / ``[DEFAULT]`` path, as ``triune run`` does).
     3. **Compose** ``OPENAI_*`` from
        :func:`resolve_databricks_workspace` — OAuth-profile aware, fails loud on
        a typo'd named profile — filling in only the vars not already ambient.
@@ -119,7 +120,7 @@ def resolve_bench_env(
             base["DATABRICKS_CONFIG_PROFILE"] = profile
         return BenchRuntimeEnv(base_env=base, db_profile=profile)
 
-    from omnigent.runtime.credentials.databricks import resolve_databricks_workspace
+    from triune.runtime.credentials.databricks import resolve_databricks_workspace
 
     try:
         creds = resolve_databricks_workspace(profile)
@@ -146,8 +147,8 @@ def bench_creds_skip_reason(
     Mirrors :func:`resolve_bench_env`'s precedence without minting a token, so a
     driver's ``unavailable()`` can skip a live run cleanly (no creds) rather than
     fail mid-provision. A ``--profile`` is no longer required: an ambient
-    ``OPENAI_*`` or a configured ``~/.omnigent`` profile is enough, matching
-    ``omni run``.
+    ``OPENAI_*`` or a configured ``~/.triune`` profile is enough, matching
+    ``triune run``.
 
     :param explicit_profile: The ``--profile`` value, or ``None`` to derive.
     :param require_gateway: When ``False`` — an ``own_auth`` native harness that
@@ -165,7 +166,7 @@ def bench_creds_skip_reason(
     if not profile:
         return (
             "no gateway creds: pass --profile, configure a profile in "
-            "~/.omnigent/config.yaml (like `omni run`), or export OPENAI_API_KEY + "
+            "~/.triune/config.yaml (like `triune run`), or export OPENAI_API_KEY + "
             "OPENAI_BASE_URL"
         )
     from tests.e2e.helpers import lookup_databricks_host

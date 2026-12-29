@@ -26,31 +26,31 @@ import httpx
 import pytest
 from pydantic import TypeAdapter
 
-from omnigent.debug_logging import record_to_row
-from omnigent.entities import MessageData, NewConversationItem
-from omnigent.entities.communication import MessageCommunication
-from omnigent.runner.identity import RUNNER_TUNNEL_TOKEN_HEADER, token_bound_runner_id
-from omnigent.runtime import session_stream
-from omnigent.server.auth import LEVEL_EDIT, LEVEL_OWNER, LEVEL_READ
-from omnigent.server.routes import sessions as _sessions_mod
-from omnigent.server.routes._sessions.common import _session_background_task_inventory_sources
-from omnigent.server.routes._sessions.helpers import (
+from tests.debug_log_helpers import capture_debug_rows
+from tests.server.routes.test_sessions_crud import session_id as session_id
+from triune.debug_logging import record_to_row
+from triune.entities import MessageData, NewConversationItem
+from triune.entities.communication import MessageCommunication
+from triune.runner.identity import RUNNER_TUNNEL_TOKEN_HEADER, token_bound_runner_id
+from triune.runtime import session_stream
+from triune.server.auth import LEVEL_EDIT, LEVEL_OWNER, LEVEL_READ
+from triune.server.routes import sessions as _sessions_mod
+from triune.server.routes._sessions.common import _session_background_task_inventory_sources
+from triune.server.routes._sessions.helpers import (
     _publish_background_tasks,
     _publish_interrupted,
 )
-from omnigent.server.routes.sessions import (
+from triune.server.routes.sessions import (
     _CLAUDE_NATIVE_WRAPPER_LABEL_KEY,
     _CODEX_NATIVE_SUBAGENT_WRAPPER_LABEL_VALUE,
     _background_task_delivery_status,
     _publish_status,
     _session_status_with_child_rollup,
 )
-from omnigent.server.schemas import BackgroundTaskInfo, ErrorDetail, ServerStreamEvent
-from omnigent.server.subagent_activity import record_subagent_activity
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
-from omnigent.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
-from tests.debug_log_helpers import capture_debug_rows
-from tests.server.routes.test_sessions_crud import session_id as session_id
+from triune.server.schemas import BackgroundTaskInfo, ErrorDetail, ServerStreamEvent
+from triune.server.subagent_activity import record_subagent_activity
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
 
 _SID = "conv_bg_test"
 

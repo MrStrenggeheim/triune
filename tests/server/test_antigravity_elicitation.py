@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the agy elicitation adapter.
 
 Pure-function tests — no HTTP or runtime needed.
@@ -9,12 +10,12 @@ import os
 
 import pytest
 
-from omnigent.server.routes._antigravity_elicitation import (
+from triune.server.routes._antigravity_elicitation import (
     to_elicitation_params,
     to_interaction_payload,
     to_tui_selection_keys,
 )
-from omnigent.server.schemas import ElicitationResult
+from triune.server.schemas import ElicitationResult
 
 # ── Shared fixtures ──────────────────────────────────────────────────
 

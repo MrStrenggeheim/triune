@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for importing local coding-harness sessions."""
 
 from __future__ import annotations
@@ -9,14 +10,14 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.harnesses.codex_native import bridge as codex_native_bridge
-from omnigent.harnesses.kimi_native.forwarder import KimiWireItem, read_kimi_wire_items
-from omnigent.harnesses.kiro_native.session_forwarder import (
+from triune.harnesses.codex_native import bridge as codex_native_bridge
+from triune.harnesses.kimi_native.forwarder import KimiWireItem, read_kimi_wire_items
+from triune.harnesses.kiro_native.session_forwarder import (
     KiroConversationMessage,
     parse_kiro_jsonl_line,
 )
-from omnigent.session_import import local as local_import
-from omnigent.session_import.local import (
+from triune.session_import import local as local_import
+from triune.session_import.local import (
     list_recent_local_session_ids,
     load_claude_session,
     load_codex_session,
@@ -26,7 +27,7 @@ from omnigent.session_import.local import (
     load_pi_session,
     load_qwen_session,
 )
-from omnigent.session_import.models import LocalSessionImport, SessionImportNotFoundError
+from triune.session_import.models import LocalSessionImport, SessionImportNotFoundError
 
 
 def test_import_adapters_use_stable_forwarder_parser_contracts(tmp_path: Path) -> None:
@@ -224,7 +225,7 @@ def test_list_recent_opencode_sessions_treats_empty_output_as_none(
 def test_load_opencode_session_preserves_messages_files_and_tools(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The public export maps ordered parts to durable Omnigent items."""
+    """The public export maps ordered parts to durable Triune items."""
     export = {
         "info": {
             "id": "ses_import",
@@ -328,7 +329,7 @@ def test_load_opencode_session_rejects_invalid_or_mismatched_ids(
 
 
 def test_load_claude_session_normalizes_parent_transcript(tmp_path: Path) -> None:
-    """Claude parent messages and tools become ordinary Omnigent items."""
+    """Claude parent messages and tools become ordinary Triune items."""
     session_id = "a1b2c3d4-1234-5678-9abc-def012345678"
     transcript = tmp_path / "projects" / "-repo" / f"{session_id}.jsonl"
     transcript.parent.mkdir(parents=True)
@@ -468,13 +469,13 @@ def test_load_claude_session_synthesizes_title_without_native(tmp_path: Path) ->
     assert imported.title == "inspect TODO.md"
 
 
-def test_load_claude_session_rejects_an_omnigent_resume_copy(tmp_path: Path) -> None:
+def test_load_claude_session_rejects_an_triune_resume_copy(tmp_path: Path) -> None:
     """Copy provenance survives transcript rewrites without transient bridge state."""
     session_id = "a1b2c3d4-1234-5678-9abc-def012345678"
     _write_claude_transcript_with_titles(tmp_path, session_id, ai_title=None, custom_title=None)
     transcript = tmp_path / "projects" / "-repo" / f"{session_id}.jsonl"
     assert load_claude_session(session_id, claude_home=tmp_path).title == "inspect TODO.md"
-    transcript.with_suffix(".omnigent-resume-copy").touch()
+    transcript.with_suffix(".triune-resume-copy").touch()
 
     with pytest.raises(SessionImportNotFoundError, match="resume copy"):
         load_claude_session(session_id, claude_home=tmp_path)
@@ -736,7 +737,7 @@ def test_list_recent_codex_sessions_excludes_non_interactive_sources(
     """
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.setenv("CODEX_HOME", str(tmp_path))
-    monkeypatch.setenv("OMNIGENT_DATA_DIR", str(tmp_path / "omnigent-data"))
+    monkeypatch.setenv("TRIUNE_DATA_DIR", str(tmp_path / "triune-data"))
     monkeypatch.setattr(codex_native_bridge, "_BRIDGE_ROOT", tmp_path / "bridge-root")
     sessions = tmp_path / "sessions" / "2026" / "07" / "16"
     sessions.mkdir(parents=True)
@@ -819,7 +820,7 @@ def test_list_recent_claude_sessions_orders_parents_and_applies_limit(
     resume_copy = project / "copy.jsonl"
     resume_copy.touch()
     os.utime(resume_copy, (5, 5))
-    resume_copy.with_suffix(".omnigent-resume-copy").touch()
+    resume_copy.with_suffix(".triune-resume-copy").touch()
 
     recent = list_recent_local_session_ids("claude", limit=2)
 
@@ -1374,7 +1375,7 @@ def test_list_recent_codex_sessions_includes_archived_and_deduplicates(
     """Codex batch discovery combines active and archived rollout identities."""
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.setenv("CODEX_HOME", str(tmp_path))
-    monkeypatch.setenv("OMNIGENT_DATA_DIR", str(tmp_path / "omnigent-data"))
+    monkeypatch.setenv("TRIUNE_DATA_DIR", str(tmp_path / "triune-data"))
     monkeypatch.setattr(codex_native_bridge, "_BRIDGE_ROOT", tmp_path / "bridge-root")
     first_id = "019e96aa-0be2-7343-8d3b-6f914d60936b"
     second_id = "019f680e-3edc-7fa3-9d50-1c4be395fa27"
@@ -1409,8 +1410,8 @@ def test_codex_discovery_includes_configured_and_private_homes(
     bridge_root = tmp_path / "bridge-root"
     private_home = bridge_root / "private-bridge" / "codex-home"
     monkeypatch.setenv("HOME", str(home))
-    monkeypatch.setenv("OMNIGENT_DATA_DIR", str(data_root))
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(config_root))
+    monkeypatch.setenv("TRIUNE_DATA_DIR", str(data_root))
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(config_root))
     monkeypatch.setenv("CODEX_HOME", str(configured_home))
     monkeypatch.setattr(codex_native_bridge, "_BRIDGE_ROOT", bridge_root)
 
@@ -1479,7 +1480,7 @@ def test_codex_explicit_home_does_not_expand_to_private_storage(
     configured_home = tmp_path / "configured-codex"
     private_home = bridge_root / "private-bridge" / "codex-home"
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
-    monkeypatch.setenv("OMNIGENT_DATA_DIR", str(data_root))
+    monkeypatch.setenv("TRIUNE_DATA_DIR", str(data_root))
     monkeypatch.setattr(codex_native_bridge, "_BRIDGE_ROOT", bridge_root)
     session_id = "019f7777-0001-7000-8000-000000000016"
     _write_codex_rollout(private_home, session_id, first_message="private")
@@ -1499,8 +1500,8 @@ def test_codex_private_discovery_uses_producer_bridge_root(
     config_root = tmp_path / "config"
     producer_root = tmp_path / "producer-root"
     monkeypatch.setenv("HOME", str(home))
-    monkeypatch.setenv("OMNIGENT_DATA_DIR", str(data_root))
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(config_root))
+    monkeypatch.setenv("TRIUNE_DATA_DIR", str(data_root))
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(config_root))
     monkeypatch.delenv("CODEX_HOME", raising=False)
     monkeypatch.setattr(codex_native_bridge, "_BRIDGE_ROOT", producer_root)
     producer_id = "019f7777-0001-7000-8000-000000000017"

@@ -1,8 +1,9 @@
+# Modified for Triune.
 """Tests for agent entity dataclasses."""
 
 from __future__ import annotations
 
-from omnigent.entities.agent import Agent
+from triune.entities.agent import Agent
 
 
 def test_agent_minimal() -> None:

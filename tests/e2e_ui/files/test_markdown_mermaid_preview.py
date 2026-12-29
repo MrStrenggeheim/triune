@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: Mermaid code fences render as diagrams in Markdown Preview mode.
 
 Markdown files default to the rich-text editor, but the read-only Preview pane

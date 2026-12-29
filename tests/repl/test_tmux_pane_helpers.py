@@ -1,4 +1,5 @@
-"""Unit tests for the small tmux helpers in ``omnigent.repl._tmux_pane``.
+# Modified for Triune.
+"""Unit tests for the small tmux helpers in ``triune.repl._tmux_pane``.
 
 Complements ``test_tmux_pane.py``: version gating, launcher-argv resolution,
 prefix-key listing, wrapper unwrapping, and the pane-option accessors. Every
@@ -14,14 +15,14 @@ from types import SimpleNamespace
 
 import pytest
 
-from omnigent.repl import _tmux_pane
-from omnigent.repl._tmux_pane import (
+from triune.repl import _tmux_pane
+from triune.repl._tmux_pane import (
     OPT_CONV_ID,
     _classify,
     _discover_split_bindings,
     _list_prefix_keys,
     _parse_bind_line,
-    _resolve_omnigent_argv,
+    _resolve_triune_argv,
     _tmux_version_ok,
     _unwrap_existing_wrapper,
     _user_args_after_launcher,
@@ -97,27 +98,27 @@ def test_tmux_version_ok_is_false_when_tmux_cannot_run(
 def test_resolve_argv_reroutes_script_path_through_python_m(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(sys, "argv", ["/repo/omnigent/cli.py", "run"])
+    monkeypatch.setattr(sys, "argv", ["/repo/triune/cli.py", "run"])
     monkeypatch.setattr(sys, "executable", "/venv/bin/python")
 
     # A ``.py`` argv0 isn't executable; re-enter through ``python -m`` instead.
-    assert _resolve_omnigent_argv() == ["/venv/bin/python", "-P", "-m", "omnigent.cli"]
+    assert _resolve_triune_argv() == ["/venv/bin/python", "-P", "-m", "triune.cli"]
 
 
 def test_resolve_argv_falls_back_when_argv_is_empty(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sys, "argv", [])
     monkeypatch.setattr(sys, "executable", "/venv/bin/python")
 
-    assert _resolve_omnigent_argv() == ["/venv/bin/python", "-P", "-m", "omnigent.cli"]
+    assert _resolve_triune_argv() == ["/venv/bin/python", "-P", "-m", "triune.cli"]
 
 
 def test_resolve_argv_makes_relative_path_absolute(
     monkeypatch: pytest.MonkeyPatch, tmp_path
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(sys, "argv", ["./bin/omnigent", "run"])
+    monkeypatch.setattr(sys, "argv", ["./bin/triune", "run"])
 
-    assert _resolve_omnigent_argv() == [os.path.abspath("./bin/omnigent")]
+    assert _resolve_triune_argv() == [os.path.abspath("./bin/triune")]
 
 
 # ── launch argv normalization ────────────────────────────────
@@ -126,10 +127,10 @@ def test_resolve_argv_makes_relative_path_absolute(
 @pytest.mark.parametrize(
     ("launch_argv", "expected"),
     [
-        (["/bin/omnigent", "run", "agent.yaml"], ["run", "agent.yaml"]),
-        (["python", "-m", "omnigent.cli", "attach", "conv_1"], ["attach", "conv_1"]),
-        (["python", "-m", "omnigent.cli", "-m", "omnigent.cli", "run"], ["run"]),
-        (["omnigent", "--version"], []),
+        (["/bin/triune", "run", "agent.yaml"], ["run", "agent.yaml"]),
+        (["python", "-m", "triune.cli", "attach", "conv_1"], ["attach", "conv_1"]),
+        (["python", "-m", "triune.cli", "-m", "triune.cli", "run"], ["run"]),
+        (["triune", "--version"], []),
         ([], []),
     ],
 )

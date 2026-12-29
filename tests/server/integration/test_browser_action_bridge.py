@@ -1,3 +1,4 @@
+# Modified for Triune.
 """
 Integration tests for the embedded-browser action bridge routes.
 
@@ -33,9 +34,9 @@ from typing import Any
 import httpx
 import pytest
 
-from omnigent.runtime import session_stream
-from omnigent.server.routes import sessions as sessions_routes
 from tests.server.helpers import create_test_agent
+from triune.runtime import session_stream
+from triune.server.routes import sessions as sessions_routes
 
 pytestmark = pytest.mark.asyncio
 
@@ -499,9 +500,9 @@ async def test_browser_screenshot_reaches_adapters_and_replay_as_image(
     """A claimed renderer screenshot retains its pixels and metadata past dispatch."""
     import json
 
-    from omnigent.runner.tool_dispatch import _execute_browser_tool
-    from omnigent.runtime.tool_result_replay import tool_result_content_blocks
     from tests._image_fixtures import _TINY_PNG_BASE64
+    from triune.runner.tool_dispatch import _execute_browser_tool
+    from triune.runtime.tool_result_replay import tool_result_content_blocks
 
     agent = await create_test_agent(client, "test-browser-image")
     session_id = await _create_session(client, agent["id"])
@@ -538,7 +539,7 @@ async def test_browser_screenshot_reaches_adapters_and_replay_as_image(
 
     envelope = json.loads(output)
     if adapter == "codex":
-        from omnigent.inner.codex_executor import _dynamic_tool_result_payload
+        from triune.inner.codex_executor import _dynamic_tool_result_payload
 
         native = _dynamic_tool_result_payload(envelope)
         assert native["success"] is True
@@ -548,14 +549,14 @@ async def test_browser_screenshot_reaches_adapters_and_replay_as_image(
         assert content[1]["imageUrl"] == f"data:image/png;base64,{_TINY_PNG_BASE64}"
     else:
         if adapter == "native":
-            from omnigent.harnesses.claude_native.bridge import _mcp_response_from_tool_result
+            from triune.harnesses.claude_native.bridge import _mcp_response_from_tool_result
 
             native = _mcp_response_from_tool_result(envelope)
         else:
             from claude_agent_sdk import create_sdk_mcp_server
             from mcp.types import CallToolRequest, CallToolRequestParams
 
-            from omnigent.inner.claude_sdk_executor import _build_mcp_tools
+            from triune.inner.claude_sdk_executor import _build_mcp_tools
 
             async def execute(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
                 assert name == "browser_screenshot"

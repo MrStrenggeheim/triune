@@ -12,6 +12,6 @@
     "When the user explicitly requests a file, deliver the SVG file as requested.",
     "When the user explicitly requests source, show the markup in an ordinary svg code fence."
   ],
-  "files": ["omnigent/runtime/ui_contract.py", "feature-map/artifacts.md"],
+  "files": ["triune/runtime/ui_contract.py", "feature-map/artifacts.md"],
   "links": ["external-assistive-rendering-contract", "inline-svg-streaming", "artifact-frame"]
 }

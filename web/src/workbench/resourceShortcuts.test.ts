@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { beforeEach, expect, it, vi } from "vitest";
 import { addDockView, createDockLayout, selectDockView, type DockView } from "./dockLayout";
 import { createWorkbenchResourceShortcuts } from "./resourceShortcuts";

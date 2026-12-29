@@ -1,3 +1,4 @@
+// Modified for Triune.
 /**
  * Soft line breaks in the markdown editor: a hard-wrapped paragraph must reflow
  * in Edit mode without rewriting the file. Parsing splits each in-paragraph "\n"

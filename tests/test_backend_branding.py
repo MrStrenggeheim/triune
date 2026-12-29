@@ -1,3 +1,4 @@
+# Modified for Triune; inherited notices remain applicable.
 """Triune display defaults and compatibility boundaries."""
 
 from __future__ import annotations
@@ -13,16 +14,16 @@ from click.testing import CliRunner
 from rich.cells import cell_len
 from rich.console import Console
 
-from omnigent import update_check
-from omnigent import version as version_module
-from omnigent.cli import cli
-from omnigent.cli_invocation import cli_invocation
-from omnigent.inner import wordmark
-from omnigent.onboarding import extra_install
-from omnigent.server.server_config import load_branding_snapshot
+from triune import update_check
+from triune import version as version_module
+from triune.cli import cli
+from triune.cli_invocation import cli_invocation
+from triune.inner import wordmark
+from triune.onboarding import extra_install
+from triune.server.server_config import load_branding_snapshot
 
 
-@pytest.mark.parametrize("app_name", [None, "", "   ", "Custom Workspace", "Omnigent"])
+@pytest.mark.parametrize("app_name", [None, "", "   ", "Custom Workspace", "Triune"])
 def test_backend_branding_preserves_custom_names(app_name: str | None) -> None:
     snapshot = load_branding_snapshot(
         {"branding": {"app_name": app_name, "heading": "", "powered_by": False}}
@@ -35,11 +36,11 @@ def test_backend_branding_preserves_custom_names(app_name: str | None) -> None:
     assert load_branding_snapshot({}).config()["app_name"] == "Triune"
 
 
-@pytest.mark.parametrize("available", ["triune", "omnigent", None])
+@pytest.mark.parametrize("available", ["triune", None])
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6972e4551ac05f"
 )
-def test_installed_branding_metadata_prefers_triune(
+def test_installed_branding_metadata_queries_only_triune(
     monkeypatch: pytest.MonkeyPatch, available: str | None
 ) -> None:
     calls: list[str] = []
@@ -53,16 +54,18 @@ def test_installed_branding_metadata_prefers_triune(
 
     monkeypatch.setattr(version_module.importlib.metadata, "distribution", lookup)
     assert version_module.installed_version() == ("9.8.7" if available else version_module.VERSION)
-    assert calls == (["triune"] if available == "triune" else ["triune", "omnigent"])
+    assert calls == ["triune"]
+    calls.clear()
     assert update_check._get_distribution() is (dist if available else None)
+    assert calls == ["triune"]
 
 
 @pytest.mark.parametrize("command", [[], ["server"], ["run"], ["claude"], ["codex"], ["upgrade"]])
 def test_cli_help_uses_triune_branding(command: list[str]) -> None:
     result = CliRunner().invoke(cli, [*command, "--help"], prog_name="triune")
     assert result.exit_code == 0, result.output
-    assert "triune" in result.output.lower()
-    assert "Omnigent" not in result.output
+    invocation = " ".join(["triune", *command])
+    assert f"Usage: {invocation} [OPTIONS]" in result.output
 
 
 def test_compact_and_block_branding() -> None:
@@ -72,7 +75,7 @@ def test_compact_and_block_branding() -> None:
     assert wordmark._build_wordmark("triune") == wordmark.WORDMARK_LINES
     assert len({cell_len(row) for row in wordmark.WORDMARK_LINES}) == 1
     assert cli_invocation(env={}) == "triune"
-    assert cli_invocation(env={"OMNIGENT_WRAPPER_COMMAND": "custom wrapper"}) == "custom wrapper"
+    assert cli_invocation(env={"TRIUNE_WRAPPER_COMMAND": "custom wrapper"}) == "custom wrapper"
 
 
 @pytest.mark.parametrize(
@@ -99,22 +102,19 @@ def test_upgrade_branding_never_queries_or_installs_upstream(
     suggestion = update_check._build_upgrade_suggestion(Mock())
     assert not suggestion.runnable
     assert (
-        update_check._run_upgrade_command("uv tool upgrade omnigent", Console(file=StringIO()))
-        == -1
+        update_check._run_upgrade_command("uv tool upgrade triune", Console(file=StringIO())) == -1
     )
     run.assert_not_called()
     cache.assert_not_called()
 
 
-@pytest.mark.parametrize(
-    "legacy_source", [None, "git+https://github.com/omnigent-ai/omnigent.git"]
-)
+@pytest.mark.parametrize("other_source", [None, "git+https://github.com/example-org/triune.git"])
 @pytest.mark.parametrize("installer", ["tool", "uv", "pip"])
 def test_extra_install_branding_uses_triune_source(
-    monkeypatch: pytest.MonkeyPatch, legacy_source: str | None, installer: str
+    monkeypatch: pytest.MonkeyPatch, other_source: str | None, installer: str
 ) -> None:
     monkeypatch.setattr(update_check, "_find_repo_root", lambda: None)
-    monkeypatch.setattr(extra_install, "_installed_vcs_url", lambda: legacy_source)
+    monkeypatch.setattr(extra_install, "_installed_vcs_url", lambda: other_source)
     monkeypatch.setattr(extra_install, "_is_uv_tool_install", lambda: installer == "tool")
     monkeypatch.setattr(
         extra_install.shutil, "which", lambda _: "/usr/bin/uv" if installer == "uv" else None
@@ -122,8 +122,8 @@ def test_extra_install_branding_uses_triune_source(
     command = extra_install.extra_install_command("cursor")
     source = "git+https://github.com/MrStrenggeheim/triune@main"
     assert command[-1] == f"triune[cursor] @ {source}"
-    assert f"omnigent-client @ {source}#subdirectory=sdks/python-client" in command
-    assert f"omnigent-ui-sdk @ {source}#subdirectory=sdks/ui" in command
+    assert f"triune-client @ {source}#subdirectory=sdks/python-client" in command
+    assert f"triune-ui-sdk @ {source}#subdirectory=sdks/ui" in command
     assert command.count("--with") == (2 if installer == "tool" else 0)
 
 
@@ -134,5 +134,5 @@ def test_extra_install_branding_preserves_local_checkout(
     monkeypatch.setattr(extra_install, "_installed_vcs_url", lambda: None)
     command = extra_install.extra_install_command("cursor")
     assert command[-1] == f"triune[cursor] @ {tmp_path.as_uri()}"
-    assert f"omnigent-client @ {(tmp_path / 'sdks/python-client').as_uri()}" in command
-    assert f"omnigent-ui-sdk @ {(tmp_path / 'sdks/ui').as_uri()}" in command
+    assert f"triune-client @ {(tmp_path / 'sdks/python-client').as_uri()}" in command
+    assert f"triune-ui-sdk @ {(tmp_path / 'sdks/ui').as_uri()}" in command

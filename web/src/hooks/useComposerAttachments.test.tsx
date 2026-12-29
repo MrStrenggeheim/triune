@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Unit tests for useComposerAttachments — the shared attachment state behind
 // both composer surfaces. Exercised through the hook's public API so the
 // assertions pin behavior (which files attach, what the error reads, when

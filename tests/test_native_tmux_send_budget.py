@@ -1,3 +1,4 @@
+# Modified for Triune.
 """The per-command tmux send budget must be uniform across native bridges.
 
 Every native harness bridge shells out to ``tmux`` for keystroke delivery
@@ -13,14 +14,14 @@ from __future__ import annotations
 
 import pytest
 
-from omnigent.harnesses.antigravity_native import bridge as antigravity_native_bridge
-from omnigent.harnesses.claude_native import bridge as claude_native_bridge
-from omnigent.harnesses.cursor_native import bridge as cursor_native_bridge
-from omnigent.harnesses.goose_native import bridge as goose_native_bridge
-from omnigent.harnesses.hermes_native import bridge as hermes_native_bridge
-from omnigent.harnesses.kimi_native import bridge as kimi_native_bridge
-from omnigent.harnesses.kiro_native import bridge as kiro_native_bridge
-from omnigent.harnesses.qwen_native import bridge as qwen_native_bridge
+from triune.harnesses.antigravity_native import bridge as antigravity_native_bridge
+from triune.harnesses.claude_native import bridge as claude_native_bridge
+from triune.harnesses.cursor_native import bridge as cursor_native_bridge
+from triune.harnesses.goose_native import bridge as goose_native_bridge
+from triune.harnesses.hermes_native import bridge as hermes_native_bridge
+from triune.harnesses.kimi_native import bridge as kimi_native_bridge
+from triune.harnesses.kiro_native import bridge as kiro_native_bridge
+from triune.harnesses.qwen_native import bridge as qwen_native_bridge
 
 _BRIDGES = {
     "antigravity": antigravity_native_bridge,

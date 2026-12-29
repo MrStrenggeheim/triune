@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: per-comment actions in the CommentsPanel.
 
 Covers the comment-card affordances that operate on already-saved comments,

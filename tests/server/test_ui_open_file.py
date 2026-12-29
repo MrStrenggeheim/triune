@@ -1,3 +1,4 @@
+# Modified for Triune.
 """UI file requests are authorized, transient and scoped to the calling session."""
 
 import asyncio
@@ -7,11 +8,11 @@ from contextlib import aclosing
 import httpx
 import pytest
 
-from omnigent.runner.tool_dispatch import execute_tool
-from omnigent.runtime import session_stream
-from omnigent.server.auth import LEVEL_READ
-from omnigent.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
 from tests.server.helpers import create_test_agent
+from triune.runner.tool_dispatch import execute_tool
+from triune.runtime import session_stream
+from triune.server.auth import LEVEL_READ
+from triune.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
 
 pytestmark = pytest.mark.asyncio
 

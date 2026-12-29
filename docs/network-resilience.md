@@ -1,4 +1,5 @@
 # Network resilience
+<!-- Modified for Triune. -->
 
 What a user should see when the network between Triune's pieces breaks, and
 which scenarios currently meet that bar. Every row comes from a script in
@@ -44,7 +45,7 @@ is pinned as a strict expected failure (`xfail(strict=True)`, or `known_gap` on
 the single check), so a fix that makes it pass must also remove the marker.
 The one exception is R8: it is a race, so its marker does not turn stale when
 a run happens to pass. Outages beyond the short default run only with
-`OMNIGENT_E2E_RESILIENCE_FULL=1`.
+`TRIUNE_E2E_RESILIENCE_FULL=1`.
 
 | Scenario | Phase / action | Outage | claude-native | codex-native |
 | --- | --- | --- | --- | --- |
@@ -76,9 +77,9 @@ a run happens to pass. Outages beyond the short default run only with
 
 Both harnesses re-POST a held approval with backoff capped at 30 s. Claude
 does this in `_post_hook_with_reattach` in
-`omnigent/harnesses/claude_native/hook.py`. Codex does it in
+`triune/harnesses/claude_native/hook.py`. Codex does it in
 `_post_codex_elicitation_request` in
-`omnigent/harnesses/codex_native/forwarder.py`. The server keeps pending
+`triune/harnesses/codex_native/forwarder.py`. The server keeps pending
 approvals in memory, so a restart or a refused host link loses the card until
 the harness's next attempt, which can be up to 30 s after the link is back.
 In the lab the card returned 28–30 s after the server did. An approval sent
@@ -88,7 +89,7 @@ retrying for up to a day, so for Codex this is also the 120 s outcome.
 
 ### R2: Long outage moves the approval to the terminal
 
-Claude only. After `OMNIGENT_HOOK_MAX_RETRIES` (8) consecutive failed re-POSTs, about 90 s
+Claude only. After `TRIUNE_HOOK_MAX_RETRIES` (8) consecutive failed re-POSTs, about 90 s
 of backoff, the hook gives up and Claude Code falls back to its own terminal
 prompt. When the link returns, the web never shows the card again, and an
 approval the user already gave while the host was offline never reaches
@@ -130,7 +131,7 @@ Both harnesses; this is server behavior. With the host link dropping for 2 s eve
 seconds. About 100 s after the first drop the session published `failed`
 (`runner_disconnected`) over the running turn, then recovered 4 s later. The
 relay supervisor (`_relay_runner_stream` in
-`omnigent/server/routes/_sessions/orchestration.py`) starts a fresh grace
+`triune/server/routes/_sessions/orchestration.py`) starts a fresh grace
 window only after an attempt that streamed longer than the grace. Shorter
 healthy stretches keep counting against the first drop's 90 s deadline.
 
@@ -168,17 +169,17 @@ plus the blackhole and flap idle rows at 120 s.
 
 ## Running and reading results
 
-Set `OMNIGENT_RESILIENCE_VIDEO=both` to record the user's view of every run,
+Set `TRIUNE_RESILIENCE_VIDEO=both` to record the user's view of every run,
 with each fault captioned on screen
 ([how](../tests/e2e/resilience/README.md#recording-what-the-user-sees)).
 
 ```sh
 uv run --no-sync pytest tests/e2e/resilience/scenarios -v              # short outages
-OMNIGENT_E2E_RESILIENCE_FULL=1 uv run --no-sync pytest tests/e2e/resilience/scenarios -n 2
+TRIUNE_E2E_RESILIENCE_FULL=1 uv run --no-sync pytest tests/e2e/resilience/scenarios -n 2
 uv run --no-sync python -m tests.e2e.resilience.lab.report              # matrix of saved runs
 ```
 
 Each run writes a JSON and Markdown report with every check and the session's
-status timeline to `.omnigent/resilience/`. Set
-`OMNIGENT_RESILIENCE_REPORT_DIR` to write them elsewhere. Set
-`OMNIGENT_RESILIENCE_KEEP=1` to keep passing lab roots as well as failing ones.
+status timeline to `.triune/resilience/`. Set
+`TRIUNE_RESILIENCE_REPORT_DIR` to write them elsewhere. Set
+`TRIUNE_RESILIENCE_KEEP=1` to keep passing lab roots as well as failing ones.

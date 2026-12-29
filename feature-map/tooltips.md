@@ -1,4 +1,5 @@
 # Button tooltips
+<!-- Modified for Triune. -->
 
 Buttons across chat, composers, workspaces and settings share one tooltip style and accessible hover/focus guidance.
 
@@ -23,7 +24,7 @@ Buttons across chat, composers, workspaces and settings share one tooltip style 
 
 ## Driving it with the repro environment
 
-Preconditions: use the [verification skill](skills/verify-omnigent/SKILL.md); browser-contract journeys below use a built SPA and their own explicitly mocked APIs.
+Preconditions: use the [verification skill](skills/verify-triune/SKILL.md); browser-contract journeys below use a built SPA and their own explicitly mocked APIs.
 
 - Existing/new-chat model hover, menu suppression and host guidance: `tests/browser_ui/chat/test_composer_tooltips.py`.
 - Standalone white tooltip surface, centered placement and 8px gap in light/dark: `tests/browser_ui/chat/test_composer_tooltips.py::test_button_tooltips_share_white_surface_and_centered_gap`.

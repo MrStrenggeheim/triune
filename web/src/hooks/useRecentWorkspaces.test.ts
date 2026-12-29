@@ -1,9 +1,10 @@
+// Modified for Triune.
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { readRecentWorkspacePairs, useRecentWorkspaces } from "./useRecentWorkspaces";
 
-const RECENT_KEY = "omnigent:recent-workspaces";
+const RECENT_KEY = "triune:recent-workspaces";
 
 describe("useRecentWorkspaces", () => {
   beforeEach(() => localStorage.clear());

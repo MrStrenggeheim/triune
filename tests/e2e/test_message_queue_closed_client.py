@@ -25,9 +25,9 @@ from tests.e2e.conftest import (
 
 # This uploaded-agent journey does not need unrelated native CLI picker seeding.
 _UPLOADED_AGENT_BOOTSTRAP = """
-import omnigent.server.app as server_app
+import triune.server.app as server_app
 server_app._ensure_default_native_agents = lambda *args: None
-from omnigent.cli import main
+from triune.cli import main
 main()
 """
 
@@ -128,7 +128,7 @@ def test_queue_delivers_fifo_after_every_submitting_client_closes(
 
                 with sqlite3.connect(stack.database_uri.removeprefix("sqlite:///")) as database:
                     state = database.execute(
-                        "SELECT payload FROM omnigent_message_queues"
+                        "SELECT payload FROM triune_message_queues"
                     ).fetchall()
                 pytest.fail(f"Queue stalled: {state}\n{stack.log_tail()}")
             saved = items()

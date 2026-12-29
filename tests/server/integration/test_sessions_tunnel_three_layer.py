@@ -1,6 +1,6 @@
 # Modified for Triune.
 """
-Tunnel three-layer integration test: Omnigent → WS tunnel → runner → harness.
+Tunnel three-layer integration test: Triune → WS tunnel → runner → harness.
 
 Production-shaped variant of ``test_sessions_three_layer.py``. The
 prior test wired the AP's ``_runner_client`` directly to the runner
@@ -20,7 +20,7 @@ encode/decode regressions, tunnel registry leak/registration races,
 reaches for ``app.state.tunnel_registry`` / ``get_runner_router()``.
 
 Layers:
-    Omnigent server ──HTTP──> RunnerRouter ──WSTunnelTransport──>
+    Triune server ──HTTP──> RunnerRouter ──WSTunnelTransport──>
         TunnelRegistry ──tunnel WS route──> ApplicationCommunicator ──>
         forwarder task ──> create_runner_app ──> FakeProcessManager ──>
         EchoHarness ASGI app
@@ -51,40 +51,40 @@ import pytest_asyncio
 import yaml
 from asgiref.testing import ApplicationCommunicator
 from fastapi import FastAPI
-from omnigent_client._events import ResponseCompleted, ResponseFailed
-from omnigent_client._files import FilesNamespace
-from omnigent_client._sessions import SessionsNamespace
+from triune_client._events import ResponseCompleted, ResponseFailed
+from triune_client._files import FilesNamespace
+from triune_client._sessions import SessionsNamespace
 
-from omnigent.repl._repl import _SessionsChatReplAdapter
-from omnigent.runner.app import create_runner_app
-from omnigent.runner.transports.ws_tunnel.frames import (
+from tests.budgets import budget
+from tests.runner.helpers import NullServerClient
+from tests.runtime.harnesses._test_scaffold_harnesses import _EchoHarness
+from triune.repl._repl import _SessionsChatReplAdapter
+from triune.runner.app import create_runner_app
+from triune.runner.transports.ws_tunnel.frames import (
     HelloFrame,
     RequestFrame,
     decode_frame,
     encode_frame,
 )
-from omnigent.runner.transports.ws_tunnel.serve import dispatch_via_asgi
-from omnigent.runner.transports.ws_tunnel.transport import WSTunnelTransport
-from omnigent.runtime import (
+from triune.runner.transports.ws_tunnel.serve import dispatch_via_asgi
+from triune.runner.transports.ws_tunnel.transport import WSTunnelTransport
+from triune.runtime import (
     init as init_runtime,
 )
-from omnigent.runtime import (
+from triune.runtime import (
     set_harness_process_manager,
     set_runner_id,
     set_runner_router,
 )
-from omnigent.runtime.agent_cache import AgentCache
-from omnigent.runtime.harnesses import _HARNESS_MODULES
-from omnigent.server.app import create_app
-from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
-from omnigent.stores.artifact_store.local import LocalArtifactStore
-from omnigent.stores.conversation_store.sqlalchemy_store import (
+from triune.runtime.agent_cache import AgentCache
+from triune.runtime.harnesses import _HARNESS_MODULES
+from triune.server.app import create_app
+from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
+from triune.stores.artifact_store.local import LocalArtifactStore
+from triune.stores.conversation_store.sqlalchemy_store import (
     SqlAlchemyConversationStore,
 )
-from omnigent.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
-from tests.budgets import budget
-from tests.runner.helpers import NullServerClient
-from tests.runtime.harnesses._test_scaffold_harnesses import _EchoHarness
+from triune.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
 
 # ``claude-sdk`` is one of the harness names the agent spec validator
 # accepts. The fixture rewrites its registry entry to point at the
@@ -174,7 +174,7 @@ class FakeProcessManager:
 def _build_harness_agent_bundle() -> bytes:
     """Build an agent bundle that routes through the harness path.
 
-    Uses ``executor.type='omnigent'`` with
+    Uses ``executor.type='triune'`` with
     ``executor.harness=<TEST_HARNESS>`` so ``_create_executor`` in
     ``runtime/workflow.py`` routes to ``the harness HTTP client`` and
     thus through the runner → harness HTTP chain.
@@ -185,7 +185,7 @@ def _build_harness_agent_bundle() -> bytes:
         "spec_version": 1,
         "name": "echo-tunnel-test",
         "executor": {
-            "type": "omnigent",
+            "type": "triune",
             "config": {"harness": _TEST_HARNESS_NAME},
             "model": "test-model",
         },
@@ -335,7 +335,7 @@ async def _forward_requests_to_runner(
                 await task
 
 
-# ── Fixture: Omnigent app + tunnel WS + runner app + EchoHarness ────
+# ── Fixture: Triune app + tunnel WS + runner app + EchoHarness ────
 
 
 @dataclass
@@ -347,10 +347,10 @@ class _TunnelStack:
 
 @pytest_asyncio.fixture()
 async def tunnel_three_layer_stack(tmp_path: Path) -> AsyncIterator[_TunnelStack]:
-    """Wire Omnigent server + WS-tunneled runner + EchoHarness in-process.
+    """Wire Triune server + WS-tunneled runner + EchoHarness in-process.
 
     Lifecycle: build stores, init runtime, override the test harness
-    module entry, build Omnigent app + runner app, open the WS tunnel via
+    module entry, build Triune app + runner app, open the WS tunnel via
     ``ApplicationCommunicator``, send hello, start the forwarder
     task, register the runner in the AP-side ``set_runner_router``
     so resource paths can resolve it, then yield an
@@ -401,7 +401,7 @@ async def tunnel_three_layer_stack(tmp_path: Path) -> AsyncIterator[_TunnelStack
         server_client=NullServerClient(),  # type: ignore[arg-type]
     )
 
-    # Build the Omnigent server. ``create_app`` constructs the
+    # Build the Triune server. ``create_app`` constructs the
     # ``TunnelRegistry`` + ``RunnerRouter`` synchronously (before
     # lifespan) and threads ``runner_router`` into every router as a
     # closure, so the WS route + the sessions route share the same
@@ -501,13 +501,13 @@ def _fake_client(ap_client: httpx.AsyncClient) -> object:
     the real namespace classes keeps request/response parsing on the
     production client path while avoiding an actual network client.
 
-    :param ap_client: ASGI-backed client pointed at the Omnigent app.
+    :param ap_client: ASGI-backed client pointed at the Triune app.
     :returns: Duck-typed client with the namespaces the adapter uses.
     """
     base = str(ap_client.base_url).rstrip("/")
 
     class _FakeClient:
-        """Duck-typed Omnigent client backed by the tunnel-stack httpx client."""
+        """Duck-typed Triune client backed by the tunnel-stack httpx client."""
 
         def __init__(self) -> None:
             self.sessions = SessionsNamespace(ap_client, base)
@@ -524,9 +524,9 @@ def _new_repl_adapter(
     runner_id: str = _RUNNER_ID,
     runner_recover: Any | None = None,
 ) -> _SessionsChatReplAdapter:
-    """Create a sessions REPL adapter over the tunneled Omnigent stack.
+    """Create a sessions REPL adapter over the tunneled Triune stack.
 
-    :param ap_client: ASGI-backed client pointed at the Omnigent app.
+    :param ap_client: ASGI-backed client pointed at the Triune app.
     :param agent_name: Human-readable agent display name.
     :param session_id: Optional existing session to resume.
     :param runner_id: Runner id the adapter should bind before send.
@@ -844,14 +844,14 @@ async def test_on_runner_connect_restarts_relay_via_router(
     routed client, and (c) leaves a sibling session bound to a
     different runner alone (per-conv ``runner_id`` filter).
     """
-    from omnigent.runner.routing import RoutedRunner
-    from omnigent.server.routes import sessions as sessions_routes
-    from omnigent.server.routes.sessions import _runner_relay_tasks
+    from triune.runner.routing import RoutedRunner
+    from triune.server.routes import sessions as sessions_routes
+    from triune.server.routes.sessions import _runner_relay_tasks
 
     # Zero the reconnect grace: this test needs the deregistered relay to
     # die promptly so the reconnect hook's restart path is what revives it.
     monkeypatch.setattr(
-        "omnigent.server.routes._sessions.orchestration.RUNNER_DISCONNECT_GRACE_S",
+        "triune.server.routes._sessions.orchestration.RUNNER_DISCONNECT_GRACE_S",
         0.0,
     )
     ap_client = tunnel_three_layer_stack.ap_client
@@ -882,7 +882,7 @@ async def test_on_runner_connect_restarts_relay_via_router(
     # ``runner_id`` filter has something to skip. Written via the
     # store directly because PATCH-bind would spawn a relay against
     # a runner that has no WS pump, hanging teardown.
-    from omnigent.runtime import get_conversation_store
+    from triune.runtime import get_conversation_store
 
     other_runner_id = "runner-other-irrelevant"
     other_create_resp = await ap_client.post(
@@ -1078,8 +1078,8 @@ async def _reconnect_fires_connect_hook(
 
     :yields: The list of session ids the recovery helper ran for.
     """
-    from omnigent.runner.routing import RoutedRunner
-    from omnigent.server.routes import sessions as sessions_routes
+    from triune.runner.routing import RoutedRunner
+    from triune.server.routes import sessions as sessions_routes
 
     router = ap_app.state.runner_router
     real_resolver = router.client_for_session_resources
@@ -1122,7 +1122,7 @@ async def _reconnect_fires_connect_hook(
 
     sessions_routes._publish_runner_recovered_status = _spy_recover  # type: ignore[assignment]
 
-    from omnigent.server.routes import runner_tunnel
+    from triune.server.routes import runner_tunnel
 
     recovery_finished = asyncio.Event()
     real_hook = runner_tunnel._run_connect_hook
@@ -1204,9 +1204,9 @@ async def _bind_failed_session(
     ``last_task_error`` labels a real disconnect / task failure leaves
     behind, so the reconnect hook sees an authentic pre-recovery state.
     """
-    from omnigent.runtime import get_conversation_store
-    from omnigent.server.routes import sessions as sessions_module
-    from omnigent.server.schemas import ErrorDetail
+    from triune.runtime import get_conversation_store
+    from triune.server.routes import sessions as sessions_module
+    from triune.server.schemas import ErrorDetail
 
     create_resp = await ap_client.post(
         "/v1/sessions",
@@ -1245,7 +1245,7 @@ def _isolated_session_status_cache() -> Iterator[None]:
     suite runs. Start each guarded test from an empty cache and restore
     the pre-test contents afterward so nothing leaks in either direction.
     """
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.server.routes import sessions as sessions_module
 
     saved = dict(sessions_module._session_status_cache)
     sessions_module._session_status_cache.clear()
@@ -1265,12 +1265,12 @@ async def test_on_runner_connect_retains_idle_child_status_for_disconnect(
     lookup_result: str,
 ) -> None:
     """A heartbeat-only relay keeps the idle state read by the reconnect hook."""
-    from omnigent.runtime import get_conversation_store
-    from omnigent.server.routes import sessions as sessions_module
     from tests.debug_log_helpers import capture_debug_rows
+    from triune.runtime import get_conversation_store
+    from triune.server.routes import sessions as sessions_module
 
     monkeypatch.setattr(
-        "omnigent.server.routes._sessions.orchestration.RUNNER_DISCONNECT_GRACE_S", 0.0
+        "triune.server.routes._sessions.orchestration.RUNNER_DISCONNECT_GRACE_S", 0.0
     )
     store = get_conversation_store()
     parent = store.create_conversation(runner_id=_RUNNER_ID)
@@ -1350,8 +1350,8 @@ async def test_on_runner_connect_clears_disconnect_failure_on_idle_reconnect(
     the session leaves ``failed`` and the disconnect labels are cleared —
     WITHOUT sending any message.
     """
-    from omnigent.runtime import get_conversation_store
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.runtime import get_conversation_store
+    from triune.server.routes import sessions as sessions_module
 
     ap_client = tunnel_three_layer_stack.ap_client
     ap_app = tunnel_three_layer_stack.ap_app
@@ -1400,9 +1400,9 @@ async def test_on_runner_connect_clears_stale_sandbox_failure(
     it. If the runner connects afterward (slow but alive), the red
     banner must clear -- the sandbox is operational.
     """
-    from omnigent.server.routes import sessions as sessions_module
-    from omnigent.server.routes._sessions.common import _session_sandbox_status_cache
-    from omnigent.server.schemas import SandboxStatus
+    from triune.server.routes import sessions as sessions_module
+    from triune.server.routes._sessions.common import _session_sandbox_status_cache
+    from triune.server.schemas import SandboxStatus
 
     ap_client = tunnel_three_layer_stack.ap_client
     ap_app = tunnel_three_layer_stack.ap_app
@@ -1441,9 +1441,9 @@ async def test_on_runner_connect_keeps_in_flight_sandbox_launch(
     ``connecting`` entry belongs to a launch still running; an older
     runner's reconnect says nothing about it and must leave it alone.
     """
-    from omnigent.server.routes import sessions as sessions_module
-    from omnigent.server.routes._sessions.common import _session_sandbox_status_cache
-    from omnigent.server.schemas import SandboxStatus
+    from triune.server.routes import sessions as sessions_module
+    from triune.server.routes._sessions.common import _session_sandbox_status_cache
+    from triune.server.schemas import SandboxStatus
 
     ap_client = tunnel_three_layer_stack.ap_client
     ap_app = tunnel_three_layer_stack.ap_app
@@ -1471,8 +1471,8 @@ async def test_on_runner_connect_no_op_when_no_sandbox_failure(
     tunnel_three_layer_stack: _TunnelStack,
 ) -> None:
     """Reconnect does not inject a sandbox-ready event for non-sandbox sessions."""
-    from omnigent.server.routes import sessions as sessions_module
-    from omnigent.server.routes._sessions.common import _session_sandbox_status_cache
+    from triune.server.routes import sessions as sessions_module
+    from triune.server.routes._sessions.common import _session_sandbox_status_cache
 
     ap_client = tunnel_three_layer_stack.ap_client
     ap_app = tunnel_three_layer_stack.ap_app
@@ -1509,8 +1509,8 @@ async def test_on_runner_connect_preserves_genuine_failure_on_reconnect(
     its ``failed`` state and error labels across the reconnect. Drives the
     real ``_on_runner_connect`` and asserts the failure survives.
     """
-    from omnigent.runtime import get_conversation_store
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.runtime import get_conversation_store
+    from triune.server.routes import sessions as sessions_module
 
     ap_client = tunnel_three_layer_stack.ap_client
     ap_app = tunnel_three_layer_stack.ap_app
@@ -1546,8 +1546,8 @@ def _stub_connect_hook_for_pumpless_ws(ap_app: FastAPI, monkeypatch: pytest.Monk
     session init through the tunnel and spawns an SSE relay. Stub the router
     resolver with a client that answers 200 and the relay spawn with a no-op.
     """
-    from omnigent.runner.routing import RoutedRunner
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.runner.routing import RoutedRunner
+    from triune.server.routes import sessions as sessions_module
 
     class _StubResponse:
         status_code = 200
@@ -1589,14 +1589,14 @@ async def test_runner_disconnect_grace_defers_failed_marking(
     still gone, and (c) a reconnect inside the grace suppresses the
     marking entirely.
     """
-    from omnigent.runtime import get_conversation_store
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.runtime import get_conversation_store
+    from triune.server.routes import sessions as sessions_module
 
     ap_client = tunnel_three_layer_stack.ap_client
     ap_app = tunnel_three_layer_stack.ap_app
 
     grace = 0.4
-    monkeypatch.setattr("omnigent.server.routes.sessions.RUNNER_DISCONNECT_GRACE_S", grace)
+    monkeypatch.setattr("triune.server.routes.sessions.RUNNER_DISCONNECT_GRACE_S", grace)
     _stub_connect_hook_for_pumpless_ws(ap_app, monkeypatch)
 
     create_resp = await ap_client.post(
@@ -1617,7 +1617,7 @@ async def test_runner_disconnect_grace_defers_failed_marking(
     get_conversation_store().replace_runner_id(session_id, runner_id)
     cleared_runners: list[str] = []
     monkeypatch.setattr(
-        "omnigent.server.session_live_state.clear_runner_liveness", cleared_runners.append
+        "triune.server.session_live_state.clear_runner_liveness", cleared_runners.append
     )
 
     communicator = await _connect_runner_tunnel(ap_app, runner_id)
@@ -1680,8 +1680,8 @@ async def test_runner_disconnect_rechecks_tunnel_after_session_lookup(
     reconnect_during_lookup: bool,
 ) -> None:
     """A slow offline lookup must not fail a runner that reconnected meanwhile."""
-    from omnigent.runtime import get_conversation_store
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.runtime import get_conversation_store
+    from triune.server.routes import sessions as sessions_module
 
     ap_app = tunnel_three_layer_stack.ap_app
     monkeypatch.setattr(sessions_module, "RUNNER_DISCONNECT_GRACE_S", 0.01)
@@ -1763,9 +1763,9 @@ async def test_runner_idle_shutdown_settles_stale_running_session(
     session still cached ``running`` was not interrupted. A plain clean close
     carries no such attestation and still fails the turn.
     """
-    from omnigent.runner.transports.ws_tunnel.frames import RUNNER_IDLE_SHUTDOWN_CLOSE_REASON
-    from omnigent.runtime import get_conversation_store
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.runner.transports.ws_tunnel.frames import RUNNER_IDLE_SHUTDOWN_CLOSE_REASON
+    from triune.runtime import get_conversation_store
+    from triune.server.routes import sessions as sessions_module
 
     ap_app = tunnel_three_layer_stack.ap_app
     monkeypatch.setattr(sessions_module, "RUNNER_DISCONNECT_GRACE_S", 0.01)
@@ -1826,8 +1826,8 @@ async def test_runner_idle_shutdown_marks_relay_bound_sessions_before_the_grace(
     """A relay decides at the same deadline as the grace timer, so it is marked at disconnect."""
     from types import SimpleNamespace
 
-    from omnigent.runner.transports.ws_tunnel.frames import RUNNER_IDLE_SHUTDOWN_CLOSE_REASON
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.runner.transports.ws_tunnel.frames import RUNNER_IDLE_SHUTDOWN_CLOSE_REASON
+    from triune.server.routes import sessions as sessions_module
 
     ap_app = tunnel_three_layer_stack.ap_app
     # Long enough that only the disconnect hook, not the grace sweep, can mark.
@@ -1878,15 +1878,15 @@ async def test_runner_disconnect_grace_spares_runner_live_on_another_replica(
     grace timer must leave the mid-turn session alone.
     """
 
-    from omnigent.runtime import get_conversation_store
-    from omnigent.server import session_live_state
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.runtime import get_conversation_store
+    from triune.server import session_live_state
+    from triune.server.routes import sessions as sessions_module
 
     ap_client = tunnel_three_layer_stack.ap_client
     ap_app = tunnel_three_layer_stack.ap_app
 
     grace = 0.4
-    monkeypatch.setattr("omnigent.server.routes.sessions.RUNNER_DISCONNECT_GRACE_S", grace)
+    monkeypatch.setattr("triune.server.routes.sessions.RUNNER_DISCONNECT_GRACE_S", grace)
     _stub_connect_hook_for_pumpless_ws(ap_app, monkeypatch)
 
     create_resp = await ap_client.post(
@@ -1956,15 +1956,15 @@ async def test_server_initiated_close_never_fails_the_turn(
     remains fresh so a replacement server cannot settle the turn as orphaned
     while its surviving runner reconnects.
     """
-    from omnigent.runtime import get_conversation_store
-    from omnigent.server import session_live_state, shutdown_state
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.runtime import get_conversation_store
+    from triune.server import session_live_state, shutdown_state
+    from triune.server.routes import sessions as sessions_module
 
     ap_client = tunnel_three_layer_stack.ap_client
     ap_app = tunnel_three_layer_stack.ap_app
 
     grace = 0.4
-    monkeypatch.setattr("omnigent.server.routes.sessions.RUNNER_DISCONNECT_GRACE_S", grace)
+    monkeypatch.setattr("triune.server.routes.sessions.RUNNER_DISCONNECT_GRACE_S", grace)
     _stub_connect_hook_for_pumpless_ws(ap_app, monkeypatch)
 
     create_resp = await ap_client.post(
@@ -2024,15 +2024,15 @@ async def test_server_retired_tunnel_never_fails_the_turn(
     handoff, keep the liveness stamp, and skip the offline-marking once the
     grace runs out. The mark clears when the runner tunnels back here.
     """
-    from omnigent.runtime import get_conversation_store
-    from omnigent.server import session_live_state, shutdown_state
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.runtime import get_conversation_store
+    from triune.server import session_live_state, shutdown_state
+    from triune.server.routes import sessions as sessions_module
 
     ap_client = tunnel_three_layer_stack.ap_client
     ap_app = tunnel_three_layer_stack.ap_app
 
     grace = 0.4
-    monkeypatch.setattr("omnigent.server.routes.sessions.RUNNER_DISCONNECT_GRACE_S", grace)
+    monkeypatch.setattr("triune.server.routes.sessions.RUNNER_DISCONNECT_GRACE_S", grace)
     _stub_connect_hook_for_pumpless_ws(ap_app, monkeypatch)
 
     create_resp = await ap_client.post(
@@ -2123,8 +2123,8 @@ async def test_on_runner_disconnect_spares_idle_sessions_and_labels_interrupted_
     dedicated runner and asserts the idle session is untouched while the
     running one carries ``runner_disconnected``.
     """
-    from omnigent.runtime import get_conversation_store
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.runtime import get_conversation_store
+    from triune.server.routes import sessions as sessions_module
 
     ap_client = tunnel_three_layer_stack.ap_client
     ap_app = tunnel_three_layer_stack.ap_app
@@ -2132,7 +2132,7 @@ async def test_on_runner_disconnect_spares_idle_sessions_and_labels_interrupted_
 
     # Shrink the reconnect grace so the deferred reconciliation lands
     # within the test's wait window.
-    monkeypatch.setattr("omnigent.server.routes.sessions.RUNNER_DISCONNECT_GRACE_S", 0.05)
+    monkeypatch.setattr("triune.server.routes.sessions.RUNNER_DISCONNECT_GRACE_S", 0.05)
 
     communicator = await _connect_runner_tunnel(ap_app, runner_id)
     await _send_hello_and_wait(
@@ -2205,7 +2205,7 @@ async def test_on_runner_disconnect_spares_idle_sessions_and_labels_interrupted_
 
 def _drain_session_live_state() -> None:
     """Block until every live-state write queued so far has run."""
-    from omnigent.server import session_live_state
+    from triune.server import session_live_state
 
     drained = threading.Event()
     session_live_state.submit("test-drain", drained.set)
@@ -2214,7 +2214,7 @@ def _drain_session_live_state() -> None:
 
 def _runner_last_seen(session_id: str) -> int | None:
     """Read the session's persisted ``runner_last_seen`` stamp."""
-    from omnigent.runtime import get_conversation_store
+    from triune.runtime import get_conversation_store
 
     connectivity = get_conversation_store().get_session_connectivity([session_id])
     return connectivity[session_id].runner_last_seen
@@ -2234,14 +2234,14 @@ async def test_server_initiated_close_keeps_runner_liveness_stamp(
     would read a cleared stamp as a dead runner and settle the runner's
     mid-turn sessions to ``idle`` before it reconnects.
     """
-    from omnigent.runtime import get_conversation_store
-    from omnigent.server import shutdown_state
+    from triune.runtime import get_conversation_store
+    from triune.server import shutdown_state
 
     ap_client = tunnel_three_layer_stack.ap_client
     ap_app = tunnel_three_layer_stack.ap_app
 
     shutdown_state.reset_for_tests()
-    monkeypatch.setattr("omnigent.server.routes.sessions.RUNNER_DISCONNECT_GRACE_S", 0.4)
+    monkeypatch.setattr("triune.server.routes.sessions.RUNNER_DISCONNECT_GRACE_S", 0.4)
     _stub_connect_hook_for_pumpless_ws(ap_app, monkeypatch)
 
     create_resp = await ap_client.post(
@@ -2339,9 +2339,9 @@ async def test_parent_reconnect_restores_interrupted_child_on_old_runner(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Parent recovery resumes children regardless of binding or database row order."""
-    from omnigent.runtime import get_conversation_store
-    from omnigent.server.routes import sessions as sessions_routes
-    from omnigent.server.schemas import ErrorDetail
+    from triune.runtime import get_conversation_store
+    from triune.server.routes import sessions as sessions_routes
+    from triune.server.schemas import ErrorDetail
 
     ap_client = tunnel_three_layer_stack.ap_client
     ap_app = tunnel_three_layer_stack.ap_app
@@ -2409,7 +2409,7 @@ async def test_parent_reconnect_restores_interrupted_child_on_old_runner(
             assert (child.id, False) not in calls
             assert sessions_routes._session_status_cache[child.id] == "failed"
             # Retry while the parent runner is already connected must restore children.
-            from omnigent.server.routes.sessions import routes_events
+            from triune.server.routes.sessions import routes_events
 
             monkeypatch.setattr(
                 routes_events, "_get_runner_client", AsyncMock(return_value=retry_client)
@@ -2423,7 +2423,7 @@ async def test_parent_reconnect_restores_interrupted_child_on_old_runner(
         assert child.id not in recovered
         assert sessions_routes._session_status_cache[child.id] == "failed"
         assert (
-            store.get_conversation(child.id).labels.get("omnigent.last_task_error_code")
+            store.get_conversation(child.id).labels.get("triune.last_task_error_code")
             == error_code
         )
         assert store.get_conversation(child.id).runner_id == _RUNNER_ID
@@ -2447,8 +2447,8 @@ async def test_runner_disconnect_holds_turn_while_host_offline(
     runner. An unreadable host row mid-hold keeps holding. A host that stayed
     online fails the turn at the grace, as before.
     """
-    from omnigent.runtime import get_conversation_store
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.runtime import get_conversation_store
+    from triune.server.routes import sessions as sessions_module
 
     ap_app = tunnel_three_layer_stack.ap_app
     grace = 0.2

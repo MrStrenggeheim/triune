@@ -1,4 +1,5 @@
 # OLTP database best practices
+<!-- Modified for Triune. -->
 
 Use this guide when designing or reviewing Triune's application schemas,
 queries, transactions, and storage code. It is the database reference for Polly
@@ -48,7 +49,7 @@ for maintainers instead of inventing an exception or a speculative blocker.
 ## Storage layer and workload design
 
 **Required:** New features must use the existing application storage
-abstractions. In Triune, these are the stores under `omnigent/stores/`, managed
+abstractions. In Triune, these are the stores under `triune/stores/`, managed
 SQLAlchemy sessions, and Alembic migrations. Use
 `make_named_managed_session_maker` and stable operation names as described in
 [`AGENTS.md`](../AGENTS.md#database-query-names). Use the artifact store for

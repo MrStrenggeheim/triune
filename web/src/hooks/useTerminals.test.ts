@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Unit tests for the terminal resource mappers and the HTTP seed fetch.
 //
 // `terminalInfoFromResource` maps a wire ``session.resource`` dict onto

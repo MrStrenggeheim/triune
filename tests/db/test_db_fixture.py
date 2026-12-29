@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Database tests retain the cold schema initialization path."""
 
 from __future__ import annotations
@@ -8,7 +9,7 @@ from pathlib import Path
 import pytest
 from sqlalchemy.engine import Engine
 
-from omnigent.db import utils
+from triune.db import utils
 
 
 @pytest.mark.skipif(

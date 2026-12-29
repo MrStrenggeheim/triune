@@ -1,7 +1,8 @@
+# Modified for Triune.
 from __future__ import annotations
 
 import pytest
-from omnigent_slack.enrollment_state import (
+from triune_slack.enrollment_state import (
     StateError,
     emails_match,
     sign_state,

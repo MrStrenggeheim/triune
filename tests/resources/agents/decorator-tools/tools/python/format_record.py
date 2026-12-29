@@ -1,9 +1,10 @@
+# Modified for Triune.
 """format_record tool (e2e fixture, pydantic BaseModel arg with optional field)."""
 
 from __future__ import annotations
 
-from omnigent_client.tools import tool
 from pydantic import BaseModel
+from triune_client.tools import tool
 
 
 class PersonRecord(BaseModel):

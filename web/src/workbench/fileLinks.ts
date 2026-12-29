@@ -1,3 +1,4 @@
+// Modified for Triune.
 import type { QueryClient } from "@tanstack/react-query";
 import { authenticatedFetch } from "@/lib/identity";
 import { ApiError, apiErrorFromResponse, fetchSessionItemsAround } from "@/lib/sessionsApi";

@@ -20,7 +20,7 @@ In Settings → Customize → Custom agents, open the agent and choose My execut
 ## Driving it with the repro environment
 
 Preconditions: use an isolated account and test host with a scripted provider.
-Enable [persistent scheduling](../omnigent/server/scheduled/README.md#switching-schedulers) before testing missed runs.
+Enable [persistent scheduling](../triune/server/scheduled/README.md#switching-schedulers) before testing missed runs.
 Use a task seeded paused for manual runs.
 
 1. Open Automations and choose New automation.

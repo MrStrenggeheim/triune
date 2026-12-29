@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { setEmbedScopeRoot } from "./host";
 import {
@@ -15,8 +16,8 @@ import {
   writeUiFontSizePx,
 } from "./uiFontPreferences";
 
-const STORAGE_KEY = "omnigent:ui-font-size";
-const FAMILY_STORAGE_KEY = "omnigent:ui-font-family";
+const STORAGE_KEY = "triune:ui-font-size";
+const FAMILY_STORAGE_KEY = "triune:ui-font-family";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -107,7 +108,7 @@ describe("uiFontPreferences", () => {
 
   // TRIUNE-FULL-AUDIT-bd1781c59d2b47
   it.skip("applies onto the embed scope root when embedded, not the document root", () => {
-    // Embedded, the scoped `.omnigent-app` redefines the font tokens locally, so
+    // Embedded, the scoped `.triune-app` redefines the font tokens locally, so
     // a value set on <html> is shadowed for the subtree — it must land on the
     // scope root instead.
     const scope = document.createElement("div");

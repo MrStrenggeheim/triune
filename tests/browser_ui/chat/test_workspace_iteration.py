@@ -40,9 +40,9 @@ def test_chat_header_controls(
 ) -> None:
     chat = workspace_journey.chats[0]
     title = "Chat A with a long title that truncates in a narrow pane"
-    chat.update_session(title=title, labels={"omnigent.ui": "terminal"})
+    chat.update_session(title=title, labels={"triune.ui": "terminal"})
     page.set_viewport_size({"width": width, "height": 900})
-    page.add_init_script(f"localStorage.setItem('omnigent:list-density', '{density}')")
+    page.add_init_script(f"localStorage.setItem('triune:list-density', '{density}')")
     page.goto(chat.url)
     panel = _view(page, title)
     draft = panel.get_by_label("Message the agent")
@@ -535,7 +535,7 @@ def test_queue_markdown_links_reuse_source_or_neighbor_without_repeated_split(
                 "content_type": "text/markdown" if path.endswith(".md") else "text/x-python",
             },
         )
-    page.add_init_script("""localStorage.setItem('omnigent:file-view-preferences',
+    page.add_init_script("""localStorage.setItem('triune:file-view-preferences',
       JSON.stringify({diffActive: false, previewableViewMode: 'preview'}));
       if (!localStorage.getItem('triune:file-opening'))
         localStorage.setItem('triune:file-opening', 'beside');""")

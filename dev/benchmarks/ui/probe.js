@@ -1,8 +1,9 @@
+// Modified for Triune.
 // Two animation frames include React's commit and a rendering opportunity.
 // This is a key-to-frame proxy, not the Event Timing API's INP metric.
 (() => {
   let sample;
-  window.omnigentTypingBenchmark = {
+  window.triuneTypingBenchmark = {
     arm(textarea) {
       sample = new Promise((resolve, reject) => {
         const timeout = setTimeout(() => {

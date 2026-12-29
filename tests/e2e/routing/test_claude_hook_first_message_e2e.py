@@ -1,6 +1,7 @@
+# Modified for Triune.
 """CUJ 3 — claude-native in-harness routing of the first message TYPED into the TUI.
 
-A bare ``omnigent claude`` / bare web session starts with no prompt, so there is
+A bare ``triune claude`` / bare web session starts with no prompt, so there is
 nothing to route at create time. The first real user message triggers exactly
 one routing call from inside the harness — a ``UserPromptSubmit`` hook — and the
 routed model is applied *before* that message runs.
@@ -36,7 +37,6 @@ from pathlib import Path
 import httpx
 import pytest
 
-from omnigent.runner.turn_routing import MARKER_FILE
 from tests.e2e.routing._helpers import (
     capture_pane,
     claude_bridge_dir,
@@ -58,6 +58,7 @@ from tests.e2e.routing.conftest import (
     trusted_workspace,
     unique_trivial_prompt,
 )
+from triune.runner.turn_routing import MARKER_FILE
 
 # The suite's default per-test cap is 300s; this CUJ's own waits (launch, a real
 # turn, the spawn or the replay) can legitimately exceed it end to end. The budget

@@ -1,6 +1,7 @@
+// Modified for Triune.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useViewerId } from "@/hooks/useViewerId";
-import { getOmnigentServerIdentity } from "@/lib/host";
+import { getTriuneServerIdentity } from "@/lib/host";
 
 export interface ActivityAttentionScope {
   accountId: string;
@@ -15,7 +16,7 @@ export interface ActivityAttentionMark {
 }
 
 export function activityAttentionKey(scope: ActivityAttentionScope): string {
-  return `omnigent:activity-attention:v1:${JSON.stringify([scope.accountId, scope.serverId, scope.conversationId])}`;
+  return `triune:activity-attention:v1:${JSON.stringify([scope.accountId, scope.serverId, scope.conversationId])}`;
 }
 
 export function parseActivityAttention(raw: string | null): ActivityAttentionMark[] {
@@ -36,7 +37,7 @@ export function parseActivityAttention(raw: string | null): ActivityAttentionMar
   return value.marks;
 }
 
-const changedEvent = "omnigent-activity-attention";
+const changedEvent = "triune-activity-attention";
 
 function readAttention(key: string | null) {
   try {
@@ -57,7 +58,7 @@ function readAttention(key: string | null) {
 /** Read/dismiss only affects this browser's attention state, never execution. */
 export function useActivityAttention(conversationId: string | null) {
   const accountId = useViewerId();
-  const serverId = getOmnigentServerIdentity();
+  const serverId = getTriuneServerIdentity();
   const key =
     accountId && serverId && conversationId
       ? activityAttentionKey({ accountId, serverId, conversationId })

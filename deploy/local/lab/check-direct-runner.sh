@@ -42,7 +42,7 @@ runuser -u runnerlab -- env -i \
     "XDG_RUNTIME_DIR=$runtime" "DBUS_SESSION_BUS_ADDRESS=unix:path=$runtime/bus" \
     systemd-run --user --wait --pipe --collect --property=Type=exec \
     --working-directory=/home/runnerlab \
-    --setenv=OMNIGENT_DATA_DIR=/home/runnerlab/data \
+    --setenv=TRIUNE_DATA_DIR=/home/runnerlab/data \
     --setenv=PYTHONPATH="$pythonpath" \
     --setenv=TRIUNE_RUNNER_SCOPE_SLICE=triunelab-runner.slice \
     --setenv=TRIUNE_RUNNER_SCOPE_MEMORY_MAX_BYTES="$runner_max" \

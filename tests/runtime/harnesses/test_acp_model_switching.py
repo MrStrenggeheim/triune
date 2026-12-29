@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Real harness and ACP subprocesses preserve a session across model switches."""
 
 from __future__ import annotations
@@ -11,9 +12,9 @@ from pathlib import Path
 import pytest
 import yaml
 
-from omnigent.runner.app import _build_spawn_env_from_spec
-from omnigent.runtime.harnesses.process_manager import HarnessProcessManager
-from omnigent.spec.types import AgentSpec, ExecutorSpec, ProviderAuth
+from triune.runner.app import _build_spawn_env_from_spec
+from triune.runtime.harnesses.process_manager import HarnessProcessManager
+from triune.spec.types import AgentSpec, ExecutorSpec, ProviderAuth
 
 _FAKE_ACP_AGENT = r"""
 import json
@@ -102,7 +103,7 @@ async def test_acp_picker_switch_and_reset_preserve_process_and_session(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, protocol: str, failure: str
 ) -> None:
     """Picks, retries, and reset preserve the session without wrong-model turns."""
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
     (tmp_path / "config.yaml").write_text(
         yaml.safe_dump(
             {
@@ -131,7 +132,7 @@ async def test_acp_picker_switch_and_reset_preserve_process_and_session(
         name="test-acp",
         instructions="Test agent",
         executor=ExecutorSpec(
-            type="omnigent",
+            type="triune",
             auth=ProviderAuth(name="test-gateway"),
             config={
                 "harness": "acp:fake",
@@ -141,7 +142,7 @@ async def test_acp_picker_switch_and_reset_preserve_process_and_session(
                         [sys.executable, str(script), str(record_path), protocol, failure]
                     ),
                     "send_model": True,
-                    "omnigent_mcp": False,
+                    "triune_mcp": False,
                 },
             },
         ),

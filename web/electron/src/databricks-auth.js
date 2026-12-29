@@ -1,4 +1,4 @@
-// Databricks browser-auth lifecycle. Embedded SSO never participates in this mode.
+// Modified for Triune. Browser OAuth requires an operator-configured client.
 "use strict";
 
 const { isDatabricksOAuthServerUrl } = require("./url");
@@ -6,10 +6,12 @@ const { isDatabricksOAuthServerUrl } = require("./url");
 const DATABRICKS_BROWSER_AUTH_KEY = "DatabricksBrowserAuthEnabled";
 
 function readDatabricksAuthMode({
+  hasOAuthClient = false,
   platform = process.platform,
   registerDefaults,
   getUserDefault,
 } = {}) {
+  if (!hasOAuthClient) return "embedded";
   if (platform !== "darwin" || !registerDefaults || !getUserDefault) return "browser";
   try {
     // NSUserDefaults otherwise returns false for both missing and explicitly false keys.
@@ -163,7 +165,7 @@ function createDatabricksAuth({
     if (reload) ctx.reloadVersion = ctx.navigationVersion;
     if (ctx.pending) return ctx.pending;
     clearTimeoutFn(ctx.timer);
-    console.log("[omnigent] databricks auth: silent renewal", {
+    console.log("[triune] databricks auth: silent renewal", {
       origin: ctx.origin,
       reason,
       shared: renewals.has(ctx.origin),
@@ -186,7 +188,7 @@ function createDatabricksAuth({
         try {
           await ctx.win.loadURL(ctx.returnUrl);
         } catch (error) {
-          console.warn("[omnigent] databricks auth: recovery reload did not land", {
+          console.warn("[triune] databricks auth: recovery reload did not land", {
             origin: ctx.origin,
             code: error.code,
           });

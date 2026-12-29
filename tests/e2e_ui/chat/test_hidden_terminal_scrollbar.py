@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Background xterm output must not paint a scrollbar over another surface.
 
 The sessions and transcript are real, but their terminal inventory and attach
@@ -54,8 +55,8 @@ def terminal_scrollbar_session(live_server: str) -> Iterator[tuple[str, str]]:
                 "metadata": json.dumps(
                     {
                         "labels": {
-                            "omnigent.ui": "terminal",
-                            "omnigent.wrapper": "codex-native-ui",
+                            "triune.ui": "terminal",
+                            "triune.wrapper": "codex-native-ui",
                         }
                     }
                 )

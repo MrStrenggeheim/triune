@@ -1,9 +1,10 @@
+# Modified for Triune.
 """Tests for llms.routing — model string parsing and harness inference."""
 
 import pytest
 
-from omnigent.errors import OmnigentError
-from omnigent.llms.routing import RoutedModel, infer_harness_from_model, parse_model_string
+from triune.errors import TriuneError
+from triune.llms.routing import RoutedModel, infer_harness_from_model, parse_model_string
 
 
 @pytest.mark.parametrize(
@@ -74,7 +75,7 @@ def test_parse_with_provider_prefix(
     [
         "gpt-5.4",
         # Non-gpt bare ids also default to "openai" — parse_model_string is
-        # the generic-client routing primitive (omnigent/llms/client.py); its
+        # the generic-client routing primitive (triune/llms/client.py); its
         # bare→openai default preserves the OpenAI-compatible adapter path
         # for specs that pin a plain model id against a custom base_url
         # (LiteLLM / OpenRouter / local-gateway style).  Provider inference
@@ -94,7 +95,7 @@ def test_parse_without_prefix_defaults_to_openai(bare_model: str) -> None:
 
 
 def test_unknown_provider_raises() -> None:
-    with pytest.raises(OmnigentError, match="Unknown provider 'foobar'"):
+    with pytest.raises(TriuneError, match="Unknown provider 'foobar'"):
         parse_model_string("foobar/some-model")
 
 
@@ -136,5 +137,5 @@ def test_infer_harness_from_model(model: str, expected_harness: str) -> None:
     assert infer_harness_from_model(model) == expected_harness, (
         f"Model {model!r}: expected harness {expected_harness!r}, "
         f"got {infer_harness_from_model(model)!r}. "
-        "Check _HARNESS_FOR_MODEL_PREFIX in omnigent/llms/routing.py."
+        "Check _HARNESS_FOR_MODEL_PREFIX in triune/llms/routing.py."
     )

@@ -1,3 +1,4 @@
+# Modified for Triune.
 name: e2e-tool-result-gate
 description: |
   E2E fixture: TOOL_RESULT-phase policy enforcement on the
@@ -25,7 +26,7 @@ policies:
     type: function
     on: [tool_result:echo]
     function:
-      path: omnigent.policies.function.make_fixed_action_callable
+      path: triune.policies.function.make_fixed_action_callable
       arguments:
         action: ask
         reason: Review the echo tool's output before surfacing.

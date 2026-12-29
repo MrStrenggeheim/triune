@@ -1,3 +1,4 @@
+// Modified for Triune.
 import type { ReactNode } from "react";
 import { useWorkbenchWorkspace } from "@/lib/workbenchWorkspace";
 import {
@@ -43,7 +44,7 @@ export function PanelFolderBar({
         }
         setPanelFolder(panelFolderKey(owner, viewId)!, path === workspace.root ? null : path);
         window.dispatchEvent(
-          new CustomEvent("omnigent:browse-location-changed", {
+          new CustomEvent("triune:browse-location-changed", {
             detail: {
               conversationId,
               viewId,

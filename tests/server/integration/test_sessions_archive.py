@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Integration tests for session archive lifecycle and agent contents download.
 
 Covers:
@@ -23,22 +24,22 @@ from unittest.mock import AsyncMock, patch
 import httpx
 import pytest
 
-from omnigent.entities.branch import ConversationBranch, branch_labels
-from omnigent.entities.subchat import (
+from tests.server.helpers import create_test_session
+from triune.entities.branch import ConversationBranch, branch_labels
+from triune.entities.subchat import (
     QUOTE_SUBCHAT_HISTORY_LABEL,
     SIDEBAR_PARENT_LABEL,
     SUBCHAT_PARENT_LABEL,
     SUBCHAT_POLICY_LABEL,
 )
-from omnigent.runtime import session_change_signal
-from omnigent.server.routes import sessions as _sessions_facade
-from omnigent.server.routes._sessions import common as _sessions_common
-from omnigent.server.routes._sessions import orchestration as _sessions_orchestration
-from omnigent.stores.conversation_store import PINNED_LABEL_KEY
-from omnigent.stores.conversation_store.sqlalchemy_store import (
+from triune.runtime import session_change_signal
+from triune.server.routes import sessions as _sessions_facade
+from triune.server.routes._sessions import common as _sessions_common
+from triune.server.routes._sessions import orchestration as _sessions_orchestration
+from triune.stores.conversation_store import PINNED_LABEL_KEY
+from triune.stores.conversation_store.sqlalchemy_store import (
     SqlAlchemyConversationStore,
 )
-from tests.server.helpers import create_test_session
 
 pytestmark = pytest.mark.asyncio
 
@@ -91,7 +92,7 @@ async def test_archive_receipt_respects_current_placement_and_independent_archiv
         title="legacy fork",
         agent_id=parent["agent_id"],
         labels={
-            "omnigent.fork.source_id": parent["id"],
+            "triune.fork.source_id": parent["id"],
             SUBCHAT_PARENT_LABEL: parent["id"],
         },
     )
@@ -108,7 +109,7 @@ async def test_archive_receipt_respects_current_placement_and_independent_archiv
     )
     legacy_side_chat = store.create_conversation(
         title="legacy human side chat",
-        labels={"omnigent.side_chat.source_id": parent["id"]},
+        labels={"triune.side_chat.source_id": parent["id"]},
     )
     agentless_room = store.create_conversation(title="room, not a chat")
     inside = store.create_conversation(
@@ -562,7 +563,7 @@ async def test_failed_archive_leaves_session_running(
         with patch.object(_sessions_orchestration, "_stop_session_via_runner", mock_stop):
             resp = await client.patch(
                 f"/v1/sessions/{session_id}",
-                json={"archived": True, "labels": {"omnigent.pinned.someone": "1"}},
+                json={"archived": True, "labels": {"triune.pinned.someone": "1"}},
             )
             await _drain_detached_stops()
         assert resp.status_code >= 400

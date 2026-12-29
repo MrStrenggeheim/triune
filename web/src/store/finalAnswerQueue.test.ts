@@ -2,6 +2,7 @@
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vitest";
 import { shouldQueueSend } from "@/lib/messageQueue";
+import { setMobileChatAccess } from "@/lib/host";
 import * as sessions from "@/lib/sessionsApi";
 import { sessionUpdatesSocket } from "@/lib/sessionUpdatesSocket";
 import type { Session } from "@/lib/types";
@@ -31,6 +32,7 @@ const running: Session = { ...idle, status: "running", activeResponseId: "turn" 
 const originalSend = useChatStore.getState().send;
 
 afterEach(() => {
+  setMobileChatAccess(undefined);
   useChatStore.getState().abortController?.abort();
   conversationRegistry.clear();
   useChatStore.setState({ send: originalSend, queuedMessages: [] });
@@ -112,6 +114,23 @@ it("keeps a follow-up through continued work and drains the same input once", as
   get().maybeFlushQueuedHead();
   get().maybeFlushQueuedHead();
   expect(send).toHaveBeenCalledTimes(1);
+  expect(send.mock.calls[0]![3]).toMatchObject({ stableId: queued.stableId });
+});
+
+it("keeps queued input on withdrawal and resumes only with renewed permission", async () => {
+  const { get, send, status } = openTurn();
+  get().enqueueMessage("Unsent draft");
+  const queued = get().queuedMessages[0]!;
+  setMobileChatAccess(() => false);
+  await status("idle");
+  await vi.advanceTimersByTimeAsync(3500);
+  get().maybeFlushQueuedHead();
+  get().flushBackgroundQueues();
+  expect(send).not.toHaveBeenCalled();
+  expect(get().queuedMessages).toEqual([queued]);
+  setMobileChatAccess(() => true);
+  get().maybeFlushQueuedHead();
+  expect(send).toHaveBeenCalledOnce();
   expect(send.mock.calls[0]![3]).toMatchObject({ stableId: queued.stableId });
 });
 

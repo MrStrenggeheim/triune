@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Session metadata and native launch must not wait for display usage."""
 
 from __future__ import annotations
@@ -16,18 +17,18 @@ import pytest
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from omnigent.errors import OmnigentError
-from omnigent.runner.native.orchestration import (
+from tests.budgets import budget
+from triune.errors import TriuneError
+from triune.runner.native.orchestration import (
     _codex_native_launch_config,
     _pi_native_launch_config,
 )
-from omnigent.server.auth import LEVEL_OWNER, LEVEL_READ, UnifiedAuthProvider
-from omnigent.server.routes._sessions import orchestration
-from omnigent.server.routes.sessions import create_sessions_router
-from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
-from omnigent.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
-from tests.budgets import budget
+from triune.server.auth import LEVEL_OWNER, LEVEL_READ, UnifiedAuthProvider
+from triune.server.routes._sessions import orchestration
+from triune.server.routes.sessions import create_sessions_router
+from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
 
 _OWNER = "owner@example.com"
 _READER = "reader@example.com"
@@ -56,8 +57,8 @@ def _make_app(
 ) -> FastAPI:
     app = FastAPI()
 
-    @app.exception_handler(OmnigentError)
-    async def handle_error(request: Request, exc: OmnigentError) -> JSONResponse:
+    @app.exception_handler(TriuneError)
+    async def handle_error(request: Request, exc: TriuneError) -> JSONResponse:
         del request
         return JSONResponse(
             status_code=exc.http_status,
@@ -116,8 +117,8 @@ def usage_app(db_uri: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _
     conversations.update_conversation(grandchild.id, archived=True)
     permissions.ensure_user(_OWNER)
     permissions.grant(_OWNER, parent.id, LEVEL_OWNER)
-    monkeypatch.setattr("omnigent.runtime.get_runner_client", lambda: None)
-    monkeypatch.setattr("omnigent.runtime.get_runner_router", lambda: None)
+    monkeypatch.setattr("triune.runtime.get_runner_client", lambda: None)
+    monkeypatch.setattr("triune.runtime.get_runner_router", lambda: None)
     monkeypatch.setenv("RUNNER_SERVER_URL", "http://test")
     app = _make_app(conversations, agents, permissions)
     return _UsageApp(app, conversations, permissions, parent.id, child.id, tmp_path)

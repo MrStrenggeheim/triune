@@ -1,9 +1,10 @@
-"""``omnigent start`` must register its host daemon under legacy-code-page stdio.
+# Modified for Triune.
+"""``triune start`` must register its host daemon under legacy-code-page stdio.
 
 The background daemon's stdout/stderr are its host log, so on a Windows cp1252
 machine Python opens them with ``errors="strict"`` and the daemon's
 ``✓ Connected as`` banner raises ``UnicodeEncodeError`` inside the tunnel loop;
-the host reconnects forever and ``omnigent start`` fails with "did not register
+the host reconnects forever and ``triune start`` fails with "did not register
 within 30s". This drives the real journey on any OS by giving the daemon cp1252
 stdio through a ``sitecustomize.py`` on its ``PYTHONPATH`` (forwarded by the
 daemon env allowlist, unlike ``PYTHONIOENCODING``).
@@ -49,8 +50,8 @@ def _legacy_stdio_env(base: Path) -> dict[str, str]:
     env = {
         **os.environ,
         "HOME": str(base / "home"),
-        "OMNIGENT_CONFIG_HOME": str(base / "config"),
-        "OMNIGENT_DATA_DIR": str(base / "data"),
+        "TRIUNE_CONFIG_HOME": str(base / "config"),
+        "TRIUNE_DATA_DIR": str(base / "data"),
         # The daemon is spawned with -P, so the worktree must come from PYTHONPATH.
         "PYTHONPATH": os.pathsep.join(
             [
@@ -84,7 +85,7 @@ def test_start_registers_host_daemon_with_cp1252_stdio(live_server: str, tmp_pat
             [
                 sys.executable,
                 "-m",
-                "omnigent",
+                "triune",
                 "start",
                 "--server",
                 live_server,
@@ -101,7 +102,7 @@ def test_start_registers_host_daemon_with_cp1252_stdio(live_server: str, tmp_pat
         host_log = "\n".join(p.read_bytes().decode("utf-8", errors="replace") for p in host_logs)
 
         assert result.returncode == 0, (
-            f"`omnigent start` exited {result.returncode} with the daemon's stdio on cp1252:\n"
+            f"`triune start` exited {result.returncode} with the daemon's stdio on cp1252:\n"
             f"{output}"
         )
         assert "Started the host daemon in the background" in output, output
@@ -117,9 +118,9 @@ def test_start_registers_host_daemon_with_cp1252_stdio(live_server: str, tmp_pat
             f"host {tunnel.group(1)} is {status!r} on the server; host log:\n{host_log[-3000:]}"
         )
     finally:
-        # Stop only this daemon; `omnigent stop` also sweeps the shared local-server port.
+        # Stop only this daemon; `triune stop` also sweeps the shared local-server port.
         subprocess.run(
-            [sys.executable, "-m", "omnigent", "host", "stop", "--server", live_server, "--force"],
+            [sys.executable, "-m", "triune", "host", "stop", "--server", live_server, "--force"],
             env=env,
             cwd=cwd,
             stdout=subprocess.DEVNULL,

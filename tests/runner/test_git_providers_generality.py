@@ -1,7 +1,8 @@
-"""A git provider defined outside omnigent drives the pull request panel and observer end to end.
+# Modified for Triune.
+"""A git provider defined outside triune drives the pull request panel and observer end to end.
 
 The fake ``gitlab`` descriptor is registered at run time and its facet module is
-injected into ``sys.modules``, so nothing in omnigent names it.
+injected into ``sys.modules``, so nothing in triune names it.
 """
 
 from __future__ import annotations
@@ -21,8 +22,10 @@ from urllib.parse import urlsplit
 
 import pytest
 
-import omnigent.git_providers as provider_registry
-from omnigent.git_providers import (
+import triune.git_providers as provider_registry
+from tests.budgets import budget
+from tests.runner.git_provider_fixtures import register_provider
+from triune.git_providers import (
     FacetModules,
     Instances,
     ParsedPullRequest,
@@ -30,8 +33,8 @@ from omnigent.git_providers import (
     host_of,
     reset_for_tests,
 )
-from omnigent.runner import pr_resource
-from omnigent.runner.git_providers import (
+from triune.runner import pr_resource
+from triune.runner.git_providers import (
     FILE_DIFF_OBJECT,
     INFO_OBJECT,
     PR_DIFF_OBJECT,
@@ -40,11 +43,9 @@ from omnigent.runner.git_providers import (
     ShellPrOp,
     ShellSegment,
 )
-from omnigent.runner.git_providers.tool_output import pr_reference, result_objects
-from omnigent.runner.pr_observer import extract_prs
-from omnigent.runner.session_prs import PullRequestRef, SessionPrRegistry
-from tests.budgets import budget
-from tests.runner.git_provider_fixtures import register_provider
+from triune.runner.git_providers.tool_output import pr_reference, result_objects
+from triune.runner.pr_observer import extract_prs
+from triune.runner.session_prs import PullRequestRef, SessionPrRegistry
 
 HOST = "git.example.test"
 ORIGIN = f"https://{HOST}/g/s/p.git"
@@ -211,11 +212,11 @@ class FakeGitLabFacet:
 @pytest.fixture
 def facet(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[FakeGitLabFacet]:
     """Register the fake provider and its facet module; forget both afterwards."""
-    monkeypatch.setattr(provider_registry, "PROVIDER_MODULES", ("omnigent.git_providers.github",))
+    monkeypatch.setattr(provider_registry, "PROVIDER_MODULES", ("triune.git_providers.github",))
     monkeypatch.setattr(provider_registry.importlib.metadata, "entry_points", lambda **_: ())
     monkeypatch.delenv("GH_HOST", raising=False)
     monkeypatch.setenv("GH_CONFIG_DIR", str(tmp_path / "gh"))
-    monkeypatch.setenv("OMNIGENT_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("TRIUNE_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
     fake = FakeGitLabFacet()
@@ -404,7 +405,7 @@ def test_the_fake_answers_only_for_its_mcp_tool(facet: FakeGitLabFacet) -> None:
 def test_legacy_resources_route_a_mixed_provider_session(
     facet: FakeGitLabFacet, repo: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from omnigent.runner import github_resource as github
+    from triune.runner import github_resource as github
 
     github_url = "https://github.com/example/project/pull/42"
     registry = SessionPrRegistry("mixed-session")

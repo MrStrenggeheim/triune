@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Regression test for #2506: clicking a pinned session that belongs to a
 project was auto-expanding the project folder even after the user manually
 collapsed it.
@@ -36,14 +37,14 @@ def _set_title(base_url: str, session_id: str, title: str) -> None:
 
 
 def _file_into_project(base_url: str, session_id: str, project: str) -> None:
-    """File a session under *project* via the reserved ``omni_project`` label.
+    """File a session under *project* via the reserved ``triune_project`` label.
 
     Mirrors what the row kebab's "Add to project" does, but skips the UI so
     the test can prepare the fixture state in one call.
     """
     resp = httpx.patch(
         f"{base_url}/v1/sessions/{session_id}",
-        json={"labels": {"omni_project": project}},
+        json={"labels": {"triune_project": project}},
         timeout=10.0,
     )
     resp.raise_for_status()

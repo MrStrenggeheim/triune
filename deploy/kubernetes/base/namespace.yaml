@@ -1,4 +1,5 @@
+# Modified for Triune.
 apiVersion: v1
 kind: Namespace
 metadata:
-  name: omnigent
+  name: triune

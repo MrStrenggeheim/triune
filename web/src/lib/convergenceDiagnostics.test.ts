@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const viewer = vi.hoisted(() => ({ id: "viewer-a" }));
 vi.mock("./identity", () => ({ getCurrentUserId: () => viewer.id }));
-vi.mock("./host", () => ({ getOmnigentServerIdentity: () => "https://private.example/workspace" }));
+vi.mock("./host", () => ({ getTriuneServerIdentity: () => "https://private.example/workspace" }));
 vi.mock("./resourceViewStorage", () => ({
   resourceViewStorageScope: () => JSON.stringify(["https://private.example/workspace", viewer.id]),
 }));

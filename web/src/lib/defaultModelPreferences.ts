@@ -1,4 +1,5 @@
-export const DEFAULT_MODELS_STORAGE_KEY = "omnigent:default-model-by-harness";
+// Modified for Triune.
+export const DEFAULT_MODELS_STORAGE_KEY = "triune:default-model-by-harness";
 
 /** These native pickers have a host model catalog and no effort control. */
 export function hasModelOnlyPicker(harness: string | null | undefined) {

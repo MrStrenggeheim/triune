@@ -12,17 +12,17 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from omnigent.errors import HarnessTransportClosedError
-from omnigent.inner.codex_executor import (
+from tests.inner.test_codex_executor import _FakeAppSession, _FakeProcess
+from triune.errors import HarnessTransportClosedError
+from triune.inner.codex_executor import (
     CodexExecutor,
     _CodexAppServerSession,
     _CodexSessionState,
     _tool_signature,
 )
-from omnigent.inner.executor import ExecutorError, TextChunk, TurnCancelled, TurnComplete
-from omnigent.models.model_fallbacks import CODEX_DEFAULT_MODEL
-from omnigent.runtime.harnesses import _executor_adapter
-from tests.inner.test_codex_executor import _FakeAppSession, _FakeProcess
+from triune.inner.executor import ExecutorError, TextChunk, TurnCancelled, TurnComplete
+from triune.models.model_fallbacks import CODEX_DEFAULT_MODEL
+from triune.runtime.harnesses import _executor_adapter
 
 
 def _session() -> tuple[_CodexAppServerSession, asyncio.StreamReader]:

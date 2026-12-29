@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Integration tests for host management edge cases.
 
 Covers 8 gaps not exercised by test_hosts_api.py or test_hosts_filesystem.py:
@@ -22,14 +23,14 @@ import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
-from omnigent.runner.transports.ws_tunnel.registry import TunnelRegistry
-from omnigent.server.host_registry import HostRegistry, RunnerExitReports
-from omnigent.server.routes.hosts import create_hosts_router
-from omnigent.server.routes.runner_tunnel import create_runner_tunnel_router
-from omnigent.stores.conversation_store.sqlalchemy_store import (
+from triune.runner.transports.ws_tunnel.registry import TunnelRegistry
+from triune.server.host_registry import HostRegistry, RunnerExitReports
+from triune.server.routes.hosts import create_hosts_router
+from triune.server.routes.runner_tunnel import create_runner_tunnel_router
+from triune.stores.conversation_store.sqlalchemy_store import (
     SqlAlchemyConversationStore,
 )
-from omnigent.stores.host_store import HostStore
+from triune.stores.host_store import HostStore
 
 pytestmark = pytest.mark.asyncio
 
@@ -232,7 +233,7 @@ async def test_list_hosts_stale_host_reported_offline(
     from sqlalchemy import update
     from sqlalchemy.orm import Session
 
-    from omnigent.db.db_models import SqlHost
+    from triune.db.db_models import SqlHost
 
     stale_time = int(time.time()) - 600
     with Session(host_store._engine) as session:

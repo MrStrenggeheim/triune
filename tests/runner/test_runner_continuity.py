@@ -8,11 +8,6 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 
-from omnigent.harnesses.resume_policy import ResumeUnavailable
-from omnigent.runner import app as runner_app
-from omnigent.runner.native import orchestration
-from omnigent.runner.resource_registry import SessionResourceRegistry
-from omnigent.terminals.registry import TerminalRegistry
 from tests.runner.conftest import _runner_client, _ScriptedHarnessClient
 from tests.runner.test_suppress_recovery_turn import (
     AGENT_ID,
@@ -21,6 +16,11 @@ from tests.runner.test_suppress_recovery_turn import (
     _HistoryServerClient,
     _session_init_payload,
 )
+from triune.harnesses.resume_policy import ResumeUnavailable
+from triune.runner import app as runner_app
+from triune.runner.native import orchestration
+from triune.runner.resource_registry import SessionResourceRegistry
+from triune.terminals.registry import TerminalRegistry
 
 
 def _recovery() -> dict[str, Any]:

@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { describe, expect, it } from "vitest";
 
 import {
@@ -87,7 +88,7 @@ describe("catalog model labels", () => {
   it.skip.each(["system.ai.gpt-6-astra", "databricks-gpt-6-astra"])(
     "formats provider-qualified Pi labels for %s without changing selection IDs",
     (displayName) => {
-      const id = `omnigent-openai/${displayName}`;
+      const id = `triune-openai/${displayName}`;
       const row = Object.freeze({ id, model: id, displayName });
       expect(nativeModelLabel(row)).toBe("gpt-6-astra");
       expect(formatStatusModelLabel(id, [row])).toBe("gpt-6-astra");

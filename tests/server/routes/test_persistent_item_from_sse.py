@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the turn-persist filter (``_extract_persistent_item_from_sse``).
 
 This is the gate that decides which streamed ``response.output_item.done`` items
@@ -10,7 +11,7 @@ can't silently reopen the "tool cards vanish on refresh" bug.
 
 from __future__ import annotations
 
-from omnigent.server.routes._sessions.helpers import _extract_persistent_item_from_sse
+from triune.server.routes._sessions.helpers import _extract_persistent_item_from_sse
 
 
 def _output_item_done(item: dict[str, object]) -> dict[str, object]:

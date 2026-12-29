@@ -1,0 +1,10 @@
+# Keep local dependencies and generated assets out of the UBI stages.
+.git/
+.venv/
+artifacts/
+**/.env
+**/.env.local
+**/node_modules/
+**/__pycache__/
+**/*.egg-info/
+triune/server/static/web-ui/

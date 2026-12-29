@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Tests for the Canvas page (`/canvas`). React Flow is stubbed to a plain list
 // that exposes the props the page drives (nodes, drag-stop, click), and
 // the session loader and project hook are mocked at their seams; the layout,

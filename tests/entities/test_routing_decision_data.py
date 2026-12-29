@@ -1,3 +1,4 @@
+# Modified for Triune.
 """
 Tests for the routing-identity fields on ``RoutingDecisionData``.
 
@@ -11,7 +12,7 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from omnigent.entities.conversation import RoutingDecisionData, parse_item_data
+from triune.entities.conversation import RoutingDecisionData, parse_item_data
 
 _LEGACY_ROW = {
     "model": "databricks-claude-opus-4-8",

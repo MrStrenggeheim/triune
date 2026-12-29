@@ -15,7 +15,7 @@ export interface UnsentSend {
   authorId: string;
 }
 
-const UNSENT_SENDS_KEY = "omnigent.unsentSends";
+const UNSENT_SENDS_KEY = "triune.unsentSends";
 
 // A page that is going away aborts its open sends, and their cleanup still runs
 // as it unloads; keep their records for the next page instead.

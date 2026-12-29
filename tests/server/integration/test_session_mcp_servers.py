@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Integration tests for session MCP server management routes."""
 
 from __future__ import annotations
@@ -12,10 +13,10 @@ import pytest
 import yaml
 from fastapi import FastAPI
 
-from omnigent.server.bundles import bundle_location
-from omnigent.server.routes import session_mcp_servers as mcp_routes
-from omnigent.stores.artifact_store.local import LocalArtifactStore
 from tests.server.helpers import build_agent_bundle, create_test_session
+from triune.server.bundles import bundle_location
+from triune.server.routes import session_mcp_servers as mcp_routes
+from triune.stores.artifact_store.local import LocalArtifactStore
 
 pytestmark = pytest.mark.asyncio
 
@@ -238,7 +239,7 @@ async def test_create_mcp_server_rejects_duplicate_name(client: httpx.AsyncClien
 
 
 async def test_create_mcp_server_supports_single_yaml_bundle(client: httpx.AsyncClient) -> None:
-    """Single-file omnigent YAML bundles are updated inline."""
+    """Single-file triune YAML bundles are updated inline."""
     create_session = await client.post(
         "/v1/sessions",
         data={"metadata": "{}"},
@@ -368,7 +369,7 @@ def _mcp_file_from_bundle(bundle: bytes, filename: str) -> dict[str, Any]:
 
 
 def _single_yaml_bundle(yaml_text: str) -> bytes:
-    """Build a tar.gz bundle containing one omnigent YAML file."""
+    """Build a tar.gz bundle containing one triune YAML file."""
     buf = io.BytesIO()
     data = yaml_text.encode()
     with tarfile.open(fileobj=buf, mode="w:gz") as tf:
@@ -386,8 +387,8 @@ async def test_mcp_mutation_rejects_legacy_source_tool_bundle(
     client: httpx.AsyncClient,
     method: str,
 ) -> None:
-    from omnigent.runtime import get_agent_store, get_artifact_store
     from tests.server.test_bundles import _MIN_CONFIG, _make_bundle_bytes
+    from triune.runtime import get_agent_store, get_artifact_store
 
     session = await create_test_session(client, name="legacy-source-agent")
     agent = get_agent_store().get(session["agent_id"])

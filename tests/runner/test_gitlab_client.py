@@ -1,3 +1,4 @@
+# Modified for Triune.
 """The glab subprocess is host-bound, read-only and limited by a shared deadline."""
 
 from __future__ import annotations
@@ -10,8 +11,8 @@ from unittest.mock import Mock
 
 import pytest
 
-from omnigent.runner import gitlab_client as module
-from omnigent.runner.gitlab_client import GitLabClient, GitLabError, GitLabTimeoutError
+from triune.runner import gitlab_client as module
+from triune.runner.gitlab_client import GitLabClient, GitLabError, GitLabTimeoutError
 
 
 @pytest.mark.skipif(
@@ -20,7 +21,7 @@ from omnigent.runner.gitlab_client import GitLabClient, GitLabError, GitLabTimeo
 def test_api_command_preserves_host_port_and_escapes_query(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("OMNIGENT_GIT_PROVIDER_GITLAB_HOSTS", "git.example.test:8443")
+    monkeypatch.setenv("TRIUNE_GIT_PROVIDER_GITLAB_HOSTS", "git.example.test:8443")
     run = Mock(return_value=subprocess.CompletedProcess([], 0, b'{"iid": 7}', b""))
     monkeypatch.setattr(module.subprocess, "run", run)
     client = GitLabClient("/checkout", "git.example.test:8443", deadline=time.monotonic() + 3)

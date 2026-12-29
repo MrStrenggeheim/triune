@@ -1,5 +1,6 @@
+# Modified for Triune.
 """Browser-level coverage for serving the Web UI behind a reverse-proxy
-subpath (``OMNIGENT_WEB_BASE_PATH`` / ``omnigent server --base-path``).
+subpath (``TRIUNE_WEB_BASE_PATH`` / ``triune server --base-path``).
 
 Server-side rewriting and middleware routing are unit/integration-tested in
 ``tests/server/integration/test_base_path.py`` (httpx against the ASGI app,
@@ -8,7 +9,7 @@ real server to prove the piece those tests can't: that the *browser* actually
 resolves the SPA's asset/API/WebSocket URLs correctly under a prefix,
 including on a deep-linked route refresh — the scenario the relative
 (``base: "./"``) Vite build depends on the server-side ``index.html`` rewrite
-for (see ``_rewrite_web_ui_index`` in ``omnigent/server/app.py`` and the
+for (see ``_rewrite_web_ui_index`` in ``triune/server/app.py`` and the
 ``<base href="/">`` fallback in ``web/index.html``).
 """
 
@@ -63,7 +64,7 @@ def test_root_loads_under_base_path(base_path_server: BasePathServer, page: Page
 
     # The React app actually mounted — a blank/errored boot leaves #root empty.
     expect(page.locator("#root")).not_to_be_empty()
-    assert page.evaluate("window.__OMNIGENT_BASE_PATH__") == base_path_server.base_path
+    assert page.evaluate("window.__TRIUNE_BASE_PATH__") == base_path_server.base_path
     assert not _failed_asset_requests(requests)
 
 

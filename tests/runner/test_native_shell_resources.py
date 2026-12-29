@@ -10,10 +10,10 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 
-from omnigent.harnesses.codex_native.app_server import CodexAppServerResponseError
-from omnigent.harnesses.codex_native.bridge import CodexNativeBridgeState
-from omnigent.runner.native import shell_resources
-from omnigent.terminals.history import ActivityEntry
+from triune.harnesses.codex_native.app_server import CodexAppServerResponseError
+from triune.harnesses.codex_native.bridge import CodexNativeBridgeState
+from triune.runner.native import shell_resources
+from triune.terminals.history import ActivityEntry
 
 
 @pytest.mark.parametrize(
@@ -26,8 +26,8 @@ async def test_native_shell_resource_controls_never_interrupt_an_agent_turn(
     child = case in {"child", "unrelated-child"}
     labels = (
         {
-            "omnigent.wrapper": "codex-native-ui-subagent",
-            "omnigent.codex_native.subagent_thread_id": "child-thread",
+            "triune.wrapper": "codex-native-ui-subagent",
+            "triune.codex_native.subagent_thread_id": "child-thread",
         }
         if child
         else {}
@@ -196,7 +196,7 @@ async def test_registered_stop_uses_launch_guard_and_preserves_a_replacement(sta
         ("terminal_codex_main", "codex-native"),
         ("terminal_codex_main", None),
         ("terminal_claude_main", "claude-native"),
-        ("terminal_tui_main", "omnigent-repl"),
+        ("terminal_tui_main", "triune-repl"),
         ("custom-slot", "codex-native"),
     ],
 )

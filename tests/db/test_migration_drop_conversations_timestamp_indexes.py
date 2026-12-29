@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for dropping the redundant conversations timestamp sort indexes.
 
 ``ix_conversations_created_at`` and ``ix_conversations_updated_at`` were bare
@@ -21,7 +22,7 @@ import sqlalchemy as sa
 from alembic import command
 from sqlalchemy.engine import Engine
 
-from omnigent.db.utils import (
+from triune.db.utils import (
     _build_alembic_config,
     clear_engine_cache,
     get_or_create_engine,

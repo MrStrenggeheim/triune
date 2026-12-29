@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Browser e2e for the optimistic first-prompt label on new sessions.
 
 Drives the real landing flow (create POST, pending-prompt handoff,
@@ -123,7 +124,7 @@ def test_new_session_shows_first_prompt_optimistically(
     # file browser has its own tests).
     page.evaluate(
         """() => localStorage.setItem(
-            "omnigent:recent-workspaces",
+            "triune:recent-workspaces",
             JSON.stringify({ host_e2e: ["/tmp"] }),
         )"""
     )

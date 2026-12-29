@@ -1,3 +1,4 @@
+# Modified for Triune.
 """End-to-end test: a sub-agent completion must survive a wake-POST outage.
 
 A parent orchestrator dispatches a sub-agent and goes idle. When the child
@@ -6,7 +7,7 @@ finishes, the runner delivers the result into the parent's inbox and POSTs a
 the wake is the *sole* delivery signal that makes the parent surface the
 result without further user input.
 
-If the Omnigent server is briefly unreachable at child-completion time (a
+If the Triune server is briefly unreachable at child-completion time (a
 routine tunnel reconnect, a server redeploy), the wake POST exhausts its
 bounded retry budget and gives up. The result then sits stranded in the
 parent's inbox forever: no later reconnect or turn re-attempts the wake, so
@@ -49,7 +50,6 @@ from pathlib import Path
 import httpx
 import pytest
 
-from omnigent.runner.identity import OMNIGENT_INTERNAL_WS_ORIGIN, token_bound_runner_id
 from tests._helpers.compat import apply_runner_env, apply_server_env
 from tests.e2e.conftest import (
     configure_mock_llm,
@@ -58,6 +58,7 @@ from tests.e2e.conftest import (
     register_inline_agent,
     reset_mock_llm,
 )
+from triune.runner.identity import TRIUNE_INTERNAL_WS_ORIGIN, token_bound_runner_id
 
 # The auto-wake notice is the ONLY place this substring is emitted
 # (``_format_subagent_wake_notice``); the sys_read_inbox drain message does
@@ -79,8 +80,8 @@ pytestmark = [pytest.mark.timeout(600, method="signal")]
 def _ambient_free_environ() -> dict[str, str]:
     """Return ``os.environ`` minus ambient runner/host identity variables.
 
-    When the test itself runs inside an omnigent runner (an agent session),
-    the parent process leaks ``OMNIGENT_RUNNER_*`` / ``OMNIGENT_HOST_*`` vars
+    When the test itself runs inside a triune runner (an agent session),
+    the parent process leaks ``TRIUNE_RUNNER_*`` / ``TRIUNE_HOST_*`` vars
     that make the dedicated stack's subprocesses bind to the *outer* server
     instead of this test's own. Strip them so the stack is hermetic.
 
@@ -89,8 +90,8 @@ def _ambient_free_environ() -> dict[str, str]:
     return {
         k: v
         for k, v in os.environ.items()
-        if not k.startswith(("OMNIGENT_RUNNER_", "OMNIGENT_HOST_"))
-        and k not in ("RUNNER_SERVER_URL", "OMNIGENT_REMOTE_AUTH_TOKEN")
+        if not k.startswith(("TRIUNE_RUNNER_", "TRIUNE_HOST_"))
+        and k not in ("RUNNER_SERVER_URL", "TRIUNE_REMOTE_AUTH_TOKEN")
     }
 
 
@@ -141,7 +142,7 @@ class _WakeLossStack:
             **_ambient_free_environ(),
             "OPENAI_API_KEY": "mock-key",
             "OPENAI_BASE_URL": self._mock_base,
-            "OMNIGENT_RUNNER_TUNNEL_TOKEN": self._binding_token,
+            "TRIUNE_RUNNER_TUNNEL_TOKEN": self._binding_token,
         }
         env["NO_PROXY"] = _merged_no_proxy(env)
         env["no_proxy"] = env["NO_PROXY"]
@@ -154,7 +155,7 @@ class _WakeLossStack:
             [
                 sys.executable,
                 "-m",
-                "omnigent.cli",
+                "triune.cli",
                 "server",
                 "--port",
                 str(self._port),
@@ -174,9 +175,9 @@ class _WakeLossStack:
         env = apply_runner_env(
             {
                 **self._server_env(),
-                "OMNIGENT_RUNNER_ID": self.runner_id,
-                "OMNIGENT_RUNNER_TUNNEL_BINDING_TOKEN": self._binding_token,
-                "OMNIGENT_RUNNER_PARENT_PID": str(os.getpid()),
+                "TRIUNE_RUNNER_ID": self.runner_id,
+                "TRIUNE_RUNNER_TUNNEL_BINDING_TOKEN": self._binding_token,
+                "TRIUNE_RUNNER_PARENT_PID": str(os.getpid()),
                 "RUNNER_SERVER_URL": self.base_url,
             }
         )
@@ -184,7 +185,7 @@ class _WakeLossStack:
         env["no_proxy"] = env["NO_PROXY"]
         self._runner_log_handle = open(self.runner_log, "a")  # noqa: SIM115 — lives for the Popen lifetime; closed in teardown
         self._runner_proc = subprocess.Popen(
-            [sys.executable, "-m", "omnigent.runner._entry"],
+            [sys.executable, "-m", "triune.runner._entry"],
             env=env,
             stdout=self._runner_log_handle,
             stderr=subprocess.STDOUT,
@@ -296,7 +297,7 @@ def _create_session(client: httpx.Client, agent_name: str, runner_id: str) -> st
     resp = client.post(
         "/v1/sessions",
         json={"agent_id": agent_id},
-        headers={"Origin": OMNIGENT_INTERNAL_WS_ORIGIN},
+        headers={"Origin": TRIUNE_INTERNAL_WS_ORIGIN},
     )
     resp.raise_for_status()
     session_id = str(resp.json()["id"])

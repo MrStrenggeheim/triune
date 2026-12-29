@@ -1,3 +1,4 @@
+# Modified for Triune.
 r"""Exercise token recovery after a Homebrew-style CLI upgrade.
 
 The journey uses a real server, runner auth factory, tool relay, and
@@ -127,7 +128,7 @@ def _start_server(tmp_path: Path) -> tuple[subprocess.Popen[bytes], str]:
         [
             sys.executable,
             "-c",
-            "from omnigent.cli import main; main()",
+            "from triune.cli import main; main()",
             "server",
             "--host",
             "127.0.0.1",
@@ -174,7 +175,7 @@ def _run_prompt_submit_hook(bridge_dir: Path, prompt: str) -> subprocess.Complet
         [
             sys.executable,
             "-m",
-            "omnigent.harnesses.claude_native.hook",
+            "triune.harnesses.claude_native.hook",
             "evaluate-policy",
             "--bridge-dir",
             str(bridge_dir),
@@ -192,13 +193,13 @@ def test_prompt_survives_databricks_cli_upgrade_mid_session(
     """A prompt survives a CLI upgrade under a live runner."""
     from databricks.sdk.oauth import HostMetadata
 
-    from omnigent.cli_auth import open_server_client
-    from omnigent.harnesses.claude_native.bridge import (
+    from triune.cli_auth import open_server_client
+    from triune.harnesses.claude_native.bridge import (
         prepare_bridge_dir,
         start_tool_relay,
         write_active_session_id,
     )
-    from omnigent.runner._entry import _make_auth_token_factory, _RunnerDatabricksAuth
+    from triune.runner._entry import _make_auth_token_factory, _RunnerDatabricksAuth
 
     def _offline_host_metadata(_host: str) -> HostMetadata:
         return HostMetadata(oidc_endpoint="")
@@ -220,7 +221,7 @@ def test_prompt_survives_databricks_cli_upgrade_mid_session(
     monkeypatch.setenv("PATH", f"{brew / 'bin'}{os.pathsep}{os.environ['PATH']}")
     # Isolate the staged profile from ambient and delegated credentials.
     for name in list(os.environ):
-        if name.startswith(("DATABRICKS", "OMNIGENT_RUNNER")):
+        if name.startswith(("DATABRICKS", "TRIUNE_RUNNER")):
             monkeypatch.delenv(name, raising=False)
     monkeypatch.delenv("RUNNER_SERVER_URL", raising=False)
 

@@ -46,7 +46,7 @@ import { PresenceAvatars } from "@/components/PresenceAvatars";
 import type { Agent } from "@/hooks/useAgents";
 import type { Conversation } from "@/hooks/useConversations";
 import { useIsMobileViewport } from "@/hooks/useIsMobileViewport";
-import { useOmnigentAnalytics } from "@/lib/analytics";
+import { useTriuneAnalytics } from "@/lib/analytics";
 import { nativeCodingAgentForSubagentWrapper } from "@/lib/nativeCodingAgents";
 import { cn } from "@/lib/utils";
 import { MOBILE_GLASS_SURFACE } from "./mobileGlass";
@@ -116,9 +116,9 @@ interface ChatHeaderProps {
   /** The bound agent (mcp_servers + policies) for the info popover. */
   boundAgent: Agent | undefined;
   /**
-   * The session's ``omnigent.wrapper`` label, or ``null``. Names the vendor
+   * The session's ``triune.wrapper`` label, or ``null``. Names the vendor
    * in the sub-agent breadcrumb: a native sub-agent child reuses its
-   * parent's ``<vendor>-native-ui`` agent row, whose name is an Omnigent
+   * parent's ``<vendor>-native-ui`` agent row, whose name is a Triune
    * internal the user should never see.
    */
   wrapperLabel: string | null;
@@ -301,7 +301,7 @@ export function ChatHeader({
 }: ChatHeaderProps) {
   const isMobile = useIsMobileViewport();
   const canvas = useCanvasWorkspace();
-  const { trackClick } = useOmnigentAnalytics();
+  const { trackClick } = useTriuneAnalytics();
   const showShare = !pending && canShare;
   const desktopShareDisabledReason = shareDisabled
     ? shareDisabledReason || "Sharing is unavailable"
@@ -398,7 +398,7 @@ export function ChatHeader({
         // Scrolled chat text can't render through the controls because the
         // conversation viewport fades its top edge instead (chat-scroll-fade
         // in index.css, applied in ChatPage).
-        "chat-header absolute inset-x-0 top-0 z-30 flex h-14 md:h-12 items-center justify-between px-2 max-md:pl-[max(0.5rem,var(--omnigent-safe-left,0px))] max-md:pr-[max(0.5rem,var(--omnigent-safe-right,0px))] md:px-4 py-3 md:right-[var(--workspace-panel-offset,0px)]",
+        "chat-header absolute inset-x-0 top-0 z-30 flex h-14 md:h-12 items-center justify-between px-2 max-md:pl-[max(0.5rem,var(--triune-safe-left,0px))] max-md:pr-[max(0.5rem,var(--triune-safe-right,0px))] md:px-4 py-3 md:right-[var(--workspace-panel-offset,0px)]",
         settingsMode && "settings-mobile-header",
       )}
     >

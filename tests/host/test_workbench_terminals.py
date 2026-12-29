@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Manual terminals retain host-owned lifecycle evidence across chat cleanup."""
 
 from __future__ import annotations
@@ -14,23 +15,23 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-import omnigent.inner.terminal as terminal_mod
-from omnigent.host.frames import (
+import triune.inner.terminal as terminal_mod
+from tests._helpers.polling import poll_until_async
+from triune.host.frames import (
     HostTerminalRequestFrame,
     HostTerminalResultFrame,
     HostTerminalStreamFrame,
     decode_host_frame,
     encode_host_frame,
 )
-from omnigent.host.workbench_terminals import (
+from triune.host.workbench_terminals import (
     HISTORY_LIMIT,
     OUTPUT_BYTES,
     HostWorkbenchTerminals,
     ManualTerminal,
     TerminalChannel,
 )
-from omnigent.terminals.registry import TerminalRegistry
-from tests._helpers.polling import poll_until_async
+from triune.terminals.registry import TerminalRegistry
 
 
 @pytest.mark.parametrize(
@@ -116,8 +117,8 @@ async def test_terminal_channel_flushes_captured_exit_before_close() -> None:
 async def test_login_uses_fixed_command_and_never_persists_output(
     tmp_path, monkeypatch, slug, binary, args
 ):
-    from omnigent.host import workbench_terminals
-    from omnigent.onboarding import harness_install
+    from triune.host import workbench_terminals
+    from triune.onboarding import harness_install
 
     registry = HostWorkbenchTerminals(tmp_path / "terminals.json", ["bash"])
     launch = AsyncMock()
@@ -137,9 +138,9 @@ async def test_login_uses_fixed_command_and_never_persists_output(
 
     monkeypatch.setattr(harness_install, "resolve_cli_binary", lambda name: f"/bin/{name}")
     monkeypatch.setattr(harness_install, "agy_supports_login", lambda _binary: True)
-    monkeypatch.setattr("omnigent.config.load_global_config", dict)
+    monkeypatch.setattr("triune.config.load_global_config", dict)
     monkeypatch.setattr(
-        "omnigent.host.harness_startup.resolve_cli_binary", lambda name, **_: f"/bin/{name}"
+        "triune.host.harness_startup.resolve_cli_binary", lambda name, **_: f"/bin/{name}"
     )
     monkeypatch.setattr(workbench_terminals, "create_terminal_instance", create)
     monkeypatch.setattr(workbench_terminals, "bridge_tmux_control_to_websocket", bridge)
@@ -165,7 +166,7 @@ async def test_login_refuses_commands_outside_the_host_allowlist(tmp_path, slug)
 
 @pytest.mark.skipif(shutil.which("tmux") is None, reason="tmux unavailable")
 async def test_claude_login_accepts_input_in_a_real_controlling_tty(tmp_path, monkeypatch):
-    from omnigent.onboarding import harness_install
+    from triune.onboarding import harness_install
 
     marker = tmp_path / "input"
     command = tmp_path / "claude"

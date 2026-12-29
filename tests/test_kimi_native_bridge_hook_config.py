@@ -1,10 +1,11 @@
+# Modified for Triune.
 """Tests for the kimi-native bridge hook-config helpers."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
-from omnigent.harnesses.kimi_native.bridge import (
+from triune.harnesses.kimi_native.bridge import (
     read_active_session_id,
     read_hook_config,
     write_hook_config,

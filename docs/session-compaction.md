@@ -1,4 +1,5 @@
 # Session compaction and imported history
+<!-- Modified for Triune. -->
 
 Coding harnesses compact their own context when a conversation approaches the
 model's context window: older messages are summarized into a single
@@ -13,7 +14,7 @@ Each harness records the boundary differently:
 - **Claude Code** writes the continuation summary to its JSONL transcript as a
   user record flagged `isCompactSummary: true`. Triune surfaces that record as
   a single item flagged `is_compact_summary` (see
-  `omnigent/harnesses/claude_native/bridge.py`). The preceding
+  `triune/harnesses/claude_native/bridge.py`). The preceding
   `compact_boundary` record lists recent messages that Claude kept unchanged, so
   the agent resumes from the summary, those messages and everything after them.
 - **Codex** appends a `{type: "compacted", payload: {replacement_history: [...]}}`
@@ -68,14 +69,14 @@ When recovery expires, the server ends the live line without adding a completed 
 
 A stored marker replaces earlier messages only when it holds the complete context left by a real compaction of that chat.
 In doubt every message stays, because a long prompt can be shortened again and a dropped message is gone.
-All rebuild paths use `replaces_history` in `omnigent/entities/compaction.py`.
+All rebuild paths use `replaces_history` in `triune/entities/compaction.py`.
 A message that the agent has not read yet moves behind the new marker, because the marker cannot contain it.
 Earlier versions also stored a background agent's compaction in the main chat; the API flags those rows with `false_marker` and the web hides them.
 
 ## Import trimming
 
 `load_claude_session` / `load_codex_session`
-(`omnigent/session_import/local.py`) mirror the agent's working context when
+(`triune/session_import/local.py`) mirror the agent's working context when
 importing:
 
 - **Transcript at or below `_IMPORT_COMPACT_TRIM_BYTES` (2 MB)** — the full
@@ -105,7 +106,7 @@ The offer remains disabled for every harness.
    The store checks the capture and keeps the result outside the source transcript.
 3. Fork and durable subchat creation use the captured `up_to_item_id` and completed `compaction_request_id`.
    The store rechecks the digest in the fork write transaction and places the baseline after the copied prefix, before the branch reference.
-   Later appends, including appends in the same response, stay outside the fork. [Fork store](../omnigent/stores/conversation_store/sqlalchemy_store.py)
+   Later appends, including appends in the same response, stay outside the fork. [Fork store](../triune/stores/conversation_store/sqlalchemy_store.py)
 
 Enable the offer only when the resident harness reports effective automatic compaction settings and comparable usage for the selected prefix, and the target can replay the stored result.
 Use the context ring's usage when it covers the selected prefix and uses the harness's compaction accounting.
@@ -117,7 +118,7 @@ Percent of model capacity and a manual compact command do not establish eligibil
 | Pi native     | Read-only access to the resident threshold and a prefix-bound compaction operation that identifies the new saved entry. |
 | Claude native | Structured resident threshold and historical usage, plus proof linking an exact-prefix request to its saved summary.    |
 
-The Claude transcript marker identifies a compaction summary. [Bridge](../omnigent/harnesses/claude_native/bridge.py)
+The Claude transcript marker identifies a compaction summary. [Bridge](../triune/harnesses/claude_native/bridge.py)
 
 Store fixtures cover capture at the tail and at historical item and response boundaries, unrelated completions, conflicting retries, later appends, and prefix changes before commit.
 Route fixtures verify that ordinary native compaction support leaves the fork gate closed. [Store tests](../tests/stores/test_conversation_store.py), [route tests](../tests/server/routes/test_sessions_fork.py)
@@ -146,7 +147,7 @@ Triune uses `codex_<turnId>` for ordinary mirrored response groups and derives s
 That supports matching ordinary mirrored items to a native turn.
 A native fork cutoff includes the whole turn, including items after an arbitrary Triune item cutoff.
 Eligibility needs proof that the captured Triune item is the final durable boundary for the completed native turn and that the mirror has fully committed that turn.
-The response group and item UUID describe the mirrored rows, while the current compaction forwarder derives its coverage pointer from a separate read of the latest mirrored item. [Forwarder](../omnigent/harnesses/codex_native/forwarder.py), [external item persistence](../omnigent/server/routes/_sessions/orchestration.py)
+The response group and item UUID describe the mirrored rows, while the current compaction forwarder derives its coverage pointer from a separate read of the latest mirrored item. [Forwarder](../triune/harnesses/codex_native/forwarder.py), [external item persistence](../triune/server/routes/_sessions/orchestration.py)
 
 **Threshold.**
 `config/read` accepts a working directory and returned the fixture's 65,432-token process setting after `thread/start` supplied a 60,000-token thread override.
@@ -170,7 +171,7 @@ The probe ran the actual Pi 1.3.0 SDK with TUI extension bindings, a disposable 
 
 An eligible bridge needs an authoritative settings read before starting compaction and a way to compact the selected native prefix in isolation or reject a changed leaf atomically.
 The adapter must also map that leaf to the captured Triune item and verify the resulting entry and retained range during replay.
-The current Pi rebuild generates its own entry IDs and emits message records. [Pi extension API](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/src/core/extensions/types.ts), [Pi compaction settings](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/compaction.md#per-model-overrides), [Pi replay](../omnigent/harnesses/pi_native/resume.py), [probe](../tests/resources/pi_extensions/probe_fork_compaction.mjs)
+The current Pi rebuild generates its own entry IDs and emits message records. [Pi extension API](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/src/core/extensions/types.ts), [Pi compaction settings](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/compaction.md#per-model-overrides), [Pi replay](../triune/harnesses/pi_native/resume.py), [probe](../tests/resources/pi_extensions/probe_fork_compaction.mjs)
 
 Run the probe with a local Pi package directory containing `package.json` and `dist/index.js`.
 
@@ -186,11 +187,11 @@ heavy-job -- timeout --kill-after=5s 30s env -i PATH="$PATH" \
 
 Claude Code 2.1.331 displays the resident auto-compaction window through `/autocompact`.
 Python Agent SDK 0.2.121 exposes a context-usage response with an optional auto-compaction threshold.
-The installed native terminal bridge reads status-line usage and model capacity. [Window settings](https://code.claude.com/docs/en/model-config#set-the-auto-compact-window), [SDK context usage](https://code.claude.com/docs/en/agent-sdk/python#contextusageresponse), [status reader](../omnigent/harnesses/claude_native/status.py)
+The installed native terminal bridge reads status-line usage and model capacity. [Window settings](https://code.claude.com/docs/en/model-config#set-the-auto-compact-window), [SDK context usage](https://code.claude.com/docs/en/agent-sdk/python#contextusageresponse), [status reader](../triune/harnesses/claude_native/status.py)
 
 An offline SDK fork copied through the chosen assistant message UUID, excluded two later messages, assigned fresh child UUIDs, and left the source unchanged.
 An isolated native fork still needs proof that the captured Triune item maps to a complete native message boundary and that compaction consumed that prefix. [SDK fork](https://code.claude.com/docs/en/agent-sdk/python#fork-session)
 
 The adapter can identify a saved compact summary by its UUID and boundary.
 The `PostCompact` hook reports the summary and trigger without the request ID or saved UUID.
-The offer stays gated until the adapter can tie the saved result and resident threshold to the same captured prefix. [Hook fields](https://code.claude.com/docs/en/hooks#postcompact), [forwarder](../omnigent/harnesses/claude_native/forwarder.py)
+The offer stays gated until the adapter can tie the saved result and resident threshold to the same captured prefix. [Hook fields](https://code.claude.com/docs/en/hooks#postcompact), [forwarder](../triune/harnesses/claude_native/forwarder.py)

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Explicit account generations retain revocation checks under external auth."""
 
 from contextlib import ExitStack
@@ -5,15 +6,15 @@ from contextlib import ExitStack
 import pytest
 from sqlalchemy.orm import Session
 
-from omnigent.db.account_authority import (
+from triune.db.account_authority import (
     account_authority_scope,
     account_checks_scope,
     require_active_account,
     target_account_scope,
 )
-from omnigent.db.db_models import SqlUser, workspace_scope
-from omnigent.db.utils import get_or_create_engine
-from omnigent.errors import ErrorCode, OmnigentError
+from triune.db.db_models import SqlUser, workspace_scope
+from triune.db.utils import get_or_create_engine
+from triune.errors import ErrorCode, TriuneError
 
 
 @pytest.mark.parametrize("source", ["actor", "target", "related", "argument"])
@@ -46,7 +47,7 @@ def test_external_auth_still_validates_saved_generations(db_uri, source, state):
             if state == "active":
                 assert require_active_account(session, "alice", **kwargs) == generation
             else:
-                with pytest.raises(OmnigentError) as error:
+                with pytest.raises(TriuneError) as error:
                     require_active_account(session, "alice", **kwargs)
                 expected = ErrorCode.CONFLICT if source == "target" else ErrorCode.UNAUTHORIZED
                 assert error.value.code == expected
@@ -59,6 +60,6 @@ def test_generation_checks_respect_workspace(db_uri):
         session.add(SqlUser(workspace_id=2, id="alice", account_generation="b" * 32))
         session.commit()
         with account_checks_scope(False), workspace_scope(2):
-            with pytest.raises(OmnigentError) as error:
+            with pytest.raises(TriuneError) as error:
                 require_active_account(session, "alice", generation="a" * 32)
             assert error.value.code == ErrorCode.UNAUTHORIZED

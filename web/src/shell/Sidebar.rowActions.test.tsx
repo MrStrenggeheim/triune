@@ -683,7 +683,7 @@ describe("rename under the iOS soft keyboard", () => {
     const nativeListeners = new Set<() => void>();
     vi.stubGlobal("innerHeight", 844);
     vi.stubGlobal("visualViewport", viewport);
-    vi.stubGlobal("omnigentNative", {
+    vi.stubGlobal("triuneNative", {
       kind: "ios",
       ...(source === "native" && {
         getKeyboardViewport: () => nativeViewport,
@@ -894,7 +894,7 @@ describe("pinned row project flyout", () => {
             ...CONV,
             ...(firstClass
               ? { project_id: "p_Moonshot" }
-              : { labels: { omni_project: "Moonshot" } }),
+              : { labels: { triune_project: "Moonshot" } }),
             git_branch,
           },
         ]);
@@ -941,7 +941,7 @@ describe("pinned row project flyout", () => {
     try {
       mocks.isMobile = true;
       mocks.pinnedStore.set(["conv_1"]);
-      mockConversations([{ ...CONV, labels: { omni_project: "Moonshot" } }]);
+      mockConversations([{ ...CONV, labels: { triune_project: "Moonshot" } }]);
       renderSidebar();
       const pinned = screen.getByRole("button", { name: /^Pinned/ }).closest("section")!;
       const row = within(pinned).getByRole("link", { name: "My Session" });
@@ -1070,7 +1070,7 @@ describe("mobile in-place project picker", () => {
     mocks.isMobile = true;
     mocks.projects = ["Sprint 42", "Legacy project"];
     mocks.projectIcons = { "Sprint 42": "🚀" };
-    mockConversations([{ ...CONV, labels: { omni_project: "Sprint 42" } }]);
+    mockConversations([{ ...CONV, labels: { triune_project: "Sprint 42" } }]);
     mocks.pinnedStore.set([CONV.id]);
     renderSidebar();
 
@@ -1098,7 +1098,7 @@ describe("mobile in-place project picker", () => {
   it.skip("uses project names and the Remove label for desktop picker typeahead", async () => {
     mocks.projects = ["Alpha", "Sprint 42"];
     mocks.projectIcons = { "Sprint 42": "🚀" };
-    mockConversations([{ ...CONV, labels: { omni_project: "Sprint 42" } }]);
+    mockConversations([{ ...CONV, labels: { triune_project: "Sprint 42" } }]);
     mocks.pinnedStore.set([CONV.id]);
     const view = renderSidebar();
 
@@ -1212,9 +1212,25 @@ describe("mark as unread", () => {
 });
 
 describe("right-click context menu", () => {
+  it("keeps the inline rename focused when the previous control is still mounted", async () => {
+    const user = userEvent.setup();
+    render(<button type="button">Open navigation</button>);
+    renderSidebar();
+    screen.getByRole("button", { name: "Open navigation" }).focus();
+    fireEvent.contextMenu(screen.getByRole("link", { name: /My Session/ }));
+    await user.click(screen.getByRole("menuitem", { name: "Rename" }));
+    await user.keyboard("Updated");
+    const input = screen.getByRole("textbox", { name: "Rename session" });
+    expect(input).toHaveFocus();
+    expect(input).toHaveValue("Updated");
+    expect(mocks.rename.mutate).not.toHaveBeenCalled();
+    await user.keyboard("{Enter}");
+    expect(mocks.rename.mutate).toHaveBeenCalledWith({ id: "conv_1", title: "Updated" });
+  });
+
   // TRIUNE-FULL-AUDIT-91a883e75fc500
   it.skip("keeps Fork visible but unavailable for a managed source", () => {
-    mockConversations([{ ...CONV, labels: { "omnigent.host_type": "managed" } }]);
+    mockConversations([{ ...CONV, labels: { "triune.host_type": "managed" } }]);
     renderSidebar();
     fireEvent.contextMenu(screen.getByRole("link", { name: /My Session/ }));
     const fork = screen.getByRole("menuitem", { name: "Fork" });

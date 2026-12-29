@@ -44,11 +44,11 @@ export const GITHUB_ATTACHMENT_STREAMDOWN_REHYPE_PLUGINS = createStreamdownRehyp
 // The only attributes a restored image keeps, so nothing like `srcset` can load elsewhere.
 const GITHUB_IMAGE_ATTRIBUTES = ["src", "alt", "title", "width", "height"];
 // Harden checks only `img` tags, so a parked image passes through it untouched.
-const PARKED_GITHUB_IMAGE_TAG = "omnigent-github-image";
+const PARKED_GITHUB_IMAGE_TAG = "triune-github-image";
 
 // Attribute carrying the workspace path a file link names, percent-decoded
 // from its (unhardened) href so it matches the real filename on disk.
-export const WORKSPACE_FILE_LINK_ATTR = "data-omnigent-file";
+export const WORKSPACE_FILE_LINK_ATTR = "data-triune-file";
 
 // A protocol, protocol-relative or in-page href, never a workspace file. A `:12`
 // position is a file citation; a `:12-18` range only after a file extension
@@ -105,7 +105,7 @@ export function shortFileCitationLabel(text: string): string | null {
 // attribute. Must be a *named* fragment: harden passes a fragment-only href
 // through only when `new URL(href, base).hash` round-trips, and a bare "#"
 // parses to an empty hash, so it would be blocked like any unresolvable URL.
-const PARKED_FILE_HREF = "#omnigent-file";
+const PARKED_FILE_HREF = "#triune-file";
 
 interface HastElement {
   type: string;
@@ -268,7 +268,7 @@ function restoreGitHubAttachmentImages() {
   };
 }
 
-export const WORKSPACE_IMAGE_ATTR = "data-omnigent-image";
+export const WORKSPACE_IMAGE_ATTR = "data-triune-image";
 /** Source accepted by the workspace-image renderer; authorization remains in its resource loader. */
 export function workspaceImageSource(source: string): string | null {
   const src = parseSessionFileSource(source)?.path ?? source;
@@ -280,16 +280,16 @@ function parkWorkspaceImages() {
       const original = node.properties?.src;
       const src = typeof original === "string" ? workspaceImageSource(original) : null;
       if (node.tagName !== "img" || src === null) return;
-      node.tagName = "omnigent-workspace-image";
+      node.tagName = "triune-workspace-image";
       node.properties = { alt: node.properties?.alt, [WORKSPACE_IMAGE_ATTR]: decodeFilePath(src) };
     });
 }
 function restoreWorkspaceImages() {
   return (tree: HastElement) =>
     visitElements(tree, (node) => {
-      if (node.tagName !== "omnigent-workspace-image") return;
+      if (node.tagName !== "triune-workspace-image") return;
       node.tagName = "img";
-      node.properties = { ...node.properties, src: "#omnigent-file" };
+      node.properties = { ...node.properties, src: "#triune-file" };
     });
 }
 

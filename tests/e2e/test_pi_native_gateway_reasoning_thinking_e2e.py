@@ -1,15 +1,16 @@
+# Modified for Triune.
 """CLI e2e: Pi must enable thinking for reasoning-capable gateway models.
 
-Drives the reported user journey through the *real* ``omnigent pi`` CLI under a
+Drives the reported user journey through the *real* ``triune pi`` CLI under a
 pseudo-TTY (pexpect), rendering the TUI with ``pyte``:
 
-1. Configure ``~/.omnigent/config.yaml`` with a ``kind: databricks`` provider
+1. Configure ``~/.triune/config.yaml`` with a ``kind: databricks`` provider
    whose profile points at a local mock of the Unity Catalog model-services
    listing. The listing serves authentic ``system.ai.*`` ids on their real
    surfaces (Claude on Anthropic Messages, GPT on OpenAI Responses, Gemini and
    DeepSeek on chat completions); a seeded MLflow catalog cache marks all of
    them reasoning-capable.
-2. Launch a pi-native session (``omnigent pi``) and read the footer for the
+2. Launch a pi-native session (``triune pi``) and read the footer for the
    Claude model Pi boots with (the control).
 3. ``/model`` -> pick the GPT model -> read the footer; repeat for Gemini.
 
@@ -138,12 +139,12 @@ def write_fake_home(home: Path, workspace_url: str) -> None:
     """Seed *home* with the Databricks provider config and catalog cache.
 
     Only ``HOME`` reaches the daemon-spawned runner, so every file lives under
-    the default locations: ``~/.omnigent/config.yaml``, ``~/.databrickscfg``
+    the default locations: ``~/.triune/config.yaml``, ``~/.databrickscfg``
     and the MLflow catalog cache under ``~/.cache``.
     """
-    from omnigent.onboarding import providers as catalog_providers
+    from triune.onboarding import providers as catalog_providers
 
-    config_home = home / ".omnigent"
+    config_home = home / ".triune"
     config_home.mkdir(parents=True, exist_ok=True)
     (config_home / "config.yaml").write_text(
         "auto_open_conversation: false\n"
@@ -188,7 +189,7 @@ def write_fake_home(home: Path, workspace_url: str) -> None:
         }
         | {"databricks-llama-4-maverick": row(False)},
     }
-    cache_path = home / ".cache" / "omnigent" / "model-catalog" / "databricks.json"
+    cache_path = home / ".cache" / "triune" / "model-catalog" / "databricks.json"
     cache_path.parent.mkdir(parents=True, exist_ok=True)
     cache_path.write_text(
         json.dumps(
@@ -204,12 +205,12 @@ def write_fake_home(home: Path, workspace_url: str) -> None:
 
 
 def cli_env(home: Path) -> dict[str, str]:
-    """Environment for ``omnigent pi`` so the spawned runner uses *home*."""
+    """Environment for ``triune pi`` so the spawned runner uses *home*."""
     env = {
         **os.environ,
         "HOME": str(home),
-        "OMNIGENT_CONFIG_HOME": str(home / ".omnigent"),
-        "OMNIGENT_SKIP_ONBOARD": "1",
+        "TRIUNE_CONFIG_HOME": str(home / ".triune"),
+        "TRIUNE_SKIP_ONBOARD": "1",
         "PYTHONPATH": os.pathsep.join(
             str(p)
             for p in (
@@ -225,8 +226,8 @@ def cli_env(home: Path) -> dict[str, str]:
     # The test suite disables catalog lookups; the runner must read the seeded
     # cache. Ambient Databricks credentials would shadow the fake profile.
     for key in (
-        "OMNIGENT_CONFIG",
-        "OMNIGENT_DISABLE_CATALOG_LOOKUP",
+        "TRIUNE_CONFIG",
+        "TRIUNE_DISABLE_CATALOG_LOOKUP",
         "XDG_CACHE_HOME",
         "DATABRICKS_CONFIG_FILE",
         "DATABRICKS_CONFIG_PROFILE",
@@ -237,22 +238,24 @@ def cli_env(home: Path) -> dict[str, str]:
     return env
 
 
-def omnigent_bin() -> Path:
-    path = Path(sys.executable).parent / "omnigent"
-    assert path.exists(), f"omnigent CLI not found at {path}"
+def triune_bin() -> Path:
+    path = Path(sys.executable).parent / "triune"
+    assert path.exists(), f"triune CLI not found at {path}"
     return path
 
 
 def stop_local_server(env: dict[str, str]) -> None:
     """Stop the auto-spawned managed server and the local host daemon."""
-    omni = Path(sys.executable).parent / "omni"
-    if omni.exists():
+    triune = Path(sys.executable).parent / "triune"
+    if triune.exists():
         with contextlib.suppress(Exception):
-            subprocess.run([str(omni), "server", "stop"], env=env, capture_output=True, timeout=60)
+            subprocess.run(
+                [str(triune), "server", "stop"], env=env, capture_output=True, timeout=60
+            )
 
 
 class PiTui:
-    """Render the ``omnigent pi`` PTY stream and wait for screen states."""
+    """Render the ``triune pi`` PTY stream and wait for screen states."""
 
     def __init__(self, process: Any) -> None:
         self.process = process
@@ -277,7 +280,7 @@ class PiTui:
             try:
                 self._pump()
             except pexpect.EOF:
-                pytest.fail(f"omnigent pi exited before {what}:\n{self.text()}")
+                pytest.fail(f"triune pi exited before {what}:\n{self.text()}")
             rendered = self.text()
             if predicate(rendered):
                 return rendered
@@ -288,7 +291,7 @@ class PiTui:
 
 
 def _footer_shows(model: str) -> Callable[[str], bool]:
-    pattern = re.compile(r"\(omnigent(?:-[a-z]+)?\)\s+" + re.escape(model))
+    pattern = re.compile(r"\(triune(?:-[a-z]+)?\)\s+" + re.escape(model))
     return lambda text: pattern.search(text) is not None
 
 
@@ -332,7 +335,7 @@ def read_footer_thinking(tui: PiTui, model: str, *, settle: float = 8.0) -> str 
         try:
             tui._pump()
         except pexpect.EOF:
-            pytest.fail(f"omnigent pi exited while reading the footer for {model}:\n{tui.text()}")
+            pytest.fail(f"triune pi exited while reading the footer for {model}:\n{tui.text()}")
         level = footer_thinking_level(tui.text(), model)
         if level is not None:
             return level
@@ -358,12 +361,12 @@ def test_pi_native_gateway_reasoning_models_offer_thinking_levels(pi_home: Path)
     """GPT and Gemini gateway models must enable thinking like Claude does."""
     env = cli_env(pi_home)
     dump_dir = (
-        Path(os.environ.get("OMNIGENT_E2E_RECORD_DIR") or pi_home.parent) / "pi-thinking-screens"
+        Path(os.environ.get("TRIUNE_E2E_RECORD_DIR") or pi_home.parent) / "pi-thinking-screens"
     )
     dump_dir.mkdir(parents=True, exist_ok=True)
 
     child = pexpect.spawn(
-        str(omnigent_bin()),
+        str(triune_bin()),
         ["pi", "--server", ""],  # auto-spawn a local server + runner
         cwd=str(_REPO_ROOT),
         env=env,

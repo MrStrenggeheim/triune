@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Host reconnect grace uses tenant-local liveness and remains cancellable."""
 
 from __future__ import annotations
@@ -6,13 +7,13 @@ import asyncio
 
 import pytest
 
-from omnigent.db.db_models import workspace_scope
-from omnigent.host.frames import HostHelloFrame
-from omnigent.runner.transports.ws_tunnel.frames import HelloFrame
-from omnigent.runner.transports.ws_tunnel.registry import TunnelRegistry
-from omnigent.server.host_registry import HostRegistry
-from omnigent.server.routes._sessions.orchestration import _wait_for_host_reconnect
 from tests.server.test_host_registry import FakeWebSocket
+from triune.db.db_models import workspace_scope
+from triune.host.frames import HostHelloFrame
+from triune.runner.transports.ws_tunnel.frames import HelloFrame
+from triune.runner.transports.ws_tunnel.registry import TunnelRegistry
+from triune.server.host_registry import HostRegistry
+from triune.server.routes._sessions.orchestration import _wait_for_host_reconnect
 
 pytestmark = pytest.mark.asyncio
 

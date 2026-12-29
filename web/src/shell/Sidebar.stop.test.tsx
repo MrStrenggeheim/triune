@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { renderSidebar } from "@/test/sidebarTestHelpers";
 import { conversationPage } from "@/test/sidebarMockHelpers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -130,7 +131,7 @@ describe("sidebar Stop session item", () => {
         ...HOST_SPAWNED,
         host_id: undefined,
         runner_id: undefined,
-        labels: { "omnigent.wrapper": "claude-code-native-ui" },
+        labels: { "triune.wrapper": "claude-code-native-ui" },
       },
     ]);
     renderSidebar();

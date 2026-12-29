@@ -134,9 +134,7 @@ function extractGalleryImages(
         ? (raw.item as Record<string, unknown>)
         : raw;
     const content = Array.isArray(raw.content) ? raw.content : [];
-    const attachments = Array.isArray(native.omnigent_attachments)
-      ? native.omnigent_attachments
-      : [];
+    const attachments = Array.isArray(native.triune_attachments) ? native.triune_attachments : [];
     let ordinal = 0;
     const occurrences = new Map<string, number>();
     const add = (
@@ -238,8 +236,8 @@ export function galleryItemsFromBlocks(blocks: readonly AnyBlock[]): Conversatio
         content = [{ type: "output_text", text: block.fullText }, ...(block.attachments ?? [])];
         break;
       case "native_tool":
-        if (!Array.isArray(block.data.omnigent_attachments)) continue;
-        content = block.data.omnigent_attachments;
+        if (!Array.isArray(block.data.triune_attachments)) continue;
+        content = block.data.triune_attachments;
         break;
       case "file":
         content = [{ type: "output_file", file_id: block.fileId, filename: block.filename }];

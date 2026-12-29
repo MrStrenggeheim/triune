@@ -1,3 +1,4 @@
+# Modified for Triune.
 """GitHub PR label editing: shaping, the repository list, edits, and request validation."""
 
 from __future__ import annotations
@@ -11,10 +12,10 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from omnigent.runner import create_runner_app, pr_resource
-from omnigent.runner import github_resource as github
-from omnigent.runner.session_prs import PullRequestRef, SessionPrRegistry
 from tests.runner.helpers import NullServerClient
+from triune.runner import create_runner_app, pr_resource
+from triune.runner import github_resource as github
+from triune.runner.session_prs import PullRequestRef, SessionPrRegistry
 
 PR_URL = "https://github.com/acme/widgets/pull/17"
 ENTERPRISE_PR_URL = "https://ghe.example.com/acme/widgets/pull/17"
@@ -342,7 +343,7 @@ def test_a_label_edit_past_its_deadline_reports_an_unknown_outcome(
 
 @pytest.fixture
 def tracked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
-    monkeypatch.setenv("OMNIGENT_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_DATA_DIR", str(tmp_path))
     monkeypatch.setattr(github, "_pr_token", lambda _root, _reference: None)
     SessionPrRegistry("session").record(
         [PullRequestRef.from_url(PR_URL), PullRequestRef.from_url(GITLAB_MR_URL)],

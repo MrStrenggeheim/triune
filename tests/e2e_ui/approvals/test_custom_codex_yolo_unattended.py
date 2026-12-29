@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E regression: a top-level custom codex-native agent with ``yolo: true``
 must run terminal commands unattended.
 
@@ -7,7 +8,7 @@ top-level agent bundle —
 .. code-block:: yaml
 
     executor:
-      type: omnigent
+      type: triune
       config:
         harness: codex-native
         yolo: true
@@ -50,7 +51,7 @@ What this test asserts (the fix-controlled, deterministic discriminator):
   "ran unattended": it is 0 with the fix and non-zero on the buggy stance.
 
 The reviewer-consultation count is the reliable discriminator in this CI
-harness. The real filesystem side effect is NOT asserted: Omnigent wraps the
+harness. The real filesystem side effect is NOT asserted: Triune wraps the
 Codex terminal in its default ``linux_bwrap`` sandbox (the spec declares no
 ``os_env.sandbox: none``), which gives the process a private ``/tmp``, so a
 bypassed ``rm`` never touches the host file — and the mock scripts identical
@@ -80,7 +81,7 @@ from tests.e2e_ui.conftest import (
     _bind_session_runner,
     _ensure_runner_online,
     _server_state,
-    _temp_omnigent_mock_config,
+    _temp_triune_mock_config,
     configure_mock_llm,
     reset_mock_llm,
     set_fallback_mock_llm,
@@ -95,7 +96,7 @@ pytestmark = pytest.mark.skipif(
 
 _APPROVAL_CARD = '[data-testid="approval-card"]'
 # Must match the model in the mock openai provider config written by
-# _temp_omnigent_mock_config (conftest._CODEX_MOCK_MODEL). The reported spec
+# _temp_triune_mock_config (conftest._CODEX_MOCK_MODEL). The reported spec
 # pins gpt-5.6-terra; the model id is incidental to the yolo journey (model
 # propagation already works per the report), so the mock catalog model keeps
 # this lane deterministic.
@@ -106,13 +107,13 @@ _TURN_OUTCOME_TIMEOUT_MS = 240_000
 
 # The reporter's custom top-level bundle: codex-native + explicit yolo, with
 # the spec-level reasoning effort. No picker-supplied overrides accompany the
-# create, exactly like `omnigent run <dir>` on the minimal config.
+# create, exactly like `triune run <dir>` on the minimal config.
 _CUSTOM_YOLO_AGENT_YAML = f"""\
 spec_version: 1
 name: codex-top-level-probe
 
 executor:
-  type: omnigent
+  type: triune
   config:
     harness: codex-native
     yolo: true
@@ -181,10 +182,10 @@ def _create_custom_codex_yolo_session(base_url: str, runner_id: str) -> str:
     """Create a top-level session from the reporter's custom bundle.
 
     The same multipart ``POST /v1/sessions`` create + runner bind that
-    ``omnigent run <dir>`` performs: a session-scoped agent registered from
+    ``triune run <dir>`` performs: a session-scoped agent registered from
     the uploaded bundle, with NO terminal_launch_args / model / effort in the
     metadata. Unlike the ``native_codex_session`` fixture this is NOT the
-    ``omnigent codex`` wrapper — no wrapper labels — because the bug lives in
+    ``triune codex`` wrapper — no wrapper labels — because the bug lives in
     the custom-agent top-level create path.
 
     :param base_url: Spawned server base URL.
@@ -224,7 +225,7 @@ def custom_codex_yolo_mock_session(
     """
     respawned = _ensure_runner_online(live_server, tmp_path_factory)
     runner_id = str(_server_state["runner_id"])
-    with _temp_omnigent_mock_config(mock_llm_server_url, "codex"):
+    with _temp_triune_mock_config(mock_llm_server_url, "codex"):
         session_id = _create_custom_codex_yolo_session(live_server, runner_id)
         try:
             yield (live_server, session_id)
@@ -253,7 +254,7 @@ def test_custom_codex_yolo_top_level_runs_unattended(
     NULL-launch-args stance it launches at ``approval_policy=on-request``,
     escalates, and consults the reviewer — the gate a headless orchestrator can
     never clear. See the module docstring for why the real filesystem deletion
-    is not asserted (Omnigent's default ``linux_bwrap`` sandbox masks it).
+    is not asserted (Triune's default ``linux_bwrap`` sandbox masks it).
     """
     base_url, session_id = custom_codex_yolo_mock_session
 

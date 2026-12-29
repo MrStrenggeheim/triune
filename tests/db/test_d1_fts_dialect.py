@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Integration test: full-text search works on the Cloudflare D1 dialect.
 
 D1 is SQLite served over an HTTP REST API. The third-party `cloudflare_d1`
@@ -22,7 +23,7 @@ import respx
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
-from omnigent.db.utils import (
+from triune.db.utils import (
     _FTS_TABLE,
     _supports_fts5,
     delete_fts_by_conversation,

@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Tests for src/loginShellPath.js — the login-shell PATH resolver that patches
 // process.env.PATH for GUI-launched Electron (see #1933). Run with `node --test`
 // (no extra deps). These exercise the REAL module: resolveLoginShellPath takes
@@ -18,8 +19,8 @@ const {
   stripAnsi,
 } = require("../src/loginShellPath");
 
-const START = "__OMNIGENT_PATH_START__";
-const END = "__OMNIGENT_PATH_END__";
+const START = "__TRIUNE_PATH_START__";
+const END = "__TRIUNE_PATH_END__";
 const ESC = String.fromCharCode(27);
 
 // A stripped launchd-style PATH (the input state this whole module exists to fix).

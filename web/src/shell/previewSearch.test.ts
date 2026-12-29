@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Unit tests for the rendered-preview find matcher (findTextRanges).
 //
 // The paint/clear helpers use the CSS Custom Highlight API, which jsdom doesn't

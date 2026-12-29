@@ -265,7 +265,7 @@ describe("SubagentsPanel", () => {
         status: "idle",
         createdAt: 0,
         title: null,
-        labels: { "omnigent.wrapper": "claude-code-native-ui" },
+        labels: { "triune.wrapper": "claude-code-native-ui" },
         items: [],
         pendingElicitations: [],
         permissionLevel: 4,
@@ -296,7 +296,7 @@ describe("SubagentsPanel", () => {
         status: "idle",
         createdAt: 0,
         title: null,
-        labels: { "omnigent.wrapper": "pi-native-ui" },
+        labels: { "triune.wrapper": "pi-native-ui" },
         items: [],
         pendingElicitations: [],
         permissionLevel: 4,
@@ -393,22 +393,22 @@ describe("SubagentsPanel", () => {
   }[] = [
     {
       name: "claude-native wrapper → claude-native marker",
-      labels: { "omnigent.wrapper": "claude-code-native-ui" },
+      labels: { "triune.wrapper": "claude-code-native-ui" },
       expectedKind: "claude-native",
     },
     {
       name: "codex-native wrapper → codex-native marker",
-      labels: { "omnigent.wrapper": "codex-native-ui" },
+      labels: { "triune.wrapper": "codex-native-ui" },
       expectedKind: "codex-native",
     },
     {
       name: "opencode-native wrapper → opencode-native marker",
-      labels: { "omnigent.wrapper": "opencode-native-ui" },
+      labels: { "triune.wrapper": "opencode-native-ui" },
       expectedKind: "opencode-native",
     },
     {
       name: "pi-native wrapper → pi-native marker",
-      labels: { "omnigent.wrapper": "pi-native-ui" },
+      labels: { "triune.wrapper": "pi-native-ui" },
       expectedKind: "pi-native",
     },
     {
@@ -424,7 +424,7 @@ describe("SubagentsPanel", () => {
     },
     {
       name: "different wrapper label → generic agent marker",
-      labels: { "omnigent.wrapper": "some-other-wrapper" },
+      labels: { "triune.wrapper": "some-other-wrapper" },
       expectedKind: "agent",
     },
   ];
@@ -434,7 +434,7 @@ describe("SubagentsPanel", () => {
     "stamps the main row's data-agent-kind from the parent session's wrapper label / agent name ($name)",
     ({ labels, agentName, expectedKind }) => {
       // The leading icon on the main row swaps between Claude, nessie,
-      // and generic based on the parent session's `omnigent.wrapper`
+      // and generic based on the parent session's `triune.wrapper`
       // label (claude-native) and `agentName` (nessie). We assert via
       // the row's data-agent-kind attribute (set alongside the icon
       // swap) so the test isn't coupled to the SVG internals.
@@ -579,7 +579,7 @@ describe("SubagentsPanel", () => {
           task_summary: null,
           tool: "auth-auditor",
           session_name: "thread_child_alpha",
-          labels: { "omnigent.wrapper": "codex-native-ui-subagent" },
+          labels: { "triune.wrapper": "codex-native-ui-subagent" },
         }),
       ],
     });
@@ -604,7 +604,7 @@ describe("SubagentsPanel", () => {
           title: "App Router Reviewer:1eca7625-9d2f-4c6b-8a31-7f5e2c0d4b8a",
           tool: "App Router Reviewer",
           session_name: "1eca7625-9d2f-4c6b-8a31-7f5e2c0d4b8a",
-          labels: { "omnigent.wrapper": "antigravity-native-ui-subagent" },
+          labels: { "triune.wrapper": "antigravity-native-ui-subagent" },
         }),
       ],
     });
@@ -626,7 +626,7 @@ describe("SubagentsPanel", () => {
           task_summary: null,
           tool: "codex",
           session_name: "auth-refactor",
-          labels: { "omnigent.wrapper": "codex-native-ui" },
+          labels: { "triune.wrapper": "codex-native-ui" },
         }),
         childInfo({
           id: "conv_opencode",
@@ -634,7 +634,7 @@ describe("SubagentsPanel", () => {
           task_summary: null,
           tool: "opencode",
           session_name: "port-auth-refactor",
-          labels: { "omnigent.wrapper": "opencode-native-ui" },
+          labels: { "triune.wrapper": "opencode-native-ui" },
         }),
         childInfo({
           id: "conv_claude",
@@ -642,7 +642,7 @@ describe("SubagentsPanel", () => {
           task_summary: null,
           tool: "claude_code",
           session_name: "review-auth-refactor",
-          labels: { "omnigent.wrapper": "claude-code-native-ui" },
+          labels: { "triune.wrapper": "claude-code-native-ui" },
         }),
         childInfo({
           id: "conv_kiro",
@@ -650,7 +650,7 @@ describe("SubagentsPanel", () => {
           task_summary: null,
           tool: "kiro",
           session_name: "harden-auth",
-          labels: { "omnigent.wrapper": "kiro-native-ui" },
+          labels: { "triune.wrapper": "kiro-native-ui" },
         }),
       ],
     });
@@ -685,13 +685,13 @@ describe("SubagentsPanel", () => {
           id: "conv_generic",
           title: "claude:tell-a-joke",
           tool: "claude",
-          labels: { "omnigent.wrapper": "claude-code-native-ui-subagent" },
+          labels: { "triune.wrapper": "claude-code-native-ui-subagent" },
         }),
         childInfo({
           id: "conv_explore",
           title: "Explore:find-the-bug",
           tool: "Explore",
-          labels: { "omnigent.wrapper": "claude-code-native-ui-subagent" },
+          labels: { "triune.wrapper": "claude-code-native-ui-subagent" },
         }),
       ],
     });
@@ -716,8 +716,8 @@ describe("SubagentsPanel", () => {
           title: "codex-native-ui-subagent:thread-1",
           tool: "Archimedes",
           labels: {
-            "omnigent.wrapper": "codex-native-ui-subagent",
-            "omnigent.codex_native.agent_role": "researcher",
+            "triune.wrapper": "codex-native-ui-subagent",
+            "triune.codex_native.agent_role": "researcher",
           },
         }),
       ],
@@ -801,7 +801,7 @@ describe("SubagentsPanel", () => {
           task_summary: null,
           tool: "pi",
           session_name: "port-fix",
-          labels: { "omnigent.wrapper": "claude-code-native-ui" },
+          labels: { "triune.wrapper": "claude-code-native-ui" },
         }),
       ],
     });
@@ -1419,8 +1419,8 @@ describe("SubagentsPanel", () => {
           tool: "wave-worker-696",
           session_name: "a09d1dd1d8dbc0151",
           labels: {
-            "omnigent.wrapper": "claude-code-native-ui-subagent",
-            "omnigent.claude_native.description": "wave-worker-696",
+            "triune.wrapper": "claude-code-native-ui-subagent",
+            "triune.claude_native.description": "wave-worker-696",
           },
         }),
         childInfo({
@@ -1428,7 +1428,7 @@ describe("SubagentsPanel", () => {
           title: "rpw-published:debug-lead:a361e6a6aa05689cb",
           tool: "debug-lead",
           session_name: "a361e6a6aa05689cb",
-          labels: { "omnigent.wrapper": "claude-code-native-ui-subagent" },
+          labels: { "triune.wrapper": "claude-code-native-ui-subagent" },
         }),
       ],
     });

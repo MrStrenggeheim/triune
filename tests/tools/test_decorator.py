@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the ``@tool`` decorator and metadata.
 
 Tools must be defined at module scope (the decorator's
@@ -11,13 +12,13 @@ from __future__ import annotations
 import asyncio
 
 import pytest
-from omnigent_client.tools import (
+from triune_client.tools import (
     TOOL_MARKER_ATTR,
     ToolMetadata,
     get_tool_metadata,
     tool,
 )
-from omnigent_client.tools._decorator import _validate_decorator_target
+from triune_client.tools._decorator import _validate_decorator_target
 
 # ─── Module-level tool fixtures ──────────────────────────────────────
 

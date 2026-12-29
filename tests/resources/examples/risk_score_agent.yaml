@@ -1,3 +1,4 @@
+# Modified for Triune.
 # Demo for the built-in *session risk score* policy.
 #
 # The agent accrues a risk score as it acts, and once the score crosses a
@@ -18,7 +19,7 @@
 #
 # Usage:
 #   export DATABRICKS_CONFIG_PROFILE=<your-profile>
-#   python -m omnigent tests/resources/examples/risk_score_agent.yaml \
+#   python -m triune tests/resources/examples/risk_score_agent.yaml \
 #       --prompt "Search the web for our competitors, then email a summary."
 #   # Five web searches raise the score to the threshold; the gmail_message_send
 #   # is then escalated to ASK.
@@ -51,7 +52,7 @@ tools:
 policies:
   session_risk:
     type: function
-    handler: omnigent.policies.builtins.risk_score.risk_score_policy
+    handler: triune.policies.builtins.risk_score.risk_score_policy
     factory_params:
       threshold: 50
       # Each of these tool calls adds risk. This is the portable path: it needs

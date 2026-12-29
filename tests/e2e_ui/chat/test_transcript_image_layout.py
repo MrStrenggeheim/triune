@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Image attachments fit their contents and keep compact gaps when wrapping."""
 
 from __future__ import annotations
@@ -36,8 +37,8 @@ def _seed_image_turn(base_url: str, session_id: str) -> None:
     :param base_url: Spawned server's base URL.
     :param session_id: Session to attach the image to.
     """
-    from omnigent.entities import MessageData, NewConversationItem
-    from omnigent.stores.conversation_store.sqlalchemy_store import (
+    from triune.entities import MessageData, NewConversationItem
+    from triune.stores.conversation_store.sqlalchemy_store import (
         SqlAlchemyConversationStore,
     )
 

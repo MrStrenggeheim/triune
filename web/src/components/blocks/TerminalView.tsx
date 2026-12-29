@@ -18,7 +18,7 @@ import {
   queueTerminalClipboardWrite,
 } from "@/lib/terminalClipboardWriter";
 import {
-  getOmnigentServerIdentity,
+  getTriuneServerIdentity,
   getThemeRoots,
   isDatabricksWorkspace,
   isHostRoutingEnabled,
@@ -210,7 +210,7 @@ export function TerminalView({
   const [state, setState] = useState<ConnectionState>({ kind: "connecting" });
   const [connectAttempt, setConnectAttempt] = useState(0);
   const [resumeError, setResumeError] = useState<string | null>(null);
-  const clipboardServerIdentity = getOmnigentServerIdentity();
+  const clipboardServerIdentity = getTriuneServerIdentity();
   const clipboardScope = JSON.stringify([clipboardServerIdentity, sessionId, terminalId, readOnly]);
   const [clipboardPrompt, setClipboardPrompt] = useState<
     | (TerminalClipboardRequest & {
@@ -601,7 +601,7 @@ export function TerminalView({
         if (signInHostId && signInHarness) {
           const params = new URLSearchParams();
           if (signInAccountId) params.set("account_id", signInAccountId);
-          if (isHostRoutingEnabled()) params.set("omnigent_slice_key", signInHostId);
+          if (isHostRoutingEnabled()) params.set("triune_slice_key", signInHostId);
           const query = params.toString();
           signInPath = `/v1/hosts/${encodeURIComponent(signInHostId)}/harnesses/${encodeURIComponent(signInHarness)}/login${query ? `?${query}` : ""}`;
         }
@@ -951,13 +951,13 @@ export function buildAttachPath(
     `/resources/terminals/${encodeURIComponent(terminalId)}/attach`;
   // Query params are only emitted when set, so the common (unsharded) case
   // keeps URLs short and stable for anything that greps the access log.
-  // ``omnigent_slice_key`` pins this WebSocket to the replica holding the
+  // ``triune_slice_key`` pins this WebSocket to the replica holding the
   // tunnel: a browser WS handshake can't carry request headers, so the routing
   // key rides the query string — the one part of the handshake page JS controls
   // — and the server ignores it as an app param.
   const params = new URLSearchParams();
   if (readOnly) params.set("read_only", "true");
-  if (hostId) params.set("omnigent_slice_key", hostId);
+  if (hostId) params.set("triune_slice_key", hostId);
   const qs = params.toString();
   return qs ? `${path}?${qs}` : path;
 }
@@ -966,14 +966,14 @@ export function buildAttachPath(
  * Build the WebSocket URL for the resource-addressed attach endpoint.
  *
  * Uses the current page's origin so the URL works whether the SPA is
- * served from the Omnigent server itself or via the Vite dev proxy.
+ * served from the Triune server itself or via the Vite dev proxy.
  * ``ws:``/``wss:`` matches the page's ``http:``/``https:``.
  *
  * :param sessionId: Session/conversation identifier.
  * :param terminalId: Opaque terminal resource id.
  * :param readOnly: If true, requests a read-only attach.
  * :param hostId: The session's host_id, forwarded as the routing key
- *     ``?omnigent_slice_key=``.
+ *     ``?triune_slice_key=``.
  * :returns: The fully-qualified ``ws(s)://`` URL.
  */
 function buildAttachUrl(

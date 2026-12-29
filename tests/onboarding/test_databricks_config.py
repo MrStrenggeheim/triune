@@ -1,4 +1,5 @@
-"""Unit tests for omnigent.onboarding.databricks_config."""
+# Modified for Triune.
+"""Unit tests for triune.onboarding.databricks_config."""
 
 from __future__ import annotations
 
@@ -9,7 +10,7 @@ from unittest.mock import patch
 
 import pytest
 
-from omnigent.onboarding.databricks_config import (
+from triune.onboarding.databricks_config import (
     databricks_sdk_installed,
     get_workspace_url_for_profile,
     normalize_workspace_url,
@@ -29,7 +30,7 @@ def test_get_workspace_url_for_profile_reads_databrickscfg(tmp_path: Path) -> No
     with open(cfg_path, "w") as f:
         cfg.write(f)
 
-    with patch("omnigent.onboarding.databricks_config._DATABRICKSCFG_PATH", cfg_path):
+    with patch("triune.onboarding.databricks_config._DATABRICKSCFG_PATH", cfg_path):
         url = get_workspace_url_for_profile("test-profile")
 
     assert url == _WORKSPACE_URL
@@ -46,7 +47,7 @@ def test_get_workspace_url_for_profile_strips_trailing_slash(tmp_path: Path) -> 
     with open(cfg_path, "w") as f:
         cfg.write(f)
 
-    with patch("omnigent.onboarding.databricks_config._DATABRICKSCFG_PATH", cfg_path):
+    with patch("triune.onboarding.databricks_config._DATABRICKSCFG_PATH", cfg_path):
         url = get_workspace_url_for_profile("test-profile")
 
     assert url == _WORKSPACE_URL
@@ -60,7 +61,7 @@ def test_get_workspace_url_for_profile_returns_none_when_file_absent(
 ) -> None:
     """Returns None when ~/.databrickscfg does not exist."""
     with patch(
-        "omnigent.onboarding.databricks_config._DATABRICKSCFG_PATH",
+        "triune.onboarding.databricks_config._DATABRICKSCFG_PATH",
         tmp_path / "nonexistent",
     ):
         assert get_workspace_url_for_profile("test-profile") is None
@@ -79,7 +80,7 @@ def test_get_workspace_url_for_profile_returns_none_for_missing_profile(
     with open(cfg_path, "w") as f:
         cfg.write(f)
 
-    with patch("omnigent.onboarding.databricks_config._DATABRICKSCFG_PATH", cfg_path):
+    with patch("triune.onboarding.databricks_config._DATABRICKSCFG_PATH", cfg_path):
         assert get_workspace_url_for_profile("test-profile") is None
 
 
@@ -97,7 +98,7 @@ def test_get_workspace_url_for_profile_does_not_use_default_for_missing_profile(
     with open(cfg_path, "w") as f:
         cfg.write(f)
 
-    with patch("omnigent.onboarding.databricks_config._DATABRICKSCFG_PATH", cfg_path):
+    with patch("triune.onboarding.databricks_config._DATABRICKSCFG_PATH", cfg_path):
         assert get_workspace_url_for_profile("test-profile") is None
 
 
@@ -114,7 +115,7 @@ def test_get_workspace_url_for_profile_reads_explicit_default_profile(
     with open(cfg_path, "w") as f:
         cfg.write(f)
 
-    with patch("omnigent.onboarding.databricks_config._DATABRICKSCFG_PATH", cfg_path):
+    with patch("triune.onboarding.databricks_config._DATABRICKSCFG_PATH", cfg_path):
         url = get_workspace_url_for_profile("DEFAULT")
 
     assert url == _WORKSPACE_URL
@@ -133,7 +134,7 @@ def test_get_workspace_url_for_profile_reads_lowercase_default_profile(
     with open(cfg_path, "w") as f:
         cfg.write(f)
 
-    with patch("omnigent.onboarding.databricks_config._DATABRICKSCFG_PATH", cfg_path):
+    with patch("triune.onboarding.databricks_config._DATABRICKSCFG_PATH", cfg_path):
         url = get_workspace_url_for_profile("default")
 
     assert url == _WORKSPACE_URL
@@ -148,8 +149,7 @@ def test_databricks_sdk_installed_true_in_dev_env() -> None:
     The dev/CI install carries ``databricks-sdk`` (via the ``all`` extra),
     so the helper must report it present. A failure means the helper probes
     the wrong module path (e.g. a typo'd ``find_spec`` target), which would
-    make the add-provider menu and ``setup --internal-beta`` claim the
-    Databricks extra is missing even on installs that have it.
+    make the add-provider menu report the extra as missing.
     """
     assert databricks_sdk_installed() is True
 

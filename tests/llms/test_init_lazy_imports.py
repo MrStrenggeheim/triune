@@ -1,11 +1,12 @@
-"""Regression test for the omnigent.llms <-> omnigent.util.reasoning_effort cycle.
+# Modified for Triune.
+"""Regression test for the triune.llms <-> triune.util.reasoning_effort cycle.
 
-The eager top-level imports in ``omnigent/llms/__init__.py`` created
-a circular load when any caller imported ``omnigent.llms.errors``
-during the load of ``omnigent.util.reasoning_effort`` (which happens on
+The eager top-level imports in ``triune/llms/__init__.py`` created
+a circular load when any caller imported ``triune.llms.errors``
+during the load of ``triune.util.reasoning_effort`` (which happens on
 every server-routes import via ``server/routes/sessions.py``).
 
-The fix in ``omnigent/llms/__init__.py`` switches to a
+The fix in ``triune/llms/__init__.py`` switches to a
 ``__getattr__`` shim so ``Client`` and ``get_model_context_window``
 are resolved lazily on first access. This test guards against
 re-introducing the cycle by re-importing the affected modules
@@ -34,20 +35,20 @@ def test_sessions_routes_import_does_not_trigger_cycle() -> None:
     """The original failure shape: importing the server routes module
     triggered ``reasoning_effort`` -> ``llms.errors`` -> ``llms.__init__``
     -> ``llms.client`` -> ``reasoning_effort`` re-entry."""
-    _purge("omnigent.llms")
-    _purge("omnigent.util.reasoning_effort")
-    _purge("omnigent.server.routes.sessions")
-    importlib.import_module("omnigent.server.routes.sessions")
+    _purge("triune.llms")
+    _purge("triune.util.reasoning_effort")
+    _purge("triune.server.routes.sessions")
+    importlib.import_module("triune.server.routes.sessions")
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-507d89a696e6df"
 )
 def test_short_form_import_still_works() -> None:
-    """``from omnigent.llms import Client`` must keep working
+    """``from triune.llms import Client`` must keep working
     after the lazy-attribute switch."""
-    _purge("omnigent.llms")
-    from omnigent.llms import Client, get_model_context_window
+    _purge("triune.llms")
+    from triune.llms import Client, get_model_context_window
 
     assert Client is not None
     assert callable(get_model_context_window)
@@ -57,12 +58,12 @@ def test_short_form_import_still_works() -> None:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f72d073f0163b9"
 )
 def test_module_only_import_does_not_load_client() -> None:
-    """Importing ``omnigent.llms`` by itself should NOT eagerly pull
+    """Importing ``triune.llms`` by itself should NOT eagerly pull
     in ``client.py`` -- that's the whole point of the lazy shim."""
-    _purge("omnigent.llms")
-    importlib.import_module("omnigent.llms")
-    assert "omnigent.llms.client" not in sys.modules, (
-        "omnigent.llms.client was imported eagerly; lazy shim regressed"
+    _purge("triune.llms")
+    importlib.import_module("triune.llms")
+    assert "triune.llms.client" not in sys.modules, (
+        "triune.llms.client was imported eagerly; lazy shim regressed"
     )
 
 
@@ -72,8 +73,8 @@ def test_module_only_import_does_not_load_client() -> None:
 def test_unknown_attribute_raises_attribute_error() -> None:
     """The ``__getattr__`` shim should preserve normal AttributeError
     semantics for unknown names."""
-    _purge("omnigent.llms")
-    import omnigent.llms as llms_pkg
+    _purge("triune.llms")
+    import triune.llms as llms_pkg
 
     try:
         llms_pkg.does_not_exist  # noqa: B018

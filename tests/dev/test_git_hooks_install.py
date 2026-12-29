@@ -1,3 +1,4 @@
+# Modified for Triune.
 """The local lint gate must stay self-installing.
 
 CI runs the same hooks, so a clone that silently stops installing them goes
@@ -14,6 +15,21 @@ import pytest
 import yaml
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def test_distribution_identity_checks_the_entire_checkout() -> None:
+    config = yaml.safe_load((_REPO_ROOT / ".pre-commit-config.yaml").read_text())
+    hooks = [
+        hook
+        for repo in config["repos"]
+        for hook in repo["hooks"]
+        if hook["id"] == "distribution-identity"
+    ]
+    assert len(hooks) == 1
+    hook = hooks[0]
+    assert hook["entry"].split() == [".venv/bin/python", "-B", "scripts/mobile_release_check.py"]
+    assert hook["always_run"] and hook["pass_filenames"] is False
+    assert "stages" not in hook
 
 
 @pytest.mark.skipif(

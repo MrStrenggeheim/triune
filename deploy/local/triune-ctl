@@ -1,0 +1,21 @@
+#!/bin/sh
+# Modified for Triune.
+# Manage the always-on Triune services (systemd), instead of `triune start/stop`,
+# which don't know about systemd (`triune stop` just triggers an automatic restart).
+set -e
+SUDO=""; [ "$(id -u)" -eq 0 ] || SUDO="sudo"
+case "${1:-status}" in
+  status)
+    systemctl --no-pager --lines=0 status triune-server triune-host | grep -E "●|Active:" || true
+    sudo -iu agent triune host status 2>/dev/null | sed -n '1,3p'
+    curl -sf -m3 -o /dev/null http://127.0.0.1:6767/health && echo "health: ok" || echo "health: DOWN"
+    if [ -n "${TRIUNE_PUBLIC_URL:-}" ]; then printf 'url:    %s\n' "$TRIUNE_PUBLIC_URL"; fi ;;
+  start)    $SUDO systemctl start triune.target ;;
+  stop)     $SUDO systemctl stop triune.target ;;      # stays off until start/reboot
+  restart)  $SUDO systemctl restart triune.target ;;   # NOTE: ends running agent sessions
+  logs)     $SUDO journalctl -u triune-server -u triune-host -f -n 50 ;;
+  upgrade)
+    $SUDO systemctl start triune-stable-update.service
+    echo "Custom update requested; inspect journalctl -u triune-stable-update.service." ;;
+  *) echo "usage: triune-ctl {status|start|stop|restart|logs|upgrade}"; exit 1 ;;
+esac

@@ -74,7 +74,7 @@ def test_new_session_layout(
         route.fulfill(json={"id": created.session_id, "initial_input_id": "first-input"})
 
     contract.route(contract._matcher("/v1/sessions"), create)
-    page.add_init_script("""localStorage.setItem('omnigent:recent-workspaces',
+    page.add_init_script("""localStorage.setItem('triune:recent-workspaces',
       JSON.stringify({'browser-chat-host': ['/workspace']}));""")
     page.goto(old.url)
     original = _view(page, "Chat A").get_by_label("Message the agent")

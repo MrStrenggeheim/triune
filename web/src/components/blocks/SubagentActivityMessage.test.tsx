@@ -55,7 +55,7 @@ const summary = {
   task_summary: "Inspect navigation",
   current_task_status: "in_progress",
   busy: true,
-  labels: { "omnigent.subagent.dispatch_id": "dispatch-1" },
+  labels: { "triune.subagent.dispatch_id": "dispatch-1" },
 };
 beforeEach(() =>
   useChatStore.setState({ sessionStatus: "idle", conversationId: "parent", blocks: [] }),
@@ -101,7 +101,7 @@ describe("sub-agent task and reply", () => {
             ...summary,
             labels: {
               ...summary.labels,
-              "omnigent.codex_native.agent_nickname": "Hooke",
+              "triune.codex_native.agent_nickname": "Hooke",
             },
           },
         ]),
@@ -155,7 +155,7 @@ describe("sub-agent task and reply", () => {
   });
 
   // TRIUNE-FULL-AUDIT-f1b385fd9c6839
-  it.skip.each([{ labels: { "omnigent.subagent.dispatch_id": "later" } }, { labels: {} }])(
+  it.skip.each([{ labels: { "triune.subagent.dispatch_id": "later" } }, { labels: {} }])(
     "keeps current child identity and lifecycle across dispatches: %j",
     (fields) => {
       const client = queryClient({ ...summary, ...fields, agent_name: "Later name" });
@@ -185,7 +185,7 @@ describe("sub-agent task and reply", () => {
     const client = queryClient({
       ...summary,
       task_summary: "Later task",
-      labels: { "omnigent.subagent.dispatch_id": "dispatch-2" },
+      labels: { "triune.subagent.dispatch_id": "dispatch-2" },
     });
     render(
       <MemoryRouter>
@@ -580,7 +580,7 @@ it.skip.each([
   const client = queryClient({
     ...summary,
     task_summary: legacy,
-    labels: { "omnigent.subagent.card_summary": legacy },
+    labels: { "triune.subagent.card_summary": legacy },
   });
   const data = activity("delegated", {
     task_summary: legacy,
@@ -599,7 +599,7 @@ it.skip.each([
       {
         ...summary,
         task_summary: "Navigation review",
-        labels: { "omnigent.subagent.card_summary": legacy },
+        labels: { "triune.subagent.card_summary": legacy },
       },
     ]),
   );

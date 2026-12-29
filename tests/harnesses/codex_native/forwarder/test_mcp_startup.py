@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Mcp startup tests for Codex forwarder."""
 
 from __future__ import annotations
@@ -7,11 +8,11 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.harnesses.codex_native import forwarder as fwd
 from tests.harnesses.codex_native.forwarder._support import (
     _RecordingClient,
     _write_session_config,
 )
+from triune.harnesses.codex_native import forwarder as fwd
 
 # ── MCP startup status mirroring (issue #2058) ─────────────────────────
 
@@ -64,7 +65,7 @@ async def test_mcp_startup_event_records_and_posts(tmp_path: Path) -> None:
         expected_thread_id="thread_1",
     )
 
-    from omnigent.harnesses.codex_native.bridge import read_mcp_startup
+    from triune.harnesses.codex_native.bridge import read_mcp_startup
 
     assert read_mcp_startup(tmp_path) == {"safe": {"status": "starting", "error": None}}
     assert client.posts == [
@@ -101,7 +102,7 @@ async def test_mcp_startup_event_carries_failure_error(tmp_path: Path) -> None:
         expected_thread_id="thread_1",
     )
 
-    from omnigent.harnesses.codex_native.bridge import read_mcp_startup
+    from triune.harnesses.codex_native.bridge import read_mcp_startup
 
     assert read_mcp_startup(tmp_path) == {
         "safe": {"status": "failed", "error": "handshake failed"}
@@ -132,7 +133,7 @@ async def test_mcp_startup_event_for_other_thread_is_ignored(tmp_path: Path) -> 
         expected_thread_id="thread_1",
     )
 
-    from omnigent.harnesses.codex_native.bridge import read_mcp_startup
+    from triune.harnesses.codex_native.bridge import read_mcp_startup
 
     assert read_mcp_startup(tmp_path) == {}
     assert client.posts == []
@@ -161,7 +162,7 @@ async def test_mcp_startup_event_with_unknown_status_is_ignored(tmp_path: Path) 
         expected_thread_id="thread_1",
     )
 
-    from omnigent.harnesses.codex_native.bridge import read_mcp_startup
+    from triune.harnesses.codex_native.bridge import read_mcp_startup
 
     assert read_mcp_startup(tmp_path) == {}
     assert client.posts == []
@@ -181,14 +182,14 @@ async def test_seed_mcp_startup_round_posts_config_servers(tmp_path: Path) -> No
     excluded — codex does not boot them, and a permanently-"starting"
     band entry would never resolve.
     """
-    from omnigent.harnesses.codex_native.bridge import read_mcp_startup
+    from triune.harnesses.codex_native.bridge import read_mcp_startup
 
     client = _RecordingClient()
     _write_session_config(
         tmp_path,
         '[mcp_servers.safe]\ncommand = "x"\n'
         '[mcp_servers.off]\ncommand = "y"\nenabled = false\n'
-        '[mcp_servers.omnigent]\ncommand = "z"\n',
+        '[mcp_servers.triune]\ncommand = "z"\n',
     )
 
     timer = await fwd._seed_mcp_startup_round(
@@ -200,7 +201,7 @@ async def test_seed_mcp_startup_round_posts_config_servers(tmp_path: Path) -> No
     try:
         assert read_mcp_startup(tmp_path) == {
             "safe": {"status": "starting", "error": None},
-            "omnigent": {"status": "starting", "error": None},
+            "triune": {"status": "starting", "error": None},
         }
         assert client.posts == [
             (
@@ -210,7 +211,7 @@ async def test_seed_mcp_startup_round_posts_config_servers(tmp_path: Path) -> No
                     "data": {
                         "servers": {
                             "safe": {"status": "starting", "error": None},
-                            "omnigent": {"status": "starting", "error": None},
+                            "triune": {"status": "starting", "error": None},
                         }
                     },
                 },
@@ -235,7 +236,7 @@ async def test_seed_mcp_startup_round_skips_when_state_exists(tmp_path: Path) ->
     booting long ago. Only ``clear_bridge_state`` (each app-server
     launch) resets the map.
     """
-    from omnigent.harnesses.codex_native.bridge import read_mcp_startup, update_mcp_server_startup
+    from triune.harnesses.codex_native.bridge import read_mcp_startup, update_mcp_server_startup
 
     client = _RecordingClient()
     _write_session_config(tmp_path, '[mcp_servers.safe]\ncommand = "x"\n')
@@ -269,7 +270,7 @@ async def test_seed_rearms_settle_timer_when_round_still_pending(
     timer must actually resolve the round: once it fires, the pending
     entries are dropped and the settled map is posted.
     """
-    from omnigent.harnesses.codex_native.bridge import read_mcp_startup, update_mcp_server_startup
+    from triune.harnesses.codex_native.bridge import read_mcp_startup, update_mcp_server_startup
 
     client = _RecordingClient()
     update_mcp_server_startup(tmp_path, "safe", "starting")
@@ -321,7 +322,7 @@ async def test_thread_idle_settles_synthesized_round(tmp_path: Path) -> None:
     delivered to the thread owner) while locally-recorded ``cancelled``
     states survive, and the settled map is posted so the band clears.
     """
-    from omnigent.harnesses.codex_native.bridge import read_mcp_startup, update_mcp_server_startup
+    from triune.harnesses.codex_native.bridge import read_mcp_startup, update_mcp_server_startup
 
     client = _RecordingClient()
     update_mcp_server_startup(tmp_path, "safe", "starting")
@@ -366,7 +367,7 @@ async def test_thread_active_status_does_not_settle_round(tmp_path: Path) -> Non
     happens mid-startup, before the round ends — so settling there would
     clear the band exactly when it matters most.
     """
-    from omnigent.harnesses.codex_native.bridge import read_mcp_startup, update_mcp_server_startup
+    from triune.harnesses.codex_native.bridge import read_mcp_startup, update_mcp_server_startup
 
     client = _RecordingClient()
     update_mcp_server_startup(tmp_path, "safe", "starting")
@@ -403,7 +404,7 @@ async def test_model_output_item_settles_synthesized_round(tmp_path: Path) -> No
     servers" band under a visibly working agent until the turn ends or
     the config-derived window elapses.
     """
-    from omnigent.harnesses.codex_native.bridge import read_mcp_startup, update_mcp_server_startup
+    from triune.harnesses.codex_native.bridge import read_mcp_startup, update_mcp_server_startup
 
     client = _RecordingClient()
     update_mcp_server_startup(tmp_path, "safe", "starting")
@@ -448,7 +449,7 @@ async def test_model_output_settles_the_round_only_once(tmp_path: Path) -> None:
     pins by re-populating the map behind the flag: a second item must
     leave it untouched.
     """
-    from omnigent.harnesses.codex_native.bridge import read_mcp_startup, update_mcp_server_startup
+    from triune.harnesses.codex_native.bridge import read_mcp_startup, update_mcp_server_startup
 
     client = _RecordingClient()
     state = fwd._CodexForwarderState()
@@ -501,7 +502,7 @@ async def test_user_message_item_does_not_settle_round(tmp_path: Path) -> None:
     turn is merely ACCEPTED — which happens mid-startup — so settling on
     it would clear the band during the genuine pre-turn wait.
     """
-    from omnigent.harnesses.codex_native.bridge import read_mcp_startup, update_mcp_server_startup
+    from triune.harnesses.codex_native.bridge import read_mcp_startup, update_mcp_server_startup
 
     client = _RecordingClient()
     update_mcp_server_startup(tmp_path, "safe", "starting")
@@ -537,7 +538,7 @@ async def test_other_thread_item_does_not_settle_round(tmp_path: Path) -> None:
     MCP startup is bridge-level state surfaced on the parent session;
     another thread's activity proves nothing about this round.
     """
-    from omnigent.harnesses.codex_native.bridge import read_mcp_startup, update_mcp_server_startup
+    from triune.harnesses.codex_native.bridge import read_mcp_startup, update_mcp_server_startup
 
     client = _RecordingClient()
     update_mcp_server_startup(tmp_path, "safe", "starting")

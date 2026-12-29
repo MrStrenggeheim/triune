@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Example desktop-shell recording lane: the connect journey.
 //
 // This is the reference test a repro-agent COPIES for a desktop-shell bug
@@ -36,7 +37,7 @@ describe(
     let server;
 
     before(async () => {
-      tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "omni-desktop-e2e-"));
+      tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "triune-desktop-e2e-"));
       server = await spawnServer(tmpDir);
     });
 

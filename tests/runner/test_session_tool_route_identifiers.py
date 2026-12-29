@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Session tool arguments remain one REST route identifier."""
 
 from __future__ import annotations
@@ -8,8 +9,8 @@ import os
 import httpx
 import pytest
 
-from omnigent.runner import subagent_work
-from omnigent.runner.tool_dispatch import (
+from triune.runner import subagent_work
+from triune.runner.tool_dispatch import (
     _execute_agent_tool,
     _execute_rest_tool,
     _execute_session_query_tool,
@@ -19,7 +20,7 @@ from omnigent.runner.tool_dispatch import (
     _send_to_existing_session,
     _session_turn_actor,
 )
-from omnigent.spec.types import AgentSpec, SharePolicy
+from triune.spec.types import AgentSpec, SharePolicy
 
 
 @pytest.mark.asyncio
@@ -223,8 +224,8 @@ async def test_registered_cancel_and_hard_stop_refuse_invalid_identifier() -> No
     "identifier", ["notes?draft", "notes#draft", "two/parts", ".", "%20", "file_ok-1"]
 )
 async def test_file_and_comment_ids_remain_single_segments(tool: str, identifier: str) -> None:
-    from omnigent.runner.tool_dispatch import _execute_comment_tool, _execute_file_tool
-    from omnigent.tools.builtins.download_file import DownloadFileTool
+    from triune.runner.tool_dispatch import _execute_comment_tool, _execute_file_tool
+    from triune.tools.builtins.download_file import DownloadFileTool
 
     calls = []
 

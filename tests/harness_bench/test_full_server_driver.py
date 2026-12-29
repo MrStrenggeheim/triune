@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Unit tests for full-server session polling."""
 
 from __future__ import annotations

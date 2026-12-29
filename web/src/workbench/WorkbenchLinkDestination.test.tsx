@@ -82,7 +82,7 @@ describe("WorkbenchLinkDestination", () => {
         <a href="https://example.test/reset-password/private?token=secret">Sign in</a>
         <a href="https://example.test/report#access_token=secret">Token fragment</a>
         <a href={`${window.location.origin}/triune/c/local`}>Internal</a>
-        <a href="https://example.test/file" data-omnigent-file="/private/file">
+        <a href="https://example.test/file" data-triune-file="/private/file">
           File marker
         </a>
         <a href="mailto:test@example.test">Email</a>

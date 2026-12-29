@@ -1,4 +1,5 @@
-"""Unit tests for ``omnigent.telemetry.client``.
+# Modified for Triune.
+"""Unit tests for ``triune.telemetry.client``.
 
 ``test_telemetry.py`` covers the opt-out checks and record promotion. This
 module covers remote-config parsing, the environment tag, record building
@@ -19,8 +20,8 @@ from types import SimpleNamespace
 
 import pytest
 
-import omnigent.telemetry.client as client_mod
-from omnigent.telemetry.client import (
+import triune.telemetry.client as client_mod
+from triune.telemetry.client import (
     TelemetryClient,
     TelemetryConfig,
     _build_record,
@@ -73,13 +74,14 @@ class _Response:
 
 
 def _serve_config(monkeypatch: pytest.MonkeyPatch, payload: object) -> None:
+    monkeypatch.setenv("TRIUNE_TELEMETRY_CONFIG_URL", "https://config.example.test")
     body = json.dumps(payload).encode("utf-8")
     monkeypatch.setattr("urllib.request.urlopen", lambda req, timeout: _Response(body))
 
 
 def _valid_config(**overrides: object) -> dict[str, object]:
     config: dict[str, object] = {
-        "omnigent_version": client_mod.VERSION,
+        "triune_version": client_mod.VERSION,
         "ingestion_url": _INGEST,
     }
     config.update(overrides)
@@ -99,32 +101,31 @@ def _record(name: str = "Evt") -> dict[str, object]:
 def test_config_url_honors_override_and_trims_trailing_slash(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("OMNIGENT_TELEMETRY_CONFIG_URL", " http://localhost:9/cfg/ ")
+    monkeypatch.setenv("TRIUNE_TELEMETRY_CONFIG_URL", " http://localhost:9/cfg/ ")
     monkeypatch.setattr(client_mod, "VERSION", "1.2.3")
 
     assert _config_url() == "http://localhost:9/cfg/1.2.3.json"
 
 
-@pytest.mark.parametrize(
-    ("version", "base"),
-    [
-        ("1.2.3", client_mod._CONFIG_URL_PROD),
-        ("1.2.3.dev4", client_mod._CONFIG_URL_STAGING),
-        ("1.2.3rc1", client_mod._CONFIG_URL_STAGING),
-        # An unparseable version falls back to production.
-        ("not a version", client_mod._CONFIG_URL_PROD),
-    ],
-)
+@pytest.mark.parametrize("base", [None, "", "   ", "///"])
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0fc19a8a47efec"
 )
-def test_config_url_selects_staging_for_prereleases(
-    monkeypatch: pytest.MonkeyPatch, version: str, base: str
+def test_missing_config_disables_telemetry_without_network(
+    monkeypatch: pytest.MonkeyPatch, base: str | None
 ) -> None:
-    monkeypatch.delenv("OMNIGENT_TELEMETRY_CONFIG_URL", raising=False)
-    monkeypatch.setattr(client_mod, "VERSION", version)
-
-    assert _config_url() == f"{base}/{version}.json"
+    if base is None:
+        monkeypatch.delenv("TRIUNE_TELEMETRY_CONFIG_URL", raising=False)
+    else:
+        monkeypatch.setenv("TRIUNE_TELEMETRY_CONFIG_URL", base)
+    monkeypatch.setattr(client_mod, "is_disabled_by_env", lambda env: False)
+    monkeypatch.setattr(client_mod, "_config_telemetry_disabled", lambda: False)
+    monkeypatch.setattr("urllib.request.urlopen", lambda *a, **kw: pytest.fail("unexpected fetch"))
+    assert _config_url() is None
+    assert is_disabled()
+    assert _fetch_remote_config() is None
+    init_client()
+    assert get_client() is None
 
 
 # ── remote config fetch ──────────────────────────────────────
@@ -147,11 +148,11 @@ def test_fetch_config_returns_ingestion_url_and_disabled_events(
     "payload",
     [
         ["not", "an", "object"],
-        _valid_config(omnigent_version="0.0.0-other"),
+        _valid_config(triune_version="0.0.0-other"),
         _valid_config(disable_telemetry=True),
         _valid_config(ingestion_url=""),
         _valid_config(ingestion_url=42),
-        {"omnigent_version": client_mod.VERSION},
+        {"triune_version": client_mod.VERSION},
         _valid_config(rollout_percentage=0),
     ],
 )
@@ -198,6 +199,8 @@ def test_fetch_config_ignores_malformed_optional_fields(monkeypatch: pytest.Monk
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4b533b90598b61"
 )
 def test_fetch_config_swallows_network_errors(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TRIUNE_TELEMETRY_CONFIG_URL", "https://config.example.test")
+
     def failing(req: object, timeout: float) -> None:
         raise OSError("offline")
 
@@ -213,7 +216,7 @@ def test_fetch_config_swallows_network_errors(monkeypatch: pytest.MonkeyPatch) -
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-97de97a607235d"
 )
 def test_config_opt_out_reads_config_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
     (tmp_path / "config.yaml").write_text("theme: dark\n  Telemetry : FALSE  \n", encoding="utf-8")
 
     assert _config_telemetry_disabled() is True
@@ -222,13 +225,13 @@ def test_config_opt_out_reads_config_home(tmp_path: Path, monkeypatch: pytest.Mo
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-93ba8d79ed227e"
 )
-def test_config_opt_out_defaults_to_home_dot_omnigent(
+def test_config_opt_out_defaults_to_home_dot_triune(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.delenv("OMNIGENT_CONFIG_HOME", raising=False)
+    monkeypatch.delenv("TRIUNE_CONFIG_HOME", raising=False)
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
-    (tmp_path / ".omnigent").mkdir()
-    (tmp_path / ".omnigent" / "config.yaml").write_text("telemetry: false\n", encoding="utf-8")
+    (tmp_path / ".triune").mkdir()
+    (tmp_path / ".triune" / "config.yaml").write_text("telemetry: false\n", encoding="utf-8")
 
     assert _config_telemetry_disabled() is True
 
@@ -239,7 +242,7 @@ def test_config_opt_out_defaults_to_home_dot_omnigent(
 def test_config_opt_out_is_false_when_missing_or_unreadable(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
     assert _config_telemetry_disabled() is False  # no config.yaml
 
     # A directory where the file should be: exists() is true but reading fails.
@@ -510,8 +513,8 @@ def test_ensure_started_launches_config_and_consumer_threads_once(
     client._ensure_started()
 
     assert [t.name for t in _FakeThread.started] == [
-        "OmnigentTelemetryConfig",
-        "OmnigentTelemetryConsumer",
+        "TriuneTelemetryConfig",
+        "TriuneTelemetryConsumer",
     ]
     assert all(t.daemon for t in _FakeThread.started)
     assert registered == [client._atexit_callback]
@@ -784,7 +787,7 @@ def fake_client_class(monkeypatch: pytest.MonkeyPatch, enabled: None) -> type[_F
     _FakeClient.instances = []
     monkeypatch.setattr(client_mod, "TelemetryClient", _FakeClient)
     monkeypatch.setattr(
-        "omnigent.telemetry.installation_id.get_installation_id", lambda: "install-1"
+        "triune.telemetry.installation_id.get_installation_id", lambda: "install-1"
     )
     return _FakeClient
 
@@ -823,7 +826,7 @@ def test_init_client_survives_installation_id_and_constructor_failures(
     def failing_id() -> str:
         raise RuntimeError("no disk")
 
-    monkeypatch.setattr("omnigent.telemetry.installation_id.get_installation_id", failing_id)
+    monkeypatch.setattr("triune.telemetry.installation_id.get_installation_id", failing_id)
     init_client()
     assert get_client() is fake_client_class.instances[0]
 

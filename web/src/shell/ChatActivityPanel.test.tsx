@@ -716,15 +716,15 @@ it.skip("marks only the affected aside in the parent rail while preserving its c
     id: "aside",
     tool: "Side chat",
     labels: {
-      "omnigent.wrapper": "codex-native-ui-subagent",
-      "omnigent.codex_native.side_chat_terminal_only": "1",
+      "triune.wrapper": "codex-native-ui-subagent",
+      "triune.codex_native.side_chat_terminal_only": "1",
     },
     last_message_preview: "Captured reply before the gap",
   });
   const sibling = child({
     id: "sibling",
     tool: "Other aside",
-    labels: { "omnigent.wrapper": "codex-native-ui-subagent" },
+    labels: { "triune.wrapper": "codex-native-ui-subagent" },
   });
   agents([aside, sibling]);
   const view = render(panel());
@@ -755,11 +755,11 @@ it.skip("marks only the affected aside in the parent rail while preserving its c
 
 // TRIUNE-FULL-AUDIT-d770b6dfbfcc96
 it.skip("queries controls only for running native children and requires an affirmative current capability", async () => {
-  const native = child({ labels: { "omnigent.wrapper": "codex-native-ui-subagent" } });
+  const native = child({ labels: { "triune.wrapper": "codex-native-ui-subagent" } });
   const settled = child({
     id: "settled",
     tool: "Settled",
-    labels: { "omnigent.wrapper": "claude-code-native-ui-subagent" },
+    labels: { "triune.wrapper": "claude-code-native-ui-subagent" },
     busy: false,
     current_task_status: "completed",
   });

@@ -1,7 +1,8 @@
-"""Helper: spawn a dedicated Omnigent server behind a configured base path.
+# Modified for Triune.
+"""Helper: spawn a dedicated Triune server behind a configured base path.
 
 Mirrors the shared ``live_server`` spawn (``tests/e2e_ui/conftest.py``) but
-sets ``OMNIGENT_WEB_BASE_PATH`` and needs no mock-LLM-backed runner — the
+sets ``TRIUNE_WEB_BASE_PATH`` and needs no mock-LLM-backed runner — the
 routing/asset/WebSocket-resolution behavior under test needs no agent turn.
 """
 
@@ -55,7 +56,7 @@ def _terminate(proc: subprocess.Popen[bytes]) -> None:
 
 
 def spawn_base_path_server(server_tmp: Path, base_path: str) -> Iterator[BasePathServer]:
-    """Spawn ``omnigent server --base-path <base_path>``; yield a handle.
+    """Spawn ``triune server --base-path <base_path>``; yield a handle.
 
     No runner is bound and no mock LLM is wired: nothing under test drives an
     agent turn, only page/asset/WebSocket routing under the configured prefix.
@@ -78,7 +79,7 @@ def spawn_base_path_server(server_tmp: Path, base_path: str) -> Iterator[BasePat
     server_env = {
         **os.environ,
         "PYTHONPATH": pythonpath,
-        "OMNIGENT_WEB_BASE_PATH": base_path,
+        "TRIUNE_WEB_BASE_PATH": base_path,
     }
 
     log_handle = open(log_path, "w")  # noqa: SIM115 — lives for the Popen; closed in finally
@@ -86,7 +87,7 @@ def spawn_base_path_server(server_tmp: Path, base_path: str) -> Iterator[BasePat
         [
             sys.executable,
             "-c",
-            "from omnigent.cli import main; main()",
+            "from triune.cli import main; main()",
             "server",
             "--host",
             "127.0.0.1",

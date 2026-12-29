@@ -1,3 +1,4 @@
+# Modified for Triune.
 """A recorded ``page`` stops filming when the test body ends, before fixtures tear down.
 
 Runs nested pytest sessions with recording on (real browser, no live server)."""
@@ -31,7 +32,7 @@ from pathlib import Path
 import pytest
 
 REPORT = Path(os.environ["RECORDING_REPORT"])
-RAW = Path(os.environ["OMNIGENT_E2E_RECORD_DIR"])
+RAW = Path(os.environ["TRIUNE_E2E_RECORD_DIR"])
 STATE = {}
 
 
@@ -59,7 +60,7 @@ from pathlib import Path
 import pytest
 
 REPORT = Path(os.environ["RECORDING_REPORT"])
-RAW_DIR = os.environ.get("OMNIGENT_E2E_RECORD_DIR")
+RAW_DIR = os.environ.get("TRIUNE_E2E_RECORD_DIR")
 RAW = Path(RAW_DIR) if RAW_DIR else None
 RESULTS = ["file_name e540789f", "fileXname e540789f"]
 
@@ -120,11 +121,11 @@ def _configure(
     monkeypatch.setenv("PYTHONPATH", os.pathsep.join([root, os.environ.get("PYTHONPATH", "")]))
     monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
     monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", _browsers_path())
-    monkeypatch.delenv("OMNIGENT_E2E_RECORD_DIR", raising=False)
-    monkeypatch.delenv("OMNIGENT_COMPAT_SERVER_VERSION", raising=False)
-    monkeypatch.delenv("OMNIGENT_COMPAT_SERVER_PYTHON", raising=False)
+    monkeypatch.delenv("TRIUNE_E2E_RECORD_DIR", raising=False)
+    monkeypatch.delenv("TRIUNE_COMPAT_SERVER_VERSION", raising=False)
+    monkeypatch.delenv("TRIUNE_COMPAT_SERVER_PYTHON", raising=False)
     if record_dir is not None:
-        monkeypatch.setenv("OMNIGENT_E2E_RECORD_DIR", str(record_dir))
+        monkeypatch.setenv("TRIUNE_E2E_RECORD_DIR", str(record_dir))
     report = tmp_path / "report.json"
     monkeypatch.setenv("RECORDING_REPORT", str(report))
     pytester.makeconftest("""
@@ -151,8 +152,8 @@ def test_video_is_finalized_before_a_later_fixture_tears_down(
     inherited_compat: bool,
 ) -> None:
     if inherited_compat:
-        monkeypatch.setenv("OMNIGENT_COMPAT_SERVER_VERSION", "0.16.0")
-        monkeypatch.setenv("OMNIGENT_COMPAT_SERVER_PYTHON", "/unused/compat/python")
+        monkeypatch.setenv("TRIUNE_COMPAT_SERVER_VERSION", "0.16.0")
+        monkeypatch.setenv("TRIUNE_COMPAT_SERVER_PYTHON", "/unused/compat/python")
     raw = tmp_path / "raw"
     report = _configure(pytester, monkeypatch, tmp_path, record_dir=raw)
     pytester.makepyfile(_LATER_FIXTURE_JOURNEY)

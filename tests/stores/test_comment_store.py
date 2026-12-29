@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for :class:`SqlAlchemyCommentStore`.
 
 Exercises all public CRUD methods against a real SQLite database
@@ -14,9 +15,9 @@ import os
 
 import pytest
 
-from omnigent.entities.comment import CommentsFingerprint
-from omnigent.runtime import session_change_signal
-from omnigent.stores.comment_store.sqlalchemy_store import SqlAlchemyCommentStore
+from triune.entities.comment import CommentsFingerprint
+from triune.runtime import session_change_signal
+from triune.stores.comment_store.sqlalchemy_store import SqlAlchemyCommentStore
 
 
 @pytest.fixture()
@@ -270,7 +271,7 @@ def test_list_for_conversation_ordered_by_created_at(
     # created_at is seconds-granular; advance the clock a second per add so the
     # two comments get distinct created_at and the chronological assertion does
     # not hinge on the same-second (id) tiebreaker.
-    from omnigent.stores.comment_store import sqlalchemy_store as _comment_store_mod
+    from triune.stores.comment_store import sqlalchemy_store as _comment_store_mod
 
     clock_us = [1_700_000_000_000_000]
 
@@ -715,7 +716,7 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> dict[str, int]:
     """
     state = {"now": 1_000}
     monkeypatch.setattr(
-        "omnigent.stores.comment_store.sqlalchemy_store.now_epoch_us",
+        "triune.stores.comment_store.sqlalchemy_store.now_epoch_us",
         lambda: state["now"] * _US,
     )
     return state

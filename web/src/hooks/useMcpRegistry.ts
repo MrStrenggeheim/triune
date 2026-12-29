@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { authorizeRegistryService, registryRequest, type RegistryService } from "@/lib/mcpRegistry";
 

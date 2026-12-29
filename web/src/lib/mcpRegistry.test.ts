@@ -25,21 +25,21 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
-  delete window.__OMNIGENT_BASE_PATH__;
+  delete window.__TRIUNE_BASE_PATH__;
 });
 
 // TRIUNE-FULL-AUDIT-af367dbd34f31d
 it.skip("waits for the server callback, honors a base path, and isolates the opener", async () => {
-  window.__OMNIGENT_BASE_PATH__ = "/omni";
+  window.__TRIUNE_BASE_PATH__ = "/triune";
   const result = authorizeRegistryService(service, new AbortController().signal);
   expect(popup.opener).toBeNull();
   expect(popup.location.href).toContain(
-    "/omni/v1/connections/mcp-tracker/connect?return_to=%2Fomni%2Fsettings%2Fconnectors",
+    "/triune/v1/connections/mcp-tracker/connect?return_to=%2Ftriune%2Fsettings%2Fconnectors",
   );
   popup.location.href = "https://provider.example/authorize?mcp-tracker=connected";
   await vi.advanceTimersByTimeAsync(500);
   expect(popup.close).not.toHaveBeenCalled();
-  popup.location.href = `${window.location.origin}/omni/settings/connectors?mcp-tracker=connected`;
+  popup.location.href = `${window.location.origin}/triune/settings/connectors?mcp-tracker=connected`;
   await vi.advanceTimersByTimeAsync(500);
   await expect(result).resolves.toBeUndefined();
   expect(popup.close).toHaveBeenCalledOnce();

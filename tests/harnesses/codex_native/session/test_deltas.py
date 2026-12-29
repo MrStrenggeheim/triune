@@ -12,10 +12,6 @@ from typing import Any
 import httpx
 import pytest
 
-from omnigent.harnesses.codex_native import forwarder as codex_native_forwarder
-from omnigent.harnesses.codex_native.bridge import (
-    read_bridge_state,
-)
 from tests.harnesses.codex_native.session._support import (
     _agent_message_delta_event,
     _agent_message_event,
@@ -28,15 +24,19 @@ from tests.harnesses.codex_native.session._support import (
     _recording_forwarder_client,
     _write_forwarder_bridge,
 )
+from triune.harnesses.codex_native import forwarder as codex_native_forwarder
+from triune.harnesses.codex_native.bridge import (
+    read_bridge_state,
+)
 
 
 def test_forwarder_posts_active_codex_agent_message_delta(tmp_path: Path) -> None:
     """
-    Codex assistant deltas are forwarded as transient Omnigent text deltas.
+    Codex assistant deltas are forwarded as transient Triune text deltas.
 
     Breaking the ``item/agentMessage/delta`` branch would leave the
     web stream silent until Codex posts its completed ``agentMessage``
-    item, so this asserts on the exact Omnigent event envelope.
+    item, so this asserts on the exact Triune event envelope.
     """
     _write_forwarder_bridge(tmp_path, active_turn_id="turn_123")
     posted: list[dict[str, Any]] = []
@@ -79,7 +79,7 @@ def test_forwarder_persists_interrupted_codex_partial_agent_message(tmp_path: Pa
 
     Codex interruption terminates the turn with ``turn/completed`` status
     ``interrupted`` and may never emit a completed ``agentMessage`` item.
-    Without this fallback, Omnigent Web shows the streamed text live but loses it
+    Without this fallback, Triune Web shows the streamed text live but loses it
     from durable history as soon as the turn ends.
     """
     _write_forwarder_bridge(tmp_path, active_turn_id="turn_123")
@@ -157,10 +157,10 @@ def test_forwarder_persists_interrupted_codex_partial_agent_message(tmp_path: Pa
 
 def test_forwarder_posts_active_codex_plan_delta(tmp_path: Path) -> None:
     """
-    Codex plan deltas are forwarded as transient Omnigent text deltas.
+    Codex plan deltas are forwarded as transient Triune text deltas.
 
     Plan mode uses ``item/plan/delta`` while rendering the visible
-    plan. If this branch is missing, Omnigent web stays blank even though the
+    plan. If this branch is missing, Triune web stays blank even though the
     Codex TUI is already showing the plan.
     """
     _write_forwarder_bridge(tmp_path, active_turn_id="turn_123")
@@ -448,10 +448,10 @@ def test_forwarder_drops_stale_and_malformed_codex_agent_message_deltas(
 
 def test_forwarder_coalesces_codex_agent_message_deltas(tmp_path: Path) -> None:
     """
-    Native Codex streaming does not post one Omnigent event per tiny delta.
+    Native Codex streaming does not post one Triune event per tiny delta.
 
     Breaking the coalescer would recreate the slow-drain failure where
-    Codex finishes locally while the Omnigent SSE stream is still serialized
+    Codex finishes locally while the Triune SSE stream is still serialized
     behind many per-token HTTP POSTs. Stale and malformed deltas must
     still be filtered before text enters the coalesced buffer.
     """
@@ -515,7 +515,7 @@ def test_output_text_delta_coalescer_auto_flushes(
 
     Each parametrized case isolates one automatic trigger: timer
     expiry, character threshold, and newline. The test waits for the
-    Omnigent post directly instead of calling ``flush()``, so removing any
+    Triune post directly instead of calling ``flush()``, so removing any
     trigger leaves that case stuck until ``wait_for`` fails.
 
     :param deltas: Text fragments appended to the coalescer, e.g.
@@ -524,14 +524,14 @@ def test_output_text_delta_coalescer_auto_flushes(
         delta, e.g. ``0.001``.
     :param flush_char_threshold: Buffered character threshold that
         triggers a flush, e.g. ``5``.
-    :param expected_delta: Coalesced Omnigent delta payload.
+    :param expected_delta: Coalesced Triune delta payload.
     :returns: None.
     """
     posted: list[dict[str, Any]] = []
 
     async def run() -> None:
         """
-        Append deltas and wait for the automatic Omnigent post.
+        Append deltas and wait for the automatic Triune post.
 
         :returns: None.
         """
@@ -539,7 +539,7 @@ def test_output_text_delta_coalescer_auto_flushes(
 
         def handler(request: httpx.Request) -> httpx.Response:
             """
-            Capture Omnigent event posts from the coalescer.
+            Capture Triune event posts from the coalescer.
 
             :param request: HTTP request sent by the coalescer.
             :returns: Accepted response.

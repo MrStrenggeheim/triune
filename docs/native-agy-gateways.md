@@ -1,4 +1,5 @@
 # Native agy credentials and gateways
+<!-- Modified for Triune. -->
 
 `triune agy` uses the native Gemini API when configured with an API key or
 gateway. A gateway must match the API protocol, authentication method, and
@@ -75,7 +76,7 @@ test. It runs actual setup, a fresh daemon, the runner, and real agy against a
 fake native Gemini server, including a file-tool round trip:
 
 ```sh
-OMNIGENT_E2E_ANTIGRAVITY=mock uv run --no-sync pytest \
+TRIUNE_E2E_ANTIGRAVITY=mock uv run --no-sync pytest \
   tests/e2e_ui/shells/test_antigravity_gateway_setup.py -q -k direct
 ```
 

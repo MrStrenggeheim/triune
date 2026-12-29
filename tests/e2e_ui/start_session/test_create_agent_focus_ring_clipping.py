@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: focus ring is not chopped in the "Create custom agent" dialog.
 
 Covers the user journey of opening the create-agent dialog from the
@@ -195,7 +196,7 @@ async def _seed_workspace(page) -> None:
     """Seed a recent workspace so the landing composer is fully enabled."""
     await page.add_init_script(
         f"""window.localStorage.setItem(
-            "omnigent:recent-workspaces",
+            "triune:recent-workspaces",
             JSON.stringify({{ {_HOST_ID}: ["/work/repo"] }})
         );"""
     )
@@ -213,7 +214,7 @@ async def _drive_focus_ring(base_url: str) -> None:
         # requested, record at full viewport size so the (3px) focus ring is
         # crisp in the footage instead of downscaled away.
         page_kwargs: dict[str, Any] = {"viewport": {"width": 1280, "height": 720}}
-        record_dir = os.environ.get("OMNIGENT_E2E_RECORD_DIR")
+        record_dir = os.environ.get("TRIUNE_E2E_RECORD_DIR")
         if record_dir:
             page_kwargs["record_video_dir"] = record_dir
             page_kwargs["record_video_size"] = {"width": 1280, "height": 720}
@@ -268,7 +269,7 @@ async def _drive_focus_ring(base_url: str) -> None:
             )
         finally:
             # Close the page before the browser so a recording (when
-            # OMNIGENT_E2E_RECORD_DIR is set) is flushed to disk even when the
+            # TRIUNE_E2E_RECORD_DIR is set) is flushed to disk even when the
             # journey's assertions fail.
             await page.close()
             await browser.close()

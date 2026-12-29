@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E regression test: a 300s forward-loop stall must not duplicate committed items.
 
 Reproduces the user-reported bug: the claude-native transcript forwarder wraps
@@ -16,7 +17,7 @@ this is a permanent 5-minute replay loop that duplicated three production
 transcripts 500-750x and grew ``conversation_items`` to 26 GB, taking the
 database read-only.
 
-This test drives the REAL user path end to end: a real ``omnigent server``
+This test drives the REAL user path end to end: a real ``triune server``
 subprocess (so the real ``POST /v1/sessions/<id>/events`` route and the real
 ``_persist_external_conversation_item`` commit path run -- the exact "no
 server-side idempotency" seam), a real claude-native session, and the real
@@ -76,7 +77,7 @@ def _seed_transcript(bridge_dir: Path) -> Path:
     :param bridge_dir: Native Claude bridge directory.
     :returns: The transcript path.
     """
-    from omnigent.harnesses.claude_native.bridge import record_hook_event
+    from triune.harnesses.claude_native.bridge import record_hook_event
 
     transcript_path = bridge_dir / "transcript.jsonl"
     lines = [
@@ -145,7 +146,7 @@ async def _drive_forwarder_through_a_stall(
     :param session_id: Conversation the forwarder mirrors into.
     :param bridge_dir: Seeded native Claude bridge directory.
     """
-    import omnigent.harnesses.claude_native.forwarder as fwd
+    import triune.harnesses.claude_native.forwarder as fwd
 
     real_post = fwd._post_external_conversation_item
     stalled_once = {"done": False}
@@ -218,7 +219,7 @@ def test_forward_loop_stall_does_not_duplicate_committed_items(tmp_path: Path) -
             # Root the bridge dir under the production claude-native bridge root
             # (prepare_bridge_dir is the same helper the runner uses at launch), so
             # the forwarder tails a genuinely-rooted bridge exactly as in production.
-            from omnigent.harnesses.claude_native.bridge import prepare_bridge_dir
+            from triune.harnesses.claude_native.bridge import prepare_bridge_dir
 
             bridge_dir = prepare_bridge_dir(session_id, workspace=workspace)
             _seed_transcript(bridge_dir)

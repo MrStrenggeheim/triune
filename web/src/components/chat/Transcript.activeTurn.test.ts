@@ -1,3 +1,4 @@
+// Modified for Triune.
 // The active-turn mapping that drives the TurnRail highlight. The transcript
 // feeds it the bubble index at the viewport midpoint (from the virtualizer's
 // getVirtualItemForOffset, a lookup over ALL items — mounted or not), and this

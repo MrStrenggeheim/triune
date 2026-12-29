@@ -1,4 +1,5 @@
-"""Tests for :mod:`omnigent.onboarding.sandboxes.daytona`."""
+# Modified for Triune.
+"""Tests for :mod:`triune.onboarding.sandboxes.daytona`."""
 
 from __future__ import annotations
 
@@ -11,12 +12,11 @@ from pathlib import Path
 import click
 import pytest
 
-from omnigent.onboarding.sandboxes.base import (
-    DEFAULT_HOST_IMAGE,
+from triune.onboarding.sandboxes.base import (
     SandboxCapabilityError,
     SandboxGoneError,
 )
-from omnigent.onboarding.sandboxes.daytona import (
+from triune.onboarding.sandboxes.daytona import (
     HOST_IMAGE_ENV_VAR,
     SANDBOX_ENV_PASSTHROUGH_ENV_VAR,
     DaytonaSandboxLauncher,
@@ -410,7 +410,7 @@ def fake_daytona(monkeypatch: pytest.MonkeyPatch) -> _FakeDaytonaState:
     # A developer's ambient passthrough config must not leak into tests
     # that assert the no-injection default.
     monkeypatch.delenv(SANDBOX_ENV_PASSTHROUGH_ENV_VAR, raising=False)
-    monkeypatch.delenv(HOST_IMAGE_ENV_VAR, raising=False)
+    monkeypatch.setenv(HOST_IMAGE_ENV_VAR, "registry.example.test/triune-host:v1")
     return _install_fake_daytona(monkeypatch)
 
 
@@ -446,11 +446,11 @@ def test_prepare_passes_with_api_key(fake_daytona: _FakeDaytonaState) -> None:
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-76e2df3e491e27"
 )
-def test_provision_defaults_official_image_and_disables_autostop(
+def test_provision_uses_configured_image_and_disables_autostop(
     fake_daytona: _FakeDaytonaState,
 ) -> None:
     """
-    A bare provision uses the official host image, DISABLES idle
+    Provisioning uses the configured host image, DISABLES idle
     auto-stop (Daytona's 15-minute default would kill a host sitting
     between turns), injects no env, and sizes the sandbox like the
     Modal launcher.
@@ -459,12 +459,12 @@ def test_provision_defaults_official_image_and_disables_autostop(
 
     assert sandbox_id == "dt-new-1"
     [create] = fake_daytona.create_calls
-    assert create.params.image == DEFAULT_HOST_IMAGE
+    assert create.params.image == "registry.example.test/triune-host:v1"
     # 0 = disabled; any other value re-enables the idle reaper that
     # would stop the session host mid-conversation.
     assert create.params.auto_stop_interval == 0
     assert create.params.env_vars is None
-    assert create.params.labels == {"omnigent-name": "managed-abc"}
+    assert create.params.labels == {"triune-name": "managed-abc"}
     assert create.params.resources == _FakeResources(cpu=2, memory=4)
     # Cold creates pull + snapshot the image (minutes); the SDK's 60s
     # default only covers the warm path.
@@ -479,8 +479,8 @@ def test_provision_image_resolution_order(
     fake_daytona: _FakeDaytonaState, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    Explicit constructor image wins over the env override, which wins
-    over the official default — the same precedence the server's
+    The constructor image takes precedence over the environment,
+    matching the behavior the server's
     ``sandbox.daytona.image`` config relies on.
     """
     monkeypatch.setenv(HOST_IMAGE_ENV_VAR, "docker.io/env/override:1")
@@ -524,7 +524,7 @@ def test_provision_env_passthrough_env_var_fallback(
 ) -> None:
     """
     Without constructor names, the comma-separated
-    ``OMNIGENT_DAYTONA_SANDBOX_ENV`` names apply (whitespace around
+    ``TRIUNE_DAYTONA_SANDBOX_ENV`` names apply (whitespace around
     commas tolerated).
     """
     monkeypatch.setenv(SANDBOX_ENV_PASSTHROUGH_ENV_VAR, "OPENAI_API_KEY , GIT_TOKEN")
@@ -715,7 +715,7 @@ def test_terminate_retries_state_change_conflicts(
     (launch-failure cleanup vs session delete), so terminate must ride
     out the conflict window rather than surface it.
     """
-    monkeypatch.setattr("omnigent.onboarding.sandboxes.daytona._TERMINATE_CONFLICT_BACKOFF_S", 0.0)
+    monkeypatch.setattr("triune.onboarding.sandboxes.daytona._TERMINATE_CONFLICT_BACKOFF_S", 0.0)
     launcher = DaytonaSandboxLauncher()
     sandbox_id = launcher.provision("a")
     # First two attempts conflict; the third (final allowed attempt)
@@ -735,7 +735,7 @@ def test_terminate_conflict_exhaustion_raises(
     teardown callers are best-effort and log it; swallowing forever
     could hide a wedged sandbox that never gets reaped.
     """
-    monkeypatch.setattr("omnigent.onboarding.sandboxes.daytona._TERMINATE_CONFLICT_BACKOFF_S", 0.0)
+    monkeypatch.setattr("triune.onboarding.sandboxes.daytona._TERMINATE_CONFLICT_BACKOFF_S", 0.0)
     launcher = DaytonaSandboxLauncher()
     sandbox_id = launcher.provision("a")
     fake_daytona.delete_raises = [_FakeConflictError("stuck")] * 3
@@ -930,7 +930,7 @@ def test_put_wraps_sdk_errors_with_provider_reason(fake_daytona: _FakeDaytonaSta
 def test_wheel_install_command_overlays_baked_install(fake_daytona: _FakeDaytonaState) -> None:
     """
     The install command must force-reinstall without deps: the host
-    image bakes omnigent at the same version, so plain pip would
+    image bakes triune at the same version, so plain pip would
     silently skip the freshly-shipped wheels.
     """
     command = DaytonaSandboxLauncher().wheel_install_command("/tmp/oa-wheels.tgz")
@@ -961,7 +961,7 @@ def test_exec_foreground_runs_command_over_pty(
         _FakePtyResult(exit_code=7), output_chunks=[b"host registered\r\n"]
     )
 
-    returncode = launcher.exec_foreground(sandbox_id, "omnigent host --server u")
+    returncode = launcher.exec_foreground(sandbox_id, "triune host --server u")
 
     assert returncode == 7
     # One fresh session per call — a fixed id would collide with the
@@ -970,9 +970,7 @@ def test_exec_foreground_runs_command_over_pty(
     # exec replaces the PTY shell so the close frame carries the
     # command's own exit code; TERM is required for tmux-spawning
     # harnesses downstream.
-    assert process.pty_handle.sent_inputs == [
-        "TERM=xterm-256color exec omnigent host --server u\n"
-    ]
+    assert process.pty_handle.sent_inputs == ["TERM=xterm-256color exec triune host --server u\n"]
     # Remote output reached the local terminal — a silent foreground
     # attach would hide the host's registration banner and errors.
     assert "host registered" in capsys.readouterr().out
@@ -983,7 +981,7 @@ def test_exec_foreground_runs_command_over_pty(
 def test_exec_foreground_kills_remote_on_interrupt(fake_daytona: _FakeDaytonaState) -> None:
     """
     Ctrl-C during the blocking PTY read kills the remote process and
-    re-raises — otherwise a detached `omnigent host` would keep the
+    re-raises — otherwise a detached `triune host` would keep the
     sandbox registered with a dead terminal.
     """
     launcher = DaytonaSandboxLauncher()
@@ -994,7 +992,7 @@ def test_exec_foreground_kills_remote_on_interrupt(fake_daytona: _FakeDaytonaSta
     )
 
     with pytest.raises(KeyboardInterrupt):
-        launcher.exec_foreground(sandbox_id, "omnigent host --server u")
+        launcher.exec_foreground(sandbox_id, "triune host --server u")
 
     # The remote process was killed AND the websocket released — a
     # missing kill leaves the host running headless; a missing
@@ -1021,7 +1019,7 @@ def test_exec_foreground_missing_exit_code_fails_loud(
     )
 
     with pytest.raises(click.ClickException, match="connection reset"):
-        launcher.exec_foreground(sandbox_id, "omnigent host --server u")
+        launcher.exec_foreground(sandbox_id, "triune host --server u")
 
 
 @pytest.mark.skipif(
@@ -1064,3 +1062,14 @@ def test_only_login_primitives_are_capability_gated(
         launcher.stream_exec("dt-1", "echo hi")
     with pytest.raises(SandboxCapabilityError):
         launcher.forward_local_port("dt-1", 8022)
+
+
+def test_provision_requires_host_image(
+    fake_daytona: _FakeDaytonaState, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv(HOST_IMAGE_ENV_VAR)
+    with pytest.raises(
+        click.ClickException, match="Configure the sandbox image or set TRIUNE_DAYTONA_HOST_IMAGE"
+    ):
+        DaytonaSandboxLauncher().provision("missing-image")
+    assert not fake_daytona.create_calls

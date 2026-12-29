@@ -1,16 +1,17 @@
 # Triune product guide
+<!-- Modified for Triune. -->
 
 Triune is a standalone product maintained in [MrStrenggeheim/triune](https://github.com/MrStrenggeheim/triune/tree/main) on `main`.
-It derives from upstream [Omnigent](https://github.com/omnigent-ai/omnigent), with the inherited Apache baseline at `4646d0bbd9492eed3bff0e95d39f8ac85d1b1eb8`.
+The [upstream project](../NOTICE) and subsequent Apache-licensed changes form the inherited baseline at `4646d0bbd9492eed3bff0e95d39f8ac85d1b1eb8`.
 Upstream authorship, copyright and license notices remain intact.
 The owner's new work uses PolyForm Noncommercial 1.0.0; see [LICENSE](../LICENSE) and [LICENSING.md](../LICENSING.md) for the exact scope and retained Apache material.
 
 ## Run it
 
 Follow the README for [local](../README.md#run-on-your-machine) or [remote SSH](../README.md#run-on-a-remote-server-ssh) setup, or use the existing Docker server stack.
-The current distribution is source from this repository's `main`, including its backend, SDKs and frontend.
-Use the quickstart's Triune installer or manual checkout recipe, which uses `uv.lock` and `pnpm-lock.yaml`.
-Use `triune` as the primary CLI, for example `triune server`, `triune host` or `triune run`.
+The installer follows published releases or builds `main` when you request source.
+To test a development branch, [build that checkout](../README.md#manual-installation-and-development) with its matching backend, SDKs and frontend.
+Run `triune server`, `triune host` or `triune run` with the `triune` CLI.
 Native harnesses need their own installation/login, `tmux` and, on Linux, `bubblewrap`.
 The browser/server recipe does not need Rust, Ruby or iOS tooling.
 See [contributor setup](../CONTRIBUTING.md#development-setup) when changing code.
@@ -20,7 +21,7 @@ See [contributor setup](../CONTRIBUTING.md#development-setup) when changing code
 The [client continuity contract](session-continuity.md) separates reading a chat, preparing its runner and submitting an identified input.
 Check the same [navigation, reconnect, delivery and branch examples](../shared/session-continuity.cases.json) in each client.
 
-All registered harnesses use the [shared resume decision](../omnigent/harnesses/resume_policy.py) when restoring prior context.
+All registered harnesses use the [shared resume decision](../triune/harnesses/resume_policy.py) when restoring prior context.
 Triune starts fresh for empty history, reuses verified state and otherwise imports the committed history within the target budget.
 An adapter that cannot recover required context must report why it stopped.
 Uploads and terminal registrations alone do not invalidate a checkpoint.
@@ -47,6 +48,10 @@ The [resume checks](../feature-map/native-harnesses.md#verify-history-restoratio
 
 ## Configuration and updates
 
+For managed services, `triune-ctl status` shows health and host registration.
+Set `TRIUNE_PUBLIC_URL` to print the public address with the status report.
+The helper omits that line by default.
+
 ### Server access and speech
 
 Administrators can inspect the [server access mode](../feature-map/preferences.md#server-access) and initial setup state under Settings → General.
@@ -64,8 +69,8 @@ Verify both `dictation_available` and an actual spoken phrase before relying on 
 ### Workspace features
 
 Sidebar grouping, Usage, Canvas, Custom agents, desktop terminal splits and automatic import review are release defaults.
-The [feature inventory](../omnigent/server/feature_flags.py) applies to both preview and packaged installs.
-An explicit negative entry in `OMNIGENT_FEATURES` still disables the corresponding feature.
+The [feature inventory](../triune/server/feature_flags.py) applies to both preview and packaged installs.
+An explicit negative entry in `TRIUNE_FEATURES` still disables the corresponding feature.
 
 Open [Custom agents](../feature-map/custom-agents.md) from the sidebar or Settings on a server that supports installing agents.
 Use [docked views](../feature-map/unified-workspace.md) to compare conversations side by side.
@@ -94,23 +99,26 @@ When a native Codex child finishes after its parent has gone idle, Triune starts
 The transcript hides confirmed System wake receipts for successful child results, including when the child card is outside loaded history.
 The durable receipt remains available by ID.
 
-Triune retains the inherited `omnigent` Python package, `omnigent.*` API/schema/type/tool namespaces and `@omnigent/*` SDK package names for compatibility.
-The `omnigent` and `omni` CLI aliases remain compatibility entry points; new instructions use `triune`.
-Local user data and credentials still live under `~/.omnigent` by default, independently of the checkout.
-Existing `OMNIGENT_*` environment variables, configuration keys and service identifiers retain their names; a branding change does not migrate state.
+## Triune installation and updates
+
+Switching from earlier identifiers requires a [manual cutover](managed-updater-migration.md).
+Use the `triune` package, `TRIUNE_*` settings and matching Triune clients and SDKs.
+Keep the default `~/.triune` state directory and Docker’s generated `.env` private.
+
 The browser build links a Triune web app manifest with standalone display and existing brand icons.
 The server rebases its identity, launch URL and scope to the configured deployment prefix, retaining the canonical home address without a trailing slash.
-For `/omnigent`, all three manifest values are `/omnigent`, keeping Knowledge's `/knowledge/` outside Triune's scope.
+For `/triune`, all three manifest values are `/triune`, keeping Knowledge's `/knowledge/` outside Triune's scope.
 Existing installations with another inferred identity may need reinstalling; a separately installed portal with scope `/` still overlaps applications on this origin.
-The VS Code extension displays Triune while retaining `omnigent.serverUrl`, `omnigent.open` and its existing view/panel IDs.
-Keep this directory and Docker's generated `.env` private.
+The VS Code extension uses `triune.serverUrl` and `triune.open`.
+Reconfigure saved settings and keybindings when switching extensions.
 Docker stores database and artifact data in its existing named volumes; see the [deployment guide](../deploy/docker/README.md).
 
 For an installer-based update, let running work finish, stop the local instance with `triune stop`, and rerun the Triune installer from the root quickstart.
 For checkout-based updates, stop it and run `git pull --ff-only` on `main` from `https://github.com/MrStrenggeheim/triune.git`.
 Repeat the quickstart's dependency-install and frontend-build commands, then start it again.
-Upstream Omnigent PyPI, Homebrew and desktop downloads do not contain Triune.
-Historical upstream design notes retain Omnigent names and commands as context; use this guide and maintained feature recipes for Triune.
+Upstream PyPI, Homebrew and desktop downloads do not contain Triune.
+Historical design notes describe upstream proposals using Triune terminology.
+Use this guide and the maintained feature recipes for current commands.
 
 `deploy/local/` contains the original operator's VPS release-management tools.
 They are not required by either quickstart and still assume that operator's systemd installation.
@@ -161,7 +169,7 @@ On a supported managed deployment, a signed-in administrator can choose **Update
 The browser keeps the current workspace mounted while it checks the install status.
 Automatic installation requires an explicit server capability for idle-only installation.
 
-The managed target uses the existing single-host `agent` systemd services, active release virtual environment and local SQLite database at `/home/agent/.omnigent/chat.db`.
+The managed target uses the existing single-host `agent` systemd services, active release virtual environment and local SQLite database at `/home/agent/.triune/chat.db`.
 Provision the matching operator checkout in `/home/agent/projects/triune`, its Python environment, runtime pins, `uv`, and working session recovery credentials.
 Provision a persistent tmpfiles rule for the shared deployment lock if the host does not already create it at boot (`f /run/lock/stable-updates.lock 0644 root root -`).
 Keep the existing lock inode when provisioning a running installation.
@@ -178,7 +186,11 @@ The server probes that same command without starting the unit.
 The unit holds the existing stable deployment lock through staging, activation and rollback.
 The operator account downloads and previews the wheels using the local runtime pins.
 A browser install requires a signed accounts or OIDC administrator session over the configured HTTPS origin.
-The server compares full commit ancestry when successive builds share a version number.
+
+The managed updater checks commit ancestry during discovery and before installation, even when two builds share a version number.
+It reads the comparison status on page two because [GitHub includes file changes only on the first page](https://docs.github.com/en/rest/commits/commits#compare-two-commits).
+This keeps large patches out of the 1 MiB response limit.
+
 Docker, source checkouts and quickstart installations continue to use their existing update procedures.
 Published installation is manual.
 The unit takes an exclusive lock on the installation directory before checking inactivity and retains it through the replacement server’s health check or rollback.
@@ -189,12 +201,12 @@ An interrupted published stage requires operator review before another activatio
 
 ### Verify local packages
 
-`deploy/local/omni-custom build` starts the packaged server with an empty temporary database and verifies the initialized chat schema.
+`deploy/local/triune-custom build` starts the packaged server with an empty temporary database and verifies the initialized chat schema.
 Routine checks for downloaded releases use the same isolation, including when a build is cached.
 The deployment backup and rollback checks still apply.
 
-Before deploying a schema change, run `deploy/local/omni-custom rehearse RELEASE` from the candidate checkout with the verified release directory name.
-This explicit rehearsal opens the operator's `~/.omnigent/chat.db` read-only and uses SQLite backup to include committed data from its write-ahead log.
+Before deploying a schema change, run `deploy/local/triune-custom rehearse RELEASE` from the candidate checkout with the verified release directory name.
+This explicit rehearsal opens the operator's `~/.triune/chat.db` read-only and uses SQLite backup to include committed data from its write-ahead log.
 It runs only the candidate's database initializer on the temporary snapshot and checks the resulting schema.
 Allow enough temporary storage for a database copy and migration.
 The command removes the copy on normal exit, including handled failures.
@@ -202,18 +214,18 @@ It leaves the live database, release selection and running services alone.
 
 ### Publish an activated build
 
-For locally built releases, after health checks and session recovery succeed, the updater prints the owner question to its journal and atomically records a pending decision under `~/apps/omnigent/publication-decisions/<release-id>.json`.
+For locally built releases, after health checks and session recovery succeed, the updater prints the owner question to its journal and atomically records a pending decision under `~/apps/triune/publication-decisions/<release-id>.json`.
 A replay for the same build preserves its recorded decision.
-For builds installed from GitHub, the same success hook writes a separate receipt under `~/apps/omnigent/published-activations/<release-id>.json` and reports the exact tag as already published in the journal and status command.
+For builds installed from GitHub, the same success hook writes a separate receipt under `~/apps/triune/published-activations/<release-id>.json` and reports the exact tag as already published in the journal and status command.
 Leave decisions pending until the owner explicitly requests publication or decline.
 Do not prompt the owner when a release activates or a session starts.
-On request, use `omni-custom publication-status` to verify the exact release ID and commit for `MrStrenggeheim/triune`.
+On request, use `triune-custom publication-status` to verify the exact release ID and commit for `MrStrenggeheim/triune`.
 
 | Owner decision | Maintainer command |
 | --- | --- |
-| Pending | `omni-custom publication-status` |
-| No | `omni-custom decline <release-id>` |
-| Explicit yes for this version | `omni-custom publish <release-id> --owner-approved` |
+| Pending | `triune-custom publication-status` |
+| No | `triune-custom decline <release-id>` |
+| Explicit yes for this version | `triune-custom publish <release-id> --owner-approved` |
 
 Run the helper as the local operator with GitHub CLI maintain/admin access and SSH push access to the canonical repository.
 Publication takes the systemd updater's lock and checks the active pointer, activation receipt, full source commit, manifest, installed runtime inventory and three wheel hashes.
@@ -227,7 +239,7 @@ The local receipt stays on the deployment host.
 - Each version is published once: bump the version before publishing another build.
 - The release body contains three lines: `Activated Triune build <version>-<first 12 hex characters of commit>`, `Commit: <40 lowercase hex characters>` and `Manifest SHA-256: <64 lowercase hex characters>`.
 - The tag's peeled commit must match the full commit. The manifest hash identifies the producer's private build record.
-- Exactly three nonempty wheel assets use `<distribution>-<version>-py3-none-any.whl`, each at most 128 MiB. The distributions are `triune` (historically `omnigent`), `omnigent_client` and `omnigent_ui_sdk`.
+- Exactly three nonempty wheel assets use `<distribution>-<version>-py3-none-any.whl`, each at most 128 MiB. The distributions are `triune`, `triune_client` and `triune_ui_sdk`.
 - The fourth asset, `SHA256SUMS`, contains exactly three ASCII lines sorted by wheel basename. Each line contains a lowercase 64-character SHA-256, two spaces, the basename and a terminating LF.
 - Verify GitHub's `sha256:<hex>` asset digest for all four downloads and each wheel digest from `SHA256SUMS`. The installer must resolve its own runtime dependencies.
 
@@ -238,9 +250,7 @@ If activation has advanced, ask about the new release.
 The service journal and status command surface the question; a timer cannot answer it.
 
 The published release unit invokes the root-owned `/usr/local/sbin/triune-stable-update`.
-The existing stable service can reach the same implementation through the compatibility launcher.
-Keep the legacy updater path and the `omnigent` and `omni` console aliases through the compatibility release.
-Run the [managed updater compatibility checks](managed-updater-migration.md#compatibility-checks) and obtain owner authorization before installing that release.
+Follow the [managed updater checks](managed-updater-migration.md#managed-updater-checks) before an authorized rollout.
 
 ### VPS storage maintenance
 
@@ -248,12 +258,12 @@ The operator reviews disk use after successful activation and when closing a dev
 The updater creates rollback snapshots and previews retention after successful activation.
 Automatic pruning requires explicit administrator opt-in after the installed updater passes rollout verification.
 
-- **Installed releases.** Keep only the targets of `current`, `previous` (the rollback build) and `pending` under `~/apps/omnigent/releases/`.
+- **Installed releases.** Keep only the targets of `current`, `previous` (the rollback build) and `pending` under `~/apps/triune/releases/`.
   Also keep unverified builds, builds completed after `current`, owner pins and any build still used by a service, child process or session recovery.
   Superseded builds are removed; publication decisions do not keep them, because only the active release can be published.
   Recheck links, process paths, open files and active builds under the deployment lock before removing an older release.
   Revisit skipped releases after their last consumer exits.
-- **Activation snapshots.** Each successful backup under `~/apps/omnigent/backups/` includes a point-in-time copy of chat history.
+- **Activation snapshots.** Each successful backup under `~/apps/triune/backups/` includes a point-in-time copy of chat history.
   Keep the latest three complete snapshots and the newest complete snapshot from each of the preceding four UTC calendar weeks.
   Preserve snapshots needed for rollback, recovery or unique history outside that window.
   Verify a restorable retained copy and obtain the owner's decision on historical coverage before deleting any snapshot.
@@ -283,16 +293,6 @@ This policy applies to the apt service on the operator VPS.
 `triune stop` targets the current state directory’s host daemons and its verified local server.
 `triune stop --all` lists verified Triune processes for the current user with their state directories and asks for confirmation.
 For processes managed by systemd, Triune prints the matching `systemctl` command and leaves them running.
-
-### Legacy identifier migration
-
-Inventory scripts calling `omni` and `omnigent`, service launchers, environment keys, database paths and browser keys.
-Include SDK imports, extension preferences, API paths, native bridge clients and installer records in the compatibility inventory.
-Introduce and document the Triune names while accepting older identifiers through a compatibility release.
-Read older saved values when their Triune counterparts are absent, then write converted values to the new locations.
-Exercise a fresh install, an in-place upgrade and a rollback against a copy of existing state before removing compatibility paths.
-Retire the obsolete updater and shell aliases once tracked callers have migrated.
-Version public protocol and SDK changes independently so deployed clients can complete the transition.
 
 ## Development
 
@@ -540,7 +540,7 @@ Codex skill menus show authorized local results while the host refreshes plugin 
 The first new child question follows the existing automatic naming preference without using copied parent questions or overriding manual names.
 An inherited source is not serialized into the model input a second time, and quote captures retain navigation metadata without unrelated tool arguments or output.
 The working shimmer crossfades static highlights through opacity, preserving reduced-motion behavior without repainting a moving text background every frame.
-Administrators can set `OMNIGENT_FEATURES=-session_orchestration` to disable the capability for the deployment; that startup override requires a restart.
+Administrators can set `TRIUNE_FEATURES=-session_orchestration` to disable the capability for the deployment; that startup override requires a restart.
 
 ## Search and activity refinements
 
@@ -793,7 +793,7 @@ Requests explicitly name protocol `codex-next-turn-permissions/v1`, scope `subse
 Both hops validate acknowledgement protocol, scope, mode and accepted status; neither falls back to a legacy PATCH or runner event.
 Legacy `approval_mode` PATCHes and `codex_approval_mode_change` runner events are rejected before native mutation, even when an extra scope marker is supplied.
 This remains safe when a cached client outlives a server rollback or a remote runner is older.
-Future observations use `session.codex_next_turn_permissions_v1` and `omnigent.codex_native.next_turn_permissions_v1`; the old current-scope label/event receives only an Unknown invalidation.
+Future observations use `session.codex_next_turn_permissions_v1` and `triune.codex_native.next_turn_permissions_v1`; the old current-scope label/event receives only an Unknown invalidation.
 Actual `86aca953c` server/runner probes returned 404 for the new route without side effects; its unknown runner event returned 200, while a marked legacy event still attempted Escape.
 Compatibility evidence and the integration delta from the functional candidate are under `artifacts/reliability-audit-20261117/permission-control/compatibility/`.
 

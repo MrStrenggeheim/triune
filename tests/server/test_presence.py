@@ -1,4 +1,5 @@
-"""Tests for the session presence registry (``omnigent/server/presence.py``).
+# Modified for Triune.
+"""Tests for the session presence registry (``triune/server/presence.py``).
 
 Broadcasts are observed through a real ``session_stream.subscribe``
 collector — the same pub/sub path the SSE route consumes — so every
@@ -28,8 +29,8 @@ from typing import Any
 
 import pytest
 
-from omnigent.server import presence
 from tests.server.helpers import start_session_stream_collector
+from triune.server import presence
 
 pytestmark = pytest.mark.asyncio
 

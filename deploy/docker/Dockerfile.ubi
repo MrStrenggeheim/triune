@@ -1,4 +1,5 @@
-# Omnigent UBI images: server (default target) + host (`--target host`).
+# Modified for Triune.
+# Triune UBI images: server (default target) + host (`--target host`).
 #
 # Red Hat Universal Base Image (UBI 9) variant of the standard Dockerfile,
 # for RHEL/OpenShift environments that require UBI-compliant containers.
@@ -6,10 +7,10 @@
 #
 # Build (from repo root):
 #
-#   docker build -t omnigent-server:ubi \
+#   docker build -t triune-server:ubi \
 #                -f deploy/docker/Dockerfile.ubi .
 #
-#   docker build -t omnigent-host:ubi --target host \
+#   docker build -t triune-host:ubi --target host \
 #                -f deploy/docker/Dockerfile.ubi .
 
 ARG PYTHON_VERSION=3.12
@@ -37,6 +38,9 @@ RUN npm install -g pnpm@11.15.1
 RUN pnpm install --frozen-lockfile --filter web
 
 COPY web/ ./web/
+# Vite emits these checkout files under legal/ in the SPA.
+COPY LICENSE LICENSING.md NOTICE MODIFICATIONS.md ./
+COPY LICENSES/ ./LICENSES/
 RUN pnpm --filter web run build
 
 # ── Python builder (shared: server + host) ──────────────
@@ -56,25 +60,28 @@ RUN pip install --index-url ${PYPI_INDEX_URL} --no-cache-dir uv
 
 WORKDIR /build
 
-COPY pyproject.toml setup.py ./
-COPY LICENSE NOTICE ./
+COPY pyproject.toml setup.py README.md ./
+COPY LICENSE LICENSING.md NOTICE MODIFICATIONS.md ./
+COPY LICENSES/ ./LICENSES/
 COPY sdks/ ./sdks/
-COPY omnigent/ ./omnigent/
+COPY triune/ ./triune/
 COPY examples/ ./examples/
 
 RUN python -m venv /opt/venv
 ENV VIRTUAL_ENV=/opt/venv \
     PATH="/opt/venv/bin:${PATH}"
 
-RUN uv pip install --no-cache-dir --index-url ${PYPI_INDEX_URL} -e .
+# uv pip needs explicit paths for both version-locked SDKs in this checkout.
+RUN uv pip install --no-cache-dir --index-url ${PYPI_INDEX_URL} \
+    -e ./sdks/python-client -e ./sdks/ui -e .
 
 # ── Server builder ──────────────────────────────────────
 FROM builder AS server-builder
 
 ARG PYPI_INDEX_URL=https://pypi.org/simple
 
-COPY --from=web-builder /web/omnigent/server/static/web-ui ./omnigent/server/static/web-ui
-RUN test -f ./omnigent/server/static/web-ui/index.html \
+COPY --from=web-builder /web/triune/server/static/web-ui ./triune/server/static/web-ui
+RUN test -f ./triune/server/static/web-ui/index.html \
     || (echo "ERROR: SPA bundle missing after web-builder stage — check the web build." && exit 1)
 
 RUN uv pip install --no-cache-dir --index-url ${PYPI_INDEX_URL} 'psycopg[binary]>=3.1,<4'
@@ -157,7 +164,7 @@ ENV AGY_VERSION=${AGY_VERSION} \
 
 # GitHub CLI (`gh`) — the read-only "GitHub" side panel shells out to it (and
 # agents reach for it), authenticated per-user from the credential broker (see
-# omnigent/runner/github_resource.py). Not an npm package, so fetch the immutable
+# triune/runner/github_resource.py). Not an npm package, so fetch the immutable
 # per-arch tarball from the versioned GitHub release, verify sha256, install the
 # binary on the shared PATH, and assert the version. Mirrors the block in
 # deploy/docker/Dockerfile — keep GH_VERSION + both SHA256s in sync with it.
@@ -184,7 +191,7 @@ RUN set -eu; \
 COPY --from=builder /opt/venv /opt/venv
 COPY --from=builder /build /build
 
-RUN echo 'export PATH="/opt/venv/bin:${PATH}"' > /etc/profile.d/omnigent-venv.sh
+RUN echo 'export PATH="/opt/venv/bin:${PATH}"' > /etc/profile.d/triune-venv.sh
 
 # Optional extra harness CLIs, off by default — see install-harness-cli.sh and
 # deploy/docker/README.md for names, pins, and the npm: escape hatch. Kept at

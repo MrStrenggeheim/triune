@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Startup follow-ups must outlive the browser, using real product processes."""
 
 from __future__ import annotations

@@ -1,5 +1,5 @@
 {
-  "name": "omnigent-harness-claude",
+  "name": "triune-harness-claude",
   "version": "0.0.0",
   "private": true,
   "dependencies": {

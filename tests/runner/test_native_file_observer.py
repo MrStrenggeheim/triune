@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Mapping of native PostToolUse hook payloads to filesystem change records."""
 
 from __future__ import annotations
@@ -6,7 +7,7 @@ import os
 
 import pytest
 
-from omnigent.runner.native_file_observer import NativeFileChange, native_file_changes
+from triune.runner.native_file_observer import NativeFileChange, native_file_changes
 
 
 def _payload(**overrides: object) -> dict[str, object]:

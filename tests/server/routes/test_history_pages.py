@@ -1,9 +1,9 @@
 # Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
 """Restore reads must not mix different revisions of the same transcript."""
 
-from omnigent.entities.conversation import MessageData, NewConversationItem, ResourceEventData
-from omnigent.harnesses.resume_policy import HistoryPageGuard, fetch_history
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.entities.conversation import MessageData, NewConversationItem, ResourceEventData
+from triune.harnesses.resume_policy import HistoryPageGuard, fetch_history
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 
 
 async def test_older_edit_invalidates_restore_even_with_unchanged_tail(client, db_uri):

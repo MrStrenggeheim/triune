@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Mock-LLM e2e guarding against the first-turn model-switch respawn.
 
 Reproduces the reported journey: an orchestrator (polly) dispatches a
@@ -21,7 +22,7 @@ The claude-sdk brain harness is swapped for openai-agents against a mock LLM
 test — ``sys_session_send`` args.model -> child create (model_override) ->
 child warm spawn -> child turn-1 spawn env -> process-manager model
 reconciliation — is the real production path. The respawn is observed via the
-runner's own log (``OMNIGENT_DATA_DIR`` pins the log root per test), which is
+runner's own log (``TRIUNE_DATA_DIR`` pins the log root per test), which is
 where the process manager reports the model-switch teardown.
 
 Run::
@@ -66,7 +67,7 @@ from tests.e2e.test_subagent_model_inheritance_e2e import (
 _PINNED_MODEL = "gpt-5-4-mini"
 
 # The process manager's model-switch teardown line
-# (omnigent/runtime/harnesses/process_manager.py, reason
+# (triune/runtime/harnesses/process_manager.py, reason
 # ``harness_respawn_model_switch``). Matched per child conversation id.
 _RESPAWN_LINE = "model changed {prior!r} -> {requested!r}; respawning"
 
@@ -77,11 +78,11 @@ def _runner_respawn_lines(data_dir: Path, child_id: str) -> list[str]:
     """
     Collect model-switch respawn log lines for *child_id* from the runner logs.
 
-    The ``omnigent run`` client spawns a local runner whose process logs land
-    under ``<OMNIGENT_DATA_DIR>/logs/runner/``. The model-switch teardown is
+    The ``triune run`` client spawns a local runner whose process logs land
+    under ``<TRIUNE_DATA_DIR>/logs/runner/``. The model-switch teardown is
     reported there by ``HarnessProcessManager.get_client``.
 
-    :param data_dir: The ``OMNIGENT_DATA_DIR`` passed to the run subprocess.
+    :param data_dir: The ``TRIUNE_DATA_DIR`` passed to the run subprocess.
     :param child_id: The child conversation id whose respawns to collect.
     :returns: Matching log lines (empty when no respawn happened).
     """
@@ -221,13 +222,13 @@ def test_model_pinned_subagent_first_turn_does_not_respawn(
     # respawn observation reads exactly this run's logs.
     data_dir = tmp_path / "runner-data"
     env = _run_env(mock_llm_server_url)
-    env["OMNIGENT_DATA_DIR"] = str(data_dir)
+    env["TRIUNE_DATA_DIR"] = str(data_dir)
 
     result = subprocess.run(
         [
             sys.executable,
             "-m",
-            "omnigent",
+            "triune",
             "run",
             str(polly_dir),
             "--server",

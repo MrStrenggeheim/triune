@@ -4,7 +4,7 @@ import { ContentSkeleton } from "@/components/ui/loading";
 //
 // Loaded from a file:// window (see electron/src/main.js `setupPagePath`).
 // Renders the ServerSelectorV2, wiring it
-// to the shell's `omnigentSetup` preload bridge (server URL, recent / managed
+// to the shell's `triuneSetup` preload bridge (server URL, recent / managed
 // servers, connect, start-local). Theme follows the OS via index.css.
 
 import { type CSSProperties, useCallback, useEffect, useRef, useState } from "react";
@@ -17,8 +17,8 @@ import "./index.css";
 const DEFAULT_URL = "http://localhost:6767";
 const CLOUD_DOCS_URL = "https://github.com/MrStrenggeheim/triune#deployment";
 
-/** The `omnigentSetup` preload bridge (see electron/src/preload.js). */
-interface OmnigentSetup {
+/** The `triuneSetup` preload bridge (see electron/src/preload.js). */
+interface TriuneSetup {
   getServerUrl: () => Promise<string | null>;
   setServerUrl: (url: string, opts?: { requestId?: string }) => Promise<{ cancelled?: boolean }>;
   cancelServerConnection?: (requestId: string) => Promise<boolean>;
@@ -49,8 +49,8 @@ interface OmnigentSetup {
   onCliInstallLog?: (cb: (line: string) => void) => () => void;
 }
 
-function setupBridge(): OmnigentSetup | undefined {
-  return (window as unknown as { omnigentSetup?: OmnigentSetup }).omnigentSetup;
+function setupBridge(): TriuneSetup | undefined {
+  return (window as unknown as { triuneSetup?: TriuneSetup }).triuneSetup;
 }
 
 // Mock-or-real router: with `?mock=1` render the URL-param mock (dev only, see
@@ -81,7 +81,7 @@ export function BridgeSetupApp() {
   const [managedServers, setManagedServers] = useState<string[]>([]);
   const [managedServerNames, setManagedServerNames] = useState<Record<string, string>>({});
   const [serverNames, setServerNames] = useState<Record<string, string>>({});
-  // Whether the `omnigent` CLI is installed — decides "Install" vs "Start"/"Open".
+  // Whether the `triune` CLI is installed — decides "Install" vs "Start"/"Open".
   // Undefined until the probe resolves.
   const [installed, setInstalled] = useState<boolean | undefined>(undefined);
   // Whether the local server is already up → local actions "Open" vs "Start".
@@ -262,7 +262,7 @@ export function BridgeSetupApp() {
                 return {
                   ok: false,
                   error:
-                    "The installer finished but the omnigent CLI still isn't detected. " +
+                    "The installer finished but the triune CLI still isn't detected. " +
                     "Try opening a new terminal, or install it from https://github.com/MrStrenggeheim/triune.",
                 };
               }

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Diagnostics tests for Claude-native forwarding."""
 
 from __future__ import annotations
@@ -10,8 +11,8 @@ from pathlib import Path
 import httpx
 import pytest
 
-import omnigent.harnesses.claude_native.forwarder as forwarder
-from omnigent.harnesses.claude_native.bridge import (
+import triune.harnesses.claude_native.forwarder as forwarder
+from triune.harnesses.claude_native.bridge import (
     record_hook_event,
 )
 
@@ -27,7 +28,7 @@ def test_observer_hook_stderr_is_logged_incrementally(
     bridge_dir = tmp_path / "bridge"
     bridge_dir.mkdir()
     stderr_path = bridge_dir / forwarder.OBSERVER_HOOK_STDERR_FILE
-    stderr_path.write_text("ModuleNotFoundError: No module named 'omnigent'\n", encoding="utf-8")
+    stderr_path.write_text("ModuleNotFoundError: No module named 'triune'\n", encoding="utf-8")
     caplog.set_level(logging.ERROR, logger=forwarder.__name__)
 
     offset = forwarder._log_new_observer_hook_stderr(
@@ -36,7 +37,7 @@ def test_observer_hook_stderr_is_logged_incrementally(
         byte_offset=0,
     )
     assert offset == stderr_path.stat().st_size
-    assert "No module named 'omnigent'" in caplog.text
+    assert "No module named 'triune'" in caplog.text
     assert caplog.records[-1].session_id == "conv_abc"
 
     with stderr_path.open("a", encoding="utf-8") as handle:
@@ -47,7 +48,7 @@ def test_observer_hook_stderr_is_logged_incrementally(
         byte_offset=offset,
     )
     assert offset == stderr_path.stat().st_size
-    assert caplog.text.count("No module named 'omnigent'") == 1
+    assert caplog.text.count("No module named 'triune'") == 1
     assert caplog.text.count("bridge directory is not writable") == 1
 
     record_count = len(caplog.records)
@@ -235,9 +236,9 @@ async def test_degraded_sync_log_belongs_to_the_destination_session(
     caplog: pytest.LogCaptureFixture,
     http_status: int | None,
 ) -> None:
-    from omnigent.debug_logging import current_session_id_scope, record_to_row
+    from triune.debug_logging import current_session_id_scope, record_to_row
 
-    monkeypatch.setenv("OMNIGENT_RUNNER_PRIMARY_SESSION_ID", "parent-session")
+    monkeypatch.setenv("TRIUNE_RUNNER_PRIMARY_SESSION_ID", "parent-session")
     monkeypatch.setattr(forwarder, "_forward_health", forwarder._ForwardHealth())
     transcript_path = tmp_path / "transcript.jsonl"
     transcript_path.write_text(

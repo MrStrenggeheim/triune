@@ -15,14 +15,6 @@ import pytest
 from fastapi import HTTPException
 from starlette.responses import StreamingResponse
 
-from omnigent.db.db_models import current_workspace_id
-from omnigent.entities.conversation import MessageData, NewConversationItem
-from omnigent.runner.transports.ws_tunnel.frames import HelloFrame
-from omnigent.runner.transports.ws_tunnel.registry import TunnelRegistry
-from omnigent.server.auth import LEVEL_EDIT, LEVEL_OWNER, LEVEL_READ
-from omnigent.server.routes.chat_attachments import create_chat_attachments_router
-from omnigent.server.workbench_resources import HostWorkspaceResources
-from omnigent.stores.artifact_store.local import LocalArtifactStore
 from tests.server.routes.test_session_resources import artifact_store as artifact_store
 from tests.server.routes.test_session_resources import file_app as file_app
 from tests.server.routes.test_session_resources import file_client as file_client
@@ -31,6 +23,14 @@ from tests.server.routes.test_session_resources import file_store as file_store
 from tests.server.routes.test_session_resources import runner_globals_reset as runner_globals_reset
 from tests.server.routes.test_workbench_workspaces import ALICE, BOB, HOST, OTHER_HOST
 from tests.server.routes.test_workbench_workspaces import workspace_stack as workspace_stack
+from triune.db.db_models import current_workspace_id
+from triune.entities.conversation import MessageData, NewConversationItem
+from triune.runner.transports.ws_tunnel.frames import HelloFrame
+from triune.runner.transports.ws_tunnel.registry import TunnelRegistry
+from triune.server.auth import LEVEL_EDIT, LEVEL_OWNER, LEVEL_READ
+from triune.server.routes.chat_attachments import create_chat_attachments_router
+from triune.server.workbench_resources import HostWorkspaceResources
+from triune.stores.artifact_store.local import LocalArtifactStore
 
 SESSION = "79b22ebd2309e48fdeb450c65611d51b"
 
@@ -366,7 +366,7 @@ async def test_capture_raw_host_limit_and_cleanup(reference_capture, workspace_s
 async def test_capture_requires_trusted_origin(reference_capture, workspace_stack, monkeypatch):
     app, _, artifacts, _, _, url = reference_capture
     _, _, _, _, _, frames, _ = workspace_stack
-    monkeypatch.setenv("OMNIGENT_WS_ALLOWED_ORIGINS", "https://trusted.test")
+    monkeypatch.setenv("TRIUNE_WS_ALLOWED_ORIGINS", "https://trusted.test")
     frames.clear()
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test", headers=ALICE

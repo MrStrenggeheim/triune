@@ -62,9 +62,9 @@ def run_leaf(expected_cgroup: str) -> None:
 
 
 async def exercise_command_path() -> None:
-    from omnigent.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
-    from omnigent.inner.os_env import create_os_environment
-    from omnigent.tools.builtins.os_env import SysOsShellTool
+    from triune.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
+    from triune.inner.os_env import create_os_environment
+    from triune.tools.builtins.os_env import SysOsShellTool
 
     runner_group = cgroup()
     slice_group = runner_group.rsplit("/", 1)[0]
@@ -139,7 +139,7 @@ async def exercise_command_path() -> None:
 
 
 def install_command_fixture() -> None:
-    from omnigent.runner.transports.ws_tunnel import serve
+    from triune.runner.transports.ws_tunnel import serve
 
     serve_tunnel = serve.serve_tunnel
 
@@ -152,8 +152,8 @@ def install_command_fixture() -> None:
 
 
 def start_runner(label: str, fixture_env: dict[str, str]) -> tuple[subprocess.Popen[bytes], Path]:
-    from omnigent.host.connect import HostProcess, _build_runner_env
-    from omnigent.host.identity import HostIdentity
+    from triune.host.connect import HostProcess, _build_runner_env
+    from triune.host.identity import HostIdentity
 
     url = "http://127.0.0.1:9"
     with patch.dict(os.environ, fixture_env):
@@ -195,7 +195,7 @@ def wait_for_command(proc: subprocess.Popen[bytes], log: Path) -> None:
 
 
 def check_runner() -> None:
-    from omnigent.host.connect import HostProcess
+    from triune.host.connect import HostProcess
 
     proc, log = start_runner("nested-command", {})
     try:
@@ -209,7 +209,7 @@ def systemctl(*arguments: str) -> None:
 
 
 def check_aggregates() -> None:
-    from omnigent.host.connect import HostProcess
+    from triune.host.connect import HostProcess
 
     fixtures = (("primary", 304 * MIB, 64 * MIB), ("sibling", 320 * MIB, 48 * MIB))
     unit_dir = Path(os.environ["XDG_RUNTIME_DIR"]) / "systemd" / "user"

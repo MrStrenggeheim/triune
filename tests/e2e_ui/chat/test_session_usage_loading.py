@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Slow or failed subtree usage must not prevent opening a conversation."""
 
 from __future__ import annotations

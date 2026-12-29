@@ -6,8 +6,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from omnigent.harnesses.codex_native import app_server
 from tests.runner.test_native_interrupt_runner import _make_runner
+from triune.harnesses.codex_native import app_server
 
 
 @pytest.mark.asyncio

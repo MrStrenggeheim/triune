@@ -1,4 +1,5 @@
 # Workspace diffs
+<!-- Modified for Triune. -->
 
 Files and Changes each remember an independent comparison under Git or Chat, scoped to the selected workspace and panel folder; an opened file remembers its originating panel comparison.
 
@@ -45,7 +46,7 @@ Follow [Unified workspace](unified-workspace.md) for those entry points; older r
 
 ## Driving it with the repro environment
 
-Preconditions: follow the isolated [verification environment](skills/verify-omnigent/SKILL.md), prepare temporary Git repositories with known commits, and use fresh captured tool turns for provenance checks.
+Preconditions: follow the isolated [verification environment](skills/verify-triune/SKILL.md), prepare temporary Git repositories with known commits, and use fresh captured tool turns for provenance checks.
 
 - Desktop and phone live-tree preservation, scoped comparison selection and mixed-root gating: `tests/e2e_ui/files/test_explorer_git_tracking.py::test_shared_comparison_keeps_files_live_and_gates_mixed_revisions`.
 - Repository path selection, Since commit, committed ranges and synchronized viewer/list results: `tests/e2e_ui/files/test_explorer_git_tracking.py::test_shared_comparison_selects_repository_revisions`.

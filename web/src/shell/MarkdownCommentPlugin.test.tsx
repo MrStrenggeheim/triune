@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Tests for MarkdownCommentPlugin — the comment interaction layer.
 //
 // The floating menu's geometry test supplies selection and menu rectangles.

@@ -1,5 +1,5 @@
 # Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
-"""Exercise the tracked console entry points without building or installing a package."""
+"""Exercise source update guidance through the sole packaged Triune command."""
 
 import os
 import subprocess
@@ -12,11 +12,10 @@ import httpx
 import pytest
 from rich.console import Console
 
-from omnigent import update_check
-from omnigent.update_check import TRIUNE_UPDATE_GUIDANCE
+from triune import update_check
+from triune.update_check import TRIUNE_UPDATE_GUIDANCE
 
 ROOT = Path(__file__).resolve().parents[2]
-LAUNCHERS = ("triune", "omnigent", "omni")
 LEGACY_OPTIONS = (
     "--force",
     "--pre",
@@ -34,7 +33,7 @@ def test_legacy_update_helpers_stay_offline_and_never_execute(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Direct callers must get the same protection as the console entry points."""
-    monkeypatch.delenv("OMNIGENT_NO_UPDATE_CHECK", raising=False)
+    monkeypatch.delenv("TRIUNE_NO_UPDATE_CHECK", raising=False)
     monkeypatch.setattr(update_check, "_CACHE_DIR", tmp_path)
     monkeypatch.setattr(update_check, "_CACHE_FILE", tmp_path / ".update_check.json")
     with (
@@ -59,26 +58,24 @@ def test_legacy_update_helpers_stay_offline_and_never_execute(
 
 
 @pytest.fixture(scope="module")
-def console_scripts(tmp_path_factory: pytest.TempPathFactory) -> Path:
+def triune_launcher(tmp_path_factory: pytest.TempPathFactory) -> Path:
     scripts = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["scripts"]
-    directory = tmp_path_factory.mktemp("console-scripts")
-    for name in LAUNCHERS:
-        module, entry_point = scripts[name].split(":")
-        (directory / name).write_text(
-            "import sys\n"
-            "def audit(event, args):\n"
-            "    if event in ('socket.connect', 'socket.getaddrinfo', 'subprocess.Popen', "
-            "'os.exec', 'os.posix_spawn', 'os.system'):\n"
-            "        print(f'Unexpected CLI side effect: {event}', file=sys.stderr)\n"
-            "        raise AssertionError(event)\n"
-            "sys.addaudithook(audit)\n"
-            f"from {module} import {entry_point}\n"
-            f"sys.exit({entry_point}())\n"
-        )
-    return directory
+    assert scripts == {"triune": "triune.cli:main"}
+    launcher = tmp_path_factory.mktemp("console-scripts") / "triune"
+    launcher.write_text(
+        "import sys\n"
+        "def audit(event, args):\n"
+        "    if event in ('socket.connect', 'socket.getaddrinfo', 'subprocess.Popen', "
+        "'os.exec', 'os.posix_spawn', 'os.system'):\n"
+        "        print(f'Unexpected CLI side effect: {event}', file=sys.stderr)\n"
+        "        raise AssertionError(event)\n"
+        "sys.addaudithook(audit)\n"
+        "from triune.cli import main\n"
+        "sys.exit(main())\n"
+    )
+    return launcher
 
 
-@pytest.mark.parametrize("name", LAUNCHERS)
 @pytest.mark.parametrize("command", ["upgrade", "update"])
 @pytest.mark.parametrize(
     "options, exit_code",
@@ -89,16 +86,15 @@ def console_scripts(tmp_path_factory: pytest.TempPathFactory) -> Path:
         (LEGACY_OPTIONS, 1),
     ],
 )
-def test_source_update_compatibility(
-    console_scripts: Path,
+def test_triune_source_update_guidance_has_no_side_effects(
+    triune_launcher: Path,
     tmp_path: Path,
-    name: str,
     command: str,
     options: tuple[str, ...],
     exit_code: int,
 ) -> None:
     result = subprocess.run(
-        [sys.executable, console_scripts / name, command, *options],
+        [sys.executable, triune_launcher, command, *options],
         cwd=ROOT,
         env={
             "HOME": str(tmp_path),

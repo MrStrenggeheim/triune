@@ -54,12 +54,12 @@ def test_composer_delivers_after_browser_exit(
     configure_mock_llm(
         mock, [{"block": True, "text": "First turn finished."}, {"text": reply}], key=model
     )
-    dist = Path(__file__).resolve().parents[3] / "omnigent/server/static/web-ui"
+    dist = Path(__file__).resolve().parents[3] / "triune/server/static/web-ui"
     with (
         server_runner(
             tmp_path / "stack",
             server_bootstrap=_UPLOADED_AGENT_BOOTSTRAP,
-            server_env={"OMNIGENT_WEB_UI_DIST": os.environ.get("OMNIGENT_WEB_UI_DIST", str(dist))},
+            server_env={"TRIUNE_WEB_UI_DIST": os.environ.get("TRIUNE_WEB_UI_DIST", str(dist))},
         ) as stack,
         httpx.Client(base_url=stack.base_url, trust_env=False, timeout=10) as observer,
     ):

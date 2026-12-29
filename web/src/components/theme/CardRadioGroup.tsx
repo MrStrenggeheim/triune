@@ -2,7 +2,7 @@
 import { TooltipButton } from "@/components/ui/tooltip";
 import { useRef, type ReactNode } from "react";
 import { CheckIcon } from "lucide-react";
-import { useOmnigentAnalytics } from "@/lib/analytics";
+import { useTriuneAnalytics } from "@/lib/analytics";
 import { cn } from "@/lib/utils";
 import { selectionCardClass } from "@/components/ui/selection-card";
 
@@ -32,7 +32,7 @@ export function CardRadioGroup<T extends string>({
   className?: string;
   cardClassName?: string;
 }) {
-  const { trackValueChange } = useOmnigentAnalytics();
+  const { trackValueChange } = useTriuneAnalytics();
   const select = componentId
     ? (next: T) => {
         trackValueChange(componentId, "select", next, { valueHasNoPii: true });

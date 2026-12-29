@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Native coding-agent harness lookups, including reversed-alias folding."""
 
 from __future__ import annotations
@@ -6,15 +7,15 @@ from pathlib import Path
 
 import pytest
 
-from omnigent._wrapper_labels import (
+from triune._wrapper_labels import (
     KIRO_NATIVE_WRAPPER_VALUE,
     PI_NATIVE_WRAPPER_VALUE,
     UI_MODE_LABEL_KEY,
     UI_MODE_TERMINAL_VALUE,
     WRAPPER_LABEL_KEY,
 )
-from omnigent.harness_plugins import KIRO_NATIVE_CODING_AGENT, PI_NATIVE_CODING_AGENT
-from omnigent.native.native_coding_agents import (
+from triune.harness_plugins import KIRO_NATIVE_CODING_AGENT, PI_NATIVE_CODING_AGENT
+from triune.native.native_coding_agents import (
     native_coding_agent_for_harness,
     native_coding_agent_for_wrapper_label,
     native_shell_terminal_spec,
@@ -105,7 +106,7 @@ def test_public_agent_name_hides_native_ui_wrapper_names() -> None:
 def test_public_agent_name_passes_through_regular_names() -> None:
     """Non-wrapper names (and ``None``) are returned unchanged.
 
-    Regular Omnigent agents have user-meaningful names that are safe to expose,
+    Regular Triune agents have user-meaningful names that are safe to expose,
     so only the native-UI wrappers are rewritten.
     """
     assert public_agent_name("researcher") == "researcher"
@@ -126,7 +127,7 @@ def test_native_shell_terminal_spec_offers_installed_shells_default_first(
     shell with cwd override allowed.
     """
     monkeypatch.setattr(
-        "omnigent.native.native_coding_agents.installed_interactive_shells",
+        "triune.native.native_coding_agents.installed_interactive_shells",
         lambda: ["fish", "bash", "zsh"],
     )
     spec = native_shell_terminal_spec()
@@ -146,7 +147,7 @@ def test_native_shell_terminal_spec_falls_back_to_bash(
 ) -> None:
     """The materialized spec retains discovery's non-empty bash fallback."""
     monkeypatch.setattr(
-        "omnigent.native.native_coding_agents.installed_interactive_shells",
+        "triune.native.native_coding_agents.installed_interactive_shells",
         lambda: ["bash"],
     )
     spec = native_shell_terminal_spec()
@@ -159,7 +160,7 @@ def test_native_shell_terminal_specs_builds_runtime_specs(
 ) -> None:
     """A runner can replace the fallback with parsed host terminal specs."""
     monkeypatch.setattr(
-        "omnigent._platform._resolve_interactive_shell",
+        "triune._platform._resolve_interactive_shell",
         lambda shell: f"/resolved/{shell}",
     )
     spec = native_shell_terminal_specs(["zsh", "bash"])
@@ -185,7 +186,7 @@ def test_native_shell_terminal_specs_preserves_login_shell_path(
     fish.chmod(0o755)
     monkeypatch.setenv("SHELL", str(fish))
     monkeypatch.setattr("shutil.which", lambda _name: None)
-    monkeypatch.setattr("omnigent._platform._INTERACTIVE_SHELL_DIRS", ())
+    monkeypatch.setattr("triune._platform._INTERACTIVE_SHELL_DIRS", ())
 
     spec = native_shell_terminal_specs(["fish"])
 

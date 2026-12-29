@@ -173,7 +173,7 @@ function createAboutWindow({
   }
 
   function registerIpc() {
-    ipcMain.handle("omnigent:about-get-info", async (event) => {
+    ipcMain.handle("triune:about-get-info", async (event) => {
       guard(event);
       const [appIconDataUrl, cli] = await Promise.all([getAppIconDataUrl(), getCliStatus()]);
       return {
@@ -184,31 +184,31 @@ function createAboutWindow({
       };
     });
 
-    ipcMain.handle("omnigent:about-get-desktop-update-status", (event) => {
+    ipcMain.handle("triune:about-get-desktop-update-status", (event) => {
       guard(event);
       return updater.getStatus();
     });
 
-    ipcMain.handle("omnigent:about-check-desktop", async (event) => {
+    ipcMain.handle("triune:about-check-desktop", async (event) => {
       guard(event);
       await updater.checkForUpdates({ manual: true });
       return updater.getStatus();
     });
 
-    ipcMain.handle("omnigent:about-download-desktop-update", async (event) => {
+    ipcMain.handle("triune:about-download-desktop-update", async (event) => {
       guard(event);
       if (parent && !parent.isDestroyed()) onDesktopDownloadStarted(parent);
       await updater.downloadUpdate();
     });
 
-    ipcMain.handle("omnigent:about-install-desktop-update", (event) => {
+    ipcMain.handle("triune:about-install-desktop-update", (event) => {
       guard(event);
       if (!updater.installUpdateNow()) {
         throw new Error("No downloaded update is ready to install.");
       }
     });
 
-    ipcMain.on("omnigent:about-close", (event) => {
+    ipcMain.on("triune:about-close", (event) => {
       if (senderIsAbout(event)) closeAbout();
     });
   }

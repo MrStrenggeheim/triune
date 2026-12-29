@@ -1,4 +1,5 @@
-"""Unit tests for the bench env resolver (derive creds like ``omni run``).
+# Modified for Triune.
+"""Unit tests for the bench env resolver (derive creds like ``triune run``).
 
 Network-free: monkeypatches the config lookup and the canonical Databricks
 resolver, so these assert the *layering* (ambient wins, ``--profile`` overrides
@@ -40,7 +41,7 @@ def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _stub_resolver(monkeypatch: pytest.MonkeyPatch, host: str, token: str) -> None:
     monkeypatch.setattr(
-        "omnigent.runtime.credentials.databricks.resolve_databricks_workspace",
+        "triune.runtime.credentials.databricks.resolve_databricks_workspace",
         lambda profile: _Creds(host, token),
     )
 
@@ -69,7 +70,7 @@ def test_ambient_openai_wins_and_skips_resolver(monkeypatch: pytest.MonkeyPatch)
         raise AssertionError("resolver must not be called when ambient OPENAI_* is set")
 
     monkeypatch.setattr(
-        "omnigent.runtime.credentials.databricks.resolve_databricks_workspace", _boom
+        "triune.runtime.credentials.databricks.resolve_databricks_workspace", _boom
     )
     env = resolve_bench_env(None)
     assert env.base_env["OPENAI_API_KEY"] == "ambient-key"
@@ -88,7 +89,7 @@ def test_config_profile_used_when_no_flag(monkeypatch: pytest.MonkeyPatch) -> No
         return _Creds("https://cfg.example.com", "cfg-tok")
 
     monkeypatch.setattr(
-        "omnigent.runtime.credentials.databricks.resolve_databricks_workspace", _resolver
+        "triune.runtime.credentials.databricks.resolve_databricks_workspace", _resolver
     )
     env = resolve_bench_env(None)
     assert seen["profile"] == "from-config"
@@ -108,7 +109,7 @@ def test_explicit_profile_overrides_config(monkeypatch: pytest.MonkeyPatch) -> N
         return _Creds("https://x", "t")
 
     monkeypatch.setattr(
-        "omnigent.runtime.credentials.databricks.resolve_databricks_workspace", _resolver
+        "triune.runtime.credentials.databricks.resolve_databricks_workspace", _resolver
     )
     resolve_bench_env("explicit")
     assert seen["profile"] == "explicit"  # flag wins over config
@@ -120,14 +121,14 @@ def test_explicit_profile_overrides_config(monkeypatch: pytest.MonkeyPatch) -> N
 def test_profile_from_providers_block(monkeypatch: pytest.MonkeyPatch) -> None:
     """Tier 3: with no ``auth:`` / top-level ``profile:``, the default
     ``providers:`` databricks entry supplies the profile — the common
-    provider-wizard config where ``omni run`` goes live with no ``--profile``.
+    provider-wizard config where ``triune run`` goes live with no ``--profile``.
 
     Exercises the real ``_profile_from_config`` (captured before the autouse
     stub) by monkeypatching the two upstream config sources it reads.
     """
-    monkeypatch.setattr("omnigent.config.load_global_config", dict)
+    monkeypatch.setattr("triune.config.load_global_config", dict)
     monkeypatch.setattr(
-        "omnigent.config.load_effective_config",
+        "triune.config.load_effective_config",
         lambda: {
             "providers": {
                 "databricks": {"kind": "databricks", "default": True, "profile": "DEFAULT"}
@@ -142,7 +143,7 @@ def test_profile_from_providers_block(monkeypatch: pytest.MonkeyPatch) -> None:
 )
 def test_profile_from_auth_block(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        "omnigent.config.load_global_config",
+        "triune.config.load_global_config",
         lambda: {"auth": {"type": "databricks", "profile": "AUTH_PROFILE"}},
     )
     assert _REAL_PROFILE_FROM_CONFIG() == "AUTH_PROFILE"
@@ -153,11 +154,11 @@ def test_profile_from_auth_block(monkeypatch: pytest.MonkeyPatch) -> None:
 )
 def test_project_auth_does_not_override_global_auth(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        "omnigent.config.load_global_config",
+        "triune.config.load_global_config",
         lambda: {"auth": {"type": "databricks", "profile": "GLOBAL_AUTH"}},
     )
     monkeypatch.setattr(
-        "omnigent.config.load_effective_config",
+        "triune.config.load_effective_config",
         lambda: {"auth": {"type": "databricks", "profile": "PROJECT_AUTH"}},
     )
     assert _REAL_PROFILE_FROM_CONFIG() == "GLOBAL_AUTH"
@@ -167,9 +168,9 @@ def test_project_auth_does_not_override_global_auth(monkeypatch: pytest.MonkeyPa
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-65efbc5e5327cb"
 )
 def test_project_only_auth_is_not_used_for_tier_one(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("omnigent.config.load_global_config", dict)
+    monkeypatch.setattr("triune.config.load_global_config", dict)
     monkeypatch.setattr(
-        "omnigent.config.load_effective_config",
+        "triune.config.load_effective_config",
         lambda: {"auth": {"type": "databricks", "profile": "PROJECT_AUTH"}},
     )
     assert _REAL_PROFILE_FROM_CONFIG() is None
@@ -182,8 +183,8 @@ def test_profile_from_config_tolerates_malformed_config(monkeypatch: pytest.Monk
     def _malformed() -> dict[str, object]:
         raise ValueError("malformed yaml")
 
-    monkeypatch.setattr("omnigent.config.load_global_config", _malformed)
-    monkeypatch.setattr("omnigent.config.load_effective_config", _malformed)
+    monkeypatch.setattr("triune.config.load_global_config", _malformed)
+    monkeypatch.setattr("triune.config.load_effective_config", _malformed)
     assert _REAL_PROFILE_FROM_CONFIG() is None
 
 
@@ -191,9 +192,9 @@ def test_profile_from_config_tolerates_malformed_config(monkeypatch: pytest.Monk
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fabcd35c990124"
 )
 def test_top_level_profile_precedes_provider(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("omnigent.config.load_global_config", dict)
+    monkeypatch.setattr("triune.config.load_global_config", dict)
     monkeypatch.setattr(
-        "omnigent.config.load_effective_config",
+        "triune.config.load_effective_config",
         lambda: {
             "profile": "TOP_LEVEL",
             "providers": {
@@ -255,7 +256,7 @@ def test_resolve_env_tolerates_missing_creds_when_gateway_optional(
         raise OSError("no databricks credentials")
 
     monkeypatch.setattr(
-        "omnigent.runtime.credentials.databricks.resolve_databricks_workspace", _no_creds
+        "triune.runtime.credentials.databricks.resolve_databricks_workspace", _no_creds
     )
     env = resolve_bench_env(None, require_gateway=False)
     assert isinstance(env, BenchRuntimeEnv)
@@ -270,13 +271,13 @@ def test_resolve_env_still_raises_when_gateway_required(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The default (``require_gateway=True``) still fails loud on no creds, so
-    omnigent-credential harnesses skip cleanly rather than boot keyless."""
+    triune-credential harnesses skip cleanly rather than boot keyless."""
 
     def _no_creds(profile: str | None) -> _Creds:
         raise OSError("no databricks credentials")
 
     monkeypatch.setattr(
-        "omnigent.runtime.credentials.databricks.resolve_databricks_workspace", _no_creds
+        "triune.runtime.credentials.databricks.resolve_databricks_workspace", _no_creds
     )
     with pytest.raises(OSError):
         resolve_bench_env(None)

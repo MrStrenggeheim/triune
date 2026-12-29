@@ -1,7 +1,8 @@
+# Modified for Triune.
 """Normalize package indexes in ``uv.lock`` to public PyPI.
 
 Local ``uv`` runs resolve against whatever index is configured on the
-developer's machine (e.g. the Databricks PyPI proxy via ``UV_INDEX_URL``
+developer's machine (e.g. a package mirror via ``UV_INDEX_URL``
 or ``~/.config/uv``), and ``uv`` rewrites every
 ``source = { registry = "<url>" }`` entry in ``uv.lock`` to that index.
 For this OSS repo the committed lockfile must always point at public
@@ -46,7 +47,7 @@ _CANONICAL_FILES_HOST = "https://files.pythonhosted.org"
 _REGISTRY_RE = re.compile(r'(registry = ")[^"]*(")')
 
 # Matches any non-pypi.org host in a direct wheel/sdist url = "..." entry so
-# proxy-resolved URLs (e.g. pypi-proxy.cloud.databricks.com) can be rewritten
+# proxy-resolved URLs (e.g. mirror.example.com) can be rewritten
 # to files.pythonhosted.org.  The path component (/packages/…) is identical
 # between the proxy and the canonical host.
 _DIRECT_URL_RE = re.compile(

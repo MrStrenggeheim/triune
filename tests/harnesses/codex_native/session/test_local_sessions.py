@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Local sessions tests for Codex session."""
 
 from __future__ import annotations
@@ -10,9 +11,9 @@ from typing import Any
 import click
 import pytest
 
-from omnigent._runner_startup import RunnerStartupProgress
-from omnigent.harnesses.codex_native import main as codex_native
-from omnigent.harnesses.codex_native.bridge import (
+from triune._runner_startup import RunnerStartupProgress
+from triune.harnesses.codex_native import main as codex_native
+from triune.harnesses.codex_native.bridge import (
     CodexNativeBridgeState,
     write_bridge_state,
 )
@@ -27,7 +28,7 @@ def test_local_run_prints_resume_hint_after_attach(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """
-    Local ``omnigent codex`` prints a copyable resume hint on exit.
+    Local ``triune codex`` prints a copyable resume hint on exit.
 
     This exercises the run-level call site, not just the formatter:
     a regression that prepares and attaches successfully but forgets
@@ -88,11 +89,11 @@ def test_local_run_prints_resume_hint_after_attach(
         """
         del kwargs
 
-    monkeypatch.setattr("omnigent.chat._find_free_port", lambda: 23456)
-    monkeypatch.setattr("omnigent.chat._start_local_server", fake_start_server)
-    monkeypatch.setattr("omnigent.chat._stop_local_server", lambda server: None)
-    monkeypatch.setattr("omnigent.chat._wait_for_server", lambda *a, **k: None)
-    monkeypatch.setattr("omnigent.chat._bundle_agent", lambda path: b"bundle")
+    monkeypatch.setattr("triune.chat._find_free_port", lambda: 23456)
+    monkeypatch.setattr("triune.chat._start_local_server", fake_start_server)
+    monkeypatch.setattr("triune.chat._stop_local_server", lambda server: None)
+    monkeypatch.setattr("triune.chat._wait_for_server", lambda *a, **k: None)
+    monkeypatch.setattr("triune.chat._bundle_agent", lambda path: b"bundle")
     monkeypatch.setattr(codex_native, "_prepare_codex_terminal", fake_prepare)
     monkeypatch.setattr(codex_native, "_attach_with_forwarder", fake_attach_with_forwarder)
     monkeypatch.setattr(
@@ -120,7 +121,7 @@ def test_local_run_prints_resume_hint_after_attach(
 
     captured = capsys.readouterr()
     web_ui = "Web UI: http://127.0.0.1:23456/c/conv_codex_fresh"
-    resume_hint = "Resume with: omnigent codex --resume conv_codex_fresh"
+    resume_hint = "Resume with: triune codex --resume conv_codex_fresh"
     assert web_ui in captured.err
     assert resume_hint in captured.err
     assert captured.err.index(web_ui) < captured.err.index(resume_hint)
@@ -139,7 +140,7 @@ def test_local_run_resume_hint_follows_native_new_rotation(
     The resume hint names the session a native ``/new`` rotated into.
 
     Codex ``/new`` starts a fresh thread and the forwarder rotates
-    Omnigent ownership to a new conversation, recording it in bridge
+    Triune ownership to a new conversation, recording it in bridge
     state. A regression that echoes the launch-time ``prepared`` id
     instead hands the user a command that resumes the session they
     already cleared away from.
@@ -208,11 +209,11 @@ def test_local_run_resume_hint_follows_native_new_rotation(
             ),
         )
 
-    monkeypatch.setattr("omnigent.chat._find_free_port", lambda: 23456)
-    monkeypatch.setattr("omnigent.chat._start_local_server", fake_start_server)
-    monkeypatch.setattr("omnigent.chat._stop_local_server", lambda server: None)
-    monkeypatch.setattr("omnigent.chat._wait_for_server", lambda *a, **k: None)
-    monkeypatch.setattr("omnigent.chat._bundle_agent", lambda path: b"bundle")
+    monkeypatch.setattr("triune.chat._find_free_port", lambda: 23456)
+    monkeypatch.setattr("triune.chat._start_local_server", fake_start_server)
+    monkeypatch.setattr("triune.chat._stop_local_server", lambda server: None)
+    monkeypatch.setattr("triune.chat._wait_for_server", lambda *a, **k: None)
+    monkeypatch.setattr("triune.chat._bundle_agent", lambda path: b"bundle")
     monkeypatch.setattr(codex_native, "_prepare_codex_terminal", fake_prepare)
     monkeypatch.setattr(codex_native, "_attach_with_forwarder", fake_attach_with_forwarder)
     monkeypatch.setattr(
@@ -233,7 +234,7 @@ def test_local_run_resume_hint_follows_native_new_rotation(
     )
 
     captured = capsys.readouterr()
-    assert "Resume with: omnigent codex --resume conv_codex_rotated" in captured.err
+    assert "Resume with: triune codex --resume conv_codex_rotated" in captured.err
     assert "--resume conv_codex_first" not in captured.err
 
 
@@ -246,7 +247,7 @@ def test_local_resume_does_not_print_redundant_resume_hint(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """
-    ``omnigent codex --resume`` does not echo another resume prompt.
+    ``triune codex --resume`` does not echo another resume prompt.
 
     This prevents the hint from becoming always-on noise after a user
     has already chosen the conversation id to resume.
@@ -305,10 +306,10 @@ def test_local_resume_does_not_print_redundant_resume_hint(
         """
         del kwargs
 
-    monkeypatch.setattr("omnigent.chat._find_free_port", lambda: 23457)
-    monkeypatch.setattr("omnigent.chat._start_local_server", fake_start_server)
-    monkeypatch.setattr("omnigent.chat._stop_local_server", lambda server: None)
-    monkeypatch.setattr("omnigent.chat._wait_for_server", lambda *a, **k: None)
+    monkeypatch.setattr("triune.chat._find_free_port", lambda: 23457)
+    monkeypatch.setattr("triune.chat._start_local_server", fake_start_server)
+    monkeypatch.setattr("triune.chat._stop_local_server", lambda server: None)
+    monkeypatch.setattr("triune.chat._wait_for_server", lambda *a, **k: None)
     monkeypatch.setattr(codex_native, "_prepare_codex_terminal", fake_prepare)
     monkeypatch.setattr(codex_native, "_attach_with_forwarder", fake_attach_with_forwarder)
 
@@ -413,12 +414,12 @@ def test_record_launch_for_fresh_session_persists_current_cwd(
     :param tmp_path: Temporary workspace and state root.
     :returns: None.
     """
-    from omnigent.harnesses.codex_native.state import read_launch_state
+    from triune.harnesses.codex_native.state import read_launch_state
 
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     monkeypatch.chdir(workspace)
-    monkeypatch.setenv("OMNIGENT_CODEX_NATIVE_STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.setenv("TRIUNE_CODEX_NATIVE_STATE_DIR", str(tmp_path / "state"))
 
     codex_native._record_launch_for_fresh_session("conv_abc")
 
@@ -438,10 +439,10 @@ def test_align_working_directory_with_session_matching_cwd_is_noop(
     :param tmp_path: Temporary workspace and state root.
     :returns: None.
     """
-    from omnigent.harnesses.codex_native.state import write_launch_state
+    from triune.harnesses.codex_native.state import write_launch_state
 
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("OMNIGENT_CODEX_NATIVE_STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.setenv("TRIUNE_CODEX_NATIVE_STATE_DIR", str(tmp_path / "state"))
     write_launch_state("conv_abc", str(tmp_path.resolve()))
 
     def fail_prompt(**_kwargs: object) -> str:
@@ -470,14 +471,14 @@ def test_align_working_directory_with_session_switches_to_recorded_cwd(
     :param tmp_path: Temporary workspace and state root.
     :returns: None.
     """
-    from omnigent.harnesses.codex_native.state import write_launch_state
+    from triune.harnesses.codex_native.state import write_launch_state
 
     recorded = tmp_path / "recorded"
     current = tmp_path / "current"
     recorded.mkdir()
     current.mkdir()
     monkeypatch.chdir(current)
-    monkeypatch.setenv("OMNIGENT_CODEX_NATIVE_STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.setenv("TRIUNE_CODEX_NATIVE_STATE_DIR", str(tmp_path / "state"))
     write_launch_state("conv_abc", str(recorded.resolve()))
     monkeypatch.setattr(
         codex_native,
@@ -501,13 +502,13 @@ def test_align_working_directory_with_session_missing_recorded_cwd_raises(
     :param tmp_path: Temporary workspace and state root.
     :returns: None.
     """
-    from omnigent.harnesses.codex_native.state import write_launch_state
+    from triune.harnesses.codex_native.state import write_launch_state
 
     current = tmp_path / "current"
     missing = tmp_path / "missing"
     current.mkdir()
     monkeypatch.chdir(current)
-    monkeypatch.setenv("OMNIGENT_CODEX_NATIVE_STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.setenv("TRIUNE_CODEX_NATIVE_STATE_DIR", str(tmp_path / "state"))
     write_launch_state("conv_abc", str(missing))
 
     with pytest.raises(click.ClickException) as excinfo:
@@ -551,9 +552,9 @@ def test_run_with_remote_server_aligns_cwd_before_daemon_prepare(
     :param tmp_path: Temporary paths for prepared Codex details.
     :returns: None.
     """
-    import omnigent.chat as chat_mod
-    import omnigent.cli as cli_mod
-    import omnigent.host.identity as identity_mod
+    import triune.chat as chat_mod
+    import triune.cli as cli_mod
+    import triune.host.identity as identity_mod
 
     order: list[str] = []
 
@@ -669,7 +670,7 @@ def test_run_with_local_server_records_fresh_session_before_attach(
     :param tmp_path: Temporary paths for fake server and Codex details.
     :returns: None.
     """
-    import omnigent.chat as chat_mod
+    import triune.chat as chat_mod
 
     order: list[str] = []
 

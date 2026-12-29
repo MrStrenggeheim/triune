@@ -7,10 +7,10 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from omnigent.server.accounts_config import AccountsConfig
-from omnigent.server.auth import UnifiedAuthProvider
-from omnigent.server.oidc import mint_session_cookie
-from omnigent.server.routes.server_update import ServerUpdate, create_server_update_router
+from triune.server.accounts_config import AccountsConfig
+from triune.server.auth import UnifiedAuthProvider
+from triune.server.oidc import mint_session_cookie
+from triune.server.routes.server_update import ServerUpdate, create_server_update_router
 
 ORIGIN = "https://triune.example.test"
 BASE = "/api/server-update"
@@ -57,7 +57,7 @@ async def test_signed_admin_origin_mode_and_bound_install(monkeypatch):
             {"Origin": ORIGIN + ":8080"},
             {"Origin": "https://other.test", "Host": "other.test"},
             {"Origin": "http://127.0.0.1"},
-            {"Origin": "omnigent://internal"},
+            {"Origin": "triune://internal"},
         ):
             assert (
                 await client.post(BASE + "/install", headers=headers, json={"release": RELEASE})

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Relay-bound sessions of an idle-shut-down runner settle idle instead of failing."""
 
 from __future__ import annotations
@@ -11,10 +12,10 @@ from typing import Any, cast
 
 import pytest
 
-from omnigent.entities import Conversation
-from omnigent.runtime import session_stream
-from omnigent.server.routes import sessions
-from omnigent.server.routes._sessions import orchestration
+from triune.entities import Conversation
+from triune.runtime import session_stream
+from triune.server.routes import sessions
+from triune.server.routes._sessions import orchestration
 
 _TASK_TIMEOUT_S = 10.0
 _RUNNER = "runner-idle-shutdown"

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """
 End-to-end integration test for the "cost-aware development" user
 journey: session with cost control, multi-turn spend, ASK at soft
@@ -28,12 +29,12 @@ from typing import Any
 import httpx
 import pytest
 
-from omnigent.runtime import session_stream
-from omnigent.stores.conversation_store.sqlalchemy_store import (
-    SqlAlchemyConversationStore,
-)
 from tests.server.helpers import create_test_agent
 from tests.server.helpers import policy_tool_call_request as _tool_call_request
+from triune.runtime import session_stream
+from triune.stores.conversation_store.sqlalchemy_store import (
+    SqlAlchemyConversationStore,
+)
 
 pytestmark = pytest.mark.asyncio
 
@@ -155,7 +156,7 @@ async def test_cost_budget_ask_then_deny_lifecycle(
                 "session_cost_guard": {
                     "type": "function",
                     "function": {
-                        "path": "omnigent.policies.builtins.cost.cost_budget",
+                        "path": "triune.policies.builtins.cost.cost_budget",
                         "arguments": {
                             "max_cost_usd": 0.05,
                             "ask_thresholds_usd": [0.01],
@@ -255,7 +256,7 @@ async def test_cost_control_toggle_independent_of_policy_evaluation(
                 "session_cost_guard": {
                     "type": "function",
                     "function": {
-                        "path": "omnigent.policies.builtins.cost.cost_budget",
+                        "path": "triune.policies.builtins.cost.cost_budget",
                         "arguments": {
                             "max_cost_usd": 0.05,
                             "ask_thresholds_usd": [0.01],

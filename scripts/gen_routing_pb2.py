@@ -1,8 +1,8 @@
-"""Generate the routing API protobuf bindings from its ``routing.proto``.
+"""Modified for Triune. Generate routing API bindings from ``routing.proto``.
 
 The routing API ships a protobuf schema
-(``omnigent/api/routing/v1/routing.proto``); the runtime imports the generated
-``omnigent.api.routing.v1.routing_pb2`` module. Generated
+(``triune/api/routing/v1/routing.proto``); the runtime imports the generated
+``triune.api.routing.v1.routing_pb2`` module. Generated
 code is checked in (so a plain ``pip install`` / editor / type checker sees it without a
 build step), and this script is the one blessed way to regenerate it — run it
 whenever ``routing.proto`` changes and commit the result.
@@ -34,14 +34,14 @@ import tempfile
 from pathlib import Path
 
 # Repo root (this file lives in ``scripts/``). ``--proto_path`` is rooted here so
-# the generated package path is ``omnigent/api/routing/v1/routing_pb2`` —
+# the generated package path is ``triune/api/routing/v1/routing_pb2`` —
 # matching the import the runtime uses (and the proto's ``package`` line).
 _REPO_ROOT = Path(__file__).resolve().parent.parent
-_PROTO = Path("omnigent/api/routing/v1/routing.proto")
+_PROTO = Path("triune/api/routing/v1/routing.proto")
 # The two files protoc emits for the schema, relative to the repo root.
 _OUTPUTS = (
-    Path("omnigent/api/routing/v1/routing_pb2.py"),
-    Path("omnigent/api/routing/v1/routing_pb2.pyi"),
+    Path("triune/api/routing/v1/routing_pb2.py"),
+    Path("triune/api/routing/v1/routing_pb2.pyi"),
 )
 
 
@@ -63,6 +63,9 @@ def _run_protoc(out_dir: Path) -> None:
             "grpc_tools.protoc not found. Install the dev dependencies first:\n"
             "  uv sync --group lint"
         ) from None
+    for output in _OUTPUTS:
+        generated = out_dir / output
+        generated.write_bytes(b"# Modified for Triune.\n" + generated.read_bytes())
 
 
 def _generate() -> int:

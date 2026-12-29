@@ -1,3 +1,4 @@
+# Modified for Triune.
 """The host MCP inventory route is owner-only and fails fast for older hosts."""
 
 from __future__ import annotations
@@ -11,8 +12,8 @@ import pytest
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 
-from omnigent.errors import OmnigentError
-from omnigent.host.frames import (
+from triune.errors import TriuneError
+from triune.host.frames import (
     CAP_MCP_INVENTORY,
     HostHelloFrame,
     HostMcpServersFrame,
@@ -20,12 +21,12 @@ from omnigent.host.frames import (
     decode_host_frame,
     encode_host_frame,
 )
-from omnigent.server.host_registry import HostConnection, HostRegistry
-from omnigent.server.routes.mcp_servers import (
+from triune.server.host_registry import HostConnection, HostRegistry
+from triune.server.routes.mcp_servers import (
     create_mcp_servers_router,
     request_host_mcp_servers,
 )
-from omnigent.stores.host_store import HostStore
+from triune.stores.host_store import HostStore
 
 _HOST_ID = "a828988dc0b441fb8d04dad3761773b9"
 _GITHUB = {"name": "github", "harness": "claude", "transport": "stdio", "scope": "user"}
@@ -60,8 +61,8 @@ def mcp_app(db_uri: str) -> tuple[FastAPI, HostRegistry, HostStore]:
         create_mcp_servers_router(registry, hosts, auth_provider=_Auth()), prefix="/v1"
     )
 
-    @app.exception_handler(OmnigentError)
-    async def handle_error(request: Request, exc: OmnigentError) -> JSONResponse:
+    @app.exception_handler(TriuneError)
+    async def handle_error(request: Request, exc: TriuneError) -> JSONResponse:
         return JSONResponse(status_code=exc.http_status, content={"detail": exc.message})
 
     return app, registry, hosts
@@ -198,7 +199,7 @@ async def test_proxy_cleans_up_unanswered_requests(
     registry = HostRegistry()
     conn = _register(registry, CAP_MCP_INVENTORY)
     if outcome == "timeout":
-        monkeypatch.setattr("omnigent.server.routes.mcp_servers._MCP_SERVERS_TIMEOUT_S", 0.01)
+        monkeypatch.setattr("triune.server.routes.mcp_servers._MCP_SERVERS_TIMEOUT_S", 0.01)
     else:
         registry.deregister(conn.host_id)
     with pytest.raises(HTTPException) as exc_info:

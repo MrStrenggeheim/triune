@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the PR2 runner_id backfill migration."""
 
 from __future__ import annotations
@@ -7,10 +8,10 @@ from pathlib import Path
 import sqlalchemy as sa
 from alembic import command
 
-from omnigent.db.migrations.versions.e9f2a7c4d1b8_backfill_unbound_runner_id import (
+from triune.db.migrations.versions.e9f2a7c4d1b8_backfill_unbound_runner_id import (
     OFFLINE_MIGRATED_RUNNER_ID,
 )
-from omnigent.db.utils import (
+from triune.db.utils import (
     _build_alembic_config,
 )
 

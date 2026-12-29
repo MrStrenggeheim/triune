@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Private home and session-owned skill staging safety."""
 
 from __future__ import annotations
@@ -11,8 +12,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from omnigent.inner import codex_staging
-from omnigent.inner.codex_staging import (
+from triune.inner import codex_staging
+from triune.inner.codex_staging import (
     CODEX_SKILLS_PREFIX,
     _staging_root_path,
     codex_home_staging_root,

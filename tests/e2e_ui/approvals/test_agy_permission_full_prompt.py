@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Exercise Antigravity permission choices in Chat and Inbox.
 
 A recorded native prompt goes through production mapping and the real server
@@ -17,9 +18,9 @@ import httpx
 import pytest
 from playwright.sync_api import Page, expect
 
-from omnigent.harnesses.antigravity_native.interactions import agy_elicitation_id
-from omnigent.harnesses.antigravity_native.steps import PendingInteraction, pending_interaction
-from omnigent.server.routes._antigravity_elicitation import to_elicitation_params
+from triune.harnesses.antigravity_native.interactions import agy_elicitation_id
+from triune.harnesses.antigravity_native.steps import PendingInteraction, pending_interaction
+from triune.server.routes._antigravity_elicitation import to_elicitation_params
 
 _APPROVAL_CARD = '[data-testid="approval-card"]'
 _CARD_TIMEOUT_MS = 15_000

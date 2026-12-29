@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Unit tests for useMarkdownEditorSync — focusing on the external-update
 // (hasExternalUpdate / discardAndApplyExternal / dismissExternalUpdate) logic
 // added to surface server-side file changes that arrived while the editor

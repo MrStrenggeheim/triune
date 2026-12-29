@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { authenticatedFetch } from "@/lib/identity";
 import { apiErrorFromResponse } from "@/lib/sessionsApi";
 import type { WorkbenchWorkspace } from "@/lib/workbenchWorkspace";

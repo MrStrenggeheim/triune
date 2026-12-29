@@ -1,9 +1,10 @@
+# Modified for Triune.
 """E2E test: the ``nimble_research`` builtin (Nimble Agent API v2 lifecycle).
 
 A real-LLM agent with the ``nimble_research`` builtin runs a research task, and
 the runner dispatches the full v2 lifecycle — start run, poll to terminal,
 fetch result — against a local Agent API stub (pointed at via
-``OMNIGENT_NIMBLE_RESEARCH_BASE_URL``, set at import time so the session-scoped
+``TRIUNE_NIMBLE_RESEARCH_BASE_URL``, set at import time so the session-scoped
 server/runner subprocesses inherit it — no live Nimble key needed).
 
 Like the repo's other spec-level builtin e2e tests (see
@@ -128,7 +129,7 @@ class _AgentV2StubHandler(BaseHTTPRequestHandler):
 # pytest-rerunfailures fixture invocations.
 _AGENT_V2_STUB_SERVER = HTTPServer(("127.0.0.1", 0), _AgentV2StubHandler)
 atexit.register(_AGENT_V2_STUB_SERVER.server_close)
-os.environ["OMNIGENT_NIMBLE_RESEARCH_BASE_URL"] = (
+os.environ["TRIUNE_NIMBLE_RESEARCH_BASE_URL"] = (
     f"http://127.0.0.1:{_AGENT_V2_STUB_SERVER.server_port}"
 )
 
@@ -216,7 +217,7 @@ def test_nimble_research_v2_happy_path(
     for entry in agent_v2_stub:
         headers = entry["headers"]
         assert isinstance(headers, dict)
-        assert headers.get("X-Client-Source") == "omnigent", (
+        assert headers.get("X-Client-Source") == "triune", (
             f"{entry['kind']} request missing X-Client-Source: {headers.get('X-Client-Source')!r}"
         )
         assert headers.get("Authorization") == "Bearer test-key"

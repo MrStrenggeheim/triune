@@ -1,8 +1,9 @@
+# Modified for Triune.
 """Tests for the project entity dataclass."""
 
 from __future__ import annotations
 
-from omnigent.entities.project import Project
+from triune.entities.project import Project
 
 # ── Project ───────────────────────────────────────────
 

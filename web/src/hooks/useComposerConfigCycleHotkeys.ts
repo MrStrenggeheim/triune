@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { useShortcutHandlers } from "@/lib/shortcutDispatcher";
 import { useCallback, useEffect, useRef, useState } from "react";
 

@@ -10,8 +10,8 @@ from typing import Any
 
 import httpx
 
-from omnigent.harnesses.codex_native import forwarder as codex_native_forwarder
-from omnigent.harnesses.codex_native.bridge import (
+from triune.harnesses.codex_native import forwarder as codex_native_forwarder
+from triune.harnesses.codex_native.bridge import (
     CodexNativeBridgeState,
     write_bridge_state,
 )
@@ -205,7 +205,7 @@ def _expected_delta_data(
     item_type: str = "agentMessage",
 ) -> dict[str, Any]:
     """
-    Build the Omnigent event data expected for one Codex native text delta.
+    Build the Triune event data expected for one Codex native text delta.
 
     :param delta: Coalesced text fragment, e.g. ``"hello"``.
     :param turn_id: Codex turn id, e.g. ``"turn_123"``.
@@ -223,9 +223,9 @@ def _expected_delta_data(
 
 def _expected_status_data(status: str, turn_id: str) -> dict[str, Any]:
     """
-    Build the Omnigent event data expected for one Codex native status edge.
+    Build the Triune event data expected for one Codex native status edge.
 
-    :param status: Omnigent session status, e.g. ``"running"``.
+    :param status: Triune session status, e.g. ``"running"``.
     :param turn_id: Codex turn id, e.g. ``"turn_123"``.
     :returns: Expected ``external_session_status`` data payload.
     """
@@ -282,7 +282,7 @@ def _usage_coalescer(
     Build the required Codex usage coalescer for direct handler tests.
 
     :param client: HTTP client used by the coalescer.
-    :param session_id: Omnigent session id, e.g. ``"conv_123"``.
+    :param session_id: Triune session id, e.g. ``"conv_123"``.
     :returns: Usage coalescer bound to ``session_id``.
     """
     return codex_native_forwarder._SessionUsageCoalescer(client, session_id)
@@ -307,7 +307,7 @@ def _capture_handler(posted: list[dict[str, Any]]) -> Callable[[httpx.Request], 
 
     def handler(request: httpx.Request) -> httpx.Response:
         """
-        Capture one Omnigent event post from the forwarder.
+        Capture one Triune event post from the forwarder.
 
         :param request: HTTP request sent by the forwarder.
         :returns: Accepted response.

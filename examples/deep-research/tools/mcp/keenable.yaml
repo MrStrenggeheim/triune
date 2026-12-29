@@ -1,6 +1,6 @@
 # Modified for Triune; inherited notices remain applicable.
 # Keenable MCP server — live web search + full-page content fetch.
-# Auto-discovered by Triune (omnigent/spec/parser.py:_discover_mcp_servers);
+# Auto-discovered by Triune (triune/spec/parser.py:_discover_mcp_servers);
 # no need to reference it from config.yaml.
 #
 # Exposed tools: search_web_pages, fetch_page_content.

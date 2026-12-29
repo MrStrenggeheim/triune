@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E regression: concurrent Kiro ACP permission requests surface serially.
 
 When the Kiro TUI emits several
@@ -5,14 +6,14 @@ ACP ``session/request_permission`` requests before the first one resolves,
 ``supervise_kiro_permission_mirror`` mirrors only the first request into a web
 approval card. The later requests are skipped while ``pending`` is non-empty,
 but the recorder offset is committed past them, so they can never be surfaced
-on a later poll: after the user approves the one visible card, Omnigent
+on a later poll: after the user approves the one visible card, Triune
 reports zero pending elicitations while the Kiro terminal stays blocked on the
 next native ``requires approval`` prompt.
 
 User journey covered (all through the real product path — web SPA → server →
 runner → kiro-native bridge → tmux TUI → ACP recorder → permission mirror):
 
-1. start a Kiro-native session through Omnigent;
+1. start a Kiro-native session through Triune;
 2. send a task that makes Kiro request permission for three independent shell
    operations together (three distinct request ids in one recorder batch);
 3. one approval card appears in chat — approve it;
@@ -23,11 +24,11 @@ runner → kiro-native bridge → tmux TUI → ACP recorder → permission mirro
    ``requires approval`` prompt.
 
 The real ``kiro-cli`` authenticates against Kiro's own backend and cannot run
-in CI, so the fixture points ``OMNIGENT_KIRO_PATH`` (the bridge's supported
+in CI, so the fixture points ``TRIUNE_KIRO_PATH`` (the bridge's supported
 binary override) at a minimal fake TUI that speaks the same contracts the
 bridge drives: the ``────`` input separator + "ask a question or describe a
 task" ready marker, bracketed paste, the native approval picker markers, and
-the ``KIRO_ACP_RECORD_PATH`` ACP recorder. Everything Omnigent-side — terminal
+the ``KIRO_ACP_RECORD_PATH`` ACP recorder. Everything Triune-side — terminal
 autocreate, tmux injection, the ACP recorder tailing, the permission mirror,
 the native-permission hook, the approval card, and verdict delivery back into
 the pane — is the real production path.
@@ -353,7 +354,7 @@ def _recorder_response_ids(record_file: Path) -> set[str]:
 
 def _kiro_pane_text(bridge_dir: Path) -> str:
     """Capture the live Kiro tmux pane (what the user's terminal shows)."""
-    from omnigent.harnesses.kiro_native.bridge import read_tmux_info
+    from triune.harnesses.kiro_native.bridge import read_tmux_info
 
     info = read_tmux_info(bridge_dir)
     if info is None:
@@ -413,7 +414,7 @@ def kiro_shim_session(
     """A runner-bound kiro-native session backed by the fake ``kiro-cli`` TUI.
 
     Spawns a dedicated server + runner (mirroring ``mocked_native_codex_session``)
-    because ``OMNIGENT_KIRO_PATH`` must be present in the *runner's* environment
+    because ``TRIUNE_KIRO_PATH`` must be present in the *runner's* environment
     before its kiro terminal autocreate resolves the binary; a session-scoped
     shared ``live_server`` cannot carry the shim override.
 
@@ -429,13 +430,13 @@ def kiro_shim_session(
     if isinstance(source, dict):
         checkout = source["server_checkout"]
         if not checkout:
-            pytest.skip("set OMNIGENT_E2E_KIRO_LEGACY_SERVER_CHECKOUT to an older server checkout")
+            pytest.skip("set TRIUNE_E2E_KIRO_LEGACY_SERVER_CHECKOUT to an older server checkout")
         server_root = Path(checkout).resolve()
-        assert (server_root / "omnigent/server/app.py").is_file()
+        assert (server_root / "triune/server/app.py").is_file()
         source = source["source"]
 
-    from omnigent.harnesses.kiro_native.bridge import bridge_dir_for_session_id
-    from omnigent.runner.identity import token_bound_runner_id
+    from triune.harnesses.kiro_native.bridge import bridge_dir_for_session_id
+    from triune.runner.identity import token_bound_runner_id
 
     server_tmp = tmp_path_factory.mktemp("e2e_ui_kiro_shim_server")
     shim_path = server_tmp / "kiro-cli"
@@ -461,26 +462,26 @@ def kiro_shim_session(
 
     shared_env = {
         **isolated_env(dict(os.environ), server_tmp),
-        "OMNIGENT_DATA_DIR": os.environ["OMNIGENT_DATA_DIR"],
+        "TRIUNE_DATA_DIR": os.environ["TRIUNE_DATA_DIR"],
         "PYTHONPATH": f"{_REPO_ROOT}{os.pathsep}{os.environ.get('PYTHONPATH', '')}",
-        "OMNIGENT_KIRO_PATH": str(shim_path),
+        "TRIUNE_KIRO_PATH": str(shim_path),
         # The fake TUI renders kiro's ``❯`` / ``─`` markers; make sure tmux and
         # the pane run under a UTF-8 locale so pane captures match them.
         "LANG": "C.UTF-8",
         "LC_ALL": "C.UTF-8",
     }
-    shared_env.pop("OMNIGENT_PROCESS_LOG_FILE", None)
+    shared_env.pop("TRIUNE_PROCESS_LOG_FILE", None)
     server_env = {
         **shared_env,
-        "OMNIGENT_RUNNER_TUNNEL_TOKEN": binding_token,
+        "TRIUNE_RUNNER_TUNNEL_TOKEN": binding_token,
         "PYTHONPATH": str(server_root),
-        "OMNIGENT_WEB_UI_DIST": str(_REPO_ROOT / "omnigent/server/static/web-ui"),
+        "TRIUNE_WEB_UI_DIST": str(_REPO_ROOT / "triune/server/static/web-ui"),
     }
     runner_env = {
         **shared_env,
-        "OMNIGENT_RUNNER_ID": runner_id,
-        "OMNIGENT_RUNNER_TUNNEL_BINDING_TOKEN": binding_token,
-        "OMNIGENT_RUNNER_PARENT_PID": str(os.getpid()),
+        "TRIUNE_RUNNER_ID": runner_id,
+        "TRIUNE_RUNNER_TUNNEL_BINDING_TOKEN": binding_token,
+        "TRIUNE_RUNNER_PARENT_PID": str(os.getpid()),
         "RUNNER_SERVER_URL": base_url,
     }
 
@@ -494,9 +495,9 @@ def kiro_shim_session(
             [
                 sys.executable,
                 "-c",
-                "import omnigent.server.presence as _p; _p._LEAVE_GRACE_S = 1.0; "
-                + "import omnigent; print('server source:', omnigent.__file__, flush=True); "
-                + "from omnigent.cli import main; main()",
+                "import triune.server.presence as _p; _p._LEAVE_GRACE_S = 1.0; "
+                + "import triune; print('server source:', triune.__file__, flush=True); "
+                + "from triune.cli import main; main()",
                 "server",
                 "--host",
                 "127.0.0.1",
@@ -515,7 +516,7 @@ def kiro_shim_session(
             stderr=subprocess.STDOUT,
         )
         runner_proc = subprocess.Popen(
-            [sys.executable, "-m", "omnigent.runner._entry"],
+            [sys.executable, "-m", "triune.runner._entry"],
             env=runner_env,
             stdout=runner_log_handle,
             stderr=subprocess.STDOUT,
@@ -564,7 +565,7 @@ def kiro_shim_session(
     finally:
         if session_id is not None:
             try:
-                from omnigent.harnesses.kiro_native.bridge import read_tmux_info
+                from triune.harnesses.kiro_native.bridge import read_tmux_info
 
                 info = read_tmux_info(bridge_dir_for_session_id(session_id))
                 httpx.delete(f"{base_url}/v1/sessions/{session_id}", timeout=10.0)
@@ -602,8 +603,8 @@ def test_concurrent_kiro_permissions_surface_serially(
     offset advanced past them), so the second approval card never appears while
     the Kiro TUI stays blocked on its next ``requires approval`` prompt.
     """
-    from omnigent.harnesses.kiro_native.bridge import acp_record_path
-    from omnigent.harnesses.kiro_native.permissions import kiro_permission_elicitation_id
+    from triune.harnesses.kiro_native.bridge import acp_record_path
+    from triune.harnesses.kiro_native.permissions import kiro_permission_elicitation_id
 
     base_url, session_id, bridge_dir = kiro_shim_session
     record_file = acp_record_path(bridge_dir)

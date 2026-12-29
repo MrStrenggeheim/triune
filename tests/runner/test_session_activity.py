@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Runner activity transport uses runner auth and retained launch IDs."""
 
 from pathlib import Path
@@ -6,10 +7,10 @@ from typing import cast
 import httpx
 import pytest
 
-from omnigent.runner.app import create_runner_app
-from omnigent.terminals.history import ActivityEntry, TerminalHistory
-from omnigent.terminals.registry import TerminalRegistry
 from tests.runner.helpers import NullServerClient
+from triune.runner.app import create_runner_app
+from triune.terminals.history import ActivityEntry, TerminalHistory
+from triune.terminals.registry import TerminalRegistry
 
 
 @pytest.mark.asyncio

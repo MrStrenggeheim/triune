@@ -2,6 +2,7 @@
 name: resolve-handoff
 description: Emit the complete Resolve handoff with exact modes, outcomes, test evidence, and publication state.
 ---
+<!-- Modified for Triune. -->
 
 ## Output — the resolution handoff
 
@@ -28,7 +29,7 @@ the message. Same discipline as repro-agent:
 
 ```json
 {
-  "bug_url": "https://github.com/omnigent-ai/omnigent/issues/1234",
+  "bug_url": "https://github.com/MrStrenggeheim/triune/issues/1234",
   "mode": "authored_fix",
   "outcome": "fixed",
   "problem_summary": "People see internal catalog IDs in the model picker instead of readable model names.",
@@ -54,7 +55,7 @@ the message. Same discipline as repro-agent:
      "caption": "open the model picker → select the catalog → picker now shows friendly names"}
   ],
   "recording_unavailable_reason": "",
-  "test_audit": "Reused the display-label regression; the same assertions fail on base and pass on head. Browser reproduction evidence is staged in .omnigent/repro-evidence/; workflow upload is pending at <workflow run URL>, artifact resolve-bundle-<run-id>, path repro-evidence/. No additional browser boundary was found.",
+  "test_audit": "Reused the display-label regression; the same assertions fail on base and pass on head. Browser reproduction evidence is staged in .triune/repro-evidence/; workflow upload is pending at <workflow run URL>, artifact resolve-bundle-<run-id>, path repro-evidence/. No additional browser boundary was found.",
   "impact_assessment": {
     "base_sha": "<full target-branch tip SHA>",
     "head_sha": "<full candidate HEAD SHA>",
@@ -75,7 +76,7 @@ the message. Same discipline as repro-agent:
   },
   "remaining_work": [],
   "hermetic_check": "test_picker_label re-run with ambient env vars set — still passes",
-  "pr_url": "https://github.com/omnigent-ai/omnigent/pull/4200",
+  "pr_url": "https://github.com/MrStrenggeheim/triune/pull/4200",
   "reviewed_pr_url": "",
   "pushed_branch": "",
   "ci_status": "green (all required checks pass)",
@@ -88,7 +89,7 @@ the message. Same discipline as repro-agent:
       {"key": "comment:<id>", "status": "addressed", "reason": "Finding 1: null-deref fixed in <commit>; <test> passes. Finding 2: suggested fallback already exists at <path:line> and is covered by <test>, so not needed."}
     ]
   },
-  "ui_preview": "labeled ui-preview on every PR; preview at https://…; posted connect instructions",
+  "ui_preview": "Local validation from the PR checkout",
   "validation_surface": "server",
   "validation_prompt": "Reproduce and validate a bug fix. Steps: open the model picker in the catalog view… Before this fix, raw catalog IDs were shown. Confirm the fix by checking that friendly labels appear. Report whether each step now behaves correctly.",
   "maintainer_review": "requested review from @PattaraS (issue assignee)",
@@ -256,17 +257,9 @@ readiness; name pending publication/review steps in `remaining_work`.
   not whether the reasoning is correct. Use `{}` when Step 4 has not run (interim,
   local-only, or workflow-owned author publication); preserve partial receipts
   and name missing reviews/findings in `remaining_work` if the loop is blocked.
-- `ui_preview` — the result of Step 4.1 (run on every PR, not just frontend fixes):
-  the **preview URL** (verbatim, so the ticket write-back can surface it and a
-  reviewer can `omnigent claude -p '<prompt>' --server <url>`), or why it failed to
-  deploy (e.g. workspace secrets not configured, or the label couldn't be
-  applied under your identity). Empty when no PR was opened.
-- `validation_surface` — which side the fix runs on, from Step 4.1: `server` (the
-  preview build carries it; `--server <preview>` validates it), `runner` (runs in
-  the runner/host process, so only a local `gh pr checkout` + `--server ''` build
-  validates it — the preview's local runner is unfixed), or `both` (spans both —
-  treat like `runner`). Judge from `files_changed`; default `server`, use `both`
-  when unsure. Tells the write-back which command to render.
+- `ui_preview` — `Local validation from the PR checkout` for an open PR, or empty before publication.
+- `validation_surface` — `server` for server or web changes, `runner` for runner or host changes, or `both` when the fix spans them or the scope is uncertain.
+  Use the changed files to classify the fix and give the reviewer a command that exercises that surface from the PR checkout.
 - `validation_prompt` — the Step 4.4 paste-to-an-agent prompt that reproduces the
   journey and confirms the fix. Empty when no PR was opened, except for
   workflow-owned author publication: in that mode no PR exists during the agent
@@ -279,8 +272,8 @@ readiness; name pending publication/review steps in `remaining_work`.
   traceable.
 
 Directly published author runs and review runs end the same way: the PR you're
-landing (one you opened, or an existing in-repo PR you reviewed and kept) has a
-preview, green CI, settled current-head Polly and OCR reviews, a live-validation
+landing (one you opened, or an existing in-repo PR you reviewed and kept) has
+green CI, settled current-head Polly and OCR reviews, a local validation
 command, and the maintainer tagged (Step 4) — or a concrete blocker or actual
 execution deadline has left an explicitly incomplete, resumable handoff. The difference is only how
 a fix lands (push directly, or — for an unpushable fork PR that needs changes —

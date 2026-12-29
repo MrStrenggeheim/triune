@@ -6,7 +6,7 @@ import logging
 
 import pytest
 
-from omnigent.native.input_diagnostics import (
+from triune.native.input_diagnostics import (
     current_input_attributes,
     input_attributes,
     input_delivery_scope,

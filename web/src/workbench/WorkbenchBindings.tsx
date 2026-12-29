@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { useEffect } from "react";
 import type { Conversation } from "@/hooks/useConversations";
 import { useIdleNotifications } from "@/hooks/useIdleNotifications";

@@ -1,4 +1,8 @@
 # Deploying Triune
+<!-- Modified for Triune. -->
+
+Before using a registry-based template, verify that its Triune image and tag are available to your deployment account.
+If needed, build the image from this checkout, publish it to your registry and update the template.
 
 Triune ships several ways to deploy the server, organized by
 target platform. Pick the one that matches your environment.
@@ -15,7 +19,7 @@ Triune server is live with HTTPS in a few minutes.
 
 | Platform | Button | Docs |
 |---|---|---|
-| **Render** | [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/omnigent-ai/omnigent) | [`render/README.md`](render/README.md) |
+| **Render** | [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/MrStrenggeheim/triune) | [`render/README.md`](render/README.md) |
 | **Railway** | *(button pending; see below)* | [`railway/README.md`](railway/README.md) |
 
 <!-- TODO(oss-release): publish the Railway template at railway.com/new/template
@@ -28,7 +32,7 @@ Both provision a managed Postgres database automatically and default to the
 built-in `accounts` auth provider, so a fresh deploy is multi-user with no
 external IdP. First boot auto-creates an admin (password in the service
 logs); invite teammates from the web UI. Prefer your own IdP? Switch to OIDC
-after deploy by setting the `OMNIGENT_OIDC_*` vars (auth stays enabled; the
+after deploy by setting the `TRIUNE_OIDC_*` vars (auth stays enabled; the
 issuer is what flips the mode); see the platform README for both
 walkthroughs.
 
@@ -107,7 +111,7 @@ deploy/
 │
 └── docker/            ← common Docker image + compose stack
     ├── Dockerfile         multi-stage slim image (node web build → python builder → runtime)
-    ├── docker-compose.yaml   omnigent + postgres for any Docker host
+    ├── docker-compose.yaml   triune + postgres for any Docker host
     ├── entrypoint.py
     ├── .env.example
     ├── README.md
@@ -130,13 +134,7 @@ deploy/
 | Cloud Run / Kubernetes / other | Docker image | [`docker/README.md`](docker/README.md), then point your platform at the image |
 | Deploy on a Databricks workspace (Lakebase + UC Volumes), self-managed | Databricks Apps | [`databricks/README.md`](databricks/README.md): uses Asset Bundles |
 
-> **On Databricks?** The fully managed
-> [Triune on Databricks](https://docs.databricks.com/aws/en/omnigent/)
-> (Beta) is the recommended path: Databricks operates the server for
-> you, wired to workspace identity, Foundation Models, Unity Gateway, and
-> MLflow Tracing. Enable the **Triune** preview in your workspace
-> settings. The self-managed Databricks Apps bundle above is for when
-> you need control the managed service does not expose yet.
+Use the [Databricks Apps bundle](databricks/README.md) to deploy and manage Triune in your workspace.
 
 All non-Databricks deploy paths share the same image (`docker/Dockerfile`): a
 slim Python container running the FastAPI / WebSocket coordinator, with Postgres
@@ -233,7 +231,7 @@ WebSocket tunnel:
 
 The deploy options here are all about the server. Runners aren't
 deployed; every user launches one on their own machine with
-`omnigent run …  --server <url>` or `omnigent claude  --server <url>`.
+`triune run …  --server <url>` or `triune claude  --server <url>`.
 
 This separation is why the server image is small (no `tmux`, no
 harness SDKs, no LLM API keys in the image) and why no agent code
@@ -245,7 +243,7 @@ Once the server is up, sign in from your machine. The token is reused by
 `run`, `attach`, and `host`:
 
 ```bash
-omnigent login https://your-host
+triune login https://your-host
 ```
 
 `login` detects the server's auth mode automatically. Built-in accounts,
@@ -263,7 +261,7 @@ sessions and refresh grants keep their normal expiry and revocation behavior.
 Browser-only login and the other authentication modes are unchanged.
 
 An old client's empty login request opens an **Update Triune to sign in**
-page. CLI users should run `omni upgrade` and retry their login; mobile users
+page. CLI users should run `triune upgrade` and retry their login; mobile users
 should update the app through their normal distribution channel; Slack users
 need their administrator to update the integration. The terminal or Slack
 message may still say the login was rejected because installed old clients
@@ -307,24 +305,24 @@ Then register the machine as a host, so sessions created in the web UI can
 run on it:
 
 ```bash
-omnigent host https://your-host
+triune host https://your-host
 ```
 
 Or point a one-off run at the server directly:
 
 ```bash
-omnigent run path/to/agent.yaml --server https://your-host
+triune run path/to/agent.yaml --server https://your-host
 ```
 
 ## Run hosts in cloud sandboxes
 
 Don't want a laptop to be the host? Run the host in a cloud sandbox instead.
 
-**From the CLI (Modal, Daytona, Blaxel, Islo, or E2B).** Install the provider extra when needed (`pip install 'omnigent[modal]'`, `'omnigent[daytona]'`, `'omnigent[blaxel]'`, or `'omnigent[e2b]'`; Islo uses the built-in HTTP client). Authenticate with `modal token new`, `DAYTONA_API_KEY`, Blaxel's `BL_WORKSPACE` and `BL_API_KEY`, `ISLO_API_KEY`, or `E2B_API_KEY`. Then run:
+**From the CLI (Modal, Daytona, Blaxel, Islo, or E2B).** Install the provider extra when needed (`pip install 'triune[modal]'`, `'triune[daytona]'`, `'triune[blaxel]'`, or `'triune[e2b]'`; Islo uses the built-in HTTP client). Authenticate with `modal token new`, `DAYTONA_API_KEY`, Blaxel's `BL_WORKSPACE` and `BL_API_KEY`, `ISLO_API_KEY`, or `E2B_API_KEY`. Then run:
 
 ```bash
-omnigent sandbox create --provider modal     # or --provider daytona / blaxel / islo / e2b
-omnigent sandbox connect --provider modal --sandbox-id <id> --server https://your-host
+triune sandbox create --provider modal     # or --provider daytona / blaxel / islo / e2b
+triune sandbox connect --provider modal --sandbox-id <id> --server https://your-host
 ```
 
 > [!NOTE]
@@ -342,7 +340,7 @@ omnigent sandbox connect --provider modal --sandbox-id <id> --server https://you
 server provision a sandbox, start a host in it, and run the session there.
 No laptop, no CLI steps per session; the sandbox is terminated when the
 session is deleted. Configuration is a `sandbox:` section in the server
-config (`omnigent server -c config.yaml`, or `<data_dir>/config.yaml`):
+config (`triune server -c config.yaml`, or `<data_dir>/config.yaml`):
 
 ```yaml
 sandbox:
@@ -372,12 +370,15 @@ for a later sweep, while the session history and durable host binding stay
 available for a fresh sandbox generation. Both
 `terminate_after_offline_days` and `sweep_interval_s` must be positive integers.
 
-**The host image.** Most sandboxes boot from the official prebaked host image (`ghcr.io/omnigent-ai/omnigent-host:latest`, published by CI from the `host` target of [`docker/Dockerfile`](docker/Dockerfile)), so the host starts in seconds instead of installing Triune at boot. The image ships the coding-harness CLIs (`claude`, `codex`, `pi`, `kiro-cli`). Blaxel uses `blaxel/omnigent-host:latest`, which combines this host runtime with Blaxel's required `sandbox-api`. E2B uses its provider template. Gensee uses a provider-managed runtime rather than this registry-image setting. To use a custom image with a provider that accepts one, build the same `host` target and point the provider config at it:
+**The host image** includes the coding-harness CLIs (`claude`, `codex`, `pi`, `kiro-cli`).
+For providers that accept a registry image, build the `host` target in [docker/Dockerfile](docker/Dockerfile), publish it to your registry and set the image explicitly.
+Blaxel also requires `sandbox-api`, E2B uses a provider template and Gensee supplies a managed runtime.
+Run the following commands at the repository root with your own registry path.
 
 ```bash
-docker build -f docker/Dockerfile --target host \
-  -t docker.io/<you>/omnigent-host:latest .
-docker push docker.io/<you>/omnigent-host:latest
+docker build -f deploy/docker/Dockerfile --target host \
+  -t docker.io/<you>/triune-host:latest .
+docker push docker.io/<you>/triune-host:latest
 ```
 
 ```yaml
@@ -385,10 +386,10 @@ sandbox:
   provider: modal
   server_url: https://your-host
   modal:
-    image: docker.io/<you>/omnigent-host:latest
+    image: docker.io/<you>/triune-host:latest
 ```
 
-For private registries, set `OMNIGENT_MODAL_REGISTRY_SECRET` on the server to the name of a Modal secret holding `REGISTRY_USERNAME` and `REGISTRY_PASSWORD`. For CLI-launched sandboxes, `OMNIGENT_MODAL_HOST_IMAGE`, `OMNIGENT_DAYTONA_HOST_IMAGE`, `OMNIGENT_BLAXEL_HOST_IMAGE`, or `OMNIGENT_ISLO_HOST_IMAGE` overrides the image.
+For private registries, set `TRIUNE_MODAL_REGISTRY_SECRET` on the server to the name of a Modal secret holding `REGISTRY_USERNAME` and `REGISTRY_PASSWORD`. For CLI-launched sandboxes, `TRIUNE_MODAL_HOST_IMAGE`, `TRIUNE_DAYTONA_HOST_IMAGE`, `TRIUNE_BLAXEL_HOST_IMAGE`, or `TRIUNE_ISLO_HOST_IMAGE` overrides the image.
 
 **LLM credentials for managed sessions.** A fresh sandbox has no API keys.
 Park your provider credentials in a [Modal secret](https://modal.com/secrets)
@@ -396,15 +397,15 @@ and list it in the config. Its env vars are injected into every managed
 sandbox, and the in-sandbox host forwards the standard harness credential
 vars (`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`,
 `CLAUDE_CODE_OAUTH_TOKEN`, `CODEX_ACCESS_TOKEN`, `OPENAI_API_KEY`,
-`OPENAI_BASE_URL`, `GEMINI_API_KEY`, plus their `OMNIGENT_`-prefixed
+`OPENAI_BASE_URL`, `GEMINI_API_KEY`, plus their `TRIUNE_`-prefixed
 aliases) to its runners:
 
 ```bash
-modal secret create omnigent-llm \
-  OMNIGENT_ANTHROPIC_API_KEY=sk-ant-… OPENAI_API_KEY=sk-…
+modal secret create triune-llm \
+  TRIUNE_ANTHROPIC_API_KEY=sk-ant-… OPENAI_API_KEY=sk-…
 ```
 
-Prefer `OMNIGENT_ANTHROPIC_API_KEY` for Claude Code API-key auth. Triune
+Prefer `TRIUNE_ANTHROPIC_API_KEY` for Claude Code API-key auth. Triune
 resolves it into Claude Code's `apiKeyHelper`, avoiding a raw
 `ANTHROPIC_API_KEY` in the Claude CLI process.
 
@@ -413,7 +414,7 @@ sandbox:
   provider: modal
   server_url: https://your-host
   modal:
-    secrets: [omnigent-llm]
+    secrets: [triune-llm]
 ```
 
 For Daytona, Blaxel, and Islo, list server environment variable names under `sandbox.daytona.env`, `sandbox.blaxel.env`, or `sandbox.islo.env`. The launcher copies the current server values into each sandbox:
@@ -432,7 +433,7 @@ token as `CLAUDE_CODE_OAUTH_TOKEN` in the secret. A **ChatGPT
 Business/Enterprise plan** works the same way via a
 [Codex access token](https://developers.openai.com/codex/enterprise/access-tokens)
 stored as `CODEX_ACCESS_TOKEN`. For gateway setups or other env vars beyond
-the standard set, add `OMNIGENT_RUNNER_ENV_PASSTHROUGH=NAME1,NAME2` to the
+the standard set, add `TRIUNE_RUNNER_ENV_PASSTHROUGH=NAME1,NAME2` to the
 secret to name the extra vars the host should forward to runners.
 
 **Private repositories.** Managed sessions can clone a repository as the
@@ -445,22 +446,22 @@ See the [`modal`](modal/README.md), [`daytona`](daytona/README.md), [`blaxel`](b
 
 ## Auth
 
-Auth is driven by a single switch, `OMNIGENT_AUTH_ENABLED`. The framework
-default (a bare local `omnigent server`) leaves it off: single-user
+Auth is driven by a single switch, `TRIUNE_AUTH_ENABLED`. The framework
+default (a bare local `triune server`) leaves it off: single-user
 `header` mode, no login. The containerized deploys here (Docker / HF / Render /
-Railway / Modal / Fly) set `OMNIGENT_AUTH_ENABLED=1` by default in their
+Railway / Modal / Fly) set `TRIUNE_AUTH_ENABLED=1` by default in their
 entrypoints,
 since a network-exposed instance should be authenticated. With the switch on,
-the mode is chosen by your config: supply the `OMNIGENT_OIDC_*` vars and you
+the mode is chosen by your config: supply the `TRIUNE_OIDC_*` vars and you
 get `oidc`, otherwise you get the built-in `accounts` flow.
-`OMNIGENT_AUTH_PROVIDER` is an explicit escape hatch that pins the mode and
+`TRIUNE_AUTH_PROVIDER` is an explicit escape hatch that pins the mode and
 overrides this auto-selection.
 
 | Mode | When to use | What's needed |
 |---|---|---|
-| `accounts` (deploy default) | Standalone deploy, no external IdP: built-in username/password with first-user-is-admin bootstrap and UI-based invites. Opt in with `OMNIGENT_AUTH_ENABLED=1` (and no OIDC vars). | Set `OMNIGENT_ACCOUNTS_COOKIE_SECRET` (or let `bootstrap.sh` mint it) and `OMNIGENT_ACCOUNTS_BASE_URL` (public URL). On first boot, set the admin password via the web Create-admin form, the terminal prompt, or `--admin-password` / `OMNIGENT_ACCOUNTS_INIT_ADMIN_PASSWORD`. |
-| `oidc` | Standalone deploy with your own IdP: server handles the full login flow | Set `OMNIGENT_AUTH_ENABLED=1` and the `OMNIGENT_OIDC_*` env vars; the presence of `OMNIGENT_OIDC_ISSUER` selects OIDC (or pin `OMNIGENT_AUTH_PROVIDER=oidc`). Requires HTTPS (the session cookie uses the `__Host-` prefix). |
-| `header` | Behind an existing SSO proxy (oauth2-proxy, AWS ALB OIDC, Cloudflare Access, Tailscale Funnel, …) that injects an identity header | The default when `OMNIGENT_AUTH_ENABLED` is off; or pin `OMNIGENT_AUTH_PROVIDER=header`. Reads `X-Forwarded-Email` by default; set `OMNIGENT_AUTH_HEADER` for proxies that use another name (e.g. `Cf-Access-Authenticated-User-Email`), and `OMNIGENT_AUTH_HEADER_STRIP_PREFIX=accounts.google.com:` for Google IAP. Proxy MUST strip any inbound copy of the header from clients. Missing headers are always rejected. |
+| `accounts` (deploy default) | Standalone deploy, no external IdP: built-in username/password with first-user-is-admin bootstrap and UI-based invites. Opt in with `TRIUNE_AUTH_ENABLED=1` (and no OIDC vars). | Set `TRIUNE_ACCOUNTS_COOKIE_SECRET` (or let `bootstrap.sh` mint it) and `TRIUNE_ACCOUNTS_BASE_URL` (public URL). On first boot, set the admin password via the web Create-admin form, the terminal prompt, or `--admin-password` / `TRIUNE_ACCOUNTS_INIT_ADMIN_PASSWORD`. |
+| `oidc` | Standalone deploy with your own IdP: server handles the full login flow | Set `TRIUNE_AUTH_ENABLED=1` and the `TRIUNE_OIDC_*` env vars; the presence of `TRIUNE_OIDC_ISSUER` selects OIDC (or pin `TRIUNE_AUTH_PROVIDER=oidc`). Requires HTTPS (the session cookie uses the `__Host-` prefix). |
+| `header` | Behind an existing SSO proxy (oauth2-proxy, AWS ALB OIDC, Cloudflare Access, Tailscale Funnel, …) that injects an identity header | The default when `TRIUNE_AUTH_ENABLED` is off; or pin `TRIUNE_AUTH_PROVIDER=header`. Reads `X-Forwarded-Email` by default; set `TRIUNE_AUTH_HEADER` for proxies that use another name (e.g. `Cf-Access-Authenticated-User-Email`), and `TRIUNE_AUTH_HEADER_STRIP_PREFIX=accounts.google.com:` for Google IAP. Proxy MUST strip any inbound copy of the header from clients. Missing headers are always rejected. |
 
 > [!NOTE]
 > **Managed sandboxes need `header`/`oidc` or single-user auth.** Each session's
@@ -471,7 +472,7 @@ overrides this auto-selection.
 
 ### Ending accounts sessions
 
-An `accounts` session lasts `OMNIGENT_ACCOUNTS_SESSION_TTL_HOURS` (default 8).
+An `accounts` session lasts `TRIUNE_ACCOUNTS_SESSION_TTL_HOURS` (default 8).
 To end one user's sessions sooner, change the password (Account menu → Change
 password) or have an admin reset it (Members → Reset). Either one invalidates
 the browser sessions, CLI logins, refresh tokens, and unused sign-in links
@@ -483,32 +484,32 @@ mean they keep running. A host that is already connected keeps its connection,
 and still looks online, but launches on it fail, including scheduled runs,
 until it reconnects:
 
-- A host signed in with the user's credentials (`omnigent host` after
-  `omnigent login`) cannot reconnect with them. Run `omnigent login`, then
+- A host signed in with the user's credentials (`triune host` after
+  `triune login`) cannot reconnect with them. Run `triune login`, then
   restart the host.
 - A managed host, which the server starts in a sandbox, connects with its own
   launch token rather than the user's credentials. It needs no login: once it
   reconnects with that token, before the token expires, launches work again.
 
-CLIs need `omnigent login` too.
+CLIs need `triune login` too.
 
 Servers running a release without this behaviour keep the user's sessions when
 they change or reset a password. During a rolling upgrade, repeat a change made
 while such instances were still serving.
 
-Rotating `OMNIGENT_ACCOUNTS_COOKIE_SECRET` signs out every user at once: it
+Rotating `TRIUNE_ACCOUNTS_COOKIE_SECRET` signs out every user at once: it
 invalidates all session tokens, CLI logins, and refresh tokens. Unused sign-in
 and invite links are looked up by value, not signed with the secret, so they
 keep working until they expire (sign-in links after
-`OMNIGENT_ACCOUNTS_MAGIC_TTL_MINUTES`, default 10; invites after
-`OMNIGENT_ACCOUNTS_INVITE_TTL_HOURS`, default 72).
+`TRIUNE_ACCOUNTS_MAGIC_TTL_MINUTES`, default 10; invites after
+`TRIUNE_ACCOUNTS_INVITE_TTL_HOURS`, default 72).
 
 ### Browser origin allowlist
 
 Independent of the auth mode above, the server also checks the browser
 `Origin` header on WebSocket handshakes and file-upload POSTs — the only
 signal that tells the user's own web UI apart from some other page open in
-the same browser. Set `OMNIGENT_WS_ALLOWED_ORIGINS` (comma-separated) to
+the same browser. Set `TRIUNE_WS_ALLOWED_ORIGINS` (comma-separated) to
 trust origins beyond the server's own host, e.g. when the web UI is reached
 through a proxy, tunnel, or a domain the server doesn't know about itself.
 
@@ -518,7 +519,7 @@ or rotating subdomains all serve the same deploy (per-workspace subdomains,
 preview environments, a tunnel provider's generated hostnames, …):
 
 ```dotenv
-OMNIGENT_WS_ALLOWED_ORIGINS=https://*.example.com
+TRIUNE_WS_ALLOWED_ORIGINS=https://*.example.com
 ```
 
 This matches `https://foo.example.com` and `https://a.b.example.com` (any
@@ -534,12 +535,12 @@ Microsoft), point the server at your identity provider. In `docker/.env` (or
 your platform's env settings):
 
 ```dotenv
-# Auth is already on (OMNIGENT_AUTH_ENABLED=1) by default in the deploys here.
+# Auth is already on (TRIUNE_AUTH_ENABLED=1) by default in the deploys here.
 # Adding an OIDC issuer flips the mode to single sign-on. No extra flag.
-OMNIGENT_OIDC_ISSUER=https://accounts.google.com     # or https://github.com / your Okta / Entra URL
-OMNIGENT_DOMAIN=agents.yourcompany.com               # your server's domain
-OMNIGENT_OIDC_CLIENT_ID=…
-OMNIGENT_OIDC_CLIENT_SECRET=…
+TRIUNE_OIDC_ISSUER=https://accounts.google.com     # or https://github.com / your Okta / Entra URL
+TRIUNE_DOMAIN=agents.yourcompany.com               # your server's domain
+TRIUNE_OIDC_CLIENT_ID=…
+TRIUNE_OIDC_CLIENT_SECRET=…
 ```
 
 ```bash
@@ -564,19 +565,19 @@ remains the default.
 
 ```yaml
 allowed_domains: [yourcompany.com]    # only your company's emails can sign in
-admins: [you@yourcompany.com]         # who can manage members
+admins: [admin@example.invalid]         # who can manage members
 ```
 
 > [!TIP]
 > Need to let in one outsider, say a contractor on a personal account? Set
-> `OMNIGENT_OIDC_ALLOW_INVITES=1` and send them a one-time invite link,
+> `TRIUNE_OIDC_ALLOW_INVITES=1` and send them a one-time invite link,
 > instead of opening up the whole allowlist.
 
 **Already have a team on built-in accounts?** One command brings everyone
 across when you switch, so they keep their sessions and admin rights:
 
 ```bash
-omnigent debug migrate-accounts-to-oidc <database-url> --domain yourcompany.com
+triune debug migrate-accounts-to-oidc <database-url> --domain yourcompany.com
 ```
 
 For the provider-specific walkthroughs (GitHub OAuth, Google Workspace,
@@ -589,32 +590,32 @@ generic OIDC), see
 > Don't deploy a shared server in header-auth mode unless you run a trusted
 > reverse proxy.
 
-`header` mode (`OMNIGENT_AUTH_PROVIDER=header`) takes the caller's identity
+`header` mode (`TRIUNE_AUTH_PROVIDER=header`) takes the caller's identity
 from a trusted request header — `X-Forwarded-Email` by default. It exists for
 deployments that sit behind an SSO proxy (oauth2-proxy, Cloudflare Access, an
 ALB/OIDC listener, Databricks Apps) that authenticates the user and injects
 that header on every request.
 
 Proxies that authenticate with a different header name set
-`OMNIGENT_AUTH_HEADER` to that name instead of standing up an extra hop to
+`TRIUNE_AUTH_HEADER` to that name instead of standing up an extra hop to
 rename it. For example, behind **Cloudflare Access** (which provides the
 authenticated email in `Cf-Access-Authenticated-User-Email`):
 
 ```dotenv
-OMNIGENT_AUTH_PROVIDER=header
-OMNIGENT_AUTH_HEADER=Cf-Access-Authenticated-User-Email
+TRIUNE_AUTH_PROVIDER=header
+TRIUNE_AUTH_HEADER=Cf-Access-Authenticated-User-Email
 ```
 
 Some proxies namespace the identity they inject. **Google IAP** forwards the
 email in `X-Goog-Authenticated-User-Email` prefixed with `accounts.google.com:`
 (e.g. `accounts.google.com:user@example.com`). Set
-`OMNIGENT_AUTH_HEADER_STRIP_PREFIX` to drop that prefix and recover the bare
+`TRIUNE_AUTH_HEADER_STRIP_PREFIX` to drop that prefix and recover the bare
 email:
 
 ```dotenv
-OMNIGENT_AUTH_PROVIDER=header
-OMNIGENT_AUTH_HEADER=X-Goog-Authenticated-User-Email
-OMNIGENT_AUTH_HEADER_STRIP_PREFIX=accounts.google.com:
+TRIUNE_AUTH_PROVIDER=header
+TRIUNE_AUTH_HEADER=X-Goog-Authenticated-User-Email
+TRIUNE_AUTH_HEADER_STRIP_PREFIX=accounts.google.com:
 ```
 
 In header mode **the server trusts whatever that header says**. If no proxy
@@ -635,7 +636,7 @@ first.
 ## Branding (white-labeling)
 
 Customize the app name, landing heading, and logos with a `branding:` block in
-the server config (`omnigent server -c config.yaml`, or `<data_dir>/config.yaml`
+the server config (`triune server -c config.yaml`, or `<data_dir>/config.yaml`
 — `/data/config.yaml` in the Docker stack). Takes effect on the next server
 start.
 
@@ -669,9 +670,9 @@ shows the Triune mascot, never your logo.
 
 `server_name` names this particular server, so people who connect the desktop
 app to several servers can tell them apart. It is published in the
-unauthenticated `GET /.well-known/omnigent.json` manifest, not in `/v1/info`.
+unauthenticated `GET /.well-known/triune.json` manifest, not in `/v1/info`.
 Desktop builds that read it always show the host next to it, and an MDM-provided
-name (`omnigentServerName`) takes precedence. When unset, the desktop shows the
+name (`triuneServerName`) takes precedence. When unset, the desktop shows the
 host; it does not fall back to `app_name`.
 
 ## Adding a new deploy target

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for routing the Hindsight memory builtins through runner-local dispatch.
 
 Without runner-local dispatch a wrapped harness's (claude-sdk / codex / …) call
@@ -16,7 +17,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from omnigent.runner.tool_dispatch import (
+from triune.runner.tool_dispatch import (
     _ALL_LOCAL_TOOLS,
     _HINDSIGHT_TOOLS,
     _NATIVE_RELAY_BUILTIN_TOOLS,

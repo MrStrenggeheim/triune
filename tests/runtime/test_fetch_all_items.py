@@ -1,4 +1,5 @@
-"""Tests for ``fetch_all_items`` in ``omnigent/runtime/workflow.py``.
+# Modified for Triune.
+"""Tests for ``fetch_all_items`` in ``triune/runtime/workflow.py``.
 
 ``fetch_all_items`` drains a conversation by paginating ``list_items`` until
 ``has_more`` is False, advancing the cursor to each page's ``last_id``. That
@@ -13,10 +14,10 @@ import os
 
 import pytest
 
-from omnigent.entities.conversation import CompactionData, ConversationItem, MessageData
-from omnigent.entities.pagination import PagedList
-from omnigent.errors import _STALE_CURSOR_ATTEMPTS, StaleCursorError
-from omnigent.runtime.workflow import _load_initial_history, fetch_all_items
+from triune.entities.conversation import CompactionData, ConversationItem, MessageData
+from triune.entities.pagination import PagedList
+from triune.errors import _STALE_CURSOR_ATTEMPTS, StaleCursorError
+from triune.runtime.workflow import _load_initial_history, fetch_all_items
 
 
 def _item(item_id: str) -> ConversationItem:

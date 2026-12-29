@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Browser e2e for session search via the command palette.
 
 The sidebar's "Search" button opens the command palette, whose input

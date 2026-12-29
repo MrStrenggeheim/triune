@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the routing-backend selector.
 
 Gateway backing selects WHICH router answers a routing call, so the truth table
@@ -14,9 +15,9 @@ from typing import Any
 
 import pytest
 
-from omnigent.server.host_registry import HostRegistry
-from omnigent.server.routes._sessions.common import set_server_host_registry
-from omnigent.server.routing_backend import (
+from triune.server.host_registry import HostRegistry
+from triune.server.routes._sessions.common import set_server_host_registry
+from triune.server.routing_backend import (
     RoutingBackends,
     backends_from_caps,
     gateway_backs_all,
@@ -153,7 +154,7 @@ def test_backends_from_caps_prefers_the_explicit_pair() -> None:
 
 
 def test_backends_from_caps_derives_an_external_client_by_type() -> None:
-    from omnigent.server.smart_routing import ExternalRoutingClient
+    from triune.server.smart_routing import ExternalRoutingClient
 
     client = ExternalRoutingClient(base_url="https://example.invalid", router_name="task_v1")
     caps: Any = SimpleNamespace(routing_backends=None, routing_client=client)

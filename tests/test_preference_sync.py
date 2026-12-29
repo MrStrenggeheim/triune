@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Wire validation supplements the existing preference-resolution matrix."""
 
 from uuid import uuid4
@@ -5,7 +6,7 @@ from uuid import uuid4
 import pytest
 from pydantic import ValidationError
 
-from omnigent.preference_sync import MAX_VALUE_BYTES, PreferenceMutation, SharedPreferenceKey
+from triune.preference_sync import MAX_VALUE_BYTES, PreferenceMutation, SharedPreferenceKey
 
 
 @pytest.mark.parametrize(

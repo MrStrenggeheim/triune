@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Live public ceilings apply outside cached raw grants and across task boundaries."""
 
 from __future__ import annotations
@@ -6,9 +7,9 @@ import asyncio
 
 import pytest
 
-from omnigent.entities import ResolvedAccess
-from omnigent.server.permissions import resolved_allows, resolved_level
-from omnigent.server.sharing_settings import (
+from triune.entities import ResolvedAccess
+from triune.server.permissions import resolved_allows, resolved_level
+from triune.server.sharing_settings import (
     PublicSharingMaxLevel,
     PublicSharingPolicyMiddleware,
     effective_public_level,

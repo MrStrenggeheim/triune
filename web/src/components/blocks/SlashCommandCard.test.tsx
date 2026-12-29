@@ -1,3 +1,4 @@
+// Modified for Triune.
 // DOM smoke for the slash-command indicator. Pure jsdom — no
 // canvas, no clipboard, no animation timing.
 

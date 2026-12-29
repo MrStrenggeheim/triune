@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the runner subprocess entry-point wiring."""
 
 from __future__ import annotations
@@ -22,10 +23,12 @@ from typing import Any
 import httpx
 import pytest
 
-from omnigent.errors import OmnigentError
-from omnigent.native import _native_forwarder_health as native_forwarder_health
-from omnigent.native import native_terminal
-from omnigent.runner._entry import (
+from tests._helpers.session import bundle_files
+from tests.budgets import budget
+from triune.errors import TriuneError
+from triune.native import _native_forwarder_health as native_forwarder_health
+from triune.native import native_terminal
+from triune.runner._entry import (
     _DEFAULT_RUNNER_IDLE_TIMEOUT_S,
     _DEFAULT_RUNNER_THREADPOOL_MAX_WORKERS,
     _agent_cache_dest,
@@ -54,26 +57,24 @@ from omnigent.runner._entry import (
     _server_url_from_env,
     main,
 )
-from omnigent.runner.identity import (
+from triune.runner.identity import (
     RUNNER_AUTH_REJECTED_EXIT_CODE,
     RUNNER_INITIAL_AUTH_TOKEN_ENV_VAR,
     RUNNER_INTERACTIVE_SHELLS_ENV_VAR,
     RUNNER_TUNNEL_TOKEN_HEADER,
 )
-from omnigent.runner.transports.ws_tunnel.event_delivery import RunnerEventDispatcher
-from omnigent.runner.transports.ws_tunnel.frames import (
+from triune.runner.transports.ws_tunnel.event_delivery import RunnerEventDispatcher
+from triune.runner.transports.ws_tunnel.frames import (
     EventAckFrame,
     EventBatchFrame,
     decode_frame,
 )
-from omnigent.runner.transports.ws_tunnel.serve import (
+from triune.runner.transports.ws_tunnel.serve import (
     RUNNER_TUNNEL_NO_CREDENTIAL_PREFIX,
     RUNNER_TUNNEL_REJECTION_PREFIX,
     RunnerTunnelAuthRejectedError,
 )
-from omnigent.util import event_loop_watchdog as watchdog
-from tests._helpers.session import bundle_files
-from tests.budgets import budget
+from triune.util import event_loop_watchdog as watchdog
 
 # Force-load the MCP streamable-http client before any test monkeypatches
 # httpx.AsyncClient: the MCP SDK evaluates `httpx.AsyncClient | None` eagerly at
@@ -106,7 +107,7 @@ def test_apply_host_interactive_shells_only_replaces_native_wrappers(
     """Custom agent terminals remain authored while native fallbacks change."""
     from types import SimpleNamespace
 
-    from omnigent.native.native_coding_agents import CLAUDE_NATIVE_AGENT_NAME
+    from triune.native.native_coding_agents import CLAUDE_NATIVE_AGENT_NAME
 
     monkeypatch.setenv(RUNNER_INTERACTIVE_SHELLS_ENV_VAR, '["zsh", "bash"]')
     native = SimpleNamespace(name=CLAUDE_NATIVE_AGENT_NAME, terminals={"bash": object()})
@@ -129,7 +130,7 @@ class _TrackingTerminalRegistry:
         """
         Initialize the terminal registry test double.
 
-        :param conversation_link_base_url: Omnigent server base URL passed
+        :param conversation_link_base_url: Triune server base URL passed
             through by the runner entry point, e.g.
             ``"http://runner.test"``.
         :returns: None.
@@ -217,7 +218,7 @@ def test_make_auth_token_factory_returns_factory_when_databricks_creds_available
     :param monkeypatch: Pytest environment patch fixture.
     :returns: None.
     """
-    from omnigent.inner.databricks_executor import _DatabricksBearerAuth
+    from triune.inner.databricks_executor import _DatabricksBearerAuth
 
     class _Cfg:
         """Config double whose authenticate() yields a Bearer header."""
@@ -229,7 +230,7 @@ def test_make_auth_token_factory_returns_factory_when_databricks_creds_available
     # once) and reads tokens through _DatabricksBearerAuth.current_token().
     monkeypatch.delenv("RUNNER_SERVER_URL", raising=False)  # skip OIDC branch
     monkeypatch.setattr(
-        "omnigent.inner.databricks_executor._resolve_databricks_auth",
+        "triune.inner.databricks_executor._resolve_databricks_auth",
         lambda profile=None: (_DatabricksBearerAuth(_Cfg(), profile_name=None), "https://ex.test"),
     )
 
@@ -254,7 +255,7 @@ def test_make_auth_token_factory_returns_none_without_databricks_creds(
     :param monkeypatch: Pytest environment patch fixture.
     :returns: None.
     """
-    from omnigent.inner.databricks_executor import DatabricksAuthError
+    from triune.inner.databricks_executor import DatabricksAuthError
 
     def _no_creds(profile: str | None = None) -> tuple[Any, str]:
         """Stand in for _resolve_databricks_auth with no credentials."""
@@ -264,7 +265,7 @@ def test_make_auth_token_factory_returns_none_without_databricks_creds(
     # runner connects to a local unauthenticated server without a bearer.
     monkeypatch.delenv("RUNNER_SERVER_URL", raising=False)  # skip OIDC branch
     monkeypatch.setattr(
-        "omnigent.inner.databricks_executor._resolve_databricks_auth",
+        "triune.inner.databricks_executor._resolve_databricks_auth",
         _no_creds,
     )
 
@@ -275,7 +276,7 @@ def test_make_auth_token_factory_re_resolves_when_reused_sdk_auth_goes_stale(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The factory replaces stale SDK auth before retrying a mint."""
-    from omnigent.inner.databricks_executor import _DatabricksBearerAuth
+    from triune.inner.databricks_executor import _DatabricksBearerAuth
 
     class _Cfg:
         def __init__(self, token: str) -> None:
@@ -295,7 +296,7 @@ def test_make_auth_token_factory_re_resolves_when_reused_sdk_auth_goes_stale(
 
     monkeypatch.delenv("RUNNER_SERVER_URL", raising=False)  # skip OIDC branch
     monkeypatch.setattr(
-        "omnigent.inner.databricks_executor._resolve_databricks_auth",
+        "triune.inner.databricks_executor._resolve_databricks_auth",
         _resolve,
     )
 
@@ -326,18 +327,18 @@ def test_make_auth_token_factory_uses_managed_mint_when_only_binding_token(
     :param monkeypatch: Pytest environment patch fixture.
     :returns: None.
     """
-    from omnigent.inner.databricks_executor import DatabricksAuthError
+    from triune.inner.databricks_executor import DatabricksAuthError
 
     def _no_sdk(profile: str | None = None) -> tuple[Any, str]:
         """Stand in for _resolve_databricks_auth with no credentials."""
         raise DatabricksAuthError("no Databricks credentials configured")
 
-    monkeypatch.setenv("RUNNER_SERVER_URL", "https://omnigent.example.com")
-    monkeypatch.setenv("OMNIGENT_RUNNER_TUNNEL_BINDING_TOKEN", "managed-binding-token")
-    monkeypatch.setattr("omnigent.cli_auth.load_token", lambda _url, **_kw: None)
-    monkeypatch.setattr("omnigent.inner.databricks_executor._resolve_databricks_auth", _no_sdk)
+    monkeypatch.setenv("RUNNER_SERVER_URL", "https://triune.example.com")
+    monkeypatch.setenv("TRIUNE_RUNNER_TUNNEL_BINDING_TOKEN", "managed-binding-token")
+    monkeypatch.setattr("triune.cli_auth.load_token", lambda _url, **_kw: None)
+    monkeypatch.setattr("triune.inner.databricks_executor._resolve_databricks_auth", _no_sdk)
     monkeypatch.setattr(
-        "omnigent.runner._entry._mint_managed_owner_token",
+        "triune.runner._entry._mint_managed_owner_token",
         lambda mint_url, server_url, binding_token, **_kw: ("managed-jwt", time.time() + 1800),
     )
 
@@ -358,15 +359,15 @@ def test_make_auth_token_factory_prefers_host_delegation_over_user_credentials(
         resolve_calls.append(1)
         raise AssertionError("delegated runners must not resolve host Databricks auth")
 
-    monkeypatch.setenv("RUNNER_SERVER_URL", "https://omnigent.example.com")
-    monkeypatch.setenv("OMNIGENT_RUNNER_TUNNEL_BINDING_TOKEN", "host-binding-token")
-    monkeypatch.setenv("OMNIGENT_RUNNER_DELEGATED_AUTH", "1")
+    monkeypatch.setenv("RUNNER_SERVER_URL", "https://triune.example.com")
+    monkeypatch.setenv("TRIUNE_RUNNER_TUNNEL_BINDING_TOKEN", "host-binding-token")
+    monkeypatch.setenv("TRIUNE_RUNNER_DELEGATED_AUTH", "1")
     monkeypatch.setattr(
-        "omnigent.inner.databricks_executor._resolve_databricks_auth",
+        "triune.inner.databricks_executor._resolve_databricks_auth",
         _unexpected_sdk_auth,
     )
     monkeypatch.setattr(
-        "omnigent.runner._entry._mint_managed_owner_token",
+        "triune.runner._entry._mint_managed_owner_token",
         lambda mint_url, server_url, binding_token, **_kw: ("delegated-jwt", time.time() + 1800),
     )
 
@@ -401,14 +402,14 @@ def test_initial_host_token_defers_local_auth_until_rejected(
         raise AssertionError("SDK auth available — fallback must prefer it over managed mint")
 
     # A host-launched runner: has an initial bearer and SDK auth, but no
-    # managed-sandbox delegation — OMNIGENT_RUNNER_DELEGATED_AUTH is absent.
+    # managed-sandbox delegation — TRIUNE_RUNNER_DELEGATED_AUTH is absent.
     monkeypatch.setenv("RUNNER_SERVER_URL", "https://app.databricksapps.com")
     monkeypatch.setenv(RUNNER_INITIAL_AUTH_TOKEN_ENV_VAR, "host-bootstrap-token")
-    monkeypatch.setenv("OMNIGENT_RUNNER_TUNNEL_BINDING_TOKEN", "host-binding-token")
-    monkeypatch.delenv("OMNIGENT_RUNNER_DELEGATED_AUTH", raising=False)
-    monkeypatch.setattr("omnigent.cli_auth.load_token", lambda _url, **_kw: None)
-    monkeypatch.setattr("omnigent.inner.databricks_executor._resolve_databricks_auth", _resolve)
-    monkeypatch.setattr("omnigent.runner._entry._mint_managed_owner_token", _unexpected_mint)
+    monkeypatch.setenv("TRIUNE_RUNNER_TUNNEL_BINDING_TOKEN", "host-binding-token")
+    monkeypatch.delenv("TRIUNE_RUNNER_DELEGATED_AUTH", raising=False)
+    monkeypatch.setattr("triune.cli_auth.load_token", lambda _url, **_kw: None)
+    monkeypatch.setattr("triune.inner.databricks_executor._resolve_databricks_auth", _resolve)
+    monkeypatch.setattr("triune.runner._entry._mint_managed_owner_token", _unexpected_mint)
 
     factory = _make_auth_token_factory()
 
@@ -443,7 +444,7 @@ def test_initial_token_factory_reports_a_fallback_sign_in_pending(
             return None
 
     monkeypatch.setattr(
-        "omnigent.runner._entry._make_auth_token_factory", lambda *_a, **_k: _PendingFallback()
+        "triune.runner._entry._make_auth_token_factory", lambda *_a, **_k: _PendingFallback()
     )
     factory = _InitialAuthTokenFactory("host-bootstrap-token", "https://app.databricksapps.com")
 
@@ -466,7 +467,7 @@ def test_initial_host_token_falls_back_to_managed_mint_when_no_sdk_auth(
     mint_calls: list[int] = []
 
     def _no_sdk_auth(*args: Any, **kwargs: Any) -> tuple[None, None]:
-        from omnigent.inner.databricks_executor import DatabricksAuthError
+        from triune.inner.databricks_executor import DatabricksAuthError
 
         raise DatabricksAuthError("no credential configured")
 
@@ -476,13 +477,11 @@ def test_initial_host_token_falls_back_to_managed_mint_when_no_sdk_auth(
 
     monkeypatch.setenv("RUNNER_SERVER_URL", "https://app.databricksapps.com")
     monkeypatch.setenv(RUNNER_INITIAL_AUTH_TOKEN_ENV_VAR, "host-bootstrap-token")
-    monkeypatch.setenv("OMNIGENT_RUNNER_TUNNEL_BINDING_TOKEN", "host-binding-token")
-    monkeypatch.setenv("OMNIGENT_RUNNER_DELEGATED_AUTH", "1")
-    monkeypatch.setattr("omnigent.cli_auth.load_token", lambda _url: None)
-    monkeypatch.setattr(
-        "omnigent.inner.databricks_executor._resolve_databricks_auth", _no_sdk_auth
-    )
-    monkeypatch.setattr("omnigent.runner._entry._mint_managed_owner_token", _mint)
+    monkeypatch.setenv("TRIUNE_RUNNER_TUNNEL_BINDING_TOKEN", "host-binding-token")
+    monkeypatch.setenv("TRIUNE_RUNNER_DELEGATED_AUTH", "1")
+    monkeypatch.setattr("triune.cli_auth.load_token", lambda _url: None)
+    monkeypatch.setattr("triune.inner.databricks_executor._resolve_databricks_auth", _no_sdk_auth)
+    monkeypatch.setattr("triune.runner._entry._mint_managed_owner_token", _mint)
 
     factory = _make_auth_token_factory()
 
@@ -518,7 +517,7 @@ def test_delegated_factory_falls_back_when_apps_proxy_redirects_mint(
     def _apps_redirect(
         mint_url: str, server_url: str, binding_token: str, **_kw: object
     ) -> tuple[str, float]:
-        """Model the Apps edge intercepting the mint request before Omnigent."""
+        """Model the Apps edge intercepting the mint request before Triune."""
         del server_url, binding_token
         mint_calls.append(1)
         request = httpx.Request("POST", mint_url)
@@ -535,14 +534,14 @@ def test_delegated_factory_falls_back_when_apps_proxy_redirects_mint(
         raise httpx.HTTPStatusError("redirected to login", request=request, response=response)
 
     monkeypatch.setenv("RUNNER_SERVER_URL", "https://app.databricksapps.com")
-    monkeypatch.setenv("OMNIGENT_RUNNER_TUNNEL_BINDING_TOKEN", "host-binding-token")
-    monkeypatch.setenv("OMNIGENT_RUNNER_DELEGATED_AUTH", "1")
-    monkeypatch.setattr("omnigent.cli_auth.load_token", lambda _url, **_kw: None)
+    monkeypatch.setenv("TRIUNE_RUNNER_TUNNEL_BINDING_TOKEN", "host-binding-token")
+    monkeypatch.setenv("TRIUNE_RUNNER_DELEGATED_AUTH", "1")
+    monkeypatch.setattr("triune.cli_auth.load_token", lambda _url, **_kw: None)
     monkeypatch.setattr(
-        "omnigent.inner.databricks_executor._resolve_databricks_auth",
+        "triune.inner.databricks_executor._resolve_databricks_auth",
         lambda *args, **kwargs: (_SdkAuth(), "https://workspace.cloud.databricks.com"),
     )
-    monkeypatch.setattr("omnigent.runner._entry._mint_managed_owner_token", _apps_redirect)
+    monkeypatch.setattr("triune.runner._entry._mint_managed_owner_token", _apps_redirect)
 
     factory = _make_auth_token_factory()
 
@@ -575,19 +574,19 @@ def test_delegated_refusal_is_not_reprobed_by_the_managed_fallback(
     No-auth and header-mode servers answer the mint with a definitive 400. The
     managed-sandbox fallback would resend the identical bare request.
     """
-    from omnigent.inner.databricks_executor import DatabricksAuthError
+    from triune.inner.databricks_executor import DatabricksAuthError
 
     def _no_sdk(profile: str | None = None) -> tuple[Any, str]:
         raise DatabricksAuthError("no Databricks credentials configured")
 
     calls: list[str | None] = []
     monkeypatch.setenv("RUNNER_SERVER_URL", "http://localhost:6767")
-    monkeypatch.setenv("OMNIGENT_RUNNER_TUNNEL_BINDING_TOKEN", "bind-tok")
-    monkeypatch.setenv("OMNIGENT_RUNNER_DELEGATED_AUTH", "1")
-    monkeypatch.setattr("omnigent.cli_auth.load_token", lambda _url, **_kw: None)
-    monkeypatch.setattr("omnigent.cli_auth.refresh_stored_token", lambda _url: None)
-    monkeypatch.setattr("omnigent.inner.databricks_executor._resolve_databricks_auth", _no_sdk)
-    monkeypatch.setattr("omnigent.runner._entry._mint_managed_owner_token", _refuse_mint(calls))
+    monkeypatch.setenv("TRIUNE_RUNNER_TUNNEL_BINDING_TOKEN", "bind-tok")
+    monkeypatch.setenv("TRIUNE_RUNNER_DELEGATED_AUTH", "1")
+    monkeypatch.setattr("triune.cli_auth.load_token", lambda _url, **_kw: None)
+    monkeypatch.setattr("triune.cli_auth.refresh_stored_token", lambda _url: None)
+    monkeypatch.setattr("triune.inner.databricks_executor._resolve_databricks_auth", _no_sdk)
+    monkeypatch.setattr("triune.runner._entry._mint_managed_owner_token", _refuse_mint(calls))
 
     assert _make_auth_token_factory() is None
     assert calls == [None]
@@ -597,19 +596,19 @@ def test_managed_fallback_still_probes_after_a_proxy_bearer_attempt(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The bare fallback is a different request when the delegated probe carried a bearer."""
-    from omnigent.inner.databricks_executor import DatabricksAuthError
+    from triune.inner.databricks_executor import DatabricksAuthError
 
     def _no_sdk(profile: str | None = None) -> tuple[Any, str]:
         raise DatabricksAuthError("no Databricks credentials configured")
 
     calls: list[str | None] = []
     monkeypatch.setenv("RUNNER_SERVER_URL", "http://localhost:6767")
-    monkeypatch.setenv("OMNIGENT_RUNNER_TUNNEL_BINDING_TOKEN", "bind-tok")
-    monkeypatch.setenv("OMNIGENT_RUNNER_DELEGATED_AUTH", "1")
-    monkeypatch.setattr("omnigent.cli_auth.load_token", lambda _url, **_kw: None)
-    monkeypatch.setattr("omnigent.cli_auth.refresh_stored_token", lambda _url: None)
-    monkeypatch.setattr("omnigent.inner.databricks_executor._resolve_databricks_auth", _no_sdk)
-    monkeypatch.setattr("omnigent.runner._entry._mint_managed_owner_token", _refuse_mint(calls))
+    monkeypatch.setenv("TRIUNE_RUNNER_TUNNEL_BINDING_TOKEN", "bind-tok")
+    monkeypatch.setenv("TRIUNE_RUNNER_DELEGATED_AUTH", "1")
+    monkeypatch.setattr("triune.cli_auth.load_token", lambda _url, **_kw: None)
+    monkeypatch.setattr("triune.cli_auth.refresh_stored_token", lambda _url: None)
+    monkeypatch.setattr("triune.inner.databricks_executor._resolve_databricks_auth", _no_sdk)
+    monkeypatch.setattr("triune.runner._entry._mint_managed_owner_token", _refuse_mint(calls))
 
     factory = _make_auth_token_factory(_allow_initial_token=False, _proxy_bearer="host-bearer")
 
@@ -626,19 +625,19 @@ def test_create_app_reuses_a_resolved_no_credential_result(
     Re-resolving right after boot repeats the managed-mint probes and SDK
     discovery for the same answer.
     """
-    import omnigent.runner._entry as entry_mod
+    import triune.runner._entry as entry_mod
 
     class _FakeProcessManager:
-        instance_dir = Path("/tmp/omnigent-test/ap-test")
+        instance_dir = Path("/tmp/triune-test/ap-test")
 
     resolutions: list[int] = []
     monkeypatch.setenv("RUNNER_SERVER_URL", "http://runner.test")
-    monkeypatch.setenv("OMNIGENT_RUNNER_TUNNEL_BINDING_TOKEN", "test-binding")
-    monkeypatch.setenv("OMNIGENT_RUNNER_HOST_OWNS_GLOBAL_CLEANUP", "1")
+    monkeypatch.setenv("TRIUNE_RUNNER_TUNNEL_BINDING_TOKEN", "test-binding")
+    monkeypatch.setenv("TRIUNE_RUNNER_HOST_OWNS_GLOBAL_CLEANUP", "1")
     monkeypatch.setattr(
-        "omnigent.runtime.harnesses.process_manager.HarnessProcessManager", _FakeProcessManager
+        "triune.runtime.harnesses.process_manager.HarnessProcessManager", _FakeProcessManager
     )
-    monkeypatch.setattr("omnigent.terminals.TerminalRegistry", _TrackingTerminalRegistry)
+    monkeypatch.setattr("triune.terminals.TerminalRegistry", _TrackingTerminalRegistry)
     headers: dict[str, str] = {}
 
     def capture_client(**kwargs: Any) -> _TrackingAsyncClient:
@@ -650,7 +649,7 @@ def test_create_app_reuses_a_resolved_no_credential_result(
     monkeypatch.setattr(
         entry_mod, "_make_auth_token_factory", lambda: resolutions.append(1) or None
     )
-    monkeypatch.setattr("omnigent.runner.identity.get_stable_runner_id", lambda: "runner-test-id")
+    monkeypatch.setattr("triune.runner.identity.get_stable_runner_id", lambda: "runner-test-id")
 
     app = entry_mod.create_app(auth_token_factory=None, auth_resolved=auth_resolved)
 
@@ -664,7 +663,7 @@ async def test_tunnel_boot_hands_its_auth_resolution_to_create_app(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Boot marks its credential resolution final, so create_app doesn't redo it."""
-    import omnigent.runner._entry as entry_mod
+    import triune.runner._entry as entry_mod
 
     class _Stop(Exception):
         """Ends the boot sequence once create_app is reached."""
@@ -680,7 +679,7 @@ async def test_tunnel_boot_hands_its_auth_resolution_to_create_app(
     monkeypatch.setattr(entry_mod, "_make_auth_token_factory", lambda: None)
     monkeypatch.setattr(entry_mod, "_runner_tunnel_binding_token_from_env", lambda: None)
     monkeypatch.setattr(entry_mod, "_runner_parent_pid_from_env", lambda: None)
-    monkeypatch.setattr("omnigent.runner.identity.get_stable_runner_id", lambda: "runner-test-id")
+    monkeypatch.setattr("triune.runner.identity.get_stable_runner_id", lambda: "runner-test-id")
     monkeypatch.setattr(entry_mod, "create_app", _capture_create_app)
 
     with pytest.raises(_Stop):
@@ -701,16 +700,16 @@ def test_make_auth_token_factory_none_without_creds_or_binding_token(
     :param monkeypatch: Pytest environment patch fixture.
     :returns: None.
     """
-    from omnigent.inner.databricks_executor import DatabricksAuthError
+    from triune.inner.databricks_executor import DatabricksAuthError
 
     def _no_sdk(profile: str | None = None) -> tuple[Any, str]:
         """Stand in for _resolve_databricks_auth with no credentials."""
         raise DatabricksAuthError("no Databricks credentials configured")
 
-    monkeypatch.setenv("RUNNER_SERVER_URL", "https://omnigent.example.com")
-    monkeypatch.delenv("OMNIGENT_RUNNER_TUNNEL_BINDING_TOKEN", raising=False)
-    monkeypatch.setattr("omnigent.cli_auth.load_token", lambda _url, **_kw: None)
-    monkeypatch.setattr("omnigent.inner.databricks_executor._resolve_databricks_auth", _no_sdk)
+    monkeypatch.setenv("RUNNER_SERVER_URL", "https://triune.example.com")
+    monkeypatch.delenv("TRIUNE_RUNNER_TUNNEL_BINDING_TOKEN", raising=False)
+    monkeypatch.setattr("triune.cli_auth.load_token", lambda _url, **_kw: None)
+    monkeypatch.setattr("triune.inner.databricks_executor._resolve_databricks_auth", _no_sdk)
 
     assert _make_auth_token_factory() is None
 
@@ -736,7 +735,7 @@ def test_managed_mint_factory_caches_token_until_refresh_skew(
         calls.append(1)
         return (f"jwt-{len(calls)}", time.time() + 1800)
 
-    monkeypatch.setattr("omnigent.runner._entry._mint_managed_owner_token", _fake_mint)
+    monkeypatch.setattr("triune.runner._entry._mint_managed_owner_token", _fake_mint)
 
     # The construction probe mints jwt-1 once; the factory installs.
     factory = _make_managed_mint_factory("https://s.example.com", "btok")
@@ -772,7 +771,7 @@ def test_managed_mint_factory_serves_cached_token_when_refresh_fails(
             return ("jwt-1", time.time() + 250)
         raise httpx.ConnectError("mint endpoint unreachable")
 
-    monkeypatch.setattr("omnigent.runner._entry._mint_managed_owner_token", _fake_mint)
+    monkeypatch.setattr("triune.runner._entry._mint_managed_owner_token", _fake_mint)
 
     # Construction probe mints jwt-1 (near expiry); the factory installs.
     factory = _make_managed_mint_factory("https://s.example.com", "btok")
@@ -808,7 +807,7 @@ def test_managed_mint_factory_no_factory_when_server_definitively_refuses(
             "unsupported", request=request, response=httpx.Response(400, request=request)
         )
 
-    monkeypatch.setattr("omnigent.runner._entry._mint_managed_owner_token", _refuses)
+    monkeypatch.setattr("triune.runner._entry._mint_managed_owner_token", _refuses)
 
     assert _make_managed_mint_factory("https://s.example.com", "btok") is None
 
@@ -833,7 +832,7 @@ def test_managed_mint_factory_installs_for_retry_on_transient_boot_failure(
         """A transient failure — the endpoint is momentarily unreachable."""
         raise httpx.ConnectError("mint endpoint unreachable at boot")
 
-    monkeypatch.setattr("omnigent.runner._entry._mint_managed_owner_token", _blip)
+    monkeypatch.setattr("triune.runner._entry._mint_managed_owner_token", _blip)
 
     factory = _make_managed_mint_factory("https://s.example.com", "btok")
     assert factory is not None  # installed despite the boot blip
@@ -862,7 +861,7 @@ def test_managed_mint_factory_recovers_after_transient_boot_failure(
             raise httpx.ConnectError("boot blip")
         return ("jwt-recovered", time.time() + 1800)
 
-    monkeypatch.setattr("omnigent.runner._entry._mint_managed_owner_token", _fake_mint)
+    monkeypatch.setattr("triune.runner._entry._mint_managed_owner_token", _fake_mint)
 
     factory = _make_managed_mint_factory("https://s.example.com", "btok")
     assert factory is not None  # installed despite the boot-probe failure
@@ -901,7 +900,7 @@ def test_managed_mint_factory_declines_at_request_time_and_auth_sends_bare(
             "no auth provider", request=request, response=httpx.Response(400, request=request)
         )
 
-    monkeypatch.setattr("omnigent.runner._entry._mint_managed_owner_token", _boot_blip_then_refuse)
+    monkeypatch.setattr("triune.runner._entry._mint_managed_owner_token", _boot_blip_then_refuse)
 
     factory = _make_managed_mint_factory("https://s.example.com", "btok")
     assert factory is not None  # boot blip is transient → installed
@@ -950,7 +949,7 @@ def test_managed_mint_factory_latches_declined_on_5xx_with_no_cache(
             response=httpx.Response(status_code, request=request),
         )
 
-    monkeypatch.setattr("omnigent.runner._entry._mint_managed_owner_token", _bad_gateway)
+    monkeypatch.setattr("triune.runner._entry._mint_managed_owner_token", _bad_gateway)
 
     factory = _ManagedMintTokenFactory(
         "https://s.example.com/v1/runners/r/token",
@@ -1002,7 +1001,7 @@ def test_declined_latch_recovers_when_bare_request_is_rejected(
             )
         return ("jwt-recovered", time.time() + 1800)
 
-    monkeypatch.setattr("omnigent.runner._entry._mint_managed_owner_token", _5xx_then_mint)
+    monkeypatch.setattr("triune.runner._entry._mint_managed_owner_token", _5xx_then_mint)
 
     factory = _ManagedMintTokenFactory(
         "https://s.example.com/v1/runners/r/token",
@@ -1053,7 +1052,7 @@ def test_declined_latch_stays_bare_when_bare_request_succeeds(
             response=httpx.Response(502, request=request),
         )
 
-    monkeypatch.setattr("omnigent.runner._entry._mint_managed_owner_token", _bad_gateway)
+    monkeypatch.setattr("triune.runner._entry._mint_managed_owner_token", _bad_gateway)
 
     factory = _ManagedMintTokenFactory(
         "https://s.example.com/v1/runners/r/token",
@@ -1105,7 +1104,7 @@ def test_managed_mint_factory_5xx_after_prior_mint_keeps_cached_token(
             response=httpx.Response(502, request=request),
         )
 
-    monkeypatch.setattr("omnigent.runner._entry._mint_managed_owner_token", _mint_then_5xx)
+    monkeypatch.setattr("triune.runner._entry._mint_managed_owner_token", _mint_then_5xx)
 
     factory = _make_managed_mint_factory("https://s.example.com", "btok")
     assert factory is not None
@@ -1147,7 +1146,7 @@ def test_managed_mint_factory_probe_5xx_installs_declined_factory_that_recovers(
             )
         return "jwt-recovered", time.time() + 3600
 
-    monkeypatch.setattr("omnigent.runner._entry._mint_managed_owner_token", _5xx_then_mint)
+    monkeypatch.setattr("triune.runner._entry._mint_managed_owner_token", _5xx_then_mint)
 
     factory = _make_managed_mint_factory("https://s.example.com", "btok")
     assert isinstance(factory, _ManagedMintTokenFactory)
@@ -1191,7 +1190,7 @@ def test_managed_mint_factory_snapshot_pairs_token_with_declined(
             )
         return "jwt-snap", time.time() + 3600
 
-    monkeypatch.setattr("omnigent.runner._entry._mint_managed_owner_token", _5xx_then_mint)
+    monkeypatch.setattr("triune.runner._entry._mint_managed_owner_token", _5xx_then_mint)
 
     factory = _ManagedMintTokenFactory(
         "https://s.example.com/v1/runners/r/token",
@@ -1230,7 +1229,7 @@ def test_declined_latch_from_definitive_refusal_is_not_reset_on_rejection(
             "no auth provider", request=request, response=httpx.Response(400, request=request)
         )
 
-    monkeypatch.setattr("omnigent.runner._entry._mint_managed_owner_token", _refuse)
+    monkeypatch.setattr("triune.runner._entry._mint_managed_owner_token", _refuse)
 
     factory = _ManagedMintTokenFactory(
         "https://s.example.com/v1/runners/r/token",
@@ -1270,9 +1269,9 @@ def test_managed_mint_factory_proxy_auth_failure_falls_through_to_sdk(
         )
 
     monkeypatch.setenv("RUNNER_SERVER_URL", "https://s.example.com")
-    monkeypatch.setenv("OMNIGENT_RUNNER_TUNNEL_BINDING_TOKEN", "bind-tok")
-    monkeypatch.setenv("OMNIGENT_RUNNER_DELEGATED_AUTH", "1")
-    monkeypatch.setattr("omnigent.runner._entry._mint_managed_owner_token", _proxy_rejects)
+    monkeypatch.setenv("TRIUNE_RUNNER_TUNNEL_BINDING_TOKEN", "bind-tok")
+    monkeypatch.setenv("TRIUNE_RUNNER_DELEGATED_AUTH", "1")
+    monkeypatch.setattr("triune.runner._entry._mint_managed_owner_token", _proxy_rejects)
 
     factory = _ManagedMintTokenFactory(
         "https://s.example.com/v1/runners/r/token",
@@ -1288,7 +1287,7 @@ def test_managed_mint_factory_proxy_auth_failure_falls_through_to_sdk(
 
     # _make_managed_mint_factory must not install the factory when the
     # construction probe gets a proxy auth failure.
-    monkeypatch.setattr("omnigent.cli_auth.load_token", lambda _url: None)
+    monkeypatch.setattr("triune.cli_auth.load_token", lambda _url: None)
     installed = _make_managed_mint_factory(
         "https://s.example.com", "bind-tok", proxy_bearer="expired-bearer"
     )
@@ -1314,12 +1313,12 @@ def test_initial_host_token_re_resolves_to_sdk_when_proxy_auth_fails(
         )
 
     monkeypatch.setenv("RUNNER_SERVER_URL", "https://app.databricksapps.com")
-    monkeypatch.setenv("OMNIGENT_RUNNER_INITIAL_AUTH_TOKEN", "expired-host-bearer")
-    monkeypatch.setenv("OMNIGENT_RUNNER_TUNNEL_BINDING_TOKEN", "bind-tok")
-    monkeypatch.setenv("OMNIGENT_RUNNER_DELEGATED_AUTH", "1")
-    monkeypatch.setattr("omnigent.cli_auth.load_token", lambda _url, **_kw: None)
-    monkeypatch.setattr("omnigent.inner.databricks_executor._resolve_databricks_auth", _resolve)
-    monkeypatch.setattr("omnigent.runner._entry._mint_managed_owner_token", _proxy_rejects)
+    monkeypatch.setenv("TRIUNE_RUNNER_INITIAL_AUTH_TOKEN", "expired-host-bearer")
+    monkeypatch.setenv("TRIUNE_RUNNER_TUNNEL_BINDING_TOKEN", "bind-tok")
+    monkeypatch.setenv("TRIUNE_RUNNER_DELEGATED_AUTH", "1")
+    monkeypatch.setattr("triune.cli_auth.load_token", lambda _url, **_kw: None)
+    monkeypatch.setattr("triune.inner.databricks_executor._resolve_databricks_auth", _resolve)
+    monkeypatch.setattr("triune.runner._entry._mint_managed_owner_token", _proxy_rejects)
 
     factory = _make_auth_token_factory()
 
@@ -1363,7 +1362,7 @@ def test_managed_mint_403_after_prior_mint_latches_proxy_auth_failed_at_expiry(
             "Invalid Token", request=request, response=httpx.Response(403, request=request)
         )
 
-    monkeypatch.setattr("omnigent.runner._entry._mint_managed_owner_token", _mint_ok_then_403)
+    monkeypatch.setattr("triune.runner._entry._mint_managed_owner_token", _mint_ok_then_403)
 
     factory = _make_managed_mint_factory(
         "https://s.example.com", "btok", proxy_bearer="host-bearer"
@@ -1422,12 +1421,12 @@ def test_initial_host_token_re_resolves_to_sdk_when_remint_403s_after_expiry(
         )
 
     monkeypatch.setenv("RUNNER_SERVER_URL", "https://app.databricksapps.com")
-    monkeypatch.setenv("OMNIGENT_RUNNER_INITIAL_AUTH_TOKEN", "host-bearer")
-    monkeypatch.setenv("OMNIGENT_RUNNER_TUNNEL_BINDING_TOKEN", "bind-tok")
-    monkeypatch.setenv("OMNIGENT_RUNNER_DELEGATED_AUTH", "1")
-    monkeypatch.setattr("omnigent.cli_auth.load_token", lambda _url, **_kw: None)
-    monkeypatch.setattr("omnigent.inner.databricks_executor._resolve_databricks_auth", _resolve)
-    monkeypatch.setattr("omnigent.runner._entry._mint_managed_owner_token", _mint_ok_then_403)
+    monkeypatch.setenv("TRIUNE_RUNNER_INITIAL_AUTH_TOKEN", "host-bearer")
+    monkeypatch.setenv("TRIUNE_RUNNER_TUNNEL_BINDING_TOKEN", "bind-tok")
+    monkeypatch.setenv("TRIUNE_RUNNER_DELEGATED_AUTH", "1")
+    monkeypatch.setattr("triune.cli_auth.load_token", lambda _url, **_kw: None)
+    monkeypatch.setattr("triune.inner.databricks_executor._resolve_databricks_auth", _resolve)
+    monkeypatch.setattr("triune.runner._entry._mint_managed_owner_token", _mint_ok_then_403)
 
     factory = _make_auth_token_factory()
     assert isinstance(factory, _InitialAuthTokenFactory)
@@ -1448,7 +1447,7 @@ def test_mint_managed_owner_token_posts_binding_token_and_parses_response(
     """The mint call targets the right URL with the binding-token header.
 
     Locks the runner->server contract: POST /v1/runners/{id}/token with
-    the tunnel binding token in ``X-Omnigent-Runner-Tunnel-Token``,
+    the tunnel binding token in ``X-Triune-Runner-Tunnel-Token``,
     returning ``{"token", "expires_at"}``.
 
     :param monkeypatch: Pytest environment patch fixture.
@@ -1469,7 +1468,7 @@ def test_mint_managed_owner_token_posts_binding_token_and_parses_response(
         """Build a real sync client backed by the capturing MockTransport."""
         return real_client(transport=httpx.MockTransport(_handler), **kwargs)
 
-    monkeypatch.setattr("omnigent.runner._entry.httpx.Client", _fake_client)
+    monkeypatch.setattr("triune.runner._entry.httpx.Client", _fake_client)
 
     token, expires_at = _mint_managed_owner_token(
         "https://s.example.com/v1/runners/runner_token_abc/token",
@@ -1500,7 +1499,7 @@ def test_mint_managed_owner_token_includes_proxy_bearer_when_provided(
     def _fake_client(**kwargs: Any) -> httpx.Client:
         return real_client(transport=httpx.MockTransport(_handler), **kwargs)
 
-    monkeypatch.setattr("omnigent.runner._entry.httpx.Client", _fake_client)
+    monkeypatch.setattr("triune.runner._entry.httpx.Client", _fake_client)
 
     _mint_managed_owner_token(
         "https://s.example.com/v1/runners/runner_token_abc/token",
@@ -1528,7 +1527,7 @@ def test_managed_mint_factory_promotes_minted_jwt_to_proxy_bearer(
     def _fake_client(**kwargs: Any) -> httpx.Client:
         return real_client(transport=httpx.MockTransport(_handler), **kwargs)
 
-    monkeypatch.setattr("omnigent.runner._entry.httpx.Client", _fake_client)
+    monkeypatch.setattr("triune.runner._entry.httpx.Client", _fake_client)
 
     factory = _ManagedMintTokenFactory(
         "https://s.example.com/v1/runners/runner_token_abc/token",
@@ -1552,7 +1551,7 @@ def test_runner_databricks_auth_injects_fresh_token_per_request() -> None:
     This is the mechanism that keeps the runner's httpx client
     authenticated after the initial OAuth token expires. If the
     factory is called only once (cached), HTTP callbacks to the
-    Omnigent server break after 1 hour.
+    Triune server break after 1 hour.
 
     :returns: None.
     """
@@ -1640,7 +1639,7 @@ def _drive_auth_flow(
 @pytest.mark.parametrize(
     "location",
     [
-        # Real-world shape captured from the Omnigent HTTP path: the Apps
+        # Real-world shape captured from the Triune HTTP path: the Apps
         # front door redirects directly to ``/oidc/...authorize``
         # with a ``redirect_uri`` of ``.../.auth/callback``.
         (
@@ -1792,7 +1791,7 @@ async def test_runner_databricks_auth_end_to_end_through_mock_transport() -> Non
     isolation. Mirrors the production flow:
 
     1. Runner posts to ``/v1/sessions/{id}/mcp`` with stale bearer.
-    2. Omnigent front door bounces with ``302 → /oidc/...authorize``.
+    2. Triune front door bounces with ``302 → /oidc/...authorize``.
     3. Runner re-mints, retries with fresh bearer, server returns 200.
 
     Without the login-redirect branch in ``auth_flow``, step 3 never
@@ -1861,7 +1860,7 @@ def test_runner_tunnel_binding_token_from_env_returns_none_without_token(
     :param monkeypatch: Pytest environment patch fixture.
     :returns: None.
     """
-    monkeypatch.delenv("OMNIGENT_RUNNER_TUNNEL_BINDING_TOKEN", raising=False)
+    monkeypatch.delenv("TRIUNE_RUNNER_TUNNEL_BINDING_TOKEN", raising=False)
 
     assert _runner_tunnel_binding_token_from_env() is None
 
@@ -1874,7 +1873,7 @@ def test_runner_tunnel_binding_token_from_env_rejects_empty_token(
     :param monkeypatch: Pytest environment patch fixture.
     :returns: None.
     """
-    monkeypatch.setenv("OMNIGENT_RUNNER_TUNNEL_BINDING_TOKEN", "  ")
+    monkeypatch.setenv("TRIUNE_RUNNER_TUNNEL_BINDING_TOKEN", "  ")
 
     with pytest.raises(RuntimeError, match="must not be empty"):
         _runner_tunnel_binding_token_from_env()
@@ -1888,7 +1887,7 @@ def test_runner_tunnel_binding_token_from_env_strips_value(
     :param monkeypatch: Pytest environment patch fixture.
     :returns: None.
     """
-    monkeypatch.setenv("OMNIGENT_RUNNER_TUNNEL_BINDING_TOKEN", " bind-token ")
+    monkeypatch.setenv("TRIUNE_RUNNER_TUNNEL_BINDING_TOKEN", " bind-token ")
 
     assert _runner_tunnel_binding_token_from_env() == "bind-token"
 
@@ -1904,7 +1903,7 @@ def test_runner_parent_pid_from_env_returns_none_without_pid(
     :param monkeypatch: Pytest environment patch fixture.
     :returns: None.
     """
-    monkeypatch.delenv("OMNIGENT_RUNNER_PARENT_PID", raising=False)
+    monkeypatch.delenv("TRIUNE_RUNNER_PARENT_PID", raising=False)
 
     assert _runner_parent_pid_from_env() is None
 
@@ -1923,9 +1922,9 @@ def test_runner_parent_pid_from_env_rejects_invalid_pid(
     :param value: Invalid environment value under test.
     :returns: None.
     """
-    monkeypatch.setenv("OMNIGENT_RUNNER_PARENT_PID", value)
+    monkeypatch.setenv("TRIUNE_RUNNER_PARENT_PID", value)
 
-    with pytest.raises(RuntimeError, match="OMNIGENT_RUNNER_PARENT_PID"):
+    with pytest.raises(RuntimeError, match="TRIUNE_RUNNER_PARENT_PID"):
         _runner_parent_pid_from_env()
 
 
@@ -1940,7 +1939,7 @@ def test_runner_parent_pid_from_env_strips_value(
     :param monkeypatch: Pytest environment patch fixture.
     :returns: None.
     """
-    monkeypatch.setenv("OMNIGENT_RUNNER_PARENT_PID", " 12345 ")
+    monkeypatch.setenv("TRIUNE_RUNNER_PARENT_PID", " 12345 ")
 
     assert _runner_parent_pid_from_env() == 12345
 
@@ -1958,7 +1957,7 @@ def test_load_runner_idle_timeout_defaults_when_config_missing(
     :param tmp_path: Isolated config home.
     :returns: None.
     """
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
 
     assert _load_runner_idle_timeout_s_from_config() == float(_DEFAULT_RUNNER_IDLE_TIMEOUT_S)
 
@@ -1976,7 +1975,7 @@ def test_load_runner_idle_timeout_reads_nested_runner_config(
     :param tmp_path: Isolated config home.
     :returns: None.
     """
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
     (tmp_path / "config.yaml").write_text(
         "runner:\n  idle_timeout_s: 12.5\n",
         encoding="utf-8",
@@ -1998,7 +1997,7 @@ def test_load_runner_idle_timeout_zero_disables_watchdog(
     :param tmp_path: Isolated config home.
     :returns: None.
     """
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
     (tmp_path / "config.yaml").write_text(
         "runner:\n  idle_timeout_s: 0\n",
         encoding="utf-8",
@@ -2031,7 +2030,7 @@ def test_load_runner_idle_timeout_rejects_invalid_values(
     :param config_text: Invalid config body under test.
     :returns: None.
     """
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
     (tmp_path / "config.yaml").write_text(config_text, encoding="utf-8")
 
     with pytest.raises(RuntimeError, match="runner"):
@@ -2051,8 +2050,8 @@ def test_runner_threadpool_defaults_when_config_missing(
     :param tmp_path: Isolated config home.
     :returns: None.
     """
-    monkeypatch.delenv("OMNIGENT_RUNNER_THREADPOOL_MAX_WORKERS", raising=False)
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path))
+    monkeypatch.delenv("TRIUNE_RUNNER_THREADPOOL_MAX_WORKERS", raising=False)
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
 
     assert _runner_threadpool_max_workers() == _DEFAULT_RUNNER_THREADPOOL_MAX_WORKERS
 
@@ -2070,8 +2069,8 @@ def test_runner_threadpool_reads_nested_runner_config(
     :param tmp_path: Isolated config home.
     :returns: None.
     """
-    monkeypatch.delenv("OMNIGENT_RUNNER_THREADPOOL_MAX_WORKERS", raising=False)
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path))
+    monkeypatch.delenv("TRIUNE_RUNNER_THREADPOOL_MAX_WORKERS", raising=False)
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
     (tmp_path / "config.yaml").write_text(
         "runner:\n  threadpool_max_workers: 4\n",
         encoding="utf-8",
@@ -2093,12 +2092,12 @@ def test_runner_threadpool_env_overrides_config(
     :param tmp_path: Isolated config home.
     :returns: None.
     """
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
     (tmp_path / "config.yaml").write_text(
         "runner:\n  threadpool_max_workers: 4\n",
         encoding="utf-8",
     )
-    monkeypatch.setenv("OMNIGENT_RUNNER_THREADPOOL_MAX_WORKERS", "16")
+    monkeypatch.setenv("TRIUNE_RUNNER_THREADPOOL_MAX_WORKERS", "16")
 
     assert _runner_threadpool_max_workers() == 16
 
@@ -2128,8 +2127,8 @@ def test_runner_threadpool_rejects_invalid_config(
     :param config_text: Invalid config body under test.
     :returns: None.
     """
-    monkeypatch.delenv("OMNIGENT_RUNNER_THREADPOOL_MAX_WORKERS", raising=False)
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path))
+    monkeypatch.delenv("TRIUNE_RUNNER_THREADPOOL_MAX_WORKERS", raising=False)
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
     (tmp_path / "config.yaml").write_text(config_text, encoding="utf-8")
 
     with pytest.raises(RuntimeError, match="runner"):
@@ -2151,13 +2150,13 @@ def test_runner_threadpool_rejects_invalid_env(
     monkeypatch: pytest.MonkeyPatch,
     raw_env: str,
 ) -> None:
-    """Invalid ``OMNIGENT_RUNNER_THREADPOOL_MAX_WORKERS`` fails loud.
+    """Invalid ``TRIUNE_RUNNER_THREADPOOL_MAX_WORKERS`` fails loud.
 
     :param monkeypatch: Pytest environment patch fixture.
     :param raw_env: Invalid env value under test.
     :returns: None.
     """
-    monkeypatch.setenv("OMNIGENT_RUNNER_THREADPOOL_MAX_WORKERS", raw_env)
+    monkeypatch.setenv("TRIUNE_RUNNER_THREADPOOL_MAX_WORKERS", raw_env)
 
     with pytest.raises(RuntimeError, match="THREADPOOL_MAX_WORKERS"):
         _runner_threadpool_max_workers()
@@ -2475,7 +2474,7 @@ def test_run_parent_death_killer_logs_reason_before_hard_exit(
     """
     exit_calls: list[int] = []
 
-    with caplog.at_level(logging.WARNING, logger="omnigent.runner._entry"):
+    with caplog.at_level(logging.WARNING, logger="triune.runner._entry"):
         _run_parent_death_killer(
             os.getppid() + 100000,  # already "orphaned"
             lambda: None,
@@ -2514,7 +2513,7 @@ def test_install_crash_logging_records_uncaught_exception(
         _install_crash_logging()
         installed = sys.excepthook
 
-        with caplog.at_level(logging.CRITICAL, logger="omnigent.runner._entry"):
+        with caplog.at_level(logging.CRITICAL, logger="triune.runner._entry"):
             try:
                 raise ValueError("boom")
             except ValueError:
@@ -2548,7 +2547,7 @@ async def test_install_signal_handlers_records_signal_reason() -> None:
 
     :returns: None.
     """
-    from omnigent.runner._entry import _install_signal_handlers
+    from triune.runner._entry import _install_signal_handlers
 
     stop_event = asyncio.Event()
     reasons: list[str] = []
@@ -2582,7 +2581,7 @@ async def test_install_signal_handlers_marks_shutting_down() -> None:
 
     :returns: None.
     """
-    from omnigent.runner._entry import _install_signal_handlers
+    from triune.runner._entry import _install_signal_handlers
 
     stop_event = asyncio.Event()
     marked: list[bool] = []
@@ -2637,12 +2636,12 @@ async def test_runner_shutdown_closes_terminal_registry(
     """The --server local runner shuts down terminal-owned resources.
 
     ``examples/databricks_coding_agent.yaml`` exposes terminal tools,
-    and in ``omnigent run --server`` mode those terminals are owned
+    and in ``triune run --server`` mode those terminals are owned
     by the local tunnel runner. This test drives the runner app
     startup/shutdown hooks directly and verifies shutdown includes the
     TerminalRegistry, not just harness subprocesses and MCPs.
     """
-    import omnigent.runner._entry as entry_mod
+    import triune.runner._entry as entry_mod
 
     process_managers: list[_FakeProcessManager] = []
     terminal_registries: list[_TrackingTerminalRegistry] = []
@@ -2678,7 +2677,7 @@ async def test_runner_shutdown_closes_terminal_registry(
         def __init__(self) -> None:
             self.started = False
             self.shutdown_called = False
-            self.instance_dir = Path("/tmp/omnigent-test/ap-test")
+            self.instance_dir = Path("/tmp/triune-test/ap-test")
             process_managers.append(self)
 
         async def start(self, *, sweep_orphans: bool = True) -> None:
@@ -2719,30 +2718,30 @@ async def test_runner_shutdown_closes_terminal_registry(
 
     monkeypatch.setenv("RUNNER_SERVER_URL", "http://runner.test")
     if host_owns_global_cleanup:
-        monkeypatch.setenv("OMNIGENT_RUNNER_HOST_OWNS_GLOBAL_CLEANUP", "1")
+        monkeypatch.setenv("TRIUNE_RUNNER_HOST_OWNS_GLOBAL_CLEANUP", "1")
     else:
-        monkeypatch.delenv("OMNIGENT_RUNNER_HOST_OWNS_GLOBAL_CLEANUP", raising=False)
+        monkeypatch.delenv("TRIUNE_RUNNER_HOST_OWNS_GLOBAL_CLEANUP", raising=False)
     monkeypatch.setattr(
-        "omnigent.inner.terminal.reap_orphaned_terminals",
+        "triune.inner.terminal.reap_orphaned_terminals",
         lambda: terminal_sweeps.append(1) or 0,
     )
     monkeypatch.setattr(
-        "omnigent.native.native_bridge_common.reap_orphaned_native_bridge_dirs",
+        "triune.native.native_bridge_common.reap_orphaned_native_bridge_dirs",
         lambda: bridge_sweeps.append(1) or 0,
     )
     monkeypatch.setattr(
-        "omnigent.runtime.harnesses.process_manager.HarnessProcessManager",
+        "triune.runtime.harnesses.process_manager.HarnessProcessManager",
         _FakeProcessManager,
     )
     monkeypatch.setattr(
-        "omnigent.terminals.TerminalRegistry",
+        "triune.terminals.TerminalRegistry",
         _terminal_registry_factory,
     )
     monkeypatch.setattr(entry_mod.httpx, "AsyncClient", _async_client_factory)
     monkeypatch.setattr(entry_mod.httpx, "Client", _sync_client_factory)
     monkeypatch.setattr(entry_mod, "_make_auth_token_factory", lambda: None)
     monkeypatch.setattr(
-        "omnigent.runner.identity.get_stable_runner_id",
+        "triune.runner.identity.get_stable_runner_id",
         lambda: "runner-test-id",
     )
     monkeypatch.setattr(entry_mod, "monitor_event_loop", monitor, raising=False)
@@ -2770,12 +2769,12 @@ async def test_runner_shutdown_closes_terminal_registry(
     assert bridge_sweeps == ([] if host_owns_global_cleanup else [1])
     assert terminal_registries and terminal_registries[0].shutdown_called
     assert terminal_registries[0].conversation_link_base_url == "http://runner.test"
-    # In Omnigent mode (P1) the entry point passes mcp_manager=None; MCP calls are
+    # In Triune mode (P1) the entry point passes mcp_manager=None; MCP calls are
     # routed per-session through ProxyMcpManager (runner/proxy_mcp_manager.py)
     # instead of a shared RunnerMcpManager. No RunnerMcpManager is created on
     # startup, so mcp_managers is empty — that is the correct post-P1 behavior.
     assert not mcp_managers, (
-        "RunnerMcpManager should not be created by create_app() in Omnigent mode; "
+        "RunnerMcpManager should not be created by create_app() in Triune mode; "
         "MCP calls are proxied per-session through ProxyMcpManager"
     )
     assert async_clients and async_clients[0].closed
@@ -2797,7 +2796,7 @@ def test_runner_workspace_from_env_returns_none_without_value(
     :param monkeypatch: Pytest environment patch fixture.
     :returns: None.
     """
-    monkeypatch.delenv("OMNIGENT_RUNNER_WORKSPACE", raising=False)
+    monkeypatch.delenv("TRIUNE_RUNNER_WORKSPACE", raising=False)
 
     assert _runner_workspace_from_env() is None
 
@@ -2813,7 +2812,7 @@ def test_runner_workspace_from_env_rejects_empty_value(
     :param monkeypatch: Pytest environment patch fixture.
     :returns: None.
     """
-    monkeypatch.setenv("OMNIGENT_RUNNER_WORKSPACE", "  ")
+    monkeypatch.setenv("TRIUNE_RUNNER_WORKSPACE", "  ")
 
     with pytest.raises(RuntimeError, match="must not be empty"):
         _runner_workspace_from_env()
@@ -2833,7 +2832,7 @@ def test_runner_workspace_from_env_resolves_value(
     :returns: None.
     """
     workspace = tmp_path / "project"
-    monkeypatch.setenv("OMNIGENT_RUNNER_WORKSPACE", f" {workspace} ")
+    monkeypatch.setenv("TRIUNE_RUNNER_WORKSPACE", f" {workspace} ")
 
     assert _runner_workspace_from_env() == workspace.resolve()
 
@@ -2892,7 +2891,7 @@ def _spec_bundle(name: str) -> bytes:
 async def test_resolve_agent_spec_keeps_loop_responsive_during_bundle_load(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cached: bool
 ) -> None:
-    from omnigent import spec as spec_module
+    from triune import spec as spec_module
 
     cache = _AgentSpecCache(tmp_path)
     bundle = _spec_bundle("cached-agent")
@@ -3035,7 +3034,7 @@ async def test_resolve_agent_spec_keeps_cache_when_downloaded_bundle_is_invalid(
         transport=httpx.MockTransport(lambda _: httpx.Response(200, content=bundle)),
         base_url="http://server.test",
     ) as client:
-        with pytest.raises(OmnigentError, match="missing required field: spec_version"):
+        with pytest.raises(TriuneError, match="missing required field: spec_version"):
             await _resolve_agent_spec_from_server(
                 client, _AgentSpecCache(tmp_path), "ag_cached", session_id="conv_test"
             )
@@ -3067,7 +3066,7 @@ async def test_resolve_agent_spec_does_not_publish_interrupted_extraction(
         base_url="http://server.test",
     ) as client:
         with monkeypatch.context() as patch:
-            patch.setattr("omnigent.spec.extract_safe", interrupted_extract)
+            patch.setattr("triune.spec.extract_safe", interrupted_extract)
             with pytest.raises(OSError, match="interrupted extraction"):
                 await _resolve_agent_spec_from_server(
                     client, cache, "ag_cached", session_id="conv_test"
@@ -3089,7 +3088,7 @@ async def test_resolve_agent_spec_does_not_publish_interrupted_extraction(
 async def test_resolve_agent_spec_serializes_concurrent_cache_publication(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, repair: bool, first_outcome: str
 ) -> None:
-    from omnigent import spec as spec_module
+    from triune import spec as spec_module
 
     cache = _AgentSpecCache(tmp_path)
     bundle = _spec_bundle("cached-agent")
@@ -3166,7 +3165,7 @@ async def test_resolve_agent_spec_serializes_concurrent_cache_publication(
 async def test_pending_spec_loads_leave_executor_capacity_for_runner_controls(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from omnigent import spec as spec_module
+    from triune import spec as spec_module
 
     loop = asyncio.get_running_loop()
     loop.set_default_executor(ThreadPoolExecutor(max_workers=2))
@@ -3216,7 +3215,7 @@ async def test_pending_spec_loads_leave_executor_capacity_for_runner_controls(
 async def test_cancelled_spec_worker_cannot_recreate_closed_cache(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, extraction_fails: bool
 ) -> None:
-    from omnigent import spec as spec_module
+    from triune import spec as spec_module
 
     root = tmp_path / "cache"
     cache = _AgentSpecCache(root)
@@ -3414,7 +3413,7 @@ def test_main_reports_tunnel_rejection_without_traceback(
         raise error_type(f"{prefix}(HTTP 401); check remote server authentication")
 
     monkeypatch.setattr(
-        "omnigent.runner._entry._run_tunnel_from_env",
+        "triune.runner._entry._run_tunnel_from_env",
         _raise_tunnel_failure,
     )
 
@@ -3463,11 +3462,11 @@ def test_main_configures_runner_process_logging(
         """
 
     monkeypatch.setattr(
-        "omnigent.process_logging.configure_process_logging",
+        "triune.process_logging.configure_process_logging",
         _capture_process_logging,
     )
     monkeypatch.setattr(
-        "omnigent.runner._entry._run_tunnel_from_env",
+        "triune.runner._entry._run_tunnel_from_env",
         _stop_immediately,
     )
 
@@ -3492,7 +3491,7 @@ def test_main_preserves_runtime_import_path(
         """
 
     monkeypatch.setattr(
-        "omnigent.runner._entry._run_tunnel_from_env",
+        "triune.runner._entry._run_tunnel_from_env",
         _stop_immediately,
     )
     monkeypatch.chdir(tmp_path)
@@ -3529,7 +3528,7 @@ def test_main_preserves_unexpected_runtime_errors(
         raise RuntimeError("programming bug")
 
     monkeypatch.setattr(
-        "omnigent.runner._entry._run_tunnel_from_env",
+        "triune.runner._entry._run_tunnel_from_env",
         _raise_unexpected_runtime_error,
     )
 
@@ -3556,7 +3555,7 @@ def test_make_auth_token_factory_resolves_sdk_auth_once(
     :param monkeypatch: Pytest monkeypatch fixture.
     :returns: None.
     """
-    import omnigent.inner.databricks_executor as dbx
+    import triune.inner.databricks_executor as dbx
 
     class _CountingConfig:
         """Config double whose authenticate() counts calls."""
@@ -3581,7 +3580,7 @@ def test_make_auth_token_factory_resolves_sdk_auth_once(
 
     monkeypatch.setattr(dbx, "_resolve_databricks_auth", _fake_resolve)
     # No stored OIDC token → the factory falls through to the SDK path.
-    monkeypatch.setattr("omnigent.cli_auth.load_token", lambda _url, **_kw: None)
+    monkeypatch.setattr("triune.cli_auth.load_token", lambda _url, **_kw: None)
 
     factory = _make_auth_token_factory(server_url="https://ex.databricks.com")
     assert factory is not None
@@ -3709,9 +3708,9 @@ def test_maybe_prewarm_ambient_detection_gates_on_launch_harness(
     overlaps that with runner boot. Other harnesses never resolve it, so
     they must not pay a speculative subprocess on every launch.
     """
-    from omnigent.onboarding import ambient
-    from omnigent.runner._entry import _maybe_prewarm_ambient_detection
-    from omnigent.runner.identity import RUNNER_LAUNCH_HARNESS_ENV_VAR
+    from triune.onboarding import ambient
+    from triune.runner._entry import _maybe_prewarm_ambient_detection
+    from triune.runner.identity import RUNNER_LAUNCH_HARNESS_ENV_VAR
 
     prewarms: list[str] = []
     monkeypatch.setattr(ambient, "prewarm_detect_providers", lambda: prewarms.append("prewarm"))
@@ -3736,13 +3735,13 @@ def test_auth_token_factory_refreshes_expired_oidc_token(
     authenticates instead of crash-looping. Guards the load->refresh->fallback
     integration in ``_factory`` (only the unit-level refresh was covered before).
     """
-    monkeypatch.setenv("RUNNER_SERVER_URL", "https://omnigent.example.com")
-    # A plain `omnigent login` host on the stored-OIDC-token path: no host
+    monkeypatch.setenv("RUNNER_SERVER_URL", "https://triune.example.com")
+    # A plain `triune login` host on the stored-OIDC-token path: no host
     # bootstrap bearer and no managed-sandbox delegation.
     monkeypatch.delenv(RUNNER_INITIAL_AUTH_TOKEN_ENV_VAR, raising=False)
-    monkeypatch.delenv("OMNIGENT_RUNNER_DELEGATED_AUTH", raising=False)
+    monkeypatch.delenv("TRIUNE_RUNNER_DELEGATED_AUTH", raising=False)
     # Stored token reads as unusable (expired / inside the renewal window)...
-    monkeypatch.setattr("omnigent.cli_auth.load_token", lambda _url, **_kw: None)
+    monkeypatch.setattr("triune.cli_auth.load_token", lambda _url, **_kw: None)
     # ...but the refresh grant mints a fresh session JWT.
     refresh_calls: list[str] = []
 
@@ -3750,7 +3749,7 @@ def test_auth_token_factory_refreshes_expired_oidc_token(
         refresh_calls.append(url)
         return "refreshed-jwt"
 
-    monkeypatch.setattr("omnigent.cli_auth.refresh_stored_token", _refresh)
+    monkeypatch.setattr("triune.cli_auth.refresh_stored_token", _refresh)
 
     factory = _make_auth_token_factory()
 
@@ -3769,8 +3768,8 @@ def test_runner_global_cleanup_ownership_is_explicit(
     expected: bool,
 ) -> None:
     """Only host-launched runners delegate machine-global cleanup."""
-    from omnigent.runner._entry import _runner_host_owns_global_cleanup_from_env
-    from omnigent.runner.identity import RUNNER_HOST_OWNS_GLOBAL_CLEANUP_ENV_VAR
+    from triune.runner._entry import _runner_host_owns_global_cleanup_from_env
+    from triune.runner.identity import RUNNER_HOST_OWNS_GLOBAL_CLEANUP_ENV_VAR
 
     if raw_value is None:
         monkeypatch.delenv(RUNNER_HOST_OWNS_GLOBAL_CLEANUP_ENV_VAR, raising=False)
@@ -3784,8 +3783,8 @@ def test_runner_global_cleanup_ownership_is_explicit(
 async def test_runner_selection_changes_without_rewriting_cached_bundle(tmp_path):
     import json
 
-    from omnigent.mcp_selection import MCP_SELECTION_HEADER, MCP_SELECTION_PREFIX
     from tests.server.helpers import build_agent_bundle
+    from triune.mcp_selection import MCP_SELECTION_HEADER, MCP_SELECTION_PREFIX
 
     bundle = build_agent_bundle("selected-agent")
     labels = [{MCP_SELECTION_PREFIX + "tracker": "1"}, {MCP_SELECTION_PREFIX + "tracker": "0"}, {}]

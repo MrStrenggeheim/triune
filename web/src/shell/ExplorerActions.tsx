@@ -96,7 +96,7 @@ import {
   useRevealTarget,
 } from "./RevealInFileManager";
 
-const DRAG_TYPE = "application/x-omnigent-files";
+const DRAG_TYPE = "application/x-triune-files";
 interface ExplorerClipboard {
   conversationId: string;
   hostId: string | null;
@@ -404,7 +404,7 @@ export function ExplorerActionsProvider({
         });
     if (body.operation !== "archive" && body.operation !== "trash_list") {
       window.dispatchEvent(
-        new CustomEvent("omnigent:workspace-files-changed", {
+        new CustomEvent("triune:workspace-files-changed", {
           detail: {
             conversationId,
             ...(workspace ? { workspaceId: workspace.id } : {}),
@@ -434,7 +434,7 @@ export function ExplorerActionsProvider({
       return;
     }
     window.dispatchEvent(
-      new CustomEvent("omnigent:open-content-search", {
+      new CustomEvent("triune:open-content-search", {
         detail: {
           conversationId,
           ...(workspace ? { workspaceId: workspace.id } : {}),

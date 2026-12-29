@@ -1,0 +1,129 @@
+# Modified for Triune; inherited notices remain applicable.
+"""Declarative catalog of builtin ACP CLI harnesses.
+
+One row here is one first-class harness backed by a vendor CLI that speaks the
+Agent Client Protocol on stdio (the ``goose acp`` / ``qwen --acp`` family).
+Rows are pure data; every registration a row needs derives from this table:
+
+- registry entries (validity, module routing, aliases, picker label,
+  capabilities, install spec, install keys): ``triune/harness_plugins.py``
+- readiness: the generic install-key gate in
+  ``triune/onboarding/harness_readiness.py`` (binary on PATH)
+- setup steps and one-click installability:
+  ``triune/onboarding/harness_install.py``
+- spawn env: :func:`triune.runtime.workflow._build_acp_cli_spawn_env`
+- dispatch: ``_build_spawn_env_from_spec`` in ``triune/runner/app.py``
+- live e2e matrix exclusion:
+  ``tests/e2e/triune/test_run_harness_without_agent_e2e.py``
+
+Every row runs through the shared generic wrap
+(``triune/inner/acp_harness.py``) and :class:`~triune.inner.acp_executor.
+AcpExecutor` — the same code path a user-configured ``acp:<slug>`` agent uses.
+To promote a new ACP-speaking vendor CLI to a builtin harness, add one row and
+its docs; do not add a new inner module, registry entries, or a per-harness
+spawn-env builder. The vendor CLI selects its default model.
+
+A row with a credential_env uses a host-stored API key scoped to that CLI.
+Other rows authenticate through the vendor CLI.
+
+This module stays import-light (stdlib + :mod:`triune.harness_install_spec`)
+so the registry, onboarding, and runner layers can all read it without cycles.
+"""
+
+from __future__ import annotations
+
+import shlex
+from dataclasses import dataclass
+
+from triune.harness_install_spec import HarnessInstallSpec
+
+
+@dataclass(frozen=True)
+class AcpCliHarness:
+    """One builtin ACP CLI harness, declared as pure data.
+
+    :param install: Install + auth metadata (display label, binary, optional
+        npm package or install hint, vendor login command). The ``binary`` is
+        also the readiness gate and the spawn command's argv[0].
+    :param args: Argv appended after the binary to start the CLI's ACP stdio
+        server, e.g. ``("--acp",)`` or ``("agent", "stdio")``.
+    :param aliases: Accepted alternate spellings, canonicalized to the row key.
+    :param triune_mcp: Whether to offer Triune's MCP server in
+        ``session/new``. Some vendor CLIs don't yet support session-scoped
+        MCP and ignore ``mcpServers``, configuring MCP out of band instead
+        (e.g. jcode reads ``~/.jcode/mcp.json``); set ``False`` for those so
+        the server isn't advertised.
+    """
+
+    install: HarnessInstallSpec
+    args: tuple[str, ...]
+    aliases: tuple[str, ...] = ()
+    triune_mcp: bool = True
+    credential_env: str | None = None
+
+    @property
+    def label(self) -> str:
+        """Picker/display label, e.g. ``"Grok Build"``."""
+        return self.install.display
+
+    @property
+    def binary(self) -> str:
+        """The vendor CLI binary name, e.g. ``"grok"``."""
+        return self.install.binary
+
+    @property
+    def login_command(self) -> str | None:
+        """The vendor login command to show in setup steps, or ``None``."""
+        if self.install.login_args is None:
+            return None
+        return shlex.join([self.binary, *self.install.login_args])
+
+
+# Keyed by canonical harness id. Keep keys sorted; each row's registrations
+# derive from here (see the module docstring for the full list).
+ACP_CLI_HARNESSES: dict[str, AcpCliHarness] = {
+    "deepseek-harness": AcpCliHarness(
+        install=HarnessInstallSpec(
+            "DeepSeek Harness",
+            "dsh",
+            "@deepseek-ai/dsh@0.2.2-rc.5",
+            auth_hint="add a DeepSeek API key in Settings → Harnesses",
+        ),
+        args=("--profile", "acp"),
+        credential_env="DEEPSEEK_API_KEY",
+    ),
+    # Grok Build (xAI's ``grok`` CLI) drives ``grok agent stdio``. Ships via a
+    # curl installer (not npm) and authenticates through its own ``grok login``
+    # (xAI OAuth, device-code capable) or ``XAI_API_KEY``; Triune stores no
+    # credential.
+    "grok": AcpCliHarness(
+        install=HarnessInstallSpec(
+            "Grok Build",
+            "grok",
+            None,
+            login_args=("login", "--device-auth"),
+            install_hint="curl -fsSL https://x.ai/cli/install.sh | bash",
+            auth_hint="run `grok login --device-auth` (xAI OAuth) or set XAI_API_KEY",
+        ),
+        args=("agent", "stdio"),
+        aliases=("grok-build",),
+    ),
+    # jcode (https://jcode.sh) drives ``jcode acp``. Ships via a curl
+    # installer (not npm) and owns its provider/model config in
+    # ``~/.jcode/config.toml``; Triune stores no credential. Its ACP server
+    # ignores ``mcpServers`` in ``session/new`` (session-scoped MCP isn't
+    # supported; MCP is configured in ``~/.jcode/mcp.json``), so the Triune
+    # MCP server is not offered.
+    "jcode": AcpCliHarness(
+        install=HarnessInstallSpec(
+            "Jcode",
+            "jcode",
+            None,
+            login_args=("login",),
+            install_hint="curl -fsSL https://jcode.sh/install | bash",
+            auth_hint="run `jcode login` and choose a provider",
+        ),
+        args=("acp",),
+        triune_mcp=False,
+    ),
+}

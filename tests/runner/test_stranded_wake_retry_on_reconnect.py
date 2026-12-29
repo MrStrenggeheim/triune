@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for re-delivering sub-agent wakes lost to a server outage.
 
 A sub-agent completion is delivered to the parent's inbox locally, then a
@@ -18,9 +19,9 @@ from typing import Any
 import httpx
 import pytest
 
-from omnigent.runner import create_runner_app, subagent_work
 from tests.runner.conftest import _FakeProcessManager, _runner_client, _ScriptedHarnessClient
 from tests.runner.helpers import NullServerClient
+from triune.runner import create_runner_app, subagent_work
 
 
 class _OutageServerClient(NullServerClient):

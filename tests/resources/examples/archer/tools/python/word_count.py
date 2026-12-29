@@ -1,8 +1,9 @@
+# Modified for Triune.
 """Local word-count tool for the archer e2e fixture."""
 
 from __future__ import annotations
 
-from omnigent_client.tools import tool
+from triune_client.tools import tool
 
 
 @tool

@@ -1,4 +1,5 @@
-"""Shared pytest configuration and fixtures for Omnigent tests."""
+# Modified for Triune.
+"""Shared pytest configuration and fixtures for Triune tests."""
 
 from __future__ import annotations
 
@@ -17,23 +18,23 @@ try:
 except ImportError:
     _resource = None  # type: ignore[assignment]
 
-# Establish test data isolation before importing any Omnigent modules. This
+# Establish test data isolation before importing any Triune modules. This
 # deliberately replaces ambient state; subprocesses inherit the safe override.
-_TEST_OMNIGENT_DATA_DIR = Path(tempfile.mkdtemp(prefix="omnigent-pytest-")).resolve()
-os.environ["OMNIGENT_DATA_DIR"] = str(_TEST_OMNIGENT_DATA_DIR)
+_TEST_TRIUNE_DATA_DIR = Path(tempfile.mkdtemp(prefix="triune-pytest-")).resolve()
+os.environ["TRIUNE_DATA_DIR"] = str(_TEST_TRIUNE_DATA_DIR)
 # Servers and runners booted by tests otherwise sweep the developer's live
 # harness root. Prefer /tmp for the AF_UNIX path-length limit; some sandboxes
 # only allow the default temp dir.
 try:
-    _TEST_HARNESS_TMP_PARENT = Path(tempfile.mkdtemp(prefix="omni-h-", dir="/tmp"))
+    _TEST_HARNESS_TMP_PARENT = Path(tempfile.mkdtemp(prefix="triune-h-", dir="/tmp"))
 except OSError:
-    _TEST_HARNESS_TMP_PARENT = Path(tempfile.mkdtemp(prefix="omni-h-"))
-os.environ["OMNIGENT_HARNESS_TMP_PARENT"] = str(_TEST_HARNESS_TMP_PARENT)
+    _TEST_HARNESS_TMP_PARENT = Path(tempfile.mkdtemp(prefix="triune-h-"))
+os.environ["TRIUNE_HARNESS_TMP_PARENT"] = str(_TEST_HARNESS_TMP_PARENT)
 
 # Tests and their subprocesses must not ship logs through the caller's sink.
 # Sink tests configure their own credentials or sender explicitly.
 for _test_env_name in tuple(os.environ):
-    if _test_env_name.startswith("OMNIGENT_DEBUG_LOG_"):
+    if _test_env_name.startswith("TRIUNE_DEBUG_LOG_"):
         os.environ.pop(_test_env_name)
 
 # Skip the synchronous api.litellm.ai/model_catalog HTTP fallback during
@@ -42,23 +43,23 @@ for _test_env_name in tuple(os.environ):
 # block 5 s on the timeout. ``setdefault`` so a developer can opt
 # back in by exporting the var with any other value when exercising the
 # catalog code path explicitly.
-os.environ.setdefault("OMNIGENT_DISABLE_CATALOG_LOOKUP", "1")
+os.environ.setdefault("TRIUNE_DISABLE_CATALOG_LOOKUP", "1")
 
 # Pin header mode for the whole suite. Header is the env-unset default,
-# but a developer's shell often has OMNIGENT_AUTH_ENABLED=1 set (the
+# but a developer's shell often has TRIUNE_AUTH_ENABLED=1 set (the
 # multi-user opt-in they use to test the login flow locally) — and that
 # enable switch would flip the env-unset default to accounts (or oidc, if
-# the shell also exports OMNIGENT_OIDC_ISSUER), booting every server in
+# the shell also exports TRIUNE_OIDC_ISSUER), booting every server in
 # multi-user mode and failing loud with "Missing required environment
-# variable OMNIGENT_ACCOUNTS_COOKIE_SECRET" / "Authentication required"
+# variable TRIUNE_ACCOUNTS_COOKIE_SECRET" / "Authentication required"
 # (401). An explicit AUTH_PROVIDER always wins over the enable switch, so
 # pinning it here keeps tests deterministic regardless of the ambient
 # shell. Accounts/OIDC-specific tests still opt in by monkeypatching the
 # vars inside their own fixtures (tests/server/test_accounts.py,
 # tests/server/test_oidc.py). Module-level setdefault rather than a fixture
-# so subprocess-spawning tests (e2e shells out to `omnigent run`) inherit
+# so subprocess-spawning tests (e2e shells out to `triune run`) inherit
 # the pin via env.
-os.environ.setdefault("OMNIGENT_AUTH_PROVIDER", "header")
+os.environ.setdefault("TRIUNE_AUTH_PROVIDER", "header")
 
 # Mark the whole suite a single-user local runtime. Header mode now
 # fails closed on a missing X-Forwarded-Email: a request
@@ -73,11 +74,11 @@ os.environ.setdefault("OMNIGENT_AUTH_PROVIDER", "header")
 # multi-user) posture opt OUT by constructing
 # UnifiedAuthProvider(source="header", local_single_user=False) or by
 # monkeypatch.delenv-ing this var.
-os.environ.setdefault("OMNIGENT_LOCAL_SINGLE_USER", "1")
+os.environ.setdefault("TRIUNE_LOCAL_SINGLE_USER", "1")
 
-from omnigent.db.utils import _engine_cache, _engine_lock, get_or_create_engine  # noqa: E402
-from omnigent.runtime.filesystem_registry import GitFilesystemRegistry  # noqa: E402
 from tests import _model_pools  # noqa: E402
+from triune.db.utils import _engine_cache, _engine_lock, get_or_create_engine  # noqa: E402
+from triune.runtime.filesystem_registry import GitFilesystemRegistry  # noqa: E402
 
 pytest_plugins = ["tests._token_usage"]
 
@@ -131,33 +132,33 @@ def _run_test_environment_guardrails(config: pytest.Config) -> None:
 
     Hard-fail: :func:`check_test_environment` raises on anything that
     looks like a real (non-test) DB or a base URL aimed at a dev/prod host
-    or port. Set ``OMNIGENT_DISABLE_TEST_GUARDRAILS=1`` to temporarily
+    or port. Set ``TRIUNE_DISABLE_TEST_GUARDRAILS=1`` to temporarily
     downgrade violations to warn-only for deliberate integration runs.
     """
-    from omnigent.testing.guardrails import check_test_environment
+    from triune.testing.guardrails import check_test_environment
 
-    db_uri = os.environ.get("OMNIGENT_DATABASE_URI", "")
-    base_url = config.getoption("--omnigent-server-url", default=None)
+    db_uri = os.environ.get("TRIUNE_DATABASE_URI", "")
+    base_url = config.getoption("--triune-server-url", default=None)
     check_test_environment(db_uri=db_uri, base_url=base_url, warn_only=False)
 
 
 def pytest_unconfigure(config: pytest.Config) -> None:
     """Clean up per-session resources.
 
-    Reap before removing the data dir: tests spawn real detached Omnigent
+    Reap before removing the data dir: tests spawn real detached Triune
     processes (host daemons, local servers, runner zygotes) that would
     otherwise outlive the session — squatting port 6767 and serving a
     deleted database. Reaping first also lets attribution use the live
     directory path while orphans still reference it.
     """
-    from omnigent.testing.process_reaper import reap_leaked_omnigent_processes
+    from triune.testing.process_reaper import reap_leaked_triune_processes
 
-    reaped, survivors = reap_leaked_omnigent_processes(_TEST_OMNIGENT_DATA_DIR)
+    reaped, survivors = reap_leaked_triune_processes(_TEST_TRIUNE_DATA_DIR)
     for cmdline in reaped:
-        print(f"\nreaped leaked omnigent process: {cmdline}", file=sys.stderr)
+        print(f"\nreaped leaked triune process: {cmdline}", file=sys.stderr)
     for cmdline in survivors:
-        print(f"\nUNREAPED omnigent process survived SIGKILL: {cmdline}", file=sys.stderr)
-    shutil.rmtree(_TEST_OMNIGENT_DATA_DIR, ignore_errors=True)
+        print(f"\nUNREAPED triune process survived SIGKILL: {cmdline}", file=sys.stderr)
+    shutil.rmtree(_TEST_TRIUNE_DATA_DIR, ignore_errors=True)
     shutil.rmtree(_TEST_HARNESS_TMP_PARENT, ignore_errors=True)
 
 
@@ -293,11 +294,11 @@ def pytest_addoption(parser):
         ),
     )
     parser.addoption(
-        "--omnigent-server-url",
+        "--triune-server-url",
         action="store",
         default=None,
         help=(
-            "Base URL of an externally-managed `omnigent.cli server` to run "
+            "Base URL of an externally-managed `triune.cli server` to run "
             "e2e tests against, e.g. `http://localhost:8080`. When set, "
             "server-fixtures skip the spawn step and yield this URL. Useful "
             "for iterating on tests against a long-running dev server "
@@ -319,7 +320,7 @@ def _no_workspace_probe(monkeypatch: pytest.MonkeyPatch) -> None:
     :param monkeypatch: Pytest monkeypatch fixture.
     """
     monkeypatch.setattr(
-        "omnigent.host.daemon_lifecycle.probe_workspace_id", lambda url, **_kwargs: None
+        "triune.host.daemon_lifecycle.probe_workspace_id", lambda url, **_kwargs: None
     )
 
 
@@ -332,7 +333,7 @@ def frozen_recurrence_clock(monkeypatch: pytest.MonkeyPatch) -> None:
 
     :param monkeypatch: Pytest monkeypatch fixture.
     """
-    monkeypatch.setattr("omnigent.server.scheduled._bounded_rrule.monotonic", lambda: 0.0)
+    monkeypatch.setattr("triune.server.scheduled._bounded_rrule.monotonic", lambda: 0.0)
 
 
 @pytest.fixture(autouse=True)
@@ -348,10 +349,10 @@ def _reset_runner_catalog_cache() -> Generator[None, None, None]:
     :returns: None.
     """
     yield
-    # sys.modules lookup, not an import: the spec lane blocks omnigent imports
+    # sys.modules lookup, not an import: the spec lane blocks triune imports
     # inside some tests, and a lane that never touched smart_routing should not
     # pay for loading it in every teardown.
-    module = sys.modules.get("omnigent.server.smart_routing")
+    module = sys.modules.get("triune.server.smart_routing")
     if module is not None:
         module._runner_catalog_cache.clear()
 
@@ -364,15 +365,15 @@ def _isolate_claude_native_state(
     """
     Redirect claude-native client-side persistent state to a tmp dir.
 
-    The ``omnigent claude`` wrapper writes per-conversation
+    The ``triune claude`` wrapper writes per-conversation
     launch state (the cwd a session was created in) under
-    ``~/.omnigent/claude-native/<hash>/launch.json``. Any test
+    ``~/.triune/claude-native/<hash>/launch.json``. Any test
     that drives the wrapper -- directly or indirectly via test
     fakes that invoke its helpers -- would otherwise write to the
-    developer's real ``~/.omnigent`` directory and pollute it
+    developer's real ``~/.triune`` directory and pollute it
     across test runs.
 
-    The state module honors :data:`OMNIGENT_CLAUDE_NATIVE_STATE_DIR`
+    The state module honors :data:`TRIUNE_CLAUDE_NATIVE_STATE_DIR`
     as a root override. ``autouse=True`` because the alternative
     (opt-in fixture per test) leaves us one missed test away from
     re-polluting the user's home; the override has no side effects
@@ -390,7 +391,7 @@ def _isolate_claude_native_state(
     :returns: None.
     """
     state_dir = tmp_path_factory.mktemp("claude-native-state")
-    monkeypatch.setenv("OMNIGENT_CLAUDE_NATIVE_STATE_DIR", str(state_dir))
+    monkeypatch.setenv("TRIUNE_CLAUDE_NATIVE_STATE_DIR", str(state_dir))
 
 
 @pytest.fixture(autouse=True)
@@ -401,12 +402,12 @@ def _isolate_codex_native_state(
     """
     Redirect codex-native client-side persistent state to a tmp dir.
 
-    The ``omnigent codex`` wrapper writes per-conversation launch
-    state under ``~/.omnigent/codex-native/<hash>/launch.json``.
+    The ``triune codex`` wrapper writes per-conversation launch
+    state under ``~/.triune/codex-native/<hash>/launch.json``.
     Tests that drive the wrapper should never write to or read from
     the developer's real persistent resume state.
 
-    The state module honors :data:`OMNIGENT_CODEX_NATIVE_STATE_DIR`
+    The state module honors :data:`TRIUNE_CODEX_NATIVE_STATE_DIR`
     as a root override. ``autouse=True`` keeps test isolation as the
     default even for indirect wrapper tests that do not explicitly
     request a Codex state fixture.
@@ -417,7 +418,7 @@ def _isolate_codex_native_state(
     :returns: None.
     """
     state_dir = tmp_path_factory.mktemp("codex-native-state")
-    monkeypatch.setenv("OMNIGENT_CODEX_NATIVE_STATE_DIR", str(state_dir))
+    monkeypatch.setenv("TRIUNE_CODEX_NATIVE_STATE_DIR", str(state_dir))
 
 
 @pytest.fixture()
@@ -439,7 +440,7 @@ def _isolate_claude_managed_settings(
 ) -> None:
     """Keep the host's Claude Code managed settings out of ambient detection.
 
-    ``omnigent.onboarding.ambient`` reads Claude Code's enterprise managed
+    ``triune.onboarding.ambient`` reads Claude Code's enterprise managed
     settings to detect a gateway the CLI authenticates itself. Those paths are
     **absolute and machine-global** (``/Library/Application Support/ClaudeCode/…``,
     ``/etc/claude-code/…``), so unlike ``~/.claude`` they are NOT redirected by
@@ -460,7 +461,7 @@ def _isolate_claude_managed_settings(
     """
     if "claude_managed_settings" in request.fixturenames:
         return
-    monkeypatch.setattr("omnigent.onboarding.ambient.CLAUDE_CODE_MANAGED_SETTINGS_PATHS", ())
+    monkeypatch.setattr("triune.onboarding.ambient.CLAUDE_CODE_MANAGED_SETTINGS_PATHS", ())
 
 
 @pytest.fixture()
@@ -517,7 +518,7 @@ def _isolate_origin_identity(
         at teardown.
     :returns: None.
     """
-    from omnigent import debug_logging
+    from triune import debug_logging
 
     monkeypatch.delenv(debug_logging.ORIGIN_WORKSPACE_ID_ENV_VAR, raising=False)
     monkeypatch.setattr(debug_logging, "_probed_workspace_ids", {})
@@ -529,7 +530,7 @@ def _isolate_origin_identity(
 @pytest.fixture(autouse=True)
 def _isolate_databricks_org_pin(monkeypatch: pytest.MonkeyPatch) -> None:
     """Register the org pin with monkeypatch so direct os.environ writes are undone."""
-    from omnigent.cli_auth import PINNED_DATABRICKS_ORG_ENV_VAR
+    from triune.cli_auth import PINNED_DATABRICKS_ORG_ENV_VAR
 
     monkeypatch.setenv(PINNED_DATABRICKS_ORG_ENV_VAR, "")
     monkeypatch.delenv(PINNED_DATABRICKS_ORG_ENV_VAR)
@@ -597,8 +598,8 @@ def _worker_db_uri() -> Generator[str, None, None]:
     """
     Session-scoped database URI — one DB per xdist worker, migrated once.
 
-    When ``OMNIGENT_TEST_DB_URI`` is set, creates one database per worker
-    (``omnigent_test_w0``, ``omnigent_test_w1``, …), runs Alembic migrations
+    When ``TRIUNE_TEST_DB_URI`` is set, creates one database per worker
+    (``triune_test_w0``, ``triune_test_w1``, …), runs Alembic migrations
     exactly once per worker session, then tears the database down at the end.
     This avoids migrating hundreds of times — one migration run per worker
     instead of one per test.
@@ -609,13 +610,13 @@ def _worker_db_uri() -> Generator[str, None, None]:
 
     import sqlalchemy as _sa
 
-    base_uri = os.environ.get("OMNIGENT_TEST_DB_URI", "")
+    base_uri = os.environ.get("TRIUNE_TEST_DB_URI", "")
     if not base_uri:
         yield ""
         return
 
     worker = os.environ.get("PYTEST_XDIST_WORKER", "w0")
-    db_name = f"omnigent_test_{worker}"
+    db_name = f"triune_test_{worker}"
     uri = re.sub(r"/[^/]*(\?.*)?$", f"/{db_name}", base_uri)
 
     root_engine = _sa.create_engine(base_uri, isolation_level="AUTOCOMMIT")
@@ -669,7 +670,7 @@ def db_uri(
 
     * **SQLite** (default): fresh file per test, optionally copied from
       a suite's migrated template. Engines and data remain fully isolated.
-    * **Postgres / MySQL / CockroachDB** (``OMNIGENT_TEST_DB_URI`` set):
+    * **Postgres / MySQL / CockroachDB** (``TRIUNE_TEST_DB_URI`` set):
       reuses the session-scoped worker database and clears all non-alembic
       tables between tests so each test starts clean without re-migrating.
     """
@@ -726,7 +727,7 @@ def lowered_idle_thresholds(monkeypatch: pytest.MonkeyPatch) -> None:
     :param monkeypatch: Pytest's monkeypatch fixture; auto-restores
         the original constants at teardown.
     """
-    from omnigent.inner import terminal as terminal_module
+    from triune.inner import terminal as terminal_module
 
     monkeypatch.setattr(terminal_module, "_IDLE_THRESHOLD_SECONDS", 0.4)
     monkeypatch.setattr(terminal_module, "_IDLE_POLL_INTERVAL_SECONDS", 0.1)

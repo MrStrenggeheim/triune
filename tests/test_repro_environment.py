@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Configuration and transport regressions for workflow-owned reproduction."""
 
 import json
@@ -10,27 +11,27 @@ import pytest
 
 from dev.repro_env.runtime import isolated_env
 from dev.repro_env.transport import Relay
-from omnigent.harnesses.claude_native.bridge import ensure_claude_workspace_trusted
+from triune.harnesses.claude_native.bridge import ensure_claude_workspace_trusted
 
 
 def test_isolates_inherited_native_state(tmp_path):
     env = isolated_env(
         {
             "LLM_API_KEY": "placeholder",
-            "OMNIGENT_RUNNER_ZYGOTE_CONTROL_FD": "999",
-            "OMNIGENT_CONFIG_HOME": "/parent",
+            "TRIUNE_RUNNER_ZYGOTE_CONTROL_FD": "999",
+            "TRIUNE_CONFIG_HOME": "/parent",
             "CLAUDE_CONFIG_DIR": "/parent-claude",
             "OPENAI_API_KEY": "parent-key",
-            "OMNIGENT_PROCESS_LOG_FILE": "/parent/logs/runner/runner.log",
+            "TRIUNE_PROCESS_LOG_FILE": "/parent/logs/runner/runner.log",
             "NO_PROXY": "example.test",
         },
         tmp_path,
     )
     assert "LLM_API_KEY" not in env
-    assert "OMNIGENT_RUNNER_ZYGOTE_CONTROL_FD" not in env
+    assert "TRIUNE_RUNNER_ZYGOTE_CONTROL_FD" not in env
     assert "OPENAI_API_KEY" not in env
-    assert "OMNIGENT_PROCESS_LOG_FILE" not in env
-    assert env["OMNIGENT_CONFIG_HOME"] == str(tmp_path / "config")
+    assert "TRIUNE_PROCESS_LOG_FILE" not in env
+    assert env["TRIUNE_CONFIG_HOME"] == str(tmp_path / "config")
     assert env["CLAUDE_CONFIG_DIR"] == str(tmp_path / "claude-config")
     assert "127.0.0.1" in env["NO_PROXY"]
 
@@ -267,21 +268,21 @@ def test_relay_shutdown_closes_an_open_stream(tmp_path):
 
 def test_generated_provider_config_disables_runner_idle_shutdown(monkeypatch, tmp_path):
     from dev.repro_env.runtime import write_model_config
-    from omnigent.runner._entry import _load_runner_idle_timeout_s_from_config
+    from triune.runner._entry import _load_runner_idle_timeout_s_from_config
 
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
     write_model_config(tmp_path, "http://127.0.0.1:12345", "mock-claude", "mock-codex")
     assert _load_runner_idle_timeout_s_from_config() == 0
 
 
 def test_generated_codex_provider_prices_sessions_like_the_e2e_fixture(monkeypatch, tmp_path):
     from dev.repro_env.runtime import write_model_config
-    from omnigent.llms.context_window import fetch_model_pricing_with_provider
-    from omnigent.onboarding.provider_config import load_config
     from tests.helpers.ui_configuration import _CODEX_MOCK_PRICING_PER_MILLION
+    from triune.llms.context_window import fetch_model_pricing_with_provider
+    from triune.onboarding.provider_config import load_config
 
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path))
-    monkeypatch.setenv("OMNIGENT_DISABLE_CATALOG_LOOKUP", "1")
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_DISABLE_CATALOG_LOOKUP", "1")
     write_model_config(tmp_path, "http://127.0.0.1:12345", "mock-claude", "mock-codex")
 
     pricing = fetch_model_pricing_with_provider("mock-codex", load_config(), "codex")
@@ -349,12 +350,12 @@ def test_generated_config_keeps_idle_runner_alive(monkeypatch, tmp_path):
     import asyncio
 
     from dev.repro_env.runtime import write_model_config
-    from omnigent.runner._entry import (
+    from triune.runner._entry import (
         _load_runner_idle_timeout_s_from_config,
         _run_inactivity_monitor,
     )
 
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
     write_model_config(tmp_path, "http://127.0.0.1:12345", "mock-claude", "mock-codex")
     shutdown = Mock()
 

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Bulk steering preserves queued messages for an explicit retry after failure."""
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ def test_bulk_steer_retries_the_whole_queue(
     """Exercise newline, normal send, bulk steering, and retry through the real composer."""
     base_url, session_id = seeded_session
     page.add_init_script(
-        "localStorage.setItem('omnigent:composer-submit-with-mod-enter', "
+        "localStorage.setItem('triune:composer-submit-with-mod-enter', "
         f"{json.dumps(str(alternate_send).lower())});"
     )
     posted: list[tuple[str, str]] = []

@@ -15,19 +15,19 @@ import pytest
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from omnigent.db.utils import builtin_agent_id
-from omnigent.errors import ErrorCode, OmnigentError
-from omnigent.server.auth import LEVEL_OWNER, UnifiedAuthProvider
-from omnigent.server.host_registry import HostRegistry
-from omnigent.server.routes.imports import (
+from triune.db.utils import builtin_agent_id
+from triune.errors import ErrorCode, TriuneError
+from triune.server.auth import LEVEL_OWNER, UnifiedAuthProvider
+from triune.server.host_registry import HostRegistry
+from triune.server.routes.imports import (
     LocalImportRequest,
     _stream_local_sessions_from_host,
     create_imports_router,
 )
-from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
-from omnigent.stores.host_store import HostStore
-from omnigent.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
+from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.stores.host_store import HostStore
+from triune.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
 
 
 def _seed_claude_agent(db_uri: str) -> str:
@@ -150,7 +150,7 @@ async def test_import_session_creates_normal_session_and_blocks_duplicate(
     assert conversation.external_session_id == "claude-session-1"
     assert conversation.workspace == "/repo"
     assert conversation.title == "inspect TODO.md"
-    assert conversation.labels["omnigent.wrapper"] == "claude-code-native-ui"
+    assert conversation.labels["triune.wrapper"] == "claude-code-native-ui"
     items = await client.get(f"/v1/sessions/{session_id}/items")
     assert items.status_code == 200
     assert [item["type"] for item in items.json()["data"]] == ["message", "message"]
@@ -467,7 +467,7 @@ def test_imported_session_ref_allows_null_title() -> None:
     derive a title from; the /imports/local batch builds one ImportedSessionRef
     per new session, so a None title must validate instead of 500-ing the run.
     """
-    from omnigent.server.routes.imports import ImportedSessionRef
+    from triune.server.routes.imports import ImportedSessionRef
 
     assert ImportedSessionRef(session_id="conv_x").title is None
     assert ImportedSessionRef(session_id="conv_y", title=None).title is None
@@ -510,7 +510,7 @@ async def test_stream_local_sessions_yields_each_then_stops_on_done() -> None:
 
     class _Reg:
         def send_text(self, host_conn: object, frame: str) -> None:
-            from omnigent.host.frames import HostImportLocalFrame, decode_host_frame
+            from triune.host.frames import HostImportLocalFrame, decode_host_frame
 
             decoded = decode_host_frame(frame)
             assert isinstance(decoded, HostImportLocalFrame)
@@ -561,7 +561,7 @@ async def test_stream_local_sessions_treats_chunk_progress_as_liveness() -> None
 
 async def test_stream_local_sessions_sends_exact_session_id() -> None:
     """The server carries an exact id through the host tunnel request."""
-    from omnigent.host.frames import HostImportLocalByIdFrame, decode_host_frame
+    from triune.host.frames import HostImportLocalByIdFrame, decode_host_frame
 
     conn = SimpleNamespace(host_id="h1", pending_import_local={})
     sent: list[HostImportLocalByIdFrame] = []
@@ -631,7 +631,7 @@ async def test_stream_local_sessions_raises_on_failed_done() -> None:
             (queue,) = conn.pending_import_local.values()
             queue.put_nowait(("done", {"status": "failed", "error": "host blew up"}))
 
-    with pytest.raises(OmnigentError, match="host blew up"):
+    with pytest.raises(TriuneError, match="host blew up"):
         _ = [
             session
             async for session in _stream_local_sessions_from_host(
@@ -657,7 +657,7 @@ async def test_local_import_binds_session_to_importing_host(
     """
     from fastapi import FastAPI
 
-    from omnigent.server.routes import imports as imports_module
+    from triune.server.routes import imports as imports_module
 
     _seed_claude_agent(db_uri)
     conversation_store = SqlAlchemyConversationStore(db_uri)
@@ -755,7 +755,7 @@ async def test_local_import_stream_emits_ndjson_session_then_done(
     """
     from fastapi import FastAPI
 
-    from omnigent.server.routes import imports as imports_module
+    from triune.server.routes import imports as imports_module
 
     _seed_claude_agent(db_uri)
     conversation_store = SqlAlchemyConversationStore(db_uri)
@@ -837,7 +837,7 @@ async def test_local_import_stream_reports_failure_reasons(
     frame) and one the host couldn't read (reported on the done frame). Each gets
     a ``failed`` line, the tally counts them, and ``done.failures`` lists reasons.
     """
-    from omnigent.server.routes import imports as imports_module
+    from triune.server.routes import imports as imports_module
 
     _seed_claude_agent(db_uri)
 
@@ -935,8 +935,8 @@ async def test_local_import_id_collision_counts_as_already_imported(
     deterministic conversation id. That is the same source session, so it must
     count as already-imported and never as a failure or a duplicate.
     """
-    from omnigent.server.routes import imports as imports_module
-    from omnigent.server.routes.imports import _import_conversation_id
+    from triune.server.routes import imports as imports_module
+    from triune.server.routes.imports import _import_conversation_id
 
     agent_id = _seed_claude_agent(db_uri)
     store = SqlAlchemyConversationStore(db_uri)
@@ -1006,13 +1006,13 @@ async def test_local_import_endpoints_redact_host_error(
     stream: bool,
 ) -> None:
     """Host failures retain diagnostics in logs but not either API response."""
-    from omnigent.server.routes import imports as imports_module
+    from triune.server.routes import imports as imports_module
 
     sensitive_detail = "host read failed at /private/transcripts/session.json\nTraceback: secret"
 
     async def _fake_stream(**_kwargs: object):
         yield {}
-        raise OmnigentError(sensitive_detail, code=ErrorCode.CONFLICT)
+        raise TriuneError(sensitive_detail, code=ErrorCode.CONFLICT)
 
     monkeypatch.setattr(imports_module, "_stream_local_sessions_from_host", _fake_stream)
 
@@ -1069,7 +1069,7 @@ async def test_local_import_endpoints_redact_host_error(
     assert error_id in caplog.text
     error_record = next(record for record in caplog.records if error_id in record.getMessage())
     assert error_record.exc_info is not None
-    assert isinstance(error_record.exc_info[1], OmnigentError)
+    assert isinstance(error_record.exc_info[1], TriuneError)
     assert error_record.exc_info[2] is not None
 
 
@@ -1093,8 +1093,8 @@ def _host_import_client(db_uri: str, host_registry: HostRegistry) -> httpx.Async
         prefix="/v1",
     )
 
-    @app.exception_handler(OmnigentError)
-    async def _handle(_request: Request, exc: OmnigentError) -> JSONResponse:
+    @app.exception_handler(TriuneError)
+    async def _handle(_request: Request, exc: TriuneError) -> JSONResponse:
         return JSONResponse(
             status_code=exc.http_status,
             content={"error": {"code": exc.code, "message": exc.message}},
@@ -1116,7 +1116,7 @@ async def test_import_local_live_host_off_replica_is_wrong_replica(
     re-address to, so force the sharded signal on — the test host stack is
     single-replica by default.
     """
-    from omnigent.server.routes import _host_launch
+    from triune.server.routes import _host_launch
 
     monkeypatch.setattr(_host_launch, "_deployment_is_sharded", lambda: True)
     host_id = "host_0123456789abcdef0123456789abcdef"

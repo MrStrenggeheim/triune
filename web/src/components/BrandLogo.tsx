@@ -1,10 +1,10 @@
 // Modified for Triune.
 import { useEffect, useRef, useState } from "react";
-import { OmnigentLogo } from "@/components/OmnigentLogo";
+import { TriuneLogo } from "@/components/TriuneLogo";
 import { withBasePath } from "@/lib/basePath";
 import { useAppName, useLogoUrl } from "@/lib/branding";
 import { authenticatedFetch } from "@/lib/identity";
-import { getOmnigentHostConfig, getOmnigentHostGeneration } from "@/lib/host";
+import { getTriuneHostConfig, getTriuneHostGeneration } from "@/lib/host";
 
 interface BlobUrlEntry {
   refs: number;
@@ -87,7 +87,7 @@ function acquireLogo(path: string, generation: number): BlobUrlHandle {
 }
 
 function FallbackLogo({ className, variant }: { className?: string; variant: "eyes" | "icon" }) {
-  return <OmnigentLogo className={className} aria-hidden={variant === "icon"} />;
+  return <TriuneLogo className={className} aria-hidden={variant === "icon"} />;
 }
 
 function EmbeddedBrandLogo({
@@ -167,8 +167,8 @@ export function BrandLogo({
   const logoUrl = useLogoUrl(variant === "icon" ? "loading" : "main");
   const appName = useAppName();
   if (logoUrl) {
-    if (getOmnigentHostConfig().fetcher) {
-      const generation = getOmnigentHostGeneration();
+    if (getTriuneHostConfig().fetcher) {
+      const generation = getTriuneHostGeneration();
       return (
         <EmbeddedBrandLogo
           key={`${generation}:${logoUrl}`}

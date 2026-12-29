@@ -1,3 +1,4 @@
+# Modified for Triune.
 """``Retry-After`` parsing for bounded HTTP retries."""
 
 from __future__ import annotations
@@ -8,7 +9,7 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from omnigent.util import http_retry
+from triune.util import http_retry
 
 _NOW = datetime(2026, 1, 1, 12, 0, 0, tzinfo=UTC)
 _FALLBACK_S = 1.5

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Regression (#2426): the runner dispatch gate and the sub-agent spec
 lookup must AGREE about web_fetch's synthesized ``__web_researcher``.
 
@@ -19,20 +20,20 @@ import shutil
 
 import pytest
 
-from omnigent.runner.tool_dispatch import (
+from triune.runner.tool_dispatch import (
     _find_subagent_spec,
     _has_subagent,
     _subagent_allowed_harnesses,
     _subagent_harness,
 )
-from omnigent.spec.types import (
+from triune.spec.types import (
     AgentSpec,
     BuiltinToolConfig,
     ExecutorSpec,
     LLMConfig,
     ToolsConfig,
 )
-from omnigent.tools.builtins.web_fetch import RESEARCHER_NAME
+from triune.tools.builtins.web_fetch import RESEARCHER_NAME
 
 
 @pytest.fixture(autouse=True)

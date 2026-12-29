@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ALT_KEY, ARIA_MOD_KEY, MOD_KEY } from "@/components/KeyboardShortcut";
@@ -119,12 +120,12 @@ describe("ViewModeToggle", () => {
   it.skip("renders in the iOS shell — the header is the switcher's one placement", () => {
     // The native bottom pill below the composer is retired; iOS gets the same
     // header toggle as the web UI.
-    (window as unknown as Record<string, unknown>).omnigentNative = { kind: "ios" };
+    (window as unknown as Record<string, unknown>).triuneNative = { kind: "ios" };
     try {
       renderToggle(makeCtx());
       expect(screen.getByTestId("view-mode-toggle")).toBeVisible();
     } finally {
-      delete (window as unknown as Record<string, unknown>).omnigentNative;
+      delete (window as unknown as Record<string, unknown>).triuneNative;
     }
   });
 

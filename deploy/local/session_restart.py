@@ -27,7 +27,7 @@ def request(
     body: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Use the operator account's existing management authentication."""
-    from omnigent.cli import _host_http_json
+    from triune.cli import _host_http_json
 
     result = _host_http_json(
         base_url=SERVER,
@@ -56,7 +56,7 @@ def save(path: Path, manifest: dict[str, Any]) -> None:
 
 def capture(path: Path, candidate: str) -> None:
     from deploy.local.retention_inventory import _rollback_pair
-    from omnigent.util.session_lifecycle import is_session_closed
+    from triune.util.session_lifecycle import is_session_closed
 
     sessions: dict[str, dict[str, Any]] = {}
     after = None

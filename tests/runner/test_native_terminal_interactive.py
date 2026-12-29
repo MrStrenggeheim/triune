@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for semantic native-terminal interactivity telemetry."""
 
 from __future__ import annotations
@@ -8,7 +9,7 @@ from collections import deque
 
 import pytest
 
-from omnigent.runner.native.orchestration import _observe_terminal_interactive
+from triune.runner.native.orchestration import _observe_terminal_interactive
 
 
 class _FakeTerminal:
@@ -34,7 +35,7 @@ async def test_observer_emits_one_content_free_terminal_interactive_event(
     """The first ready frame emits the shared semantic endpoint."""
     terminal = _FakeTerminal(["starting", "composer ready"])
 
-    with caplog.at_level(logging.INFO, logger="omnigent.runner.app"):
+    with caplog.at_level(logging.INFO, logger="triune.runner.app"):
         await _observe_terminal_interactive(
             session_id="conv_interactive",
             terminal_id="terminal_claude_main",
@@ -69,7 +70,7 @@ async def test_observer_records_unobserved_without_raising(
     """A stopped pane produces diagnostics without failing session creation."""
     terminal = _FakeTerminal(["starting"], running=False)
 
-    with caplog.at_level(logging.WARNING, logger="omnigent.runner.app"):
+    with caplog.at_level(logging.WARNING, logger="triune.runner.app"):
         await _observe_terminal_interactive(
             session_id="conv_stopped",
             terminal_id="terminal_codex_main",

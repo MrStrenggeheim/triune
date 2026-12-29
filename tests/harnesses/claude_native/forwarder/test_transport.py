@@ -15,14 +15,14 @@ from typing import Any
 import httpx
 import pytest
 
-import omnigent.harnesses.claude_native.forwarder as forwarder
-from omnigent.harnesses.claude_native.bridge import (
-    ClaudeTranscriptItem,
-    record_hook_event,
-)
+import triune.harnesses.claude_native.forwarder as forwarder
 from tests.harnesses.claude_native.forwarder._support import (
     _get_recorded_request,
     _start_recording_server,
+)
+from triune.harnesses.claude_native.bridge import (
+    ClaudeTranscriptItem,
+    record_hook_event,
 )
 
 
@@ -257,7 +257,7 @@ async def test_forwarder_drops_poison_item_after_bounded_permanent_retries(
     """
     Permanent item rejections eventually advance the transcript cursor.
 
-    A malformed transcript item that Omnigent rejects with a permanent 4xx
+    A malformed transcript item that Triune rejects with a permanent 4xx
     should not be reposted forever at the poll interval. After the
     retry budget is exhausted, the forwarder emits a failed status,
     marks the source id handled, persists the new byte cursor, and
@@ -294,7 +294,7 @@ async def test_forwarder_drops_poison_item_after_bounded_permanent_retries(
         Reject conversation items but accept failure status posts.
 
         :param request: Outbound HTTP request from the forwarder.
-        :returns: HTTP response for the mock Omnigent endpoint.
+        :returns: HTTP response for the mock Triune endpoint.
         """
         payload = json.loads(request.content.decode("utf-8"))
         assert isinstance(payload, dict)
@@ -371,7 +371,7 @@ async def test_forwarder_drops_poison_item_after_bounded_permanent_retries(
 
 
 def _session_not_bound_rows(caplog: pytest.LogCaptureFixture) -> list[dict[str, object]]:
-    from omnigent.debug_logging import record_to_row
+    from triune.debug_logging import record_to_row
 
     return [
         record_to_row(record, source="runner")

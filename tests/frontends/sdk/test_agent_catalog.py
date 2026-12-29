@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Catalog policy, independent of the CLI and SDK HTTP transports."""
 
 from __future__ import annotations
@@ -5,7 +6,7 @@ from __future__ import annotations
 import os
 
 import pytest
-from omnigent_client import OmnigentError, RegisteredAgentCatalog
+from triune_client import RegisteredAgentCatalog, TriuneError
 
 
 @pytest.mark.parametrize(
@@ -32,7 +33,7 @@ def test_catalog_rejects_malformed_rows_before_selecting(row: object, scope: str
     catalog = RegisteredAgentCatalog(stop_at="good")
     if scope == "user":
         catalog.add_page({"data": []})
-    with pytest.raises(OmnigentError, match="malformed agent row"):
+    with pytest.raises(TriuneError, match="malformed agent row"):
         catalog.add_page({"data": [{"id": "ag_good", "name": "good"}, row]})
     assert not catalog.done
 
@@ -42,7 +43,7 @@ def test_catalog_rejects_malformed_rows_before_selecting(row: object, scope: str
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-64bdc8daf3c208"
 )
 def test_catalog_requires_a_data_list(page: dict[str, object]) -> None:
-    with pytest.raises(OmnigentError, match="unexpected body shape"):
+    with pytest.raises(TriuneError, match="unexpected body shape"):
         RegisteredAgentCatalog().add_page(page)
 
 
@@ -58,7 +59,7 @@ def test_catalog_rejects_missing_or_repeated_cursors(scope: str, cursor: object)
     for previous in ("first", "second"):
         catalog.add_page({"data": [], "has_more": True, "last_id": previous})
         assert catalog.params["after"] == previous
-    with pytest.raises(OmnigentError, match="no usable cursor"):
+    with pytest.raises(TriuneError, match="no usable cursor"):
         catalog.add_page({"data": [], "has_more": True, "last_id": cursor})
 
 

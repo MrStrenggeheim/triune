@@ -1,3 +1,4 @@
+# Modified for Triune.
 name: Security Gate
 
 # Reusable (workflow_call) gate, called as the FIRST job of each CI workflow;
@@ -55,22 +56,12 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           AUTHOR_ASSOCIATION: ${{ github.event.pull_request.author_association }}
-          # Trusted-CI-bot allowlist in should-scan.sh; GitHub-set, not
-          # PR-controlled. Lets the gate skip polling for bot PRs with no token.
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
           PR_AUTHOR_TYPE: ${{ github.event.pull_request.user.type }}
           PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           REPO: ${{ github.repository }}
           CI_ACCESS_ONLY: 'true'
-        run: |
-          # Before the scanner lands on main the scripts are absent there --
-          # proceed (fail-open) so the introducing PR is not bricked.
-          if [ ! -f .github/scripts/security-scan/should-scan.sh ]; then
-            echo "::warning::security scanner not present on main yet; proceeding (bootstrap)."
-            echo "scan=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          bash .github/scripts/security-scan/should-scan.sh
+        run: bash .github/scripts/security-scan/should-scan.sh
 
       - name: Install trusted policy parser
         if: ${{ steps.gate.outputs.dependabot == 'true' }}

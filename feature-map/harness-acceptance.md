@@ -1,4 +1,5 @@
 # Harness acceptance checklist
+<!-- Modified for Triune. -->
 
 Users should be able to complete the same supported workflows with every SDK
 and native harness. This checklist connects the existing harness bench and
@@ -51,12 +52,12 @@ does not make the surfaces interchangeable.
 
 ## Driving it with the repro environment
 
-Preconditions: read the [verification skill](./skills/verify-omnigent/SKILL.md)
+Preconditions: read the [verification skill](./skills/verify-triune/SKILL.md)
 and the owning feature recipes. Use only an isolated instance you started.
 Record the exact commit, CLI/SDK versions and CI pins, OS, provider/model,
 transport, relevant feature gates and sandbox state. Keep native and SDK
 results separate, including `pi-native` versus `pi`. A self-hosted Triune instance using a Databricks gateway remains self-hosted.
-Managed means upstream Omnigent deployed by Databricks and needs its own deployment evidence.
+Managed refers to the [upstream](../NOTICE) deployment operated by Databricks and requires separate evidence.
 
 ### Select harnesses and existing checks
 
@@ -102,12 +103,12 @@ no harness-specific tests exist. No passing per-harness results are implied.
 | `compaction` | — | No shared probe. Use the Composer compaction recipe and the harness's supported entry points. |
 | `images` | — | No shared probe. Attachment UI alone does not establish delivery to a real harness/model. |
 | `fork` | `fork_replay` | Copied-history use through server/runner; fork dialog, alternate targets and parent isolation need the Sessions recipe. |
-| `mcp` | `omnigent_mcp` | Read-only relay tool for supported natives; Settings inventory alone is not a tool-execution check. |
+| `mcp` | `triune_mcp` | Read-only relay tool for supported natives; Settings inventory alone is not a tool-execution check. |
 
 Start the tool/history/effort continuity work by extending compatible scenarios,
 not by copying their server/runner setup:
 
-- SDK Pi: `tests/e2e/omnigent/test_pi_retry_session_sync_e2e.py::test_pi_session_stays_in_sync_after_retry_recovery`.
+- SDK Pi: `tests/e2e/triune/test_pi_retry_session_sync_e2e.py::test_pi_session_stays_in_sync_after_retry_recovery`.
 - Native Pi: `tests/e2e/test_pi_native_model_scope_e2e.py::test_generic_provider_delivers_effort_through_native_tool_turn`.
 - Browser selection: the [Composer model/effort recipes](./composer.md#driving-it-with-the-repro-environment).
 
@@ -125,9 +126,9 @@ then run `triune run <bundle>` from a sibling workspace under Linux Bubblewrap.
 Include an extension,
 a skill and bundle-root instructions; verify all reach the provider request and
 that tools still use the session workspace. Existing scenarios:
-`tests/e2e/omnigent/test_pi_bundle_extensions_cwd_e2e.py`,
-`tests/e2e/omnigent/test_pi_bundle_project_resources_e2e.py`, and
-`tests/e2e/omnigent/test_pi_managed_extensions_e2e.py`.
+`tests/e2e/triune/test_pi_bundle_extensions_cwd_e2e.py`,
+`tests/e2e/triune/test_pi_bundle_project_resources_e2e.py`, and
+`tests/e2e/triune/test_pi_managed_extensions_e2e.py`.
 The managed-extensions filename refers to extension provisioning, not Managed
 Triune. The uploaded-bundle and existing global-extension CLI scenarios cover
 unsandboxed startup;
@@ -137,7 +138,7 @@ validate that boundary. Native Pi resource discovery is a separate path.
 Run the scoped `launch-reply` checks (own environments; real Pi, scripted provider):
 
 ```sh
-uv run --no-sync pytest tests/e2e/omnigent/test_pi_bundle_extensions_cwd_e2e.py tests/e2e/omnigent/test_pi_bundle_project_resources_e2e.py tests/e2e/omnigent/test_pi_managed_extensions_e2e.py --reruns 0 -q
+uv run --no-sync pytest tests/e2e/triune/test_pi_bundle_extensions_cwd_e2e.py tests/e2e/triune/test_pi_bundle_project_resources_e2e.py tests/e2e/triune/test_pi_managed_extensions_e2e.py --reruns 0 -q
 ```
 
 

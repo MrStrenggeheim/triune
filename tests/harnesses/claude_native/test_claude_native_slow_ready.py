@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Exercise slow-start delivery through a real tmux pane without a Claude account."""
 
 from __future__ import annotations
@@ -16,8 +17,8 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.debug_logging import record_to_row
-from omnigent.harnesses.claude_native import bridge
+from triune.debug_logging import record_to_row
+from triune.harnesses.claude_native import bridge
 
 _TERMINAL = r"""
 import json

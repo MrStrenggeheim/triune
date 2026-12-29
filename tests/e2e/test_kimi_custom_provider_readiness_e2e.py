@@ -1,10 +1,11 @@
+# Modified for Triune.
 """E2E: a Kimi Code custom-provider install must read as configured on a host.
 
 Kimi Code supports custom OpenAI-compatible providers (e.g. OpenRouter): with
 ``config.toml`` declaring ``default_model = "openrouter/..."`` and a
 ``[providers.openrouter]`` block carrying a valid ``api_key``, the ``kimi`` CLI
 works normally from the command line. The host readiness probe
-(``omnigent.onboarding.kimi_auth.kimi_auth_configured``) must therefore treat
+(``triune.onboarding.kimi_auth.kimi_auth_configured``) must therefore treat
 such an install as configured; otherwise the host advertises
 ``configured_harnesses["kimi"/"kimi-native"/"native-kimi"] == false`` and the
 web picker reports Kimi as unavailable even though it is fully usable.
@@ -13,7 +14,7 @@ This drives the reported user journey for real, end to end:
 
 1. configure Kimi Code with an OpenRouter custom provider (``config.toml``
    under a ``KIMI_CODE_HOME``, plus a ``kimi`` CLI on ``PATH``),
-2. start an ``omnigent host`` daemon under that environment,
+2. start an ``triune host`` daemon under that environment,
 3. inspect the host through ``GET /v1/hosts/{host_id}``,
 4. assert the ``kimi`` / ``kimi-native`` / ``native-kimi`` readiness entries
    are available rather than ``false``.
@@ -88,9 +89,9 @@ def _kimi_host_daemon(
     tmp_path: Path,
     live_server: str,
 ) -> Iterator[subprocess.Popen[bytes]]:
-    """Spawn an ``omnigent host`` daemon with a custom-provider Kimi install.
+    """Spawn an ``triune host`` daemon with a custom-provider Kimi install.
 
-    The daemon runs with an isolated ``OMNIGENT_CONFIG_HOME`` (so the test
+    The daemon runs with an isolated ``TRIUNE_CONFIG_HOME`` (so the test
     never touches the developer's real host identity), a ``KIMI_CODE_HOME``
     holding the OpenRouter ``config.toml``, and the ``kimi`` shim first on
     ``PATH`` — i.e. exactly the machine state the bug report describes.
@@ -107,20 +108,20 @@ def _kimi_host_daemon(
     kimi_home.mkdir()
     (kimi_home / "config.toml").write_text(_OPENROUTER_CONFIG_TOML)
 
-    config_home = tmp_path / "omnigent-home"
+    config_home = tmp_path / "triune-home"
     config_home.mkdir()
 
     env = {**os.environ}
     # Drop any ambient runner/host identity (present when this test itself
     # runs inside a server-spawned runner) so the daemon starts clean.
     for var in list(env):
-        if var.startswith(("OMNIGENT_RUNNER", "OMNIGENT_HOST", "OMNIGENT_ZYGOTE")):
+        if var.startswith(("TRIUNE_RUNNER", "TRIUNE_HOST", "TRIUNE_ZYGOTE")):
             env.pop(var)
     env["PATH"] = f"{bin_dir}{os.pathsep}{env['PATH']}"
     env["KIMI_CODE_HOME"] = str(kimi_home)
-    env["OMNIGENT_CONFIG_HOME"] = str(config_home)
+    env["TRIUNE_CONFIG_HOME"] = str(config_home)
     # Import the branch's source (and its in-repo SDK packages) rather than
-    # whatever omnigent is installed in the venv — same reasoning as the
+    # whatever triune is installed in the venv — same reasoning as the
     # live_server fixture's PYTHONPATH.
     pythonpath = [
         str(_REPO_ROOT),
@@ -134,7 +135,7 @@ def _kimi_host_daemon(
     daemon_log = tmp_path / "host-daemon.log"
     with open(daemon_log, "w") as log_fh:
         daemon = subprocess.Popen(
-            [runner_executable(), "-m", "omnigent.host._daemon_entry", "--server", live_server],
+            [runner_executable(), "-m", "triune.host._daemon_entry", "--server", live_server],
             env=apply_runner_env(env),
             cwd=compat_runner_cwd(),
             stdout=log_fh,
@@ -210,6 +211,6 @@ def test_kimi_custom_provider_reports_configured(
             "Kimi harness reported unconfigured despite an installed kimi CLI "
             "and a config.toml whose configured default provider (OpenRouter, "
             f'type="openai") carries a valid API key: {wrongly_unconfigured!r}. '
-            "The readiness check (omnigent/onboarding/kimi_auth.py) rejects "
+            "The readiness check (triune/onboarding/kimi_auth.py) rejects "
             "custom OpenAI-compatible providers that Kimi Code itself supports."
         )

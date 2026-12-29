@@ -82,9 +82,9 @@ import { useSession, prefetchSessionHostChain } from "@/hooks/useSession";
 import { PRESENCE_IDLE_AFTER_MS } from "@/lib/presenceIdle";
 import { getSessionHost, setSessionHost, setSessionParent } from "@/lib/sessionHost";
 import {
-  setOmnigentHostConfig,
-  type OmnigentAnalyticsEvent,
-  type OmnigentInteractionKind,
+  setTriuneHostConfig,
+  type TriuneAnalyticsEvent,
+  type TriuneInteractionKind,
 } from "@/lib/host";
 import type {
   McpServerStartup,
@@ -460,11 +460,11 @@ function defaultFetchHandler(input: RequestInfo | URL, init?: RequestInit): Resp
       }
     }
     if ("collaboration_mode" in body && typeof body.collaboration_mode === "string") {
-      labels["omnigent.codex_native.collaboration_mode"] = body.collaboration_mode;
+      labels["triune.codex_native.collaboration_mode"] = body.collaboration_mode;
       sessionLabels.set(sessionId, labels);
     }
     if ("approval_mode" in body && typeof body.approval_mode === "string") {
-      labels["omnigent.codex_native.next_turn_permissions_v1"] = body.approval_mode;
+      labels["triune.codex_native.next_turn_permissions_v1"] = body.approval_mode;
       sessionLabels.set(sessionId, labels);
     }
     return mockResponse({
@@ -786,12 +786,12 @@ describe("chatStore — lazy subtree usage", () => {
     await tick();
     expect(readUsage).toHaveBeenCalledOnce();
     try {
-      setOmnigentHostConfig({ serverIdentity: "replacement-usage-server" });
+      setTriuneHostConfig({ serverIdentity: "replacement-usage-server" });
       finish(usage("conv_offline_scope", 99));
       await Promise.all([first, second]);
       expect(entry.getState().sessionCostUsd).toBe(1);
     } finally {
-      setOmnigentHostConfig({});
+      setTriuneHostConfig({});
     }
   });
 
@@ -1892,7 +1892,7 @@ describe("chatStore — switchTo", () => {
     "a reopened tab sends follow-ups to the server while a ready startup has saved inputs (%#)",
     async (pendingInputs, durable) => {
       seedSession("conv_native", []);
-      sessionLabels.set("conv_native", { "omnigent.startup": "ready" });
+      sessionLabels.set("conv_native", { "triune.startup": "ready" });
       seedPendingInputs("conv_native", pendingInputs);
 
       await useChatStore.getState().switchTo("conv_native");
@@ -1989,7 +1989,7 @@ describe("chatStore — switchTo", () => {
   // ``isNativeTerminalSession`` gates the optimistic-bubble clear; the companion
   // ``nativeVendorOwnsModel`` hides the composer model/effort chip for native
   // wrappers whose model is chosen inside the vendor TUI (qwen/goose/pi/cursor/
-  // opencode) — claude/codex keep it (they expose an Omnigent model picker).
+  // opencode) — claude/codex keep it (they expose a Triune model picker).
   it.each([
     ["claude-code-native-ui", true, false],
     ["codex-native-ui", true, false],
@@ -2011,7 +2011,7 @@ describe("chatStore — switchTo", () => {
             status: "idle",
             created_at: 0,
             items: [],
-            labels: wrapper === null ? {} : { "omnigent.wrapper": wrapper },
+            labels: wrapper === null ? {} : { "triune.wrapper": wrapper },
           });
         }
         return defaultFetchHandler(input, init);
@@ -2610,7 +2610,7 @@ describe("chatStore — switchTo", () => {
           status: "idle",
           created_at: 0,
           items: [],
-          labels: { "omnigent.wrapper": "claude-code-native-ui" },
+          labels: { "triune.wrapper": "claude-code-native-ui" },
           reasoning_effort: path.endsWith("conv_eff_a") ? "high" : "low",
         });
       }
@@ -3337,7 +3337,7 @@ describe("chatStore — send (first-send ordering)", () => {
           status: "idle",
           created_at: 0,
           items: [],
-          labels: { "omnigent.wrapper": "claude-code-native-ui" },
+          labels: { "triune.wrapper": "claude-code-native-ui" },
         });
       }
       return defaultFetchHandler(input, init);
@@ -3686,7 +3686,7 @@ describe("chatStore — send (first-send ordering)", () => {
     fetchMock.mockImplementation((input, init) => {
       const url = String(input);
       if (url.endsWith("/v1/sessions/conv_existing/events")) {
-        holdHeaders.push(new Headers(init?.headers).get("x-omnigent-hold-when-host-offline"));
+        holdHeaders.push(new Headers(init?.headers).get("x-triune-hold-when-host-offline"));
         if (!hostBack) {
           return mockResponse(
             {
@@ -4076,7 +4076,7 @@ describe("chatStore — navigate-first first send (B1/B2 regressions)", () => {
     },
     {
       project: { id: null, name: "Legacy" },
-      expected: { labels: { omni_project: "Legacy" } },
+      expected: { labels: { triune_project: "Legacy" } },
     },
   ])("keeps project placement across the provisional-to-real rekey", ({ project, expected }) => {
     seedSession("conv_real");
@@ -4512,7 +4512,7 @@ describe("chatStore — first message during native model startup", () => {
           created_at: 0,
           harness,
           labels: {
-            "omnigent.wrapper":
+            "triune.wrapper":
               harness === "claude-native" ? "claude-code-native-ui" : "codex-native-ui",
           },
           llm_model: snapshotModel,
@@ -5376,7 +5376,7 @@ describe("chatStore — sending during a model switch", () => {
           status: "idle",
           created_at: 0,
           harness: "claude-native",
-          labels: { "omnigent.wrapper": "claude-code-native-ui" },
+          labels: { "triune.wrapper": "claude-code-native-ui" },
           llm_model: "haiku",
         });
       }
@@ -6876,7 +6876,7 @@ describe("chatStore — send (file attachments)", () => {
       text: "summarize these photos",
       files: [zip],
       stableId: expect.any(String),
-      // A 415 carries no Omnigent error code: the message was never sent.
+      // A 415 carries no Triune error code: the message was never sent.
       serverRefused: false,
     });
     const error = state.blocks.at(-1) as { type: string; message: string };
@@ -7093,7 +7093,7 @@ describe("chatStore — delivered-but-unacked send", () => {
     expect(errorCards()).toEqual([]);
   });
 
-  it("marks the draft server-refused when the POST is answered with an Omnigent error", async () => {
+  it("marks the draft server-refused when the POST is answered with a Triune error", async () => {
     useChatStore.setState({
       conversationId: "conv_existing",
       abortController: new AbortController(),
@@ -8185,7 +8185,7 @@ describe("chatStore — handleSessionEvent (session.* events)", () => {
             status: "idle",
             created_at: 0,
             items: [],
-            labels: { "omnigent.wrapper": "claude-code-native-ui" },
+            labels: { "triune.wrapper": "claude-code-native-ui" },
           });
         }
         return defaultFetchHandler(input, init);
@@ -8591,7 +8591,7 @@ describe("chatStore — handleSessionEvent (session.* events)", () => {
       await useChatStore.getState().switchTo(null);
       seedSession("conv_abc", history);
       sessionMcpStartup.set("conv_abc", starting);
-      sessionLabels.set("conv_abc", { "omnigent.wrapper": "codex-native-ui" });
+      sessionLabels.set("conv_abc", { "triune.wrapper": "codex-native-ui" });
       await useChatStore.getState().switchTo("conv_abc");
     }
 
@@ -9015,7 +9015,7 @@ describe("chatStore — handleSessionEvent (session.* events)", () => {
           created_at: 0,
           items: [],
           harness: "claude",
-          labels: { "omnigent.wrapper": "claude-code-native-ui" },
+          labels: { "triune.wrapper": "claude-code-native-ui" },
           llm_model: null,
         }),
       );
@@ -9053,7 +9053,7 @@ describe("chatStore — handleSessionEvent (session.* events)", () => {
             status: "idle",
             created_at: 0,
             items: [],
-            labels: { "omnigent.wrapper": "codex-native-ui" },
+            labels: { "triune.wrapper": "codex-native-ui" },
             llm_model: "gpt-5.5",
             harness: "codex",
             model_options: [
@@ -11220,8 +11220,8 @@ describe("chatStore — handleSessionEvent (resource events)", () => {
       status: "failed",
       lastTaskError: { code: "model_error", message: "Confirmed failure" },
       labels: {
-        "omnigent.wrapper": "codex-native-ui-subagent",
-        "omnigent.codex_native.side_chat_terminal_only": "0",
+        "triune.wrapper": "codex-native-ui-subagent",
+        "triune.codex_native.side_chat_terminal_only": "0",
       },
     };
     const event = {
@@ -11243,7 +11243,7 @@ describe("chatStore — handleSessionEvent (resource events)", () => {
         handleSessionEvent(event, "aside");
         const marked = {
           ...snapshot,
-          labels: { ...snapshot.labels, "omnigent.codex_native.side_chat_terminal_only": "1" },
+          labels: { ...snapshot.labels, "triune.codex_native.side_chat_terminal_only": "1" },
         };
         expect(client.getQueryData(key)).toEqual(marked);
         const afterFirst = client.getQueryData(key);
@@ -11269,7 +11269,7 @@ describe("chatStore — handleSessionEvent (resource events)", () => {
       });
       const fresh = {
         ...snapshot,
-        labels: { ...snapshot.labels, "omnigent.codex_native.side_chat_terminal_only": "1" },
+        labels: { ...snapshot.labels, "triune.codex_native.side_chat_terminal_only": "1" },
       };
       const queryFn = vi.fn().mockReturnValueOnce(firstRead).mockResolvedValue(fresh);
       const pending = client.fetchQuery({ queryKey: key, queryFn });
@@ -12497,7 +12497,7 @@ describe("chatStore — session configuration scope", () => {
   it.skip("binds an empty native session without PATCHing or retaining prior configuration", async () => {
     seedSession("conv_cn", []);
     withSnapshot("conv_cn", {
-      labels: { "omnigent.wrapper": "claude-code-native-ui" },
+      labels: { "triune.wrapper": "claude-code-native-ui" },
       model_options: CLAUDE_MODEL_OPTIONS,
     });
 
@@ -12519,7 +12519,7 @@ describe("chatStore — session configuration scope", () => {
   // TRIUNE-FULL-AUDIT-fc37cf3893bd84
   it.skip("keeps in-session model changes out of create-composer preferences", async () => {
     window.localStorage.setItem(
-      "omnigent:last-mode-by-harness",
+      "triune:last-mode-by-harness",
       JSON.stringify({ "claude-native": { model: "haiku", effort: "low" } }),
     );
     seedSession("conv_pick_a", []);
@@ -12562,15 +12562,15 @@ describe("chatStore — session configuration scope", () => {
     // Switch to B and pick a NEWER model, which settles first.
     await useChatStore.getState().switchTo("conv_pick_b");
     await useChatStore.getState().setModel("opus");
-    expect(window.localStorage.getItem("omnigent.picker.model")).toBeNull();
+    expect(window.localStorage.getItem("triune.picker.model")).toBeNull();
 
     // A's slower PATCH now resolves last. Each result belongs to its own session.
     releaseA!();
     await pickA;
 
-    expect(
-      JSON.parse(window.localStorage.getItem("omnigent:last-mode-by-harness") ?? "{}"),
-    ).toEqual({ "claude-native": { model: "haiku", effort: "low" } });
+    expect(JSON.parse(window.localStorage.getItem("triune:last-mode-by-harness") ?? "{}")).toEqual({
+      "claude-native": { model: "haiku", effort: "low" },
+    });
     expect(useChatStore.getState().sessionModelOverride).toBe("opus");
     // A's own session override still settled to its canonical value.
     expect(conversationRegistry.peek("conv_pick_a")!.getState().sessionModelOverride).toBe(
@@ -12599,7 +12599,7 @@ describe("chatStore — session configuration scope", () => {
                 status: "idle",
                 created_at: 0,
                 items: [],
-                labels: { "omnigent.wrapper": "claude-code-native-ui" },
+                labels: { "triune.wrapper": "claude-code-native-ui" },
                 // The snapshot would hand "sonnet" to the picker.
                 model_override: "sonnet",
                 reasoning_effort: "low",
@@ -12630,7 +12630,7 @@ describe("chatStore — session configuration scope", () => {
   // TRIUNE-FULL-AUDIT-b9a60878891f42
   it.skip("keeps the sticky as a preference when delayed model options arrive", async () => {
     seedSession("conv_cn_delayed", []);
-    window.localStorage.setItem("omnigent.picker.model", "opus");
+    window.localStorage.setItem("triune.picker.model", "opus");
     let snapshotCount = 0;
     fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === "string" ? input : input.toString();
@@ -12645,7 +12645,7 @@ describe("chatStore — session configuration scope", () => {
           status: "idle",
           created_at: 0,
           items: [],
-          labels: { "omnigent.wrapper": "claude-code-native-ui" },
+          labels: { "triune.wrapper": "claude-code-native-ui" },
           model_override: null,
           model_options: snapshotCount === 1 ? [] : CLAUDE_MODEL_OPTIONS,
         });
@@ -12671,13 +12671,13 @@ describe("chatStore — session configuration scope", () => {
       sessionModelOverride: null,
       codexModelOptions: CLAUDE_MODEL_OPTIONS,
     });
-    window.localStorage.removeItem("omnigent.picker.model");
+    window.localStorage.removeItem("triune.picker.model");
   });
 
   // TRIUNE-FULL-AUDIT-1fb70ff631f57b
   it.skip("refetches a resolved Claude catalog when its event races the bind snapshot", async () => {
     seedSession("conv_cn_race", []);
-    window.localStorage.setItem("omnigent.picker.model", "opus");
+    window.localStorage.setItem("triune.picker.model", "opus");
     let resolveInitialSnapshot: ((response: Response) => void) | null = null;
     let resolveItems: ((response: Response) => void) | null = null;
     let snapshotCount = 0;
@@ -12697,7 +12697,7 @@ describe("chatStore — session configuration scope", () => {
           status: "idle",
           created_at: 0,
           items: [],
-          labels: { "omnigent.wrapper": "claude-code-native-ui" },
+          labels: { "triune.wrapper": "claude-code-native-ui" },
           model_override: null,
           model_options: snapshotCount === 1 ? [] : CLAUDE_MODEL_OPTIONS,
         });
@@ -12727,7 +12727,7 @@ describe("chatStore — session configuration scope", () => {
         status: "idle",
         created_at: 0,
         items: [],
-        labels: { "omnigent.wrapper": "claude-code-native-ui" },
+        labels: { "triune.wrapper": "claude-code-native-ui" },
         model_override: null,
         model_options: [],
       }),
@@ -12745,7 +12745,7 @@ describe("chatStore — session configuration scope", () => {
       sessionModelOverride: null,
       codexModelOptions: CLAUDE_MODEL_OPTIONS,
     });
-    window.localStorage.removeItem("omnigent.picker.model");
+    window.localStorage.removeItem("triune.picker.model");
   });
 
   // TRIUNE-FULL-AUDIT-cac584cfc466b5
@@ -12754,7 +12754,7 @@ describe("chatStore — session configuration scope", () => {
     // raced catalog. Display never derives from the sticky, so nothing needs
     // clearing — the preference survives and no request is written.
     seedSession("conv_cn_race_removed", []);
-    window.localStorage.setItem("omnigent.picker.model", "fable");
+    window.localStorage.setItem("triune.picker.model", "fable");
     let resolveInitialSnapshot: ((response: Response) => void) | null = null;
     let resolveItems: ((response: Response) => void) | null = null;
     let snapshotCount = 0;
@@ -12777,7 +12777,7 @@ describe("chatStore — session configuration scope", () => {
           status: "idle",
           created_at: 0,
           items: [],
-          labels: { "omnigent.wrapper": "claude-code-native-ui" },
+          labels: { "triune.wrapper": "claude-code-native-ui" },
           model_override: null,
           model_options: snapshotCount === 1 ? [] : CLAUDE_MODEL_OPTIONS,
         });
@@ -12807,7 +12807,7 @@ describe("chatStore — session configuration scope", () => {
         status: "idle",
         created_at: 0,
         items: [],
-        labels: { "omnigent.wrapper": "claude-code-native-ui" },
+        labels: { "triune.wrapper": "claude-code-native-ui" },
         model_override: null,
         model_options: [],
       }),
@@ -12824,13 +12824,13 @@ describe("chatStore — session configuration scope", () => {
       sessionModelOverride: null,
       codexModelOptions: CLAUDE_MODEL_OPTIONS,
     });
-    window.localStorage.removeItem("omnigent.picker.model");
+    window.localStorage.removeItem("triune.picker.model");
   });
 
   // TRIUNE-FULL-AUDIT-01c403dd81804e
   it.skip("does not apply a persisted Claude alias removed from the delayed catalog", async () => {
     seedSession("conv_cn_delayed_removed", []);
-    window.localStorage.setItem("omnigent.picker.model", "fable");
+    window.localStorage.setItem("triune.picker.model", "fable");
     let snapshotCount = 0;
     fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === "string" ? input : input.toString();
@@ -12845,7 +12845,7 @@ describe("chatStore — session configuration scope", () => {
           status: "idle",
           created_at: 0,
           items: [],
-          labels: { "omnigent.wrapper": "claude-code-native-ui" },
+          labels: { "triune.wrapper": "claude-code-native-ui" },
           model_override: null,
           model_options: snapshotCount === 1 ? [] : CLAUDE_MODEL_OPTIONS,
         });
@@ -12865,7 +12865,7 @@ describe("chatStore — session configuration scope", () => {
       patchCallsFor("conv_cn_delayed_removed").some((patch) => "model_override" in patch),
     ).toBe(false);
     expect(useChatStore.getState().sessionModelOverride).toBeNull();
-    window.localStorage.removeItem("omnigent.picker.model");
+    window.localStorage.removeItem("triune.picker.model");
   });
 
   // TRIUNE-FULL-AUDIT-7c76d3c58dbf05
@@ -12876,7 +12876,7 @@ describe("chatStore — session configuration scope", () => {
     // never run. (This is the claude-native repro: new chat + routing on.)
     seedSession("conv_routing", []);
     withSnapshot("conv_routing", {
-      labels: { "omnigent.wrapper": "claude-code-native-ui" },
+      labels: { "triune.wrapper": "claude-code-native-ui" },
       cost_control_mode_override: "on",
       model_override: null,
     });
@@ -12895,7 +12895,7 @@ describe("chatStore — session configuration scope", () => {
   it.skip("binds an empty codex-native session without applying prior configuration", async () => {
     seedSession("conv_codex", []);
     withSnapshot("conv_codex", {
-      labels: { "omnigent.wrapper": "codex-native-ui" },
+      labels: { "triune.wrapper": "codex-native-ui" },
       model_options: [
         {
           id: "gpt-5.4",
@@ -12932,7 +12932,7 @@ describe("chatStore — session configuration scope", () => {
   it.skip("binds a child session from its own snapshot only", async () => {
     seedSession("conv_child", []);
     withSnapshot("conv_child", {
-      labels: { "omnigent.wrapper": "claude-code-native-ui" },
+      labels: { "triune.wrapper": "claude-code-native-ui" },
       parent_session_id: "conv_parent",
       model_options: CLAUDE_MODEL_OPTIONS,
     });
@@ -12960,7 +12960,7 @@ describe("chatStore — session configuration scope", () => {
     // The handoff must skip a non-Claude model and leave the session on its
     // own default (model_override untouched).
     seedSession("conv_cn_gpt", []);
-    withSnapshot("conv_cn_gpt", { labels: { "omnigent.wrapper": "claude-code-native-ui" } });
+    withSnapshot("conv_cn_gpt", { labels: { "triune.wrapper": "claude-code-native-ui" } });
 
     useChatStore.setState({ sessionReasoningEffort: null, sessionModelOverride: "gpt-5.4" });
     await useChatStore.getState().switchTo("conv_cn_gpt");
@@ -12973,7 +12973,7 @@ describe("chatStore — session configuration scope", () => {
   it.skip("does NOT PATCH a removed Claude alias onto a new session", async () => {
     seedSession("conv_cn_removed", []);
     withSnapshot("conv_cn_removed", {
-      labels: { "omnigent.wrapper": "claude-code-native-ui" },
+      labels: { "triune.wrapper": "claude-code-native-ui" },
       model_options: CLAUDE_MODEL_OPTIONS,
     });
 
@@ -12988,7 +12988,7 @@ describe("chatStore — session configuration scope", () => {
     // Same guard in the opposite direction: a Claude alias from the global
     // picker must not be handed to Codex app-server as its next-turn model.
     seedSession("conv_codex_claude", []);
-    withSnapshot("conv_codex_claude", { labels: { "omnigent.wrapper": "codex-native-ui" } });
+    withSnapshot("conv_codex_claude", { labels: { "triune.wrapper": "codex-native-ui" } });
 
     useChatStore.setState({ sessionReasoningEffort: null, sessionModelOverride: "opus" });
     await useChatStore.getState().switchTo("conv_codex_claude");
@@ -13001,7 +13001,7 @@ describe("chatStore — session configuration scope", () => {
   it.skip("shows a claude-native session's stamped effort and does not overwrite it", async () => {
     seedSession("conv_cn_eff", []);
     withSnapshot("conv_cn_eff", {
-      labels: { "omnigent.wrapper": "claude-code-native-ui" },
+      labels: { "triune.wrapper": "claude-code-native-ui" },
       reasoning_effort: "medium",
     });
 
@@ -13053,11 +13053,11 @@ describe("chatStore — session configuration scope", () => {
   // TRIUNE-FULL-AUDIT-f28fcbe61e4c7b
   it.skip("PATCHes effort on an active claude-native session", async () => {
     seedSession("conv_supported", []);
-    withSnapshot("conv_supported", { labels: { "omnigent.wrapper": "claude-code-native-ui" } });
+    withSnapshot("conv_supported", { labels: { "triune.wrapper": "claude-code-native-ui" } });
     await useChatStore.getState().switchTo("conv_supported");
     fetchMock.mockClear();
     window.localStorage.setItem(
-      "omnigent:last-mode-by-harness",
+      "triune:last-mode-by-harness",
       JSON.stringify({ "claude-native": { model: "haiku", effort: "low" } }),
     );
 
@@ -13065,16 +13065,16 @@ describe("chatStore — session configuration scope", () => {
 
     expect(patchCallsFor("conv_supported")).toEqual([{ reasoning_effort: "high" }]);
     expect(useChatStore.getState().sessionReasoningEffort).toBe("high");
-    expect(
-      JSON.parse(window.localStorage.getItem("omnigent:last-mode-by-harness") ?? "{}"),
-    ).toEqual({ "claude-native": { model: "haiku", effort: "low" } });
-    expect(window.localStorage.getItem("omnigent.picker.effort")).toBeNull();
+    expect(JSON.parse(window.localStorage.getItem("triune:last-mode-by-harness") ?? "{}")).toEqual({
+      "claude-native": { model: "haiku", effort: "low" },
+    });
+    expect(window.localStorage.getItem("triune.picker.effort")).toBeNull();
   });
 
   // TRIUNE-FULL-AUDIT-3005c36c9434aa
   it.skip("PATCHes effort on an active codex-native session", async () => {
     seedSession("conv_codex_supported", []);
-    withSnapshot("conv_codex_supported", { labels: { "omnigent.wrapper": "codex-native-ui" } });
+    withSnapshot("conv_codex_supported", { labels: { "triune.wrapper": "codex-native-ui" } });
     await useChatStore.getState().switchTo("conv_codex_supported");
     fetchMock.mockClear();
 
@@ -13132,7 +13132,7 @@ describe("chatStore — session configuration scope", () => {
       const id = "conv_paired_settings";
       seedSession(id, []);
       const saved = {
-        labels: { "omnigent.wrapper": "codex-native-ui" },
+        labels: { "triune.wrapper": "codex-native-ui" },
         model_override: "first",
         reasoning_effort: "other",
       };
@@ -13176,7 +13176,7 @@ describe("chatStore — session configuration scope", () => {
     const id = "conv_effort_changed";
     seedSession(id, []);
     withSnapshot(id, {
-      labels: { "omnigent.wrapper": "codex-native-ui" },
+      labels: { "triune.wrapper": "codex-native-ui" },
       reasoning_effort: "persistent",
     });
     await useChatStore.getState().switchTo(id);
@@ -13194,7 +13194,7 @@ describe("chatStore — session configuration scope", () => {
   it.skip("rolls back a model pick the server refuses to apply", async () => {
     seedSession("conv_model_refused", []);
     withSnapshot("conv_model_refused", {
-      labels: { "omnigent.wrapper": "claude-code-native-ui" },
+      labels: { "triune.wrapper": "claude-code-native-ui" },
       model_override: "claude-sonnet-4-6",
     });
     await useChatStore.getState().switchTo("conv_model_refused");
@@ -13216,7 +13216,7 @@ describe("chatStore — session configuration scope", () => {
   it.skip("rolls back a Codex effort the server refuses to apply", async () => {
     seedSession("conv_codex_refused", []);
     withSnapshot("conv_codex_refused", {
-      labels: { "omnigent.wrapper": "codex-native-ui" },
+      labels: { "triune.wrapper": "codex-native-ui" },
       reasoning_effort: "low",
     });
     await useChatStore.getState().switchTo("conv_codex_refused");
@@ -13235,7 +13235,7 @@ describe("chatStore — session configuration scope", () => {
   it.skip("rolls back a Codex effort when the session lookup fails", async () => {
     seedSession("conv_codex_lookup_failed", []);
     withSnapshot("conv_codex_lookup_failed", {
-      labels: { "omnigent.wrapper": "codex-native-ui" },
+      labels: { "triune.wrapper": "codex-native-ui" },
       reasoning_effort: "low",
     });
     await useChatStore.getState().switchTo("conv_codex_lookup_failed");
@@ -13265,7 +13265,7 @@ describe("chatStore — session configuration scope", () => {
   it.skip("restores the server's effort when two overlapping effort picks are refused", async () => {
     seedSession("conv_codex_double_refusal", []);
     withSnapshot("conv_codex_double_refusal", {
-      labels: { "omnigent.wrapper": "codex-native-ui" },
+      labels: { "triune.wrapper": "codex-native-ui" },
       reasoning_effort: "low",
     });
     await useChatStore.getState().switchTo("conv_codex_double_refusal");
@@ -13293,7 +13293,7 @@ describe("chatStore — session configuration scope", () => {
   it.skip("restores the server's model when two overlapping model picks are refused", async () => {
     seedSession("conv_model_double_refusal", []);
     withSnapshot("conv_model_double_refusal", {
-      labels: { "omnigent.wrapper": "claude-code-native-ui" },
+      labels: { "triune.wrapper": "claude-code-native-ui" },
       model_override: "claude-sonnet-4-6",
     });
     await useChatStore.getState().switchTo("conv_model_double_refusal");
@@ -13324,7 +13324,7 @@ describe("chatStore — session configuration scope", () => {
   it.skip("restores the confirmed effort when overlapping refusals cannot read the server", async () => {
     seedSession("conv_codex_refusal_offline", []);
     withSnapshot("conv_codex_refusal_offline", {
-      labels: { "omnigent.wrapper": "codex-native-ui" },
+      labels: { "triune.wrapper": "codex-native-ui" },
       reasoning_effort: "low",
     });
     await useChatStore.getState().switchTo("conv_codex_refusal_offline");
@@ -13354,7 +13354,7 @@ describe("chatStore — session configuration scope", () => {
   it.skip("restores the confirmed model when overlapping refusals cannot read the server", async () => {
     seedSession("conv_model_refusal_offline", []);
     withSnapshot("conv_model_refusal_offline", {
-      labels: { "omnigent.wrapper": "claude-code-native-ui" },
+      labels: { "triune.wrapper": "claude-code-native-ui" },
       model_override: "claude-sonnet-4-6",
     });
     await useChatStore.getState().switchTo("conv_model_refusal_offline");
@@ -13386,7 +13386,7 @@ describe("chatStore — session configuration scope", () => {
   it.skip("keeps a newer effort pick when an earlier refused change settles", async () => {
     seedSession("conv_codex_refused_race", []);
     withSnapshot("conv_codex_refused_race", {
-      labels: { "omnigent.wrapper": "codex-native-ui" },
+      labels: { "triune.wrapper": "codex-native-ui" },
       reasoning_effort: "low",
     });
     await useChatStore.getState().switchTo("conv_codex_refused_race");
@@ -13410,7 +13410,7 @@ describe("chatStore — session configuration scope", () => {
   it.skip("keeps a newer model pick when an earlier refused change settles", async () => {
     seedSession("conv_model_refused_race", []);
     withSnapshot("conv_model_refused_race", {
-      labels: { "omnigent.wrapper": "codex-native-ui" },
+      labels: { "triune.wrapper": "codex-native-ui" },
       model_override: "gpt-5.4",
     });
     await useChatStore.getState().switchTo("conv_model_refused_race");
@@ -13445,8 +13445,8 @@ describe("chatStore — session configuration scope", () => {
     seedSession("conv_plan", []);
     withSnapshot("conv_plan", {
       labels: {
-        "omnigent.wrapper": "codex-native-ui",
-        "omnigent.codex_native.collaboration_mode": "plan",
+        "triune.wrapper": "codex-native-ui",
+        "triune.codex_native.collaboration_mode": "plan",
       },
     });
 
@@ -13459,7 +13459,7 @@ describe("chatStore — session configuration scope", () => {
     seedSession("conv_not_codex_plan", []);
     withSnapshot("conv_not_codex_plan", {
       labels: {
-        "omnigent.codex_native.collaboration_mode": "plan",
+        "triune.codex_native.collaboration_mode": "plan",
       },
     });
 
@@ -13470,7 +13470,7 @@ describe("chatStore — session configuration scope", () => {
 
   it("PATCHes Codex Plan mode and settles from the returned labels", async () => {
     seedSession("conv_plan_toggle", []);
-    withSnapshot("conv_plan_toggle", { labels: { "omnigent.wrapper": "codex-native-ui" } });
+    withSnapshot("conv_plan_toggle", { labels: { "triune.wrapper": "codex-native-ui" } });
     await useChatStore.getState().switchTo("conv_plan_toggle");
     fetchMock.mockClear();
 
@@ -13482,7 +13482,7 @@ describe("chatStore — session configuration scope", () => {
 
   it("rolls back Codex Plan mode when the PATCH is rejected", async () => {
     seedSession("conv_plan_failure", []);
-    withSnapshot("conv_plan_failure", { labels: { "omnigent.wrapper": "codex-native-ui" } });
+    withSnapshot("conv_plan_failure", { labels: { "triune.wrapper": "codex-native-ui" } });
     await useChatStore.getState().switchTo("conv_plan_failure");
     fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === "string" ? input : input.toString();
@@ -13509,7 +13509,7 @@ describe("chatStore — session configuration scope", () => {
     expect(patchCallsFor("conv_plan_failure")).toEqual([{ collaboration_mode: "plan" }]);
     expect(useChatStore.getState().codexPlanMode).toBe(false);
     expect(sessionLabels.get("conv_plan_failure")).not.toHaveProperty(
-      "omnigent.codex_native.collaboration_mode",
+      "triune.codex_native.collaboration_mode",
     );
   });
 
@@ -13517,8 +13517,8 @@ describe("chatStore — session configuration scope", () => {
     seedSession("conv_approval_hydrate", []);
     withSnapshot("conv_approval_hydrate", {
       labels: {
-        "omnigent.wrapper": "codex-native-ui",
-        "omnigent.codex_native.next_turn_permissions_v1": "approve-for-me",
+        "triune.wrapper": "codex-native-ui",
+        "triune.codex_native.next_turn_permissions_v1": "approve-for-me",
       },
     });
 
@@ -13531,7 +13531,7 @@ describe("chatStore — session configuration scope", () => {
     // Label-only reader: no label means unset (the picker shows a
     // placeholder), never a guessed default.
     seedSession("conv_approval_unset", []);
-    withSnapshot("conv_approval_unset", { labels: { "omnigent.wrapper": "codex-native-ui" } });
+    withSnapshot("conv_approval_unset", { labels: { "triune.wrapper": "codex-native-ui" } });
 
     await useChatStore.getState().switchTo("conv_approval_unset");
 
@@ -13541,7 +13541,7 @@ describe("chatStore — session configuration scope", () => {
   it("leaves Codex approval mode empty on a non-Codex session", async () => {
     seedSession("conv_approval_non_codex", []);
     withSnapshot("conv_approval_non_codex", {
-      labels: { "omnigent.codex_native.next_turn_permissions_v1": "approve-for-me" },
+      labels: { "triune.codex_native.next_turn_permissions_v1": "approve-for-me" },
     });
 
     await useChatStore.getState().switchTo("conv_approval_non_codex");
@@ -13551,7 +13551,7 @@ describe("chatStore — session configuration scope", () => {
 
   it("POSTs versioned future Codex permissions without treating the reply as a native observation", async () => {
     seedSession("conv_approval_toggle", []);
-    withSnapshot("conv_approval_toggle", { labels: { "omnigent.wrapper": "codex-native-ui" } });
+    withSnapshot("conv_approval_toggle", { labels: { "triune.wrapper": "codex-native-ui" } });
     await useChatStore.getState().switchTo("conv_approval_toggle");
     fetchMock.mockClear();
 
@@ -13574,8 +13574,8 @@ describe("chatStore — session configuration scope", () => {
       seedSession("conv_permission_race", []);
       withSnapshot("conv_permission_race", {
         labels: {
-          "omnigent.wrapper": "codex-native-ui",
-          "omnigent.codex_native.next_turn_permissions_v1": "full-access",
+          "triune.wrapper": "codex-native-ui",
+          "triune.codex_native.next_turn_permissions_v1": "full-access",
         },
       });
       await useChatStore.getState().switchTo("conv_permission_race");
@@ -13633,7 +13633,7 @@ describe("chatStore — session configuration scope", () => {
 
   it("preserves the last native observation when the versioned permission request is rejected", async () => {
     seedSession("conv_approval_failure", []);
-    withSnapshot("conv_approval_failure", { labels: { "omnigent.wrapper": "codex-native-ui" } });
+    withSnapshot("conv_approval_failure", { labels: { "triune.wrapper": "codex-native-ui" } });
     await useChatStore.getState().switchTo("conv_approval_failure");
     fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === "string" ? input : input.toString();
@@ -13670,7 +13670,7 @@ describe("chatStore — session configuration scope", () => {
     // No optimistic permission value was shown; no observation leaves it unknown.
     expect(useChatStore.getState().codexApprovalMode).toBe("");
     expect(sessionLabels.get("conv_approval_failure")).not.toHaveProperty(
-      "omnigent.codex_native.next_turn_permissions_v1",
+      "triune.codex_native.next_turn_permissions_v1",
     );
   });
 
@@ -13678,7 +13678,7 @@ describe("chatStore — session configuration scope", () => {
   it.skip("hydrates server-side model and effort without PATCHing", async () => {
     seedSession("conv_existing", []);
     withSnapshot("conv_existing", {
-      labels: { "omnigent.wrapper": "claude-code-native-ui" },
+      labels: { "triune.wrapper": "claude-code-native-ui" },
       reasoning_effort: "low",
       model_override: "claude-sonnet-4-6",
     });
@@ -13719,7 +13719,7 @@ describe("chatStore — session configuration scope", () => {
     // neither PATCH it nor present it as the session's active override.
     seedSession("conv_sticky_cn", []);
     withSnapshot("conv_sticky_cn", {
-      labels: { "omnigent.wrapper": "claude-code-native-ui" },
+      labels: { "triune.wrapper": "claude-code-native-ui" },
       model_options: CLAUDE_MODEL_OPTIONS,
     });
 
@@ -13735,7 +13735,7 @@ describe("chatStore — session configuration scope", () => {
     // The handoff skips a non-Claude sticky pick (Claude Code can't run
     // it), so it never becomes the session override.
     seedSession("conv_sticky_gpt", []);
-    withSnapshot("conv_sticky_gpt", { labels: { "omnigent.wrapper": "claude-code-native-ui" } });
+    withSnapshot("conv_sticky_gpt", { labels: { "triune.wrapper": "claude-code-native-ui" } });
 
     useChatStore.setState({ sessionModelOverride: null });
     await useChatStore.getState().switchTo("conv_sticky_gpt");
@@ -14647,7 +14647,7 @@ describe("chatStore — startStreamPump reconnect loop", () => {
         sinks.push(sink);
         const response = mockResponse(null, { bodyStream: sink.stream });
         const epoch = epochs[sinks.length - 1];
-        if (epoch) response.headers.set("x-omnigent-stream-epoch", epoch);
+        if (epoch) response.headers.set("x-triune-stream-epoch", epoch);
         return response;
       }
       return defaultFetchHandler(input, init);
@@ -15411,7 +15411,7 @@ describe("chatStore — startStreamPump reconnect loop", () => {
           turn_retry: "rate_limit",
           created_at: 0,
           items: [],
-          labels: { "omnigent.wrapper": "claude-code-native-ui" },
+          labels: { "triune.wrapper": "claude-code-native-ui" },
         });
       }
       return normalFetch(input, init);
@@ -15479,7 +15479,7 @@ describe("chatStore — startStreamPump reconnect loop", () => {
           active_response_id: null,
           created_at: 0,
           items: [],
-          labels: { "omnigent.wrapper": "claude-code-native-ui" },
+          labels: { "triune.wrapper": "claude-code-native-ui" },
         });
       }
       return normalFetch(input, init);
@@ -18406,7 +18406,7 @@ describe("chatStore — startStreamPump reconnect loop", () => {
   // A stream opened before its session's host was known sits on the wrong
   // replica; learning the routing host must re-key it and reconcile the gap.
   describe("routing-host rebind", () => {
-    const SLICE_KEY = "X-Databricks-Omnigent-Slice-Key";
+    const SLICE_KEY = "X-Triune-Slice-Key";
 
     interface StreamOpen {
       headers: Headers;
@@ -18548,7 +18548,7 @@ describe("chatStore — startStreamPump reconnect loop", () => {
           // Re-publishing equal hints and identity must not invalidate the binding.
           setSessionHost(id, null);
           setSessionParent(id, null);
-          setOmnigentHostConfig({});
+          setTriuneHostConfig({});
           route.sinks[0]!.push(runningStatus(id));
           await drainAsync(10);
           expect(conversationRegistry.peek(id)!.getState().sessionStatus).toBe("running");
@@ -19232,7 +19232,7 @@ describe("chatStore — live delta streaming (claude-native)", () => {
     };
     seedSession(id, history);
     sessionMcpStartup.set(id, starting);
-    sessionLabels.set(id, { "omnigent.wrapper": "codex-native-ui" });
+    sessionLabels.set(id, { "triune.wrapper": "codex-native-ui" });
     useChatStore.setState({
       conversationId: id,
       blocks: itemsToBlocks(history),
@@ -19803,8 +19803,8 @@ describe("chatStore — live delta streaming (claude-native)", () => {
 
   it("does not double-render pi-native text when the harness response completes before the deltas", async () => {
     // Faithful replay of a real pi-native turn (captured from a live
-    // `omnigent pi` server). The harness PiNativeExecutor completes its
-    // Omnigent response the instant it enqueues the user message — so
+    // `triune pi` server). The harness PiNativeExecutor completes its
+    // Triune response the instant it enqueues the user message — so
     // `response.in_progress` + `response.completed` arrive BEFORE Pi's
     // extension streams the assistant text deltas and the authoritative
     // item. The early `response.completed` (response_end) is the missing
@@ -21846,7 +21846,7 @@ describe("chatStore — client-side message queue", () => {
     async (edge) => {
       const id = "conv_wake";
       seedSession(id, edge === "retained history" ? [assistantMessage("old", "Previous")] : []);
-      sessionLabels.set(id, { "omnigent.startup": "ready" });
+      sessionLabels.set(id, { "triune.startup": "ready" });
       seedPendingInputs(id, [
         {
           pending_id: "wake",
@@ -23801,23 +23801,23 @@ describe("chatStore — interaction_phase analytics", () => {
   // Commit synchronously so each pushed frame lands without waiting a frame.
   const immediate: FrameScheduler = { schedule: (cb) => cb(), cancel: () => {} };
 
-  type InteractionPhaseEvent = Extract<OmnigentAnalyticsEvent, { type: "interaction_phase" }>;
-  let events: OmnigentAnalyticsEvent[];
+  type InteractionPhaseEvent = Extract<TriuneAnalyticsEvent, { type: "interaction_phase" }>;
+  let events: TriuneAnalyticsEvent[];
 
   beforeEach(() => {
     // The projector is a module singleton; clear its in-flight tracking so an
     // un-terminated run from a prior case can't be swept (as "cancelled") here.
     resetInteractionTelemetryForTests();
     events = [];
-    setOmnigentHostConfig({ analytics: (e) => events.push(e) });
+    setTriuneHostConfig({ analytics: (e) => events.push(e) });
   });
   afterEach(() => {
     // Drop the sink so no other suite's pump emits leak here. No fetcher is set
     // in this file, so the empty-config guard lets this reset through.
-    setOmnigentHostConfig({});
+    setTriuneHostConfig({});
   });
 
-  const phases = (kind: OmnigentInteractionKind): InteractionPhaseEvent[] =>
+  const phases = (kind: TriuneInteractionKind): InteractionPhaseEvent[] =>
     events.filter(
       (e): e is InteractionPhaseEvent =>
         e.type === "interaction_phase" && e.interactionKind === kind,
@@ -25371,7 +25371,7 @@ describe("pending peer communication", () => {
   it("keeps a failed peer receipt visible without holding startup open", async () => {
     vi.mocked(getCurrentUserId).mockReturnValue("peer-recipient");
     seedSession("conv_peer", []);
-    sessionLabels.set("conv_peer", { "omnigent.startup": "ready" });
+    sessionLabels.set("conv_peer", { "triune.startup": "ready" });
     seedPendingInputs("conv_peer", [
       {
         pending_id: "pending_peer",
@@ -25406,7 +25406,7 @@ describe("pending peer communication", () => {
         communication: { ...communication, delivery_state: "queued" as const },
       };
       seedSession(id, []);
-      sessionLabels.set(id, { "omnigent.startup": "ready" });
+      sessionLabels.set(id, { "triune.startup": "ready" });
       if (loaded) seedPendingInputs(id, [input]);
       await useChatStore.getState().switchTo(id);
       seedPendingInputs(id, [
@@ -25499,9 +25499,9 @@ describe("pending peer communication", () => {
     vi.mocked(getCurrentUserId).mockReturnValue("peer-recipient");
     const id = "conv_peer";
     seedSession(id, []);
-    sessionLabels.set(id, { "omnigent.startup": "ready" });
+    sessionLabels.set(id, { "triune.startup": "ready" });
     await useChatStore.getState().switchTo(id);
-    sessionLabels.set(id, { "omnigent.peer_failures_retained": "true" });
+    sessionLabels.set(id, { "triune.peer_failures_retained": "true" });
 
     handleSessionEvent(
       {
@@ -25520,7 +25520,7 @@ describe("pending peer communication", () => {
 
   it("preserves pending peers on reload and settles only their live receipt beside a human queue", async () => {
     seedSession("conv_peer", []);
-    sessionLabels.set("conv_peer", { "omnigent.startup": "ready" });
+    sessionLabels.set("conv_peer", { "triune.startup": "ready" });
     seedPendingInputs("conv_peer", [
       { pending_id: "pending_human", content, created_by: "human" },
       { pending_id: "pending_peer", content, created_by: "owner", communication },
@@ -26049,7 +26049,7 @@ describe("native follow-ups with a local FIFO", () => {
     });
   beforeEach(() => {
     seedSession(id);
-    sessionLabels.set(id, { "omnigent.wrapper": "codex-native-ui" });
+    sessionLabels.set(id, { "triune.wrapper": "codex-native-ui" });
   });
 
   it("keeps equal follow-ups waiting through later turns until a receipt names one", async () => {
@@ -27321,9 +27321,9 @@ it.each([
     conversationRegistry.acquire(id).setState({ oldestItemId: "replacement-anchor" });
   }
   if (outcome === "viewer changed") vi.mocked(getCurrentUserId).mockReturnValue("other-viewer");
-  const previousBase = window.__OMNIGENT_BASE_PATH__;
-  if (outcome === "server changed") setOmnigentHostConfig({ serverIdentity: "replacement-server" });
-  if (outcome === "base path changed") window.__OMNIGENT_BASE_PATH__ = "/new-authority";
+  const previousBase = window.__TRIUNE_BASE_PATH__;
+  if (outcome === "server changed") setTriuneHostConfig({ serverIdentity: "replacement-server" });
+  if (outcome === "base path changed") window.__TRIUNE_BASE_PATH__ = "/new-authority";
   if (outcome === "host changed") setSessionHost(id, "newer-host");
   if (outcome === "parent changed") {
     setSessionHost("new-parent", "newer-host");
@@ -27342,8 +27342,8 @@ it.each([
       : mockResponse({ id, agent_id: "agent_xyz", status: "idle", host_id: "resolved-host" }),
   );
   await binding;
-  window.__OMNIGENT_BASE_PATH__ = previousBase;
-  if (outcome === "server changed") setOmnigentHostConfig({});
+  window.__TRIUNE_BASE_PATH__ = previousBase;
+  if (outcome === "server changed") setTriuneHostConfig({});
   const paths = fetchMock.mock.calls.map(([url]) => String(url).split("?")[0]);
   expect(paths).not.toContain(`/v1/sessions/${id}/stream`);
   expect(paths).not.toContain(`/v1/sessions/${id}/items`);
@@ -27394,7 +27394,7 @@ it.each([false, true, "cancel and retry"])(
     const id = `bootstrap-child-${String(changed).replaceAll(" ", "-")}`;
     const parent = `bootstrap-parent-${String(changed).replaceAll(" ", "-")}`;
     seedSession(id, []);
-    vi.stubEnv("VITE_OMNIGENT_HOST_ROUTING", "true");
+    vi.stubEnv("VITE_TRIUNE_HOST_ROUTING", "true");
     setSessionHostResolver((sessionId, options) =>
       prefetchSessionHostChain(client, sessionId, options),
     );

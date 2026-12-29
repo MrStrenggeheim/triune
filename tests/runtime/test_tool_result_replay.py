@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for persisted tool-result normalization and image-payload plausibility."""
 
 from __future__ import annotations
@@ -9,7 +10,6 @@ from typing import Any
 
 import pytest
 
-from omnigent.runtime import tool_result_replay as trc
 from tests._image_fixtures import (
     _TINY_CMYK_JPEG_BASE64,
     _TINY_GIF_BASE64,
@@ -20,6 +20,7 @@ from tests._image_fixtures import (
     _TINY_WEBP_BASE64,
     mcp_call_output,
 )
+from triune.runtime import tool_result_replay as trc
 
 
 def test_collapsed_oversized_image_logs_shape_without_the_payload(
@@ -203,7 +204,7 @@ def test_mcp_error_prefix_constant_matches_the_real_formatter() -> None:
     The prefix constant tracks the formatter that actually emits it.
 
     ``claude_native`` hardcodes the prefix rather than importing it —
-    ``omnigent.tools.mcp`` builds it inline as an f-string, and importing
+    ``triune.tools.mcp`` builds it inline as an f-string, and importing
     that module from the transcript builder would couple two layers for a
     seven-character string. This asserts the duplication stays honest, so
     changing the formatter's wording fails here instead of silently

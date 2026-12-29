@@ -1,6 +1,7 @@
+# Modified for Triune.
 """Real setup -> local daemon -> runner -> agy, using a fake Gemini gateway.
 
-Run with OMNIGENT_E2E_ANTIGRAVITY=mock. The UI CI job installs pinned agy
+Run with TRIUNE_E2E_ANTIGRAVITY=mock. The UI CI job installs pinned agy
 1.2.4; this journey checks the backend used by a host-bound native chat.
 """
 
@@ -22,14 +23,14 @@ import psutil
 import pytest
 import yaml
 
-from omnigent.harnesses.antigravity_native.bridge import bridge_dir_for_bridge_id, read_tmux_info
 from tests._helpers.https_server import enable_https
 from tests._helpers.native_session import create_native_session
+from triune.harnesses.antigravity_native.bridge import bridge_dir_for_bridge_id, read_tmux_info
 
 pytestmark = [
     pytest.mark.skipif(
-        os.environ.get("OMNIGENT_E2E_ANTIGRAVITY") != "mock",
-        reason="set OMNIGENT_E2E_ANTIGRAVITY=mock; requires agy and tmux",
+        os.environ.get("TRIUNE_E2E_ANTIGRAVITY") != "mock",
+        reason="set TRIUNE_E2E_ANTIGRAVITY=mock; requires agy and tmux",
     ),
     pytest.mark.timeout(240),
 ]
@@ -63,7 +64,7 @@ def test_setup_gateway_reaches_real_agy_through_fresh_local_daemon(
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     if databricks:
-        shadow_package = workspace / "omnigent"
+        shadow_package = workspace / "triune"
         shadow_package.mkdir()
         (shadow_package / "__init__.py").write_text(
             "raise RuntimeError('The gateway supervisor imported workspace code')\n"
@@ -193,17 +194,17 @@ def test_setup_gateway_reaches_real_agy_through_fresh_local_daemon(
     env.update(
         {
             "PYTHONPATH": str(_ROOT),
-            "OMNIGENT_CONFIG_HOME": str(tmp_path / "config"),
-            "OMNIGENT_DATA_DIR": str(tmp_path / "data"),
-            "OMNIGENT_DISABLE_KEYRING": "1",
-            "OMNIGENT_AUTH_PROVIDER": "header",
-            "OMNIGENT_LOCAL_SINGLE_USER": "1",
-            "OMNIGENT_DISABLE_CATALOG_LOOKUP": "1",
+            "TRIUNE_CONFIG_HOME": str(tmp_path / "config"),
+            "TRIUNE_DATA_DIR": str(tmp_path / "data"),
+            "TRIUNE_DISABLE_KEYRING": "1",
+            "TRIUNE_AUTH_PROVIDER": "header",
+            "TRIUNE_LOCAL_SINGLE_USER": "1",
+            "TRIUNE_DISABLE_CATALOG_LOOKUP": "1",
             "AGY_CLI_DISABLE_AUTO_UPDATE": "true",
             "NO_PROXY": "127.0.0.1,localhost",
         }
     )
-    command = [sys.executable, "-m", "omnigent"]
+    command = [sys.executable, "-m", "triune"]
     session_id: str | None = None
     client: httpx.Client | None = None
     processes: list[psutil.Process] = []
@@ -247,7 +248,6 @@ def test_setup_gateway_reaches_real_agy_through_fresh_local_daemon(
                 )
             result = cli(
                 "setup",
-                "--no-internal-beta",
                 stdin="\n".join(
                     ["7", "3", "1", "3", "gateway-test", "q", "q", "q"]
                     if databricks
@@ -273,7 +273,7 @@ def test_setup_gateway_reaches_real_agy_through_fresh_local_daemon(
             assert "gateway-test-key" not in config_text
             config = yaml.safe_load(config_text)
             if databricks:
-                from omnigent.onboarding.provider_config import load_providers
+                from triune.onboarding.provider_config import load_providers
 
                 provider = config["providers"]["databricks-gemini-gateway-test"]
                 assert provider["profile"] == "gateway-test"
@@ -448,12 +448,12 @@ def test_saved_credential_error_visible_through_fresh_daemon(tmp_path, page, bui
     env.update(
         {
             "PYTHONPATH": str(_ROOT),
-            "OMNIGENT_CONFIG_HOME": str(config_dir),
-            "OMNIGENT_DATA_DIR": str(tmp_path / "data"),
-            "OMNIGENT_DISABLE_KEYRING": "1",
-            "OMNIGENT_AUTH_PROVIDER": "header",
-            "OMNIGENT_LOCAL_SINGLE_USER": "1",
-            "OMNIGENT_DISABLE_CATALOG_LOOKUP": "1",
+            "TRIUNE_CONFIG_HOME": str(config_dir),
+            "TRIUNE_DATA_DIR": str(tmp_path / "data"),
+            "TRIUNE_DISABLE_KEYRING": "1",
+            "TRIUNE_AUTH_PROVIDER": "header",
+            "TRIUNE_LOCAL_SINGLE_USER": "1",
+            "TRIUNE_DISABLE_CATALOG_LOOKUP": "1",
             "AGY_CLI_DISABLE_AUTO_UPDATE": "true",
             "DATABRICKS_CONFIG_FILE": str(profile_file),
         }
@@ -500,7 +500,7 @@ def test_saved_credential_error_visible_through_fresh_daemon(tmp_path, page, bui
 
     def cli(*args):
         return subprocess.run(
-            [sys.executable, "-m", "omnigent", *args],
+            [sys.executable, "-m", "triune", *args],
             cwd=tmp_path,
             env=env,
             capture_output=True,
@@ -545,7 +545,7 @@ def test_saved_credential_error_visible_through_fresh_daemon(tmp_path, page, bui
             error_pill.click()
             expect(page.get_by_text(expected, exact=False).first).to_be_visible(timeout=60_000)
             expect(
-                page.get_by_text("Run omni setup on the host", exact=False).first
+                page.get_by_text("Run triune setup on the host", exact=False).first
             ).to_be_visible()
             body = page.locator("body").inner_text()
             assert "see the runner log" not in body

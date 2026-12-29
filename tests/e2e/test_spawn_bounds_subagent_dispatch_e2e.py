@@ -1,3 +1,4 @@
+# Modified for Triune.
 """
 E2E reproduction for the ``spawn_bounds`` sub-agent dispatch gap.
 
@@ -38,7 +39,7 @@ import yaml
 
 from tests._helpers.session import post_session_bundle
 from tests.e2e.conftest import (
-    OMNIGENT_INTERNAL_WS_ORIGIN,
+    TRIUNE_INTERNAL_WS_ORIGIN,
     configure_mock_llm,
     create_runner_bound_session,
     poll_session_until_terminal,
@@ -129,7 +130,7 @@ def _register_spawn_bounds_bundle(
         bundle = buf.getvalue()
 
     resp = post_session_bundle(
-        client.post, "/v1/sessions", bundle, headers={"Origin": OMNIGENT_INTERNAL_WS_ORIGIN}
+        client.post, "/v1/sessions", bundle, headers={"Origin": TRIUNE_INTERNAL_WS_ORIGIN}
     )
     if resp.status_code not in (200, 201, 409):
         raise RuntimeError(f"bundle register failed: {resp.status_code} {resp.text[:500]}")

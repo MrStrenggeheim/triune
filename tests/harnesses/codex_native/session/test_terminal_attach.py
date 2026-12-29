@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Terminal attach tests for Codex session."""
 
 from __future__ import annotations
@@ -12,13 +13,13 @@ import click
 import httpx
 import pytest
 
-from omnigent.harnesses.codex_native import main as codex_native
-from omnigent.harnesses.codex_native.bridge import (
-    CodexNativeBridgeState,
-    write_bridge_state,
-)
 from tests.harnesses.codex_native.session._support import (
     _FakeCodexAppServerClient,
+)
+from triune.harnesses.codex_native import main as codex_native
+from triune.harnesses.codex_native.bridge import (
+    CodexNativeBridgeState,
+    write_bridge_state,
 )
 
 
@@ -289,7 +290,7 @@ def test_attach_with_forwarder_uses_direct_tmux_when_socket_is_local(
         raise AssertionError("WebSocket attach path should not be used")
 
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.main.shutil.which", lambda _name: "/usr/bin/tmux"
+        "triune.harnesses.codex_native.main.shutil.which", lambda _name: "/usr/bin/tmux"
     )
     monkeypatch.setattr(codex_native, "_attach_direct_tmux", fake_attach_direct_tmux)
     monkeypatch.setattr(codex_native, "_attach_with_reconnect", fail_attach_with_reconnect)
@@ -424,7 +425,7 @@ def test_attach_with_forwarder_closes_active_rotated_session_terminal(
     tmp_path: Path,
 ) -> None:
     """
-    Wrapper exit closes the terminal on the active rotated Omnigent session.
+    Wrapper exit closes the terminal on the active rotated Triune session.
 
     Codex ``/clear`` transfers the terminal resource to a replacement
     session. Shutdown must follow the bridge state written by the
@@ -453,7 +454,7 @@ def test_attach_with_forwarder_closes_active_rotated_session_terminal(
 
     async def fake_attach_terminal_resource(**_kwargs: object) -> None:
         """
-        Simulate ``/clear`` rotating Omnigent ownership during attach.
+        Simulate ``/clear`` rotating Triune ownership during attach.
 
         :returns: None.
         """
@@ -526,7 +527,7 @@ def test_attach_terminal_resource_runner_owned_missing_socket_fails_loud(
 
     The CLI should only attach to the runner's tmux socket for this
     shape; if the socket metadata is stale or non-local, falling back to
-    the Omnigent terminal WebSocket would reintroduce CLI-owned terminal IO.
+    the Triune terminal WebSocket would reintroduce CLI-owned terminal IO.
 
     :param monkeypatch: Pytest monkeypatch fixture.
     :param tmp_path: Temporary directory used for fake socket paths.
@@ -542,7 +543,7 @@ def test_attach_terminal_resource_runner_owned_missing_socket_fails_loud(
         raise AssertionError("Runner-owned Codex attach must not use WebSocket")
 
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.main.shutil.which", lambda _name: "/usr/bin/tmux"
+        "triune.harnesses.codex_native.main.shutil.which", lambda _name: "/usr/bin/tmux"
     )
     monkeypatch.setattr(codex_native, "_attach_with_reconnect", fail_attach_with_reconnect)
 
@@ -581,7 +582,7 @@ def test_attach_with_forwarder_falls_back_when_tmux_socket_is_not_local(
     tmp_path: Path,
 ) -> None:
     """
-    Non-local runner sockets keep using the Omnigent terminal attach bridge.
+    Non-local runner sockets keep using the Triune terminal attach bridge.
 
     This is the remote-runner case: the resource may advertise a socket
     path from another host, but the CLI can only direct-attach when that
@@ -627,7 +628,7 @@ def test_attach_with_forwarder_falls_back_when_tmux_socket_is_not_local(
         websocket_attaches.append(attach_url)
 
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.main.shutil.which", lambda _name: "/usr/bin/tmux"
+        "triune.harnesses.codex_native.main.shutil.which", lambda _name: "/usr/bin/tmux"
     )
     monkeypatch.setattr(codex_native, "_attach_direct_tmux", fail_attach_direct_tmux)
     monkeypatch.setattr(codex_native, "_attach_with_reconnect", fake_attach_with_reconnect)

@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Unit tests for `isSessionStoppable` — each case pins one gate branch.
 
 import { describe, expect, it } from "vitest";
@@ -8,7 +9,7 @@ describe("isSessionStoppable", () => {
     // Native tmux kill works without a host.
     expect(
       isSessionStoppable({
-        labels: { "omnigent.wrapper": "claude-code-native-ui" },
+        labels: { "triune.wrapper": "claude-code-native-ui" },
         hostId: null,
         runnerId: null,
       }),
@@ -31,7 +32,7 @@ describe("isSessionStoppable", () => {
     // Qualifies via host-spawning, not the wrapper branch.
     expect(
       isSessionStoppable({
-        labels: { "omnigent.wrapper": "codex-native-ui" },
+        labels: { "triune.wrapper": "codex-native-ui" },
         hostId: "host_a1b2",
         runnerId: "runner_token_xyz",
       }),
@@ -62,7 +63,7 @@ describe("isSessionStoppable", () => {
     // `-subagent` wrapper isn't the stoppable value; parent owns the kill.
     expect(
       isSessionStoppable({
-        labels: { "omnigent.wrapper": "claude-code-native-ui-subagent" },
+        labels: { "triune.wrapper": "claude-code-native-ui-subagent" },
         hostId: null,
         runnerId: null,
       }),
@@ -79,7 +80,7 @@ describe("isSessionStoppable", () => {
     // Stop works without a host to kill the runner through.
     expect(
       isSessionStoppable({
-        labels: { "omnigent.wrapper": "devin-native-ui" },
+        labels: { "triune.wrapper": "devin-native-ui" },
         hostId: null,
         runnerId: null,
       }),
@@ -89,7 +90,7 @@ describe("isSessionStoppable", () => {
   it("is false for a devin-native sub-agent (parent owns the kill)", () => {
     expect(
       isSessionStoppable({
-        labels: { "omnigent.wrapper": "devin-native-ui-subagent" },
+        labels: { "triune.wrapper": "devin-native-ui-subagent" },
         hostId: null,
         runnerId: null,
       }),

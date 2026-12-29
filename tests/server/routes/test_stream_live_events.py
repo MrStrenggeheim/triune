@@ -13,9 +13,9 @@ from typing import Any
 
 import pytest
 
-from omnigent.runtime import session_stream
-from omnigent.server import presence, shutdown_state
-from omnigent.server.routes.sessions import _stream_live_events
+from triune.runtime import session_stream
+from triune.server import presence, shutdown_state
+from triune.server.routes.sessions import _stream_live_events
 
 pytestmark = pytest.mark.asyncio
 
@@ -44,7 +44,7 @@ def _reset_presence_and_subscribers() -> Any:
 
 @pytest.mark.parametrize("finish_during_replay", [False, True])
 async def test_reconnect_replays_only_live_compaction(finish_during_replay: bool) -> None:
-    from omnigent.server.routes._sessions import helpers
+    from triune.server.routes._sessions import helpers
 
     helpers._publish_compaction_in_progress(SESSION_ID)
     started_at = helpers._compaction_started_at[SESSION_ID]
@@ -67,7 +67,7 @@ async def test_reconnect_replays_only_live_compaction(finish_during_replay: bool
 
 
 async def test_delivery_events_reach_the_author_or_everyone_in_the_conversation():
-    from omnigent.server.routes._sessions.helpers import _iter_live_events
+    from triune.server.routes._sessions.helpers import _iter_live_events
 
     stream = _iter_live_events(
         _ConnectedRequest(), SESSION_ID, viewer_user_id=USER_ID, presence_root_id=SESSION_ID
@@ -189,8 +189,8 @@ async def test_normal_completion_emits_done_and_cleans_up(
 
 @pytest.mark.parametrize("bound", ["events", "bytes", "age"])
 async def test_overflow_during_completion_preparation_cannot_publish_complete(monkeypatch, bound):
-    from omnigent.runtime import inflight_text
-    from omnigent.server.routes._sessions.helpers import _iter_live_events
+    from triune.runtime import inflight_text
+    from triune.server.routes._sessions.helpers import _iter_live_events
 
     monkeypatch.setattr(session_stream, "_SUBSCRIBER_QUEUE_MAX_EVENTS", 2)
     if bound == "bytes":
@@ -250,7 +250,7 @@ async def test_overflow_during_completion_preparation_cannot_publish_complete(mo
 async def test_anyio_cancelled_adapter_cleans_presence_and_nested_tasks(monkeypatch, phase):
     import anyio
 
-    from omnigent.server.routes._sessions.helpers import _iter_live_events
+    from triune.server.routes._sessions.helpers import _iter_live_events
 
     monkeypatch.setattr(presence, "_LEAVE_GRACE_S", 0.001)
     started = anyio.Event()

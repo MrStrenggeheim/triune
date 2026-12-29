@@ -180,18 +180,18 @@
           ]
         }
       },
-      "dev/omnidev/Cargo.lock": {
+      "dev/triunedev/Cargo.lock": {
         "workflows": [
           "ci.yml"
         ],
         "checks": [
-          "Rust tests (omnidev)"
+          "Rust tests (triunedev)"
         ],
         "workflow_test_jobs": {
           "ci.yml": [
             "CI coverage scope",
             "CI result",
-            "Rust tests (omnidev)"
+            "Rust tests (triunedev)"
           ]
         }
       }

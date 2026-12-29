@@ -48,25 +48,25 @@ const EXPORTABLE_KEYS = [
   SUBCHAT_COUNT_KEY,
   CHAT_SCROLL_KEY,
   LIST_DENSITY_STORAGE_KEY,
-  "omnigent:ui-font-size",
-  "omnigent:ui-font-family",
-  "omnigent:code-font-size",
-  "omnigent:code-font-family",
-  "omnigent:code-font-weight",
-  "omnigent:terminal-theme",
-  "omnigent:ui-theme-palette",
-  "omnigent:custom-theme",
-  "omnigent:default-workspace-panel",
-  "omnigent:file-explorer-visible",
-  "omnigent:default-workspace-tab",
+  "triune:ui-font-size",
+  "triune:ui-font-family",
+  "triune:code-font-size",
+  "triune:code-font-family",
+  "triune:code-font-weight",
+  "triune:terminal-theme",
+  "triune:ui-theme-palette",
+  "triune:custom-theme",
+  "triune:default-workspace-panel",
+  "triune:file-explorer-visible",
+  "triune:default-workspace-tab",
   PINNED_WORKSPACE_TABS_STORAGE_KEY,
-  "omnigent:default-transcript-view",
-  "omnigent:hide-unconfigured-harnesses",
+  "triune:default-transcript-view",
+  "triune:hide-unconfigured-harnesses",
   DEFAULT_AGENT_STORAGE_KEY,
   DEFAULT_MODELS_STORAGE_KEY,
   FOLD_ASSISTANT_NARRATION_STORAGE_KEY,
-  "omnigent:default-base-branch",
-  "omnigent:always-use-worktree",
+  "triune:default-base-branch",
+  "triune:always-use-worktree",
   DELETE_WORKTREES_ON_ARCHIVE_STORAGE_KEY,
   COMPOSER_SEND_SHORTCUT_STORAGE_KEY,
   "web-theme",
@@ -126,7 +126,7 @@ export function downloadSettings(exported: ExportedSettings): void {
   try {
     const a = document.createElement("a");
     a.href = url;
-    a.download = "omnigent-settings.json";
+    a.download = "triune-settings.json";
     a.click();
   } finally {
     URL.revokeObjectURL(url);

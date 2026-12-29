@@ -1,3 +1,4 @@
+// Modified for Triune.
 // The slash-completion menu mechanics shared by the landing and in-session
 // composers: when the draft reads as a lone command token, the hook derives
 // the open menu's query/matches/highlight and consumes the keys that

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Native image delivery across the managed MCP subscription adapters."""
 
 from __future__ import annotations
@@ -16,15 +17,15 @@ from mcp.types import (
     TextContent,
 )
 
-from omnigent.harnesses.claude_native.bridge import _mcp_response_from_tool_result
-from omnigent.inner.claude_sdk_executor import _build_mcp_tools
-from omnigent.inner.codex_executor import _dynamic_tool_result_payload
-from omnigent.inner.executor import ToolCallStatus, classify_tool_result
-from omnigent.runtime.harnesses._executor_adapter import _bridge_one_dispatch
-from omnigent.runtime.mcp_tool_result import decode_mcp_image_result
-from omnigent.runtime.tool_result_replay import tool_result_content_blocks
-from omnigent.tools.mcp import _format_call_result
 from tests._image_fixtures import _TINY_PNG_BASE64
+from triune.harnesses.claude_native.bridge import _mcp_response_from_tool_result
+from triune.inner.claude_sdk_executor import _build_mcp_tools
+from triune.inner.codex_executor import _dynamic_tool_result_payload
+from triune.inner.executor import ToolCallStatus, classify_tool_result
+from triune.runtime.harnesses._executor_adapter import _bridge_one_dispatch
+from triune.runtime.mcp_tool_result import decode_mcp_image_result
+from triune.runtime.tool_result_replay import tool_result_content_blocks
+from triune.tools.mcp import _format_call_result
 
 
 def _image_output(*, is_error: bool = False) -> str:
@@ -96,8 +97,8 @@ async def test_image_result_reaches_subscription_clients_in_order(is_error: bool
 @pytest.mark.parametrize(
     "changes",
     [
-        {"__omnigent_mcp_image_result__": 2},
-        {"__omnigent_mcp_image_result__": True},
+        {"__triune_mcp_image_result__": 2},
+        {"__triune_mcp_image_result__": True},
         {"isError": "false"},
         {"content": [{"type": "text", "text": "only text"}]},
         {"content": [{"type": "image", "data": 12, "mimeType": "image/png"}]},
@@ -195,7 +196,7 @@ def test_invalid_or_unsupported_image_keeps_lossless_text(data: str, mime_type: 
 
 @pytest.mark.parametrize("is_error", [False, True])
 def test_clipped_envelope_preserves_available_text_through_native_stripper(is_error: bool) -> None:
-    from omnigent.runtime.tool_result_replay import strip_unparseable_image_output
+    from triune.runtime.tool_result_replay import strip_unparseable_image_output
 
     output = _image_output(is_error=is_error)
     clipped = output[: output.index(_TINY_PNG_BASE64) + 12] + "[truncated by conversation-store]"
@@ -337,7 +338,7 @@ def test_native_image_payload_rejects_oversized_declared_dimensions() -> None:
 
     from PIL import Image
 
-    from omnigent.runtime.mcp_tool_result import native_image_payload
+    from triune.runtime.mcp_tool_result import native_image_payload
 
     buffer = io.BytesIO()
     Image.new("1", (7000, 7000)).save(buffer, format="PNG")  # 49 MP, a few KB

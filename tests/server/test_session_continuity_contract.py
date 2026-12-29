@@ -7,12 +7,12 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from omnigent.entities.conversation import MessageData, NewConversationItem
-from omnigent.errors import ErrorCode, OmnigentError
-from omnigent.server.schemas import SessionEventInput
-from omnigent.server.session_command_receipts import SessionCommandReceipts
-from omnigent.server.session_recovery import SessionRecovery
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.entities.conversation import MessageData, NewConversationItem
+from triune.errors import ErrorCode, TriuneError
+from triune.server.schemas import SessionEventInput
+from triune.server.session_command_receipts import SessionCommandReceipts
+from triune.server.session_recovery import SessionRecovery
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 
 CASES = json.loads(
     (Path(__file__).parents[2] / "shared/session-continuity.cases.json").read_text()
@@ -96,11 +96,11 @@ async def test_lost_ack_requires_matching_input_confirmation(db_uri):
     async def submit():
         return await receipts.execute(sid, None, key, event, dispatch, runner_input=True)
 
-    with pytest.raises(OmnigentError) as lost:
+    with pytest.raises(TriuneError) as lost:
         await submit()
     assert lost.value.code == ErrorCode.COMMAND_OUTCOME_UNKNOWN
     receipts.confirm_input(sid, ITEMS[other]["input_stable_id"], other)
-    with pytest.raises(OmnigentError) as unresolved:
+    with pytest.raises(TriuneError) as unresolved:
         await submit()
     assert unresolved.value.code == ErrorCode.COMMAND_OUTCOME_UNKNOWN
     receipts.confirm_input(sid, key, first)

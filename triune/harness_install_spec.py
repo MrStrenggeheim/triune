@@ -1,0 +1,84 @@
+# Modified for Triune.
+"""Import-safe install metadata types for harness plugins."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class HarnessInstallSpec:
+    """Install + auth metadata for one coding-harness CLI.
+
+    This type intentionally lives outside :mod:`triune.onboarding` so
+    optional harness plugins can declare setup metadata during entry-point
+    discovery without importing the onboarding/provider stack.
+    """
+
+    display: str
+    binary: str
+    package: str | None
+    login_args: tuple[str, ...] | None = None
+    logout_args: tuple[str, ...] | None = None
+    status_args: tuple[str, ...] | None = None
+    install_hint: str | None = None
+    login_status_key: str | None = None
+    auth_hint: str | None = None
+    install_command: tuple[str, ...] | None = None
+    min_version: str | None = None
+    """Minimum supported CLI version (inclusive)."""
+    max_version_exclusive: str | None = None
+    """Maximum supported CLI version (exclusive)."""
+
+
+@dataclass(frozen=True)
+class SetupStep:
+    """One requirement in getting a harness ready to run on a host.
+
+    Serialized into the ``GET /v1/harnesses`` catalog (``setup_steps``) so the
+    web UI can render a "set up this agent" checklist that mirrors what
+    ``triune setup`` walks a user through — one row per requirement, in order.
+
+    :param kind: Machine id for the requirement, ``"install"`` or ``"auth"``.
+    :param title: Human row label (e.g. ``"Install Codex"``,
+        ``"Set up authentication"``).
+    :param detail: Optional one-line explanation of what the step means for
+        this harness (e.g. "Sign in with your subscription, an API key, or a
+        gateway").
+    :param action: How the user resolves it — ``"install"`` (a one-click
+        install the server performs), ``"auth"`` (the UI opens an inline
+        credential form; the harness's subscription login, if any, is one option
+        inside it via :attr:`command`), ``"command"`` (a command the user runs
+        on the host, in :attr:`command`), or ``"setup"`` (run ``triune setup`` —
+        the fallback for auth methods the UI can't drive).
+    :param command: Display-only manual command, including a fallback for managed installs.
+    :param update_command: Manual update command when different from installation.
+    :param login_harness: Private login terminal id, subject to host support.
+    :param status_key: Which readiness sub-state marks this step done, or
+        ``None`` when the host can't determine it (the step renders as an
+        informational instruction, not a tracked ✓/○). ``"installed"`` →
+        done once the binary is present; ``"authed"`` → done once the harness
+        reports it's authenticated.
+    """
+
+    kind: str
+    title: str
+    detail: str
+    action: str
+    command: str | None = None
+    status_key: str | None = None
+    update_command: str | None = None
+    login_harness: str | None = None
+
+    def as_dict(self) -> dict[str, str | None]:
+        """JSON-serializable row for the ``/v1/harnesses`` catalog."""
+        return {
+            "kind": self.kind,
+            "title": self.title,
+            "detail": self.detail,
+            "action": self.action,
+            "command": self.command,
+            "status_key": self.status_key,
+            "update_command": self.update_command,
+            "login_harness": self.login_harness,
+        }

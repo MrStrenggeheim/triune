@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the allowlisted ``args.harness`` sub-agent override helpers."""
 
 from __future__ import annotations
@@ -7,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from omnigent.runner.tool_dispatch import (
+from triune.runner.tool_dispatch import (
     _subagent_allowed_harnesses,
     _subagent_harness_override_from_args,
 )

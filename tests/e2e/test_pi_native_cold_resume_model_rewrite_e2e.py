@@ -1,3 +1,4 @@
+# Modified for Triune.
 """An own-login model survives a real Pi terminal restart beside a default gateway."""
 
 from __future__ import annotations
@@ -12,14 +13,14 @@ from pathlib import Path
 import httpx
 import pytest
 
-from omnigent.harnesses.pi_native.bridge import bridge_dir_for_session_id
 from tests._helpers.host import isolated_host
 from tests._helpers.pi_native import seed_pi_own_login_catalog
 from tests._helpers.polling import poll_until
 from tests._helpers.session import bundle_files, post_session_bundle
+from triune.harnesses.pi_native.bridge import bridge_dir_for_session_id
 
-_INSTRUCTIONS = "OMNI_PI_AUTHORED_ROLE: act as the chief of staff."
-_USER_ADDITION = "OMNI_PI_USER_ADDITION: keep replies concise."
+_INSTRUCTIONS = "TRIUNE_PI_AUTHORED_ROLE: act as the chief of staff."
+_USER_ADDITION = "TRIUNE_PI_USER_ADDITION: keep replies concise."
 _OBSERVER = """const fs = require('fs');
 module.exports = function(pi) {
   pi.on('session_start', (_event, ctx) => {
@@ -117,7 +118,7 @@ def test_cold_resume_preserves_model_and_prompt_settings(
         tmp_path,
         live_server,
         config=config,
-        env={"OMNIGENT_PI_PATH": os.environ.get("OMNIGENT_PI_PATH")},
+        env={"TRIUNE_PI_PATH": os.environ.get("TRIUNE_PI_PATH")},
     ) as host:
         host.wait_online(http_client)
         workspace = host.home / "workspace"
@@ -160,7 +161,7 @@ os_env:
                 "host_id": host.host_id,
                 "workspace": str(workspace),
                 "terminal_launch_args": terminal_args,
-                "labels": {"omnigent.ui": "terminal", "omnigent.wrapper": "pi-native-ui"},
+                "labels": {"triune.ui": "terminal", "triune.wrapper": "pi-native-ui"},
             },
             timeout=60,
         )
@@ -234,13 +235,13 @@ os_env:
             command = _pane_command(terminal.json()["metadata"])
             assert command.returncode == 0, command.stderr
             assert f"--model {_SELECTION}" in command.stdout
-            assert f"omnigent/{_SELECTION}" not in command.stdout
-            bridge = host.home / ".omnigent/pi-native" / bridge_dir_for_session_id(session_id).name
+            assert f"triune/{_SELECTION}" not in command.stdout
+            bridge = host.home / ".triune/pi-native" / bridge_dir_for_session_id(session_id).name
             assert not (bridge / "pi-agent/models.json").exists()
             options = _wait_for_catalog(http_client, session_id)["model_options"]
             ids = {option["id"] for option in options}
             assert ids == {_SELECTION, "openai-codex/gpt-5.5"}
-            assert not any(model.startswith("omnigent/") for model in ids)
+            assert not any(model.startswith("triune/") for model in ids)
             poll_until(
                 lambda: len(prompts.read_text().splitlines()) >= 2, timeout_s=30, interval_s=0.2
             )

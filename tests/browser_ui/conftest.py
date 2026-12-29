@@ -1,7 +1,8 @@
+# Modified for Triune.
 """Browser-contract fixtures for the built web SPA.
 
 This lane serves static build output with history fallback and replaces every
-backend dependency explicitly. It must never start an Omnigent process or let
+backend dependency explicitly. It must never start a Triune process or let
 an unregistered same-origin API, SSE, or WebSocket request reach a server.
 """
 
@@ -24,7 +25,7 @@ import pytest
 from playwright.sync_api import BrowserContext, Request, Route, WebSocketRoute
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
-_BUILD_OUTPUT = _REPO_ROOT / "omnigent" / "server" / "static" / "web-ui"
+_BUILD_OUTPUT = _REPO_ROOT / "triune" / "server" / "static" / "web-ui"
 _API_PATH = re.compile(r"^/(?:v1(?:/|$)|health(?:\?|$))")
 _NETWORK_RESOURCE_TYPES = {"fetch", "xhr", "eventsource"}
 

@@ -1,19 +1,10 @@
+# Modified for Triune.
 name: Nightly Failure Monitor
 
-# The nightly-only tests (native-CLI render-parity, real-LLM approval/multi-turn)
-# are excluded from the PR gate, so a break in them blocks no PR and can rot
-# silently. This watches the scheduled (cron) runs of the e2e suites and, once a
-# suite fails TWICE IN A ROW, files/updates a single tracking issue assigned to
-# the maintainer; it comments-and-closes that issue when a later nightly is
-# green. A single flake (one red run) is ignored -- the real-LLM legs are
-# 429-sensitive -- so only a sustained break pages.
-#
-# Nightly Release is watched for the same reason: it is fully unattended, so a
-# broken cut blocks nobody and consumers just silently stop getting new builds.
-
+# Track two consecutive scheduled failures and close the issue on recovery.
 on:
   workflow_run:
-    workflows: ["E2E Tests", "E2E UI Tests", "Nightly Release"]
+    workflows: ["E2E Tests", "E2E UI Tests"]
     types: [completed]
 
 permissions:
@@ -57,7 +48,7 @@ jobs:
 
             const { owner, repo } = context.repo;
             const LABEL = 'nightly-failure';
-            const ASSIGNEE = 'PattaraS';
+            const ASSIGNEE = owner;
             const title = `Nightly failure: ${run.name}`;
 
             // The single open tracking issue for this workflow, if any.
@@ -123,8 +114,7 @@ jobs:
             const body = [
               `**${run.name}** has failed on two consecutive nightly runs.`,
               '',
-              'These tests are nightly-only (native-CLI / real-LLM), so no PR is',
-              'blocked -- please triage.',
+              'Inspect the scheduled runs and their test reports.',
               '',
               'Failing runs:',
               line,

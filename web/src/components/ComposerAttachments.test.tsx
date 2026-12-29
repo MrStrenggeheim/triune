@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Pending composer attachments: images render as clickable thumbnails, other
 // files as a name/type/size card, and the blob URL backing an image thumbnail
 // is revoked on unmount.

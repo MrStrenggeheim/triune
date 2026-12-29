@@ -19,28 +19,28 @@ from fastapi import APIRouter, FastAPI, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import insert
 
-import omnigent.stores.conversation_store.sqlalchemy_store as conversation_store_module
-from omnigent.db.db_models import (
+import triune.stores.conversation_store.sqlalchemy_store as conversation_store_module
+from tests.runner.conftest import _FakeProcessManager
+from tests.runner.helpers import NullServerClient
+from triune.db.db_models import (
     SqlConversation,
     SqlConversationLabel,
     SqlConversationMetadata,
     workspace_scope,
 )
-from omnigent.errors import OmnigentError
-from omnigent.runner import create_runner_app, pending_approvals
-from omnigent.runner.routing import RunnerRouter
-from omnigent.runtime import pending_elicitations, session_stream
-from omnigent.runtime.harnesses._scaffold import HarnessApp, TurnContext
-from omnigent.server.approval_deliveries import ApprovalDeliveries, held_event
-from omnigent.server.auth import LEVEL_EDIT, LEVEL_OWNER, LEVEL_READ, UnifiedAuthProvider
-from omnigent.server.routes._question_receipts import build_question_receipt_payload
-from omnigent.server.routes._sessions import helpers, orchestration
-from omnigent.server.routes.sessions.routes_elicitations import register_elicitations_routes
-from omnigent.server.schemas import ElicitationRequestParams, ElicitationResult
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
-from omnigent.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
-from tests.runner.conftest import _FakeProcessManager
-from tests.runner.helpers import NullServerClient
+from triune.errors import TriuneError
+from triune.runner import create_runner_app, pending_approvals
+from triune.runner.routing import RunnerRouter
+from triune.runtime import pending_elicitations, session_stream
+from triune.runtime.harnesses._scaffold import HarnessApp, TurnContext
+from triune.server.approval_deliveries import ApprovalDeliveries, held_event
+from triune.server.auth import LEVEL_EDIT, LEVEL_OWNER, LEVEL_READ, UnifiedAuthProvider
+from triune.server.routes._question_receipts import build_question_receipt_payload
+from triune.server.routes._sessions import helpers, orchestration
+from triune.server.routes.sessions.routes_elicitations import register_elicitations_routes
+from triune.server.schemas import ElicitationRequestParams, ElicitationResult
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
 
 
 class _FaultTransport(httpx.AsyncBaseTransport):
@@ -81,8 +81,8 @@ class _FaultTransport(httpx.AsyncBaseTransport):
 def _server_app(store, router, permissions):
     app = FastAPI()
 
-    @app.exception_handler(OmnigentError)
-    async def error(_request: Request, exc: OmnigentError):
+    @app.exception_handler(TriuneError)
+    async def error(_request: Request, exc: TriuneError):
         return JSONResponse(
             {"code": str(exc.code), "message": str(exc)}, status_code=exc.http_status
         )
@@ -327,7 +327,7 @@ async def test_unknown_delivery_survives_restart_and_exact_retry_never_posts(bou
     b.transport.mode = "normal"
     fresh = await _restart_server(b)
     assert pending_elicitations.count_for(b.sid) == 1
-    with pytest.raises(OmnigentError):
+    with pytest.raises(TriuneError):
         await fresh.resolve(b.sid, "question", b.event, ElicitationResult(action="decline"))
     assert len(_posts(b)) == 1
     assert fresh.store.read(b.sid, "question") == original
@@ -370,7 +370,7 @@ async def test_untrusted_or_mismatched_receipt_never_clears_held_card(boundary, 
     b.transport.receipt_override = {**identity, "accepted": True, "action": "decline"}
     b.transport.receipt_override[field] = False if field == "accepted" else "foreign"
     fresh = await _restart_server(b)
-    with pytest.raises(OmnigentError):
+    with pytest.raises(TriuneError):
         await fresh.reconcile(b.sid, "question", original)
     assert fresh.store.read(b.sid, "question")["state"] == "held"
     assert pending_elicitations.count_for(b.sid) == 1 and len(_posts(b)) == 1
@@ -402,7 +402,7 @@ async def test_acl_and_changed_runner_binding_cannot_deliver_or_clear(boundary):
     assert b.store.set_runner_id(b.sid, "foreign-runner")
     before = list(b.transport.calls)
     fresh = await _restart_server(b)
-    with pytest.raises(OmnigentError):
+    with pytest.raises(TriuneError):
         await fresh.reconcile(b.sid, "question", original)
     assert b.transport.calls == before and not b.future.done()
     assert fresh.store.read(b.sid, "question")["state"] == "held"
@@ -637,7 +637,7 @@ async def test_concurrent_opposite_reservation_conflicts_before_policy_writes(
         assert await asyncio.to_thread(ready.wait, 5)
         await b.service.resolve(b.sid, "question", b.event, ElicitationResult(action="accept"))
         winner_done.set()
-        with pytest.raises(OmnigentError) as error:
+        with pytest.raises(TriuneError) as error:
             await task
         assert error.value.code == "conflict"
         assert len(_posts(b)) == 1
@@ -758,14 +758,14 @@ async def test_identity_change_after_reservation_cannot_consume_or_replay(
         return record, created
 
     monkeypatch.setattr(b.service.store, "reserve", reserve_then_replace)
-    with pytest.raises(OmnigentError):
+    with pytest.raises(TriuneError):
         await b.service.resolve(b.sid, "question", b.event, ElicitationResult(action="decline"))
     assert not b.future.done()
     original = b.service.store.read(b.sid, "question")
     assert original["state"] == "held"
     posts = len(_posts(b))
     fresh = await _restart_server(b)
-    with pytest.raises(OmnigentError):
+    with pytest.raises(TriuneError):
         await fresh.reconcile(b.sid, "question", original)
     assert fresh.store.read(b.sid, "question") == original
     assert len(_posts(b)) == posts and not b.future.done()

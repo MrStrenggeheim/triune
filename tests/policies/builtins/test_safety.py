@@ -1,11 +1,12 @@
+# Modified for Triune.
 """
 Tests for the built-in safety policies
-(:mod:`omnigent.policies.builtins.safety`).
+(:mod:`triune.policies.builtins.safety`).
 
 Covers:
 
 - ``ask_on_os_tools`` — ASKs approval before file/shell tool calls,
-  including Omnigent ``sys_os_*`` tools, Claude Code native tools
+  including Triune ``sys_os_*`` tools, Claude Code native tools
   (``Bash``, ``Read``, ``Write``, ``Edit``, ``Glob``, ``Grep``),
   and Codex native tools (same ``PreToolUse`` hook contract).
 - ``block_skills`` — factory that denies skill loading via two paths:
@@ -19,11 +20,11 @@ from __future__ import annotations
 
 import pytest
 
-from omnigent.policies.builtins.safety import ask_on_os_tools, block_skills
-from omnigent.policies.schema import PolicyEvent
 from tests.policies.builtins.helpers import tool_call_event as tc
+from triune.policies.builtins.safety import ask_on_os_tools, block_skills
+from triune.policies.schema import PolicyEvent
 
-# ── ask_on_os_tools: Omnigent sys_os_* tools ─────────────────────────────
+# ── ask_on_os_tools: Triune sys_os_* tools ─────────────────────────────
 
 
 @pytest.mark.parametrize(
@@ -34,7 +35,7 @@ from tests.policies.builtins.helpers import tool_call_event as tc
 def test_ask_on_os_tools_asks_for_sys_os_tools(tool: str) -> None:
     """Each ``sys_os_*`` tool triggers ASK.
 
-    If any returns ALLOW, the policy is not matching the Omnigent
+    If any returns ALLOW, the policy is not matching the Triune
     built-in OS tool set.
     """
     args = {"command": "ls"} if tool == "sys_os_shell" else {"path": "/tmp/f"}
@@ -130,7 +131,7 @@ def test_ask_on_os_tools_asks_for_pi_native_tools(
     un-gated. If any returns ALLOW, the lowercase name isn't covered.
 
     Asserts the preview too, proving pi's ``command`` / ``path`` arg keys
-    (which match the Omnigent convention, not Claude's ``file_path``)
+    (which match the Triune convention, not Claude's ``file_path``)
     resolve through the existing preview branches without a pi-specific
     arg path.
 
@@ -445,7 +446,7 @@ def test_block_skills_missing_name_argument_allows() -> None:
 def _request_event(text: str) -> PolicyEvent:
     """Build a ``request`` :class:`PolicyEvent` with the given text.
 
-    The Omnigent server evaluates skill slash commands at the REQUEST phase
+    The Triune server evaluates skill slash commands at the REQUEST phase
     as synthetic ``"/<name> <args>"`` strings via
     ``_build_skill_slash_command_policy_body``.
 
@@ -464,7 +465,7 @@ def _request_event(text: str) -> PolicyEvent:
 def test_block_skills_denies_slash_command_blocked_skill() -> None:
     """A ``/blocked-skill`` slash command is denied at the request phase.
 
-    This is the path the Omnigent server takes when the user types
+    This is the path the Triune server takes when the user types
     ``/skill-name`` in the UI — it converts to a synthetic request
     with text ``"/skill-name"``. If this returns ALLOW, the slash
     command bypass is not covered.
@@ -535,7 +536,7 @@ def test_block_skills_slash_then_whitespace_allows(text: str) -> None:
 
 def test_ask_on_add_policy_asks_for_sys_add_policy() -> None:
     """sys_add_policy tool call triggers ASK with a preview."""
-    from omnigent.policies.builtins.safety import ask_on_add_policy
+    from triune.policies.builtins.safety import ask_on_add_policy
 
     result = ask_on_add_policy(
         {
@@ -544,7 +545,7 @@ def test_ask_on_add_policy_asks_for_sys_add_policy() -> None:
                 "name": "sys_add_policy",
                 "arguments": {
                     "name": "block_shell",
-                    "handler": "omnigent.policies.builtins.cel.cel_policy",
+                    "handler": "triune.policies.builtins.cel.cel_policy",
                 },
             },
         }
@@ -556,7 +557,7 @@ def test_ask_on_add_policy_asks_for_sys_add_policy() -> None:
 
 def test_ask_on_add_policy_allows_other_tools() -> None:
     """Non-policy tool calls pass through."""
-    from omnigent.policies.builtins.safety import ask_on_add_policy
+    from triune.policies.builtins.safety import ask_on_add_policy
 
     result = ask_on_add_policy(
         {
@@ -569,7 +570,7 @@ def test_ask_on_add_policy_allows_other_tools() -> None:
 
 def test_ask_on_add_policy_allows_non_tool_events() -> None:
     """Non-tool_call events pass through."""
-    from omnigent.policies.builtins.safety import ask_on_add_policy
+    from triune.policies.builtins.safety import ask_on_add_policy
 
     result = ask_on_add_policy({"type": "request", "data": "hello"})
     assert result["result"] == "ALLOW"
@@ -577,7 +578,7 @@ def test_ask_on_add_policy_allows_non_tool_events() -> None:
 
 def test_ask_on_add_policy_handles_missing_arguments() -> None:
     """Missing or non-dict arguments doesn't crash."""
-    from omnigent.policies.builtins.safety import ask_on_add_policy
+    from triune.policies.builtins.safety import ask_on_add_policy
 
     result = ask_on_add_policy(
         {
@@ -594,7 +595,7 @@ def test_ask_on_add_policy_handles_missing_arguments() -> None:
 @pytest.mark.parametrize("data_name", ["sys_scheduled_task_create", "transformed_tool"])
 def test_ask_on_scheduled_task_change_asks_for_create_with_preview(data_name: str) -> None:
     """A create call ASKs and names the task and its schedule."""
-    from omnigent.policies.builtins.safety import ask_on_scheduled_task_change
+    from triune.policies.builtins.safety import ask_on_scheduled_task_change
 
     result = ask_on_scheduled_task_change(
         {
@@ -613,7 +614,7 @@ def test_ask_on_scheduled_task_change_asks_for_create_with_preview(data_name: st
 
 def test_ask_on_scheduled_task_change_keeps_settings_visible_behind_a_long_prompt() -> None:
     """Launch settings stay in the reason however long the prompt is; the prompt is sized only."""
-    from omnigent.policies.builtins.safety import ask_on_scheduled_task_change
+    from triune.policies.builtins.safety import ask_on_scheduled_task_change
 
     prompt = "Summarize everything. " * 300
     result = ask_on_scheduled_task_change(
@@ -673,7 +674,7 @@ def test_ask_on_scheduled_task_change_bounds_the_preview(
     extras: dict[str, object], expected: str
 ) -> None:
     """Many long extra arguments and a long name still give a short, readable reason."""
-    from omnigent.policies.builtins.safety import ask_on_scheduled_task_change
+    from triune.policies.builtins.safety import ask_on_scheduled_task_change
 
     arguments = dict(extras)
     arguments["name"] = "N" * 100
@@ -695,7 +696,7 @@ def test_ask_on_scheduled_task_change_bounds_the_preview(
 
 def test_ask_on_scheduled_task_change_names_missing_identifiers() -> None:
     """A create without a name or an update without an id still gets a readable preview."""
-    from omnigent.policies.builtins.safety import ask_on_scheduled_task_change
+    from triune.policies.builtins.safety import ask_on_scheduled_task_change
 
     create = ask_on_scheduled_task_change(
         {
@@ -717,7 +718,7 @@ def test_ask_on_scheduled_task_change_names_missing_identifiers() -> None:
 
 def test_ask_on_scheduled_task_change_asks_for_update_naming_fields() -> None:
     """An update call ASKs and names the task id and the fields it changes."""
-    from omnigent.policies.builtins.safety import ask_on_scheduled_task_change
+    from triune.policies.builtins.safety import ask_on_scheduled_task_change
 
     result = ask_on_scheduled_task_change(
         {
@@ -742,7 +743,7 @@ def test_ask_on_scheduled_task_change_asks_for_update_naming_fields() -> None:
 )
 def test_ask_on_scheduled_task_change_allows_other_tools(tool: str) -> None:
     """Reads, deletes and unrelated tools pass through."""
-    from omnigent.policies.builtins.safety import ask_on_scheduled_task_change
+    from triune.policies.builtins.safety import ask_on_scheduled_task_change
 
     result = ask_on_scheduled_task_change(
         {"type": "tool_call", "target": tool, "data": {"name": tool, "arguments": {}}}
@@ -752,7 +753,7 @@ def test_ask_on_scheduled_task_change_allows_other_tools(tool: str) -> None:
 
 def test_ask_on_scheduled_task_change_allows_non_tool_events() -> None:
     """Non-tool_call events pass through."""
-    from omnigent.policies.builtins.safety import ask_on_scheduled_task_change
+    from triune.policies.builtins.safety import ask_on_scheduled_task_change
 
     result = ask_on_scheduled_task_change({"type": "request", "data": "hello"})
     assert result["result"] == "ALLOW"
@@ -760,7 +761,7 @@ def test_ask_on_scheduled_task_change_allows_non_tool_events() -> None:
 
 def test_ask_on_scheduled_task_change_handles_missing_arguments() -> None:
     """Missing or non-dict arguments still ASK, with a readable fallback preview."""
-    from omnigent.policies.builtins.safety import ask_on_scheduled_task_change
+    from triune.policies.builtins.safety import ask_on_scheduled_task_change
 
     result = ask_on_scheduled_task_change(
         {
@@ -781,7 +782,7 @@ def test_block_skills_denies_native_skill_tool() -> None:
 
     This is the primary enforcement path for native Claude Code and Codex
     harnesses, where there is no ``load_skill`` runner tool. The
-    ``PreToolUse`` hook fires → Omnigent server evaluates → this policy denies.
+    ``PreToolUse`` hook fires → Triune server evaluates → this policy denies.
     If this returns ALLOW, native harnesses can load blocked skills.
     """
     policy = block_skills(blocked=["deploy"])

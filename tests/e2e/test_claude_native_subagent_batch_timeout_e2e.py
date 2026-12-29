@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E regression: a 100-item sub-agent batch must complete within the
 forwarder timeout against a store with per-append overhead.
 
@@ -18,7 +19,7 @@ per-append overhead is paid once per run regardless of item count.
 
 What this test drives
 ---------------------
-A real omnigent server whose SqlAlchemyConversationStore.append is patched to
+A real triune server whose SqlAlchemyConversationStore.append is patched to
 sleep 150 ms per call (emulating one remote-store round trip), a real
 claude-native parent session, a real sub-agent child session created via
 external_subagent_start, and the real _post_external_conversation_items
@@ -53,7 +54,7 @@ _http = httpx.Client(trust_env=False)
 # 100 x 150 ms = 15 s (past the 10 s client timeout) and one run costs 150 ms.
 _SERVER_BOOTSTRAP_SLOW_APPEND = """\
 import time
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 
 _real_append = SqlAlchemyConversationStore.append
 
@@ -65,7 +66,7 @@ def _slow_append(self, conversation_id, items):
 
 SqlAlchemyConversationStore.append = _slow_append
 
-from omnigent.cli import main
+from triune.cli import main
 
 main()
 """
@@ -91,8 +92,8 @@ def _build_subagent_items(n: int) -> list[Any]:
     :param n: Number of items; must equal MAX_SESSION_EVENT_BATCH_EVENTS (100).
     :returns: List of _PendingSubagentItem ready for _post_external_conversation_items.
     """
-    from omnigent.harnesses.claude_native.bridge import ClaudeTranscriptItem
-    from omnigent.harnesses.claude_native.forwarder import _PendingSubagentItem
+    from triune.harnesses.claude_native.bridge import ClaudeTranscriptItem
+    from triune.harnesses.claude_native.forwarder import _PendingSubagentItem
 
     items: list[Any] = []
     i = 0
@@ -171,7 +172,7 @@ async def _setup_sessions(base_url: str, parent_id: str) -> str:
     :param parent_id: Parent claude-native session id.
     :returns: The minted child session id.
     """
-    from omnigent.harnesses.claude_native.forwarder import _post_external_subagent_start
+    from triune.harnesses.claude_native.forwarder import _post_external_subagent_start
 
     async with httpx.AsyncClient(base_url=base_url, timeout=30.0, trust_env=False) as client:
         return await _post_external_subagent_start(
@@ -195,7 +196,7 @@ async def _post_batch(base_url: str, session_id: str, items: list[Any]) -> float
     :param items: _PendingSubagentItem list built by :func:`_build_subagent_items`.
     :returns: Wall-clock elapsed seconds for the POST.
     """
-    from omnigent.harnesses.claude_native.forwarder import (
+    from triune.harnesses.claude_native.forwarder import (
         _POST_TIMEOUT_S,
         _post_external_conversation_items,
         _SessionEventBatchCapability,
@@ -254,7 +255,7 @@ def test_subagent_batch_100_items_completes_within_timeout(tmp_path: Path) -> No
 
     :param tmp_path: Per-test temp dir supplied by pytest.
     """
-    from omnigent.harnesses.claude_native.forwarder import _POST_TIMEOUT_S
+    from triune.harnesses.claude_native.forwarder import _POST_TIMEOUT_S
 
     with isolated_local_server(tmp_path, bootstrap=_SERVER_BOOTSTRAP_SLOW_APPEND) as base_url:
         parent_id = str(create_native_session(_http, base_url, harness="claude")["session_id"])

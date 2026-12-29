@@ -1,7 +1,8 @@
-# Holistic Distributed Tracing for Omnigent
+# Holistic Distributed Tracing for Triune
+<!-- Modified for Triune. -->
 
 **Status:** Proposed
-**Scope:** End-to-end visibility into all data flowing between Omnigent's distributed
+**Scope:** End-to-end visibility into all data flowing between Triune's distributed
 components, using the official OpenTelemetry clients with real W3C trace-context
 propagation across every transport boundary.
 
@@ -9,13 +10,13 @@ propagation across every transport boundary.
 
 ## 1. Motivation
 
-Omnigent is a distributed, multi-process system (host daemon, runners/harnesses,
+Triune is a distributed, multi-process system (host daemon, runners/harnesses,
 server, clients, database). It is heavily vibe-coded and lacks a clear mental map,
 which makes stability and reliability work hard. Static analysis alone has proven
 unreliable; we want to incorporate signal from **real usage** by tracing every RPC,
 message, and cross-process call.
 
-Today there is a partial telemetry layer (`omnigent/runtime/telemetry.py`) built on
+Today there is a partial telemetry layer (`triune/runtime/telemetry.py`) built on
 MLflow Tracing + OpenTelemetry, but:
 
 - Trace context is **never propagated over the wire**. Instead each layer on the
@@ -186,7 +187,7 @@ Server, Policy Server, Server database.** Choke points below are from the codeba
   **opt-in by configuration** — active only when `VITE_OTEL_EXPORTER_OTLP_ENDPOINT` is
   set (mirroring the server's "on when a backend is configured" rule); otherwise it is a
   no-op with zero overhead. The browser exports over OTLP/HTTP to `${endpoint}/v1/traces`.
-  Service name `omni-web` (override via `VITE_OTEL_SERVICE_NAME`). **CORS:** Omnigent is a
+  Service name `triune-web` (override via `VITE_OTEL_SERVICE_NAME`). **CORS:** Triune is a
   same-origin deployment — the server serves the SPA and the API from one origin (vite
   proxies in dev), and there is **no `CORSMiddleware`** — so `traceparent` propagates to
   same-origin API calls with no server change. `propagateTraceHeaderCorsUrls` is scoped to
@@ -202,7 +203,7 @@ Server, Policy Server, Server database.** Choke points below are from the codeba
 
 ### 6.2 TUI ↔ Server
 
-- REST + SSE via `OmnigentClient`'s single `httpx.AsyncClient` (`_client.py:89`). Wiring
+- REST + SSE via `TriuneClient`'s single `httpx.AsyncClient` (`_client.py:89`). Wiring
   `HTTPXClientInstrumentor` injects `traceparent` on every outbound call automatically —
   one line, covers the entire TUI boundary.
 
@@ -253,7 +254,7 @@ Server, Policy Server, Server database.** Choke points below are from the codeba
 
 ## 7. SDK / provider setup
 
-Build on the existing `omnigent/runtime/telemetry.py` `init()`; it already establishes a
+Build on the existing `triune/runtime/telemetry.py` `init()`; it already establishes a
 **unified global `TracerProvider`** shared between MLflow and raw OTel
 (`MLFLOW_USE_DEFAULT_TRACER_PROVIDER=false`) and flips OTLP export on when
 `OTEL_EXPORTER_OTLP_ENDPOINT` is set. Changes:
@@ -262,11 +263,11 @@ Build on the existing `omnigent/runtime/telemetry.py` `init()`; it already estab
    - `HTTPXClientInstrumentor().instrument()`
    - `SQLAlchemyInstrumentor().instrument(engine=...)` at each engine build site.
 2. **Default `FastAPIInstrumentor` on** for both the server and runner apps (currently
-   gated behind `OMNIGENT_OTEL_FASTAPI_INSTRUMENTATION`; the remote-parent span patch in
+   gated behind `TRIUNE_OTEL_FASTAPI_INSTRUMENTATION`; the remote-parent span patch in
    `telemetry.py:135` already handles MLflow's raw-span edge case).
 3. **`service.name` per component** via `OTEL_SERVICE_NAME` (or a resource attribute set
-   in `init()`) so Jaeger shows distinct services: `omni-host`, `omni-server`,
-   `omni-runner`, `omni-harness`, `omni-tui`. This is what makes the
+   in `init()`) so Jaeger shows distinct services: `triune-host`, `triune-server`,
+   `triune-runner`, `triune-harness`, `triune-tui`. This is what makes the
    service-dependency graph legible.
 4. **Manual propagation helpers** (thin wrappers over `opentelemetry.propagate`) for the
    two control-frame websockets, co-located in `telemetry.py`:
@@ -287,21 +288,21 @@ All standard OpenTelemetry env vars; nothing backend-specific in code.
 
 | Variable | Dev value | Effect |
 |---|---|---|
-| `OMNIGENT_TELEMETRY_ENABLED` | `true` | **Master opt-in; off by default.** When unset/false, `init()` is a no-op and no instrumentor installs — zero telemetry cost. Required for any row below to take effect. |
+| `TRIUNE_TELEMETRY_ENABLED` | `true` | **Master opt-in; off by default.** When unset/false, `init()` is a no-op and no instrumentor installs — zero telemetry cost. Required for any row below to take effect. |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | `http://localhost:4317` | Once opted in, enables OTLP export and selects the collector |
 | `OTEL_EXPORTER_OTLP_PROTOCOL` | `grpc` (default) | `grpc` or `http/protobuf` |
 | `OTEL_SERVICE_NAME` | per component | Service identity in Jaeger |
 | `OTEL_TRACES_SAMPLER` | `parentbased_always_on` (dev) | Always sample locally; ratio-based in prod |
-| `OMNIGENT_OTEL_FASTAPI_INSTRUMENTATION` | `true` | Server/runner HTTP spans + extract |
-| `OMNIGENT_OTEL_CAPTURE_CONTENT` | `true` (dev only) | Include payloads on spans; **off in prod** (PII) |
+| `TRIUNE_OTEL_FASTAPI_INSTRUMENTATION` | `true` | Server/runner HTTP spans + extract |
+| `TRIUNE_OTEL_CAPTURE_CONTENT` | `true` (dev only) | Include payloads on spans; **off in prod** (PII) |
 
 Telemetry is **opt-in**: nothing is instrumented and no spans are created unless
-`OMNIGENT_TELEMETRY_ENABLED` is truthy, so a default install is never burdened with
+`TRIUNE_TELEMETRY_ENABLED` is truthy, so a default install is never burdened with
 telemetry it didn't ask for. Opt in first, then point `OTEL_EXPORTER_OTLP_ENDPOINT` at a
 backend.
 
 **Session correlation (`session.id`).** Every span that originates from a session is
-tagged with the Omnigent session (conversation) id (`conv_…`) under the `session.id`
+tagged with the Triune session (conversation) id (`conv_…`) under the `session.id`
 attribute: the FastAPI server span (parsed from the `/sessions/<conv_…>/` request path —
 covers REST/SSE on **both** server and runner), the agent/LLM/tool/policy spans (from the
 runner's `TracingContext`), the in-process `policy.evaluate` span, and `terminal.attach`.
@@ -323,11 +324,11 @@ the right default: bodies hold PII/secrets, the trace backend is not a payload s
 the HTTP/WS auto-instrumentors never record bodies.
 
 When an operator needs to see the literal contents flowing between services, set
-`OMNIGENT_OTEL_CAPTURE_CONTENT=true`. This wires `should_capture_content()` (previously a
-dormant flag) into the boundaries Omnigent controls:
+`TRIUNE_OTEL_CAPTURE_CONTENT=true`. This wires `should_capture_content()` (previously a
+dormant flag) into the boundaries Triune controls:
 
 - **Host-tunnel frames** — inbound on the consumer span (`consume_frame_span`) and
-  outbound at `encode_host_frame`; recorded as `omnigent.message.payload`.
+  outbound at `encode_host_frame`; recorded as `triune.message.payload`.
 - **Session-updates WS frames** — outbound at `_send`, inbound at the `watch` consumer
   span.
 - **Policy evaluation** — the content under evaluation, as `policy.content` on the
@@ -363,19 +364,19 @@ separately, but the instrumentation sites are shared so both can be added togeth
 ### 10.1 Local loop
 
 1. Start Jaeger all-in-one (§3).
-2. `export OMNIGENT_TELEMETRY_ENABLED=true` (master opt-in), then
+2. `export TRIUNE_TELEMETRY_ENABLED=true` (master opt-in), then
    `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317`,
-   `OMNIGENT_OTEL_FASTAPI_INSTRUMENTATION=true`, `OMNIGENT_OTEL_CAPTURE_CONTENT=true`.
+   `TRIUNE_OTEL_FASTAPI_INSTRUMENTATION=true`, `TRIUNE_OTEL_CAPTURE_CONTENT=true`.
 3. Start server + host daemon; run a turn from the TUI.
-4. Open `http://localhost:16686`, pick service `omni-tui`, open the trace.
+4. Open `http://localhost:16686`, pick service `triune-tui`, open the trace.
 
 ### 10.2 Acceptance criteria
 
-- A single TUI turn produces **one trace** whose spans span services `omni-tui →
-  omni-server → omni-runner → omni-harness`, plus child DB spans, under one `trace_id`.
-- A `host.launch_runner` control frame produces a span on `omni-host` linked to the
+- A single TUI turn produces **one trace** whose spans span services `triune-tui →
+  triune-server → triune-runner → triune-harness`, plus child DB spans, under one `trace_id`.
+- A `host.launch_runner` control frame produces a span on `triune-host` linked to the
   triggering server span (validates manual frame propagation).
-- A native-harness policy check appears as an `omni-server` child span under the turn.
+- A native-harness policy check appears as a `triune-server` child span under the turn.
 - The root span's trace ID equals `trace_id_from_response_id(response_id)`.
 
 ### 10.3 Automated test
@@ -389,16 +390,16 @@ official OTel test harness.
 
 ### 10.4 Verification results (local Jaeger, real turn)
 
-A headless turn (`omnigent run --harness claude-sdk -p "…"`) against a local Jaeger
+A headless turn (`triune run --harness claude-sdk -p "…"`) against a local Jaeger
 all-in-one produced the expected connected traces:
 
 - **Agent turn — one trace, 54 spans across three processes**
-  (`service.name` ∈ {`omni-server`, `omni-runner`, `omni-harness`}): server FastAPI +
+  (`service.name` ∈ {`triune-server`, `triune-runner`, `triune-harness`}): server FastAPI +
   httpx spans, the tunnel-forwarded runner spans, and the harness turn-event spans all
   share one `trace_id`. Confirms httpx-inject → FastAPI-extract propagation across the
   server → runner (WS tunnel, verbatim headers) → harness (UDS) boundaries. The server's
   `policy.evaluate` span and the native policy HTTP hook appear inline.
-- **Host control plane — one trace across `omni-host` + `omni-server`**: the daemon's
+- **Host control plane — one trace across `triune-host` + `triune-server`**: the daemon's
   `host.launch_runner` / `host.stat` consumer spans nest under the server's
   `POST /v1/hosts/{host_id}/runners` request — confirms the manual JSON-frame
   `traceparent` propagation (§6.4) with a real daemon.
@@ -443,14 +444,14 @@ replay/diff tooling for transcript reconstruction, fork, and resume.
   server→runner forward stays in the caller's trace. (The downstream turn — claude-native
   `tmux send-keys` + the log-polling forwarder — is a separate async boundary and is *not*
   covered by this; it remains its own trace, correlated by `conversation_id`.)
-- **PII / secrets.** `OMNIGENT_OTEL_CAPTURE_CONTENT` must remain **off** outside dev;
+- **PII / secrets.** `TRIUNE_OTEL_CAPTURE_CONTENT` must remain **off** outside dev;
   the durable event log (§9), not spans, is the right home for full payloads with proper
   access controls.
 - **Sampling cost.** `always_on` is for dev/test only; production uses parent-based
   ratio sampling so the cross-boundary parent decision is honored consistently.
 - **Browser-side propagation (implemented).** OTel web SDK with fetch/XHR
   instrumentation, opt-in via `VITE_OTEL_EXPORTER_OTLP_ENDPOINT`, exporting over OTLP/HTTP
-  (`:4318`). Omnigent is same-origin with no `CORSMiddleware`, so same-origin `traceparent`
+  (`:4318`). Triune is same-origin with no `CORSMiddleware`, so same-origin `traceparent`
   propagation needs no server change; `propagateTraceHeaderCorsUrls` is scoped to the
   app's own origin. A future cross-origin deployment that introduces CORS must allow the
   `traceparent`/`tracestate` request headers (server and any reverse proxy) or the header
@@ -467,10 +468,10 @@ low-cardinality labels — never content, never ids like `session.id`.
 
 | Need | Seam | Reference |
 |---|---|---|
-| Structured, per-turn, tree-nested span (agent/tool/skill-like) | New `start_X_span`/`end_X_span` on `TracingContext` + an `elif isinstance(event, …)` branch in the executor-adapter event loop | `omnigent/inner/tracing.py`, `omnigent/runtime/harnesses/_executor_adapter.py` |
-| Cross-cutting attribute on **every** span from ambient context | `make_span_attribute_processor(attr, get_value)` (e.g. a `ContextVar`'s `.get`), registered in `_init_otel_traces` | `telemetry.py` (`session.id`, `omnigent.skill.active`) |
-| Aggregatable counts / latency (dashboards, alerting) | A metric module copied from `omnigent/db/metrics.py`, with module-level `record_*` wrapped in `@telemetry_guarded` | `omnigent/runtime/skill_metrics.py`, `omnigent/db/metrics.py` |
-| Ad-hoc span around a code block | `telemetry.span()` (+ `record_message_payload` for a gated body) | `telemetry.py`, `omnigent/runtime/policies/engine.py` |
+| Structured, per-turn, tree-nested span (agent/tool/skill-like) | New `start_X_span`/`end_X_span` on `TracingContext` + an `elif isinstance(event, …)` branch in the executor-adapter event loop | `triune/inner/tracing.py`, `triune/runtime/harnesses/_executor_adapter.py` |
+| Cross-cutting attribute on **every** span from ambient context | `make_span_attribute_processor(attr, get_value)` (e.g. a `ContextVar`'s `.get`), registered in `_init_otel_traces` | `telemetry.py` (`session.id`, `triune.skill.active`) |
+| Aggregatable counts / latency (dashboards, alerting) | A metric module copied from `triune/db/metrics.py`, with module-level `record_*` wrapped in `@telemetry_guarded` | `triune/runtime/skill_metrics.py`, `triune/db/metrics.py` |
+| Ad-hoc span around a code block | `telemetry.span()` (+ `record_message_payload` for a gated body) | `telemetry.py`, `triune/runtime/policies/engine.py` |
 
 Two shared helpers keep the common cases one-liners:
 
@@ -479,17 +480,17 @@ Two shared helpers keep the common cases one-liners:
   boilerplate every `record_*` needs.
 - **`telemetry.make_span_attribute_processor(attribute_key, get_value)`** —
   builds the "stamp `attribute_key` on every span" processor. `session.id` and
-  `omnigent.skill.active` use it.
+  `triune.skill.active` use it.
 
 **Worked example — skill-execution telemetry (turn-scoped).** The executor
 adapter observes the `Skill` / `load_skill` tool call, stamps the ungated
-`omnigent.skill.name` on that tool span (`TracingContext.set_skill_name`), and
-`set_active_skill(name)` so `omnigent.skill.active` lands on later spans started in
+`triune.skill.name` on that tool span (`TracingContext.set_skill_name`), and
+`set_active_skill(name)` so `triune.skill.active` lands on later spans started in
 the turn's updated context. This identifies the tools used during a skill without
 per-tool code. At turn end the adapter records, per skill call,
-`omnigent.skill.invocations` (by outcome) and `omnigent.skill.execution.duration`;
-`omnigent.skill.tool_calls` counts each later tool call once by call ID, against
-the skill active at its first observation (`omnigent/runtime/skill_metrics.py`).
+`triune.skill.invocations` (by outcome) and `triune.skill.execution.duration`;
+`triune.skill.tool_calls` counts each later tool call once by call ID, against
+the skill active at its first observation (`triune/runtime/skill_metrics.py`).
 It then releases the active-skill binding. Boundaries are turn-scoped and
 therefore approximate: there is no native
 "skill finished" signal, so each call's window is the Skill call → end of that
@@ -501,10 +502,10 @@ The skill name is read only from the tool's name field (`skill` / `command` for
 `plugin:skill`). Anything else is treated as content: nothing is exported, so a
 malformed call can't leak argument text past content capture.
 
-Ambient attributes (`session.id`, `omnigent.skill.active`) come from span
+Ambient attributes (`session.id`, `triune.skill.active`) come from span
 processors that `_init_otel_traces` registers on the provider it creates. If the
-process uses an externally installed `TracerProvider` instead, `omnigent.skill.name`
-is still stamped on the skill tool span but `omnigent.skill.active` is not.
+process uses an externally installed `TracerProvider` instead, `triune.skill.name`
+is still stamped on the skill tool span but `triune.skill.active` is not.
 
 **Harness coverage & known gaps.** Detection fires only on a `ToolCallRequest`
 whose name (after `_strip_mcp_tool_prefix`) is in `_SKILL_TOOL_NAMES`

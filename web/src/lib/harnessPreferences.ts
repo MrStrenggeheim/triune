@@ -1,3 +1,4 @@
+// Modified for Triune.
 import type { HarnessReadiness } from "@/lib/harnessSetup";
 import { nativeCodingAgentForHarness } from "@/lib/nativeCodingAgents";
 
@@ -9,7 +10,7 @@ import { nativeCodingAgentForHarness } from "@/lib/nativeCodingAgents";
 // This store remembers the last pick per agent so returning users start on
 // the harness they used last. A stale value (harness removed server-side)
 // is sent as `harness_override` and rejected by the server at create time.
-const STORAGE_KEY = "omnigent:last-harness-by-agent";
+const STORAGE_KEY = "triune:last-harness-by-agent";
 
 type HarnessMap = Record<string, string>;
 

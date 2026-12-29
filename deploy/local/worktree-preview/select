@@ -6,13 +6,13 @@ export XDG_RUNTIME_DIR="/run/user/$(id -u)"
 tree=$(realpath "${1:?Usage: triune-preview-select WORKTREE}")
 git -C "$repo" worktree list --porcelain | grep -Fx "worktree $tree" >/dev/null
 test -f "$tree/web/vite.config.ts"
-test -f "$tree/omnigent/cli.py"
+test -f "$tree/triune/cli.py"
 exec 9>"$runtime/select.lock"
 flock 9
 if ! [[ -f "$tree/web/node_modules/vite/bin/vite.js" ]]; then
   (cd "$tree" && heavy-job -- pnpm install --offline --frozen-lockfile)
 fi
-if ! [[ -x "$tree/.venv/bin/python" ]] && ! cmp -s "$tree/uv.lock" "$repo/uv.lock"; then
+if ! [[ -x "$tree/.venv/bin/python" ]]; then
   (cd "$tree" && heavy-job -- uv sync --frozen)
 fi
 swap() { ln -sfn "$1" "$runtime/next"; mv -Tf "$runtime/next" "$runtime/current"; }

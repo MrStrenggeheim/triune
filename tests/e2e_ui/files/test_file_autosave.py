@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: file edits auto-save without an explicit Save action.
 
 The FileViewer has no Save button — both editor surfaces (TipTap for

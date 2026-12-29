@@ -12,7 +12,7 @@ from collections import Counter
 from pathlib import Path
 
 # SHA-256 of sorted repository-relative path, tab, audit marker, newline.
-INVENTORY = "4193a810d2420eb592603fe8ef5ef418958dbddea65633d817840bfdc74bd2d6"
+INVENTORY = "f6c689d7dffc2fd2c369ac836b7fab5623f5d94263c2c3c5fe354696c535a859"
 
 # Keep the prefix separate so the scanner ignores this list of marker IDs.
 DEFAULT_ENABLED = frozenset(
@@ -250,11 +250,11 @@ def main() -> None:
                 patch.append(
                     line if line.endswith("\n") else line + "\n\\ No newline at end of file\n"
                 )
+    if missing := DEFAULT_ENABLED.difference(inventory):
+        raise SystemExit(f"Unknown default-enabled markers: {sorted(missing)}")
     rows = sorted(f"{path.as_posix()}\t{marker}\n" for marker, path in inventory.items())
     if hashlib.sha256("".join(rows).encode()).hexdigest() != INVENTORY:
         raise SystemExit(f"Audit inventory mismatch: {len(inventory)} markers in {files} files.")
-    if missing := DEFAULT_ENABLED.difference(inventory):
-        raise SystemExit(f"Unknown default-enabled markers: {sorted(missing)}")
     default_skips = len(inventory) - len(DEFAULT_ENABLED)
     if disabled not in (0, default_skips):
         raise SystemExit(

@@ -12,25 +12,25 @@ import pytest
 import uvicorn
 from playwright.async_api import async_playwright, expect
 
-from omnigent.runner.identity import RUNNER_TUNNEL_TOKEN_HEADER, token_bound_runner_id
-from omnigent.runner.tool_dispatch import execute_tool
-from omnigent.runtime import get_agent_cache, get_agent_store, get_conversation_store
-from omnigent.server import vault_commands
-from omnigent.server.app import create_app
-from omnigent.server.auth import UnifiedAuthProvider
-from omnigent.server.mcp_registry import McpRegistry, McpRegistryConfig
-from omnigent.spec.types import AgentSpec
-from omnigent.stores.artifact_store.local import LocalArtifactStore
-from omnigent.stores.credential_store.local_cipher import LOCAL_KEY_FILE
-from omnigent.stores.credential_store.secret_cipher import build_secret_cipher
-from omnigent.stores.credential_store.sqlalchemy_store import CredentialStore
-from omnigent.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
-from omnigent.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
-from omnigent.stores.preference_store.sqlalchemy_store import SqlAlchemyPreferenceStore
 from tests._helpers.live_server import reserve_port
 from tests.server.conftest import mock_llm as mock_llm
 from tests.server.conftest import runtime_init as runtime_init
 from tests.server.helpers import create_test_session
+from triune.runner.identity import RUNNER_TUNNEL_TOKEN_HEADER, token_bound_runner_id
+from triune.runner.tool_dispatch import execute_tool
+from triune.runtime import get_agent_cache, get_agent_store, get_conversation_store
+from triune.server import vault_commands
+from triune.server.app import create_app
+from triune.server.auth import UnifiedAuthProvider
+from triune.server.mcp_registry import McpRegistry, McpRegistryConfig
+from triune.spec.types import AgentSpec
+from triune.stores.artifact_store.local import LocalArtifactStore
+from triune.stores.credential_store.local_cipher import LOCAL_KEY_FILE
+from triune.stores.credential_store.secret_cipher import build_secret_cipher
+from triune.stores.credential_store.sqlalchemy_store import CredentialStore
+from triune.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
+from triune.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
+from triune.stores.preference_store.sqlalchemy_store import SqlAlchemyPreferenceStore
 
 
 @pytest.mark.asyncio
@@ -41,9 +41,9 @@ async def test_locked_vault_chat_approval(
     key = tmp_path / "test.key"
     key.write_bytes(os.urandom(32))
     key.chmod(0o600)
-    monkeypatch.setenv("OMNIGENT_CREDENTIAL_CIPHER", "local")
+    monkeypatch.setenv("TRIUNE_CREDENTIAL_CIPHER", "local")
     monkeypatch.setenv(LOCAL_KEY_FILE, str(key))
-    monkeypatch.setenv("OMNIGENT_LOCAL_SINGLE_USER", "1")
+    monkeypatch.setenv("TRIUNE_LOCAL_SINGLE_USER", "1")
     monkeypatch.setattr(vault_commands, "available", lambda: True)
     owner_key = tmp_path / "owner.key"
     owner_token = os.urandom(32).hex()

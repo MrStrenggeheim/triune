@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Cold-load request ownership and bounded sidebar pagination in the built UI."""
 
 from __future__ import annotations
@@ -46,7 +47,7 @@ def test_scope_requests_and_bounded_automatic_pagination(
                     "created_at": 1,
                     "updated_at": 10000 - after - i,
                     "permission_level": None,
-                    "labels": {"omni_project": "Filed sessions"},
+                    "labels": {"triune_project": "Filed sessions"},
                 }
                 for i in range(1, int(params.get("limit", ["30"])[0]) + 1)
             ]
@@ -212,8 +213,8 @@ def test_shared_loading_keeps_pins_and_projects_mounted(
             "updated_at": 100 - number,
         }
 
-    pinned = row(1, "Stable pinned session", {"omnigent.pinned": "1"})
-    filed = row(2, "Stable project session", {"omni_project": "Stable project"})
+    pinned = row(1, "Stable pinned session", {"triune.pinned": "1"})
+    filed = row(2, "Stable project session", {"triune_project": "Stable project"})
     shared = row(3, "New shared session", {}, 1)
 
     def respond(route: Route) -> None:
@@ -592,7 +593,7 @@ def test_admin_identity_resolves_after_shared_sessions_and_pins(
             "permission_level": 4,
             "created_at": 1,
             "updated_at": 1,
-            "labels": {"omnigent.pinned": "1"} if pinned else {},
+            "labels": {"triune.pinned": "1"} if pinned else {},
         }
         route.fulfill(json={"data": [row], "has_more": False})
 
@@ -605,7 +606,7 @@ def test_admin_identity_resolves_after_shared_sessions_and_pins(
             list_responses.append(response.url) if "/v1/sessions?" in response.url else None
         ),
     )
-    page.add_init_script("localStorage.setItem('omnigent:session-filter', 'all')")
+    page.add_init_script("localStorage.setItem('triune:session-filter', 'all')")
     page.clock.install()
     with page.expect_response(
         lambda response: (

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: "Create custom agent" dialog on the new-session landing page.
 
 Covers the user journey of creating a custom agent from the agent picker
@@ -134,7 +135,7 @@ async def _seed_workspace(page) -> None:
     """Seed a recent workspace so the composer can enable Send."""
     await page.add_init_script(
         f"""window.localStorage.setItem(
-            "omnigent:recent-workspaces",
+            "triune:recent-workspaces",
             JSON.stringify({{ {_HOST_ID}: ["/work/repo"] }})
         );"""
     )

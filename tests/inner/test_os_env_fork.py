@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the OS environment fork (copy-on-write) mode."""
 
 import asyncio
@@ -9,8 +10,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from omnigent.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
-from omnigent.inner.os_env import (
+from triune.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
+from triune.inner.os_env import (
     _copy_tree,
     create_os_environment,
 )
@@ -258,7 +259,7 @@ class TestForkedOSEnvironment(unittest.TestCase):
 
 class TestForkYAMLLoading(unittest.TestCase):
     def test_loader_parses_fork_field(self):
-        from omnigent.inner.loader import load_agent_def
+        from triune.inner.loader import load_agent_def
 
         agent = load_agent_def(
             {
@@ -275,7 +276,7 @@ class TestForkYAMLLoading(unittest.TestCase):
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-72a82feaa57f57"
     )
     def test_loader_default_fork_false(self):
-        from omnigent.inner.loader import load_agent_def
+        from triune.inner.loader import load_agent_def
 
         agent = load_agent_def(
             {

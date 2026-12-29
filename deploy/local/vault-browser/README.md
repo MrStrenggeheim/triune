@@ -56,7 +56,7 @@ Remove the temporary test file and drop-in and reload systemd again.
 Enable `triune-vault-browser.socket` only after successful checks.
 Confirm `/run/triune-browser/preview.sock` belongs to the API user with mode 0600.
 Configure only the private preview API with `TRIUNE_VAULT_BROWSER_SOCKET=/run/triune-browser/preview.sock` and its exact HTTPS `PREVIEW_ORIGIN`.
-Include that origin in `OMNIGENT_WS_ALLOWED_ORIGINS`.
+Include that origin in `TRIUNE_WS_ALLOWED_ORIGINS`.
 Restart the preview API.
 Check that the authenticated GET on `/v1/vault/browser` reports availability.
 The WebSocket at the same path requires the exact origin, a matching host or the local API authority rewritten by Vite, and a current Vault binding and revision.

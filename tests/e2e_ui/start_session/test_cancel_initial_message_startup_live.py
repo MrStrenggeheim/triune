@@ -1,10 +1,11 @@
+# Modified for Triune.
 r"""Cancel a new native session's first prompt while its real runner starts.
 
 Requires an isolated real server + host with Claude Code and working inference.
 The model picker, session creation, startup, interruption, and corrected reply
 all run normally, without intercepted requests or injected application state::
 
-    OMNIGENT_E2E_ALLOW_DEV_BASE_URL=1 uv run --no-sync pytest \
+    TRIUNE_E2E_ALLOW_DEV_BASE_URL=1 uv run --no-sync pytest \
       tests/e2e_ui/start_session/test_cancel_initial_message_startup_live.py \
       --ui-base-url http://127.0.0.1:5173 --video=on --tracing=on \
       --output=/tmp/cancel-initial-message-startup

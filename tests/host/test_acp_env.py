@@ -1,3 +1,4 @@
+# Modified for Triune.
 """ACP environment exclusions survive each process launch boundary."""
 
 from __future__ import annotations
@@ -8,11 +9,11 @@ from unittest.mock import patch
 
 import pytest
 
-from omnigent.cli import _build_host_daemon_env
-from omnigent.host.connect import _build_runner_env
-from omnigent.inner.acp_harness import _build_acp_executor
-from omnigent.runtime.workflow import _build_acp_spawn_env
-from omnigent.spec.types import AgentSpec, ExecutorSpec
+from triune.cli import _build_host_daemon_env
+from triune.host.connect import _build_runner_env
+from triune.inner.acp_harness import _build_acp_executor
+from triune.runtime.workflow import _build_acp_spawn_env
+from triune.spec.types import AgentSpec, ExecutorSpec
 
 
 @pytest.mark.parametrize("server_url", [None, "https://example.databricksapps.com"])
@@ -29,7 +30,7 @@ def test_acp_env_exclusion_reaches_vendor_through_daemon_and_runner(
         name="test-acp",
         instructions="Test agent",
         executor=ExecutorSpec(
-            type="omnigent",
+            type="triune",
             config={
                 "harness": "acp:helper",
                 "acp_agent": {
@@ -41,9 +42,9 @@ def test_acp_env_exclusion_reaches_vendor_through_daemon_and_runner(
         ),
     )
     host_env = {
-        "OMNIGENT_CONFIG_HOME": str(tmp_path),
-        "OMNIGENT_ACP_ENV_UNSET": f"{excluded_name},UNRELATED_SECRET",
-        "OMNIGENT_RUNNER_ENV_PASSTHROUGH": f"{excluded_name},{retained_name}",
+        "TRIUNE_CONFIG_HOME": str(tmp_path),
+        "TRIUNE_ACP_ENV_UNSET": f"{excluded_name},UNRELATED_SECRET",
+        "TRIUNE_RUNNER_ENV_PASSTHROUGH": f"{excluded_name},{retained_name}",
         excluded_name: "synthetic-excluded-key",
         retained_name: "synthetic-retained-key",
         "UNRELATED_SECRET": "synthetic-unrelated-secret",
@@ -59,7 +60,7 @@ def test_acp_env_exclusion_reaches_vendor_through_daemon_and_runner(
             parent_pid=12345,
         )
     for env in (daemon_env, runner_env):
-        assert env["OMNIGENT_ACP_ENV_UNSET"] == host_env["OMNIGENT_ACP_ENV_UNSET"]
+        assert env["TRIUNE_ACP_ENV_UNSET"] == host_env["TRIUNE_ACP_ENV_UNSET"]
         assert env[excluded_name] == host_env[excluded_name]
         assert "UNRELATED_SECRET" not in env
 
@@ -70,5 +71,5 @@ def test_acp_env_exclusion_reaches_vendor_through_daemon_and_runner(
             vendor_env = executor._build_spawn_env()
     assert excluded_name not in vendor_env
     assert vendor_env[retained_name] == host_env[retained_name]
-    assert "OMNIGENT_ACP_ENV_UNSET" not in vendor_env
+    assert "TRIUNE_ACP_ENV_UNSET" not in vendor_env
     assert "UNRELATED_SECRET" not in vendor_env

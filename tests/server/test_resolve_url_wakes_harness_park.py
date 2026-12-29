@@ -1,3 +1,4 @@
+# Modified for Triune.
 """The resolve-URL path (UI Approve) must wake a parked harness elicitation via
 its ``resolved_elsewhere`` event, not only its Future.
 
@@ -13,8 +14,8 @@ import asyncio
 
 import pytest
 
-from omnigent.runtime import pending_elicitations
-from omnigent.server.routes import sessions as S
+from triune.runtime import pending_elicitations
+from triune.server.routes import sessions as S
 
 
 @pytest.mark.asyncio

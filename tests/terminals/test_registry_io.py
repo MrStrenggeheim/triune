@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Behavioral I/O tests for :class:`TerminalRegistry` against a real tmux.
 
 These complement :mod:`tests.terminals.test_registry` (registry
@@ -28,9 +29,9 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec, TerminalEnvSpec
-from omnigent.inner.terminal import TerminalInstance
-from omnigent.terminals import TerminalRegistry
+from triune.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec, TerminalEnvSpec
+from triune.inner.terminal import TerminalInstance
+from triune.terminals import TerminalRegistry
 
 pytestmark = pytest.mark.skipif(
     shutil.which("tmux") is None,

@@ -1,12 +1,13 @@
+// Modified for Triune.
 // Gate for the sidebar row kebab's "Stop session" item.
 
-const WRAPPER_LABEL_KEY = "omnigent.wrapper";
+const WRAPPER_LABEL_KEY = "triune.wrapper";
 const CLAUDE_NATIVE_WRAPPER_VALUE = "claude-code-native-ui";
 const DEVIN_NATIVE_WRAPPER_VALUE = "devin-native-ui";
 // Wrappers whose runner can kill the harness itself (its tmux pane) even when the
 // runner is local and there is nothing to kill via a host: claude-native is
 // special-cased runner-side, and devin-native rides the uniform stop map
-// (`_UNIFORM_STOP` in `omnigent/runner/native/interrupt.py`). The map's other
+// (`_UNIFORM_STOP` in `triune/runner/native/interrupt.py`). The map's other
 // members (cursor, goose, hermes, kimi, kiro, qwen) are candidates to add once
 // their stop path has actually been exercised — listing a wrapper here whose stop
 // does not land would leave a dead menu item.

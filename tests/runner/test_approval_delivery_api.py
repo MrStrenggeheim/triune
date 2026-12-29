@@ -10,12 +10,12 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from omnigent.runner import create_runner_app, pending_approvals
-from omnigent.runtime.harnesses._scaffold import HarnessApp, TurnContext
-from omnigent.runtime.harnesses.process_manager import NoLiveHarnessError
-from omnigent.server.schemas import ElicitationRequestParams
 from tests.runner.conftest import _FakeProcessManager
 from tests.runner.helpers import NullServerClient
+from triune.runner import create_runner_app, pending_approvals
+from triune.runtime.harnesses._scaffold import HarnessApp, TurnContext
+from triune.runtime.harnesses.process_manager import NoLiveHarnessError
+from triune.server.schemas import ElicitationRequestParams
 
 _BASE = "/v1/sessions/session/approval-deliveries/question"
 _ATTEMPT = "a" * 64

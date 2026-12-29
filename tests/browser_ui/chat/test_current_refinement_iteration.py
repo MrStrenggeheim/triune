@@ -57,8 +57,8 @@ def appearance(page: Page, request: pytest.FixtureRequest) -> str:
     page.emulate_media(color_scheme=theme, reduced_motion="reduce")
     density = "compact" if device == "mobile" else "comfortable"
     page.add_init_script(
-        f"""if (localStorage.getItem('omnigent:list-density') === null) {{
-            localStorage.setItem('omnigent:list-density', '{density}');
+        f"""if (localStorage.getItem('triune:list-density') === null) {{
+            localStorage.setItem('triune:list-density', '{density}');
         }}"""
     )
     return f"{device}-{theme}"

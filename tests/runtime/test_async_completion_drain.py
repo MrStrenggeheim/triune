@@ -1,6 +1,7 @@
+# Modified for Triune.
 """
 Tests for the LLM-facing async-handle shape — ``_AsyncToolHandle`` and
-``_async_handle_message`` in :mod:`omnigent.runtime.workflow`.
+``_async_handle_message`` in :mod:`triune.runtime.workflow`.
 """
 
 from __future__ import annotations
@@ -10,7 +11,7 @@ import os
 
 import pytest
 
-from omnigent.runtime.workflow import (
+from triune.runtime.workflow import (
     _async_handle_message,
     _AsyncToolHandle,
 )

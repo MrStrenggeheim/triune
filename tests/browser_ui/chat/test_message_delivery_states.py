@@ -67,11 +67,11 @@ def test_claude_followup_stays_waiting_until_claude_reads_it(
     page: Page, chat_session_contract: ChatSessionContract, width: int
 ) -> None:
     chat = chat_session_contract
-    chat.update_session(labels={"omnigent.wrapper": "claude-code-native-ui"})
+    chat.update_session(labels={"triune.wrapper": "claude-code-native-ui"})
     chat.event_ack = {"queued": True, "pending_id": "pending-followup"}
     chat.emit_busy(_TURN)
     page.set_viewport_size({"width": width, "height": 844})
-    page.add_init_script("localStorage.setItem('omnigent:always-steer', 'true')")
+    page.add_init_script("localStorage.setItem('triune:always-steer', 'true')")
     page.goto(chat.url)
     chat.wait_for_stream()
     text = "Also check the header"
@@ -125,7 +125,7 @@ class _BrowserShelf(_Shelf):
         super().__init__(chat)
         self.waiting: list[dict[str, Any]] = []
         chat.update_session(
-            labels={"omnigent.wrapper": "claude-code-native-ui"}, pending_inputs=self.waiting
+            labels={"triune.wrapper": "claude-code-native-ui"}, pending_inputs=self.waiting
         )
 
     @contextmanager

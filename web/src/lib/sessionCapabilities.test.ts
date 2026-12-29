@@ -75,7 +75,7 @@ describe("host move activity", () => {
 
 describe("session action restrictions", () => {
   it("recognizes the managed snapshot without access to its host record", () => {
-    expect(sessionActionRestrictions({ labels: { "omnigent.host_type": "managed" } })).toEqual({
+    expect(sessionActionRestrictions({ labels: { "triune.host_type": "managed" } })).toEqual({
       forkDisabledReason: SANDBOX_FORK_UNSUPPORTED,
       switchHostDisabledReason: SANDBOX_SWITCH_HOST_UNSUPPORTED,
     });
@@ -93,7 +93,7 @@ describe("session action restrictions", () => {
 
   it("preserves forks from supported sandbox providers, including repository labels", () => {
     const result = sessionActionRestrictions(
-      { labels: { "omnigent.sandbox.repo": "https://github.com/org/repo" } },
+      { labels: { "triune.sandbox.repo": "https://github.com/org/repo" } },
       { sandbox_provider: "modal" },
     );
     expect(result.forkDisabledReason).toBeUndefined();
@@ -103,7 +103,7 @@ describe("session action restrictions", () => {
   it("honors the embedded restriction even for a normally forkable provider", () => {
     expect(
       sessionActionRestrictions(
-        { labels: { "omnigent.host_type": "managed" } },
+        { labels: { "triune.host_type": "managed" } },
         { sandbox_provider: "modal" },
       ),
     ).toEqual({
@@ -180,15 +180,13 @@ describe("supportsEffortControl with a declared effort family", () => {
   });
 
   it("leaves the native wrapper-label gate exactly as before", () => {
-    expect(supportsEffortControl({ labels: { "omnigent.wrapper": "claude-code-native-ui" } })).toBe(
+    expect(supportsEffortControl({ labels: { "triune.wrapper": "claude-code-native-ui" } })).toBe(
       true,
     );
-    expect(supportsEffortControl({ labels: { "omnigent.wrapper": "cursor-native-ui" } })).toBe(
-      false,
-    );
+    expect(supportsEffortControl({ labels: { "triune.wrapper": "cursor-native-ui" } })).toBe(false);
     // A labelled native row ignores the family entirely.
     expect(
-      supportsEffortControl({ labels: { "omnigent.wrapper": "cursor-native-ui" } }, "anthropic"),
+      supportsEffortControl({ labels: { "triune.wrapper": "cursor-native-ui" } }, "anthropic"),
     ).toBe(false);
     expect(supportsEffortControl(null, "anthropic")).toBe(false);
   });

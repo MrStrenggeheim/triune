@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Codex remote-resume compatibility for CLI spellings and user profiles."""
 
 import ntpath
@@ -9,9 +10,9 @@ from unittest.mock import AsyncMock
 import pytest
 import tomlkit
 
-from omnigent.errors import ErrorCategory, ErrorImpact, classify_exception
-from omnigent.harnesses.codex_native import app_server, launch_args
-from omnigent.harnesses.codex_native.launch_args import (
+from triune.errors import ErrorCategory, ErrorImpact, classify_exception
+from triune.harnesses.codex_native import app_server, launch_args
+from triune.harnesses.codex_native.launch_args import (
     absolute_codex_path,
     canonical_codex_launch_args,
     codex_config_profile,
@@ -268,7 +269,7 @@ def test_profile_update_recovers_after_interrupted_write(
             materialize_codex_config_profile(private, source, selected, codex_version=(0, 155, 0))
     assert sorted(path.name for path in private.iterdir()) in (
         ["config.toml"],
-        [".omnigent-config-profile.toml", "config.toml"],
+        [".triune-config-profile.toml", "config.toml"],
     )
     materialize_codex_config_profile(private, source, selected, codex_version=(0, 155, 0))
     effective = tomlkit.parse(config_path.read_text()).unwrap()
@@ -284,7 +285,7 @@ def test_profile_update_recovers_after_interrupted_write(
         "sandbox_mode": "read-only",
     }
     assert config_path.stat().st_mode & 0o777 == 0o600
-    assert (private / ".omnigent-config-profile.toml").stat().st_mode & 0o777 == 0o600
+    assert (private / ".triune-config-profile.toml").stat().st_mode & 0o777 == 0o600
 
 
 @pytest.mark.parametrize(
@@ -301,7 +302,7 @@ def test_malformed_profile_state_preserves_both_files(tmp_path: Path, state: str
     private.mkdir()
     config_path = private / "config.toml"
     config_path.write_text('model="base"\n')
-    state_path = private / ".omnigent-config-profile.toml"
+    state_path = private / ".triune-config-profile.toml"
     state_path.write_text(state)
     with pytest.raises(ValueError, match="Invalid Codex profile state"):
         materialize_codex_config_profile(private, source, None, codex_version=(0, 155, 0))
@@ -320,7 +321,7 @@ def test_pending_profile_state_rejects_unexpected_config_without_writing(tmp_pat
     config_path = private / "config.toml"
     original = 'model="concurrent-edit"\n'
     config_path.write_text(original)
-    state_path = private / ".omnigent-config-profile.toml"
+    state_path = private / ".triune-config-profile.toml"
     state = tomlkit.dumps(
         {"base": {"model": "base"}, "applied": {"model": "base"}, "pending": {"model": "profile"}}
     )
@@ -750,5 +751,5 @@ def test_reject_reserved_codex_transport_args_allows(allowed_args: list[str]) ->
         thread_id=None,
         remote_url="ws://127.0.0.1:9876",
     )
-    # Omnigent still appends exactly its own single attach.
+    # Triune still appends exactly its own single attach.
     assert result[-2:] == ["--remote", "ws://127.0.0.1:9876"]

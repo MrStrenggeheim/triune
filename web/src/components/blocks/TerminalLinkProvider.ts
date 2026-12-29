@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Clickable http(s) URLs in terminal output. Ported from @xterm/addon-web-links,
 // copyright (c) 2017-2019 The xterm.js authors, MIT license (see NOTICE), and
 // extended to follow a URL across the hard rows a program leaves at the pane width.

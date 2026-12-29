@@ -1,10 +1,10 @@
-"""Tests for ``triune setup --no-internal-beta`` (CLI model-provider config).
+"""Tests for ``triune setup`` (CLI model-provider config).
 
 Drives the click command tree with :class:`click.testing.CliRunner` and
 piped stdin, then asserts on the **exact config mutations** written to a
-tmp ``~/.omnigent/config.yaml`` (isolated via ``OMNIGENT_CONFIG_HOME``)
+tmp ``~/.triune/config.yaml`` (isolated via ``TRIUNE_CONFIG_HOME``)
 and the secret store (forced to the file backend via
-``OMNIGENT_DISABLE_KEYRING``). Each test asserts on the persisted YAML
+``TRIUNE_DISABLE_KEYRING``). Each test asserts on the persisted YAML
 shape, not just the command's exit code, so a regression in the
 add/set-default/remove write paths surfaces here rather than silently.
 
@@ -49,10 +49,10 @@ import pytest
 import yaml
 from click.testing import CliRunner
 
-from omnigent.cli import cli
-from omnigent.onboarding import providers as provider_catalog
-from omnigent.onboarding import secrets
-from omnigent.onboarding.configure_models import (
+from triune.cli import cli
+from triune.onboarding import providers as provider_catalog
+from triune.onboarding import secrets
+from triune.onboarding.configure_models import (
     add_menu_options,
     add_menu_options_for_family,
     build_bedrock_provider_entry,
@@ -60,7 +60,7 @@ from omnigent.onboarding.configure_models import (
     kind_glyph,
     provider_display_name,
 )
-from omnigent.onboarding.provider_config import (
+from triune.onboarding.provider_config import (
     ANTHROPIC_FAMILY,
     GEMINI_FAMILY,
     OPENAI_FAMILY,
@@ -74,8 +74,8 @@ from omnigent.onboarding.provider_config import (
 def isolated_config(tmp_path, monkeypatch):
     """Isolate config + secrets to a tmp dir with the file secret backend.
 
-    Sets ``OMNIGENT_CONFIG_HOME`` so config and secrets land under
-    *tmp_path*, ``OMNIGENT_DISABLE_KEYRING`` so the secret store uses the
+    Sets ``TRIUNE_CONFIG_HOME`` so config and secrets land under
+    *tmp_path*, ``TRIUNE_DISABLE_KEYRING`` so the secret store uses the
     ``0600`` JSON file (no OS keychain dependency in CI), and clears any
     ambient vendor keys so detection is deterministic.
 
@@ -83,8 +83,8 @@ def isolated_config(tmp_path, monkeypatch):
     :param monkeypatch: Pytest monkeypatch fixture.
     :returns: The tmp config-home directory path.
     """
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path))
-    monkeypatch.setenv("OMNIGENT_DISABLE_KEYRING", "1")
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_DISABLE_KEYRING", "1")
     for var in (
         "ANTHROPIC_API_KEY",
         "OPENAI_API_KEY",
@@ -106,8 +106,8 @@ def isolated_config(tmp_path, monkeypatch):
     # - _claude_login_detected: on macOS falls back to `claude auth status`
     #   which reads the Keychain (not HOME), so a real Claude subscription
     #   leaks through even with HOME redirected to tmp_path.
-    monkeypatch.setattr("omnigent.onboarding.ambient._ollama_reachable", lambda: False)
-    monkeypatch.setattr("omnigent.onboarding.ambient._claude_login_detected", lambda: False)
+    monkeypatch.setattr("triune.onboarding.ambient._ollama_reachable", lambda: False)
+    monkeypatch.setattr("triune.onboarding.ambient._claude_login_detected", lambda: False)
     return tmp_path
 
 
@@ -125,19 +125,19 @@ def _harnesses_installed(monkeypatch):
     :param monkeypatch: Pytest monkeypatch fixture.
     """
     monkeypatch.setattr(
-        "omnigent.onboarding.harness_install.harness_cli_installed",
+        "triune.onboarding.harness_install.harness_cli_installed",
         lambda family: True,
     )
     monkeypatch.setattr(
-        "omnigent.onboarding.harness_install.harness_login",
+        "triune.onboarding.harness_install.harness_login",
         lambda family: True,
     )
     monkeypatch.setattr(
-        "omnigent.onboarding.harness_install.harness_logout",
+        "triune.onboarding.harness_install.harness_logout",
         lambda family: True,
     )
     monkeypatch.setattr(
-        "omnigent.onboarding.harness_install.harness_cli_logged_in",
+        "triune.onboarding.harness_install.harness_cli_logged_in",
         lambda family: True,
     )
 
@@ -188,7 +188,7 @@ def _config_yaml(config_home) -> dict[str, object]:
 
 
 def test_configure_models_list_groups_configured_providers(isolated_config) -> None:
-    """``omnigent config list`` renders each configured provider grouped by harness.
+    """``triune config list`` renders each configured provider grouped by harness.
 
     Seeds two providers directly, then asserts the listing shows both
     names, their kind words, the Claude/Codex harness groups, and the
@@ -252,7 +252,7 @@ def test_configure_models_add_key_provider_writes_entry_and_secret(isolated_conf
     # 1="Anthropic — API key" → paste key → default model blank (= catalog
     # default) → L2: q=back → L1: q=exit.
     stdin = "\n".join(["1", "1", "1", "sk-ant-test-key", "", "q", "q"]) + "\n"
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=stdin)
+    result = CliRunner().invoke(cli, ["setup"], input=stdin)
     assert result.exit_code == 0, result.output
 
     cfg = _config_yaml(isolated_config)
@@ -288,13 +288,13 @@ def test_configure_models_add_key_persists_catalog_default_when_declined(
     to the bundled catalog's default model for that provider, so an anthropic
     ``key`` provider always carries a real ``models.default``.
     """
-    from omnigent.onboarding.providers import default_chat_model
+    from triune.onboarding.providers import default_chat_model
 
     # L1 1=Claude → L2 1=+Add → anthropic menu 1=Anthropic key → key →
     # default model blank (declined) → L2 q=back → L1 q=exit. Blank model
     # must still persist the catalog default rather than no pin.
     stdin = "\n".join(["1", "1", "1", "sk-ant-test-key", "", "q", "q"]) + "\n"
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=stdin)
+    result = CliRunner().invoke(cli, ["setup"], input=stdin)
     assert result.exit_code == 0, result.output
 
     cfg = _config_yaml(isolated_config)
@@ -314,7 +314,7 @@ def test_configure_models_readd_key_does_not_drop_default(isolated_config) -> No
     catalog fallback the pin would vanish. Asserts the re-added entry still
     carries a (catalog) default rather than dropping ``models`` entirely.
     """
-    from omnigent.onboarding.providers import default_chat_model
+    from triune.onboarding.providers import default_chat_model
 
     config_path = os.path.join(isolated_config, "config.yaml")
     with open(config_path, "w") as f:
@@ -338,7 +338,7 @@ def test_configure_models_readd_key_does_not_drop_default(isolated_config) -> No
     # L1 1=Claude → L2 (1=anthropic 2=+Add): re-add via 2=+Add → anthropic
     # menu 1=Anthropic key → key → blank model → L2 q=back → L1 q=exit.
     stdin = "\n".join(["1", "2", "1", "sk-ant-new-key", "", "q", "q"]) + "\n"
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=stdin)
+    result = CliRunner().invoke(cli, ["setup"], input=stdin)
     assert result.exit_code == 0, result.output
 
     cfg = _config_yaml(isolated_config)
@@ -380,7 +380,7 @@ def test_configure_models_add_gateway_openrouter_chat_wire(isolated_config) -> N
         )
         + "\n"
     )
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=stdin)
+    result = CliRunner().invoke(cli, ["setup"], input=stdin)
     assert result.exit_code == 0, result.output
 
     cfg = _config_yaml(isolated_config)
@@ -439,7 +439,7 @@ def test_configure_models_set_default_preserves_other_family(isolated_config) ->
     # L1 2=Codex → L2 (1=openai 2=+Add): select openai (1) → L3 1=Make default
     # → back to L2 q=back → L1 q=exit.
     stdin = "\n".join(["2", "1", "1", "q", "q"]) + "\n"
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=stdin)
+    result = CliRunner().invoke(cli, ["setup"], input=stdin)
     assert result.exit_code == 0, result.output
 
     cfg = load_config()
@@ -487,7 +487,7 @@ def test_configure_models_set_default_replaces_same_family_default(isolated_conf
     # select openrouter (2) → L3 1=Make default → it replaces openai as the
     # Codex default → back to L2 q=back → L1 q=exit.
     stdin = "\n".join(["2", "2", "1", "q", "q"]) + "\n"
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=stdin)
+    result = CliRunner().invoke(cli, ["setup"], input=stdin)
     assert result.exit_code == 0, result.output
 
     cfg = load_config()
@@ -528,7 +528,7 @@ def test_configure_models_remove_drops_entry(isolated_config) -> None:
     # L1 1=Claude → L2 (1=anthropic 2=+Add): select anthropic (1) → L3
     # (1=Make default 2=Remove): 2=Remove → back to L2 q=back → L1 q=exit.
     stdin = "\n".join(["1", "1", "2", "q", "q"]) + "\n"
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=stdin)
+    result = CliRunner().invoke(cli, ["setup"], input=stdin)
     assert result.exit_code == 0, result.output
 
     cfg = _config_yaml(isolated_config)
@@ -644,7 +644,7 @@ def test_add_menu_databricks_option_gated_on_extra(monkeypatch) -> None:
     # calls this exact name, so the patch deterministically simulates a
     # bare install without touching the process-wide importlib machinery.
     monkeypatch.setattr(
-        "omnigent.onboarding.configure_models.databricks_sdk_installed",
+        "triune.onboarding.configure_models.databricks_sdk_installed",
         lambda: False,
     )
     options = add_menu_options()
@@ -656,9 +656,10 @@ def test_add_menu_databricks_option_gated_on_extra(monkeypatch) -> None:
         "Requires the Databricks extra — select for the install command."
     )
 
-    # With the SDK present (the dev/CI env — no patch), the description
-    # explains the routing instead of demanding an install.
-    monkeypatch.undo()
+    monkeypatch.setattr(
+        "triune.onboarding.configure_models.databricks_sdk_installed",
+        lambda: True,
+    )
     options = add_menu_options()
     databricks = next(o for o in options if o.label.endswith("Databricks — workspace"))
     assert "Unity Gateway" in databricks.description
@@ -680,7 +681,7 @@ def test_configure_models_add_databricks_aborts_without_extra(
     # cli.py's databricks branch resolves databricks_sdk_installed from the
     # source module at call time, so patching the module attribute is seen.
     monkeypatch.setattr(
-        "omnigent.onboarding.databricks_config.databricks_sdk_installed",
+        "triune.onboarding.databricks_config.databricks_sdk_installed",
         lambda: False,
     )
 
@@ -692,7 +693,7 @@ def test_configure_models_add_databricks_aborts_without_extra(
         )
 
     monkeypatch.setattr(
-        "omnigent.onboarding.setup.login_databricks_workspace",
+        "triune.onboarding.setup.login_databricks_workspace",
         _login_must_not_run,
     )
 
@@ -702,7 +703,7 @@ def test_configure_models_add_databricks_aborts_without_extra(
     # ("q") would be consumed as the workspace URL and the login stub would
     # raise, failing the invoke with a non-zero exit code.
     stdin = "\n".join(["1", "1", "4", "q", "q"]) + "\n"
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=stdin)
+    result = CliRunner().invoke(cli, ["setup"], input=stdin)
     assert result.exit_code == 0, result.output
 
     # No provider entry was persisted — the add aborted cleanly.
@@ -738,7 +739,7 @@ def test_credential_label_by_kind(
 
 @pytest.mark.parametrize("family", ["anthropic", "openai", "gemini"])
 def test_gateway_label_preserves_spelling_only_for_gemini(family):
-    from omnigent.cli_config import _family_credential_label
+    from triune.cli_config import _family_credential_label
 
     config = {
         "providers": {
@@ -768,7 +769,7 @@ def test_kind_glyph_uniform_display_width(kind: str) -> None:
     a VS16-forced wide emoji as the two cells terminals render). A regression
     that dropped the VS16 (or a glyph) yields width != 2.
     """
-    from omnigent.inner.banner import _display_width
+    from triune.inner.banner import _display_width
 
     g = kind_glyph(kind)
     width = _display_width(g)
@@ -812,7 +813,7 @@ def test_configure_models_add_subscription_via_flat_menu(isolated_config) -> Non
     # subscription (Pro/Max)" → harness login (stubbed True by the autouse
     # fixture) → name derived "<cli>-subscription", auto-default → L2 q → L1 q.
     stdin = "\n".join(["1", "1", "2", "q", "q"]) + "\n"
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=stdin)
+    result = CliRunner().invoke(cli, ["setup"], input=stdin)
     assert result.exit_code == 0, result.output
 
     cfg = _config_yaml(isolated_config)
@@ -833,11 +834,11 @@ def test_add_subscription_invokes_harness_login(isolated_config, monkeypatch) ->
     """
     calls: list[str] = []
     monkeypatch.setattr(
-        "omnigent.onboarding.harness_install.harness_login",
+        "triune.onboarding.harness_install.harness_login",
         lambda family: calls.append(family) or True,
     )
     stdin = "\n".join(["1", "1", "2", "q", "q"]) + "\n"  # Claude → +Add → subscription
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=stdin)
+    result = CliRunner().invoke(cli, ["setup"], input=stdin)
     assert result.exit_code == 0, result.output
     # Logged into Claude (anthropic) exactly once, before recording the entry.
     assert calls == ["anthropic"]
@@ -852,9 +853,9 @@ def test_add_subscription_aborts_when_login_fails(isolated_config, monkeypatch) 
     must not persist a subscription entry — otherwise routing would later strand
     the user at the harness's own login screen, exactly what we're fixing.
     """
-    monkeypatch.setattr("omnigent.onboarding.harness_install.harness_login", lambda family: False)
+    monkeypatch.setattr("triune.onboarding.harness_install.harness_login", lambda family: False)
     stdin = "\n".join(["1", "1", "2", "q", "q"]) + "\n"  # Claude → +Add → subscription
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=stdin)
+    result = CliRunner().invoke(cli, ["setup"], input=stdin)
     assert result.exit_code == 0, result.output
     cfg = _config_yaml(isolated_config)
     # Nothing persisted — the failed login aborted the add.
@@ -875,13 +876,13 @@ def test_remove_subscription_signs_out_and_removes(isolated_config, monkeypatch)
         )
     calls: list[str] = []
     monkeypatch.setattr(
-        "omnigent.onboarding.harness_install.harness_logout",
+        "triune.onboarding.harness_install.harness_logout",
         lambda family: calls.append(family) or True,
     )
     # L1 1=Claude → L2 1=select the subscription → L3 2=Remove → confirm 1=Yes
     # (sign out + remove) → L2 q → L1 q.
     stdin = "\n".join(["1", "1", "2", "1", "q", "q"]) + "\n"
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=stdin)
+    result = CliRunner().invoke(cli, ["setup"], input=stdin)
     assert result.exit_code == 0, result.output
     # Signed out of Claude (anthropic) …
     assert calls == ["anthropic"]
@@ -905,10 +906,10 @@ def test_remove_subscription_declined_keeps_it_and_login(isolated_config, monkey
     def _no_logout(family: str) -> bool:
         raise AssertionError("harness_logout called despite the user declining removal")
 
-    monkeypatch.setattr("omnigent.onboarding.harness_install.harness_logout", _no_logout)
+    monkeypatch.setattr("triune.onboarding.harness_install.harness_logout", _no_logout)
     # L1 1=Claude → L2 1=select → L3 2=Remove → confirm 2=No → L2 q → L1 q.
     stdin = "\n".join(["1", "1", "2", "2", "q", "q"]) + "\n"
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=stdin)
+    result = CliRunner().invoke(cli, ["setup"], input=stdin)
     assert result.exit_code == 0, result.output
     cfg = _config_yaml(isolated_config)
     # The subscription survived the declined removal.
@@ -963,7 +964,7 @@ def test_remove_databricks_cleans_ucode_wiring_without_asking(isolated_config) -
     # L1 1=Claude → L2 1=select databricks → L3 2=Remove (acts immediately)
     # → L2 q → L1 q.
     stdin = "\n".join(["1", "1", "2", "q", "q"]) + "\n"
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=stdin)
+    result = CliRunner().invoke(cli, ["setup"], input=stdin)
     assert result.exit_code == 0, result.output
     cfg = _config_yaml(isolated_config)
     # The provider entry is gone from config.yaml.
@@ -999,7 +1000,7 @@ def test_remove_databricks_gemini_preserves_other_harness_wiring(isolated_config
     wiring.write_text('model_provider = "ucode-databricks"\n')
     result = CliRunner().invoke(
         cli,
-        ["setup", "--no-internal-beta"],
+        ["setup"],
         input="\n".join(["7", "3", "1", "2", "q", "q", "q"]) + "\n",
     )
     assert result.exit_code == 0, result.output
@@ -1020,7 +1021,7 @@ def test_remove_databricks_without_ucode_wiring_still_removes(isolated_config) -
     _write_databricks_provider(isolated_config)
     # L1 1=Claude → L2 1=select databricks → L3 2=Remove → L2 q → L1 q.
     stdin = "\n".join(["1", "1", "2", "q", "q"]) + "\n"
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=stdin)
+    result = CliRunner().invoke(cli, ["setup"], input=stdin)
     assert result.exit_code == 0, result.output
     cfg = _config_yaml(isolated_config)
     # The provider entry is gone despite there being nothing to clean.
@@ -1039,9 +1040,9 @@ def test_render_listing_excludes_configured_subscription_clis(
     it. The CLI must be excluded once a subscription wraps it, while an
     unrelated detection still shows.
     """
-    from omnigent.onboarding.ambient import DetectedProvider
-    from omnigent.onboarding.configure_models import render_provider_listing
-    from omnigent.onboarding.provider_config import load_providers
+    from triune.onboarding.ambient import DetectedProvider
+    from triune.onboarding.configure_models import render_provider_listing
+    from triune.onboarding.provider_config import load_providers
 
     config: dict[str, object] = {
         "providers": {"claude-subscription": {"kind": "subscription", "cli": "claude"}}
@@ -1142,7 +1143,7 @@ def test_add_subscription_replaces_existing_for_same_cli(isolated_config) -> Non
     # L1 1=Claude → L2 2=+Add → anthropic menu 2=Claude subscription → replace
     # prompt 1=Replace it → L2 q=back → L1 q=exit.
     stdin = "\n".join(["1", "2", "2", "1", "q", "q"]) + "\n"
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=stdin)
+    result = CliRunner().invoke(cli, ["setup"], input=stdin)
     assert result.exit_code == 0, result.output
 
     cfg = _config_yaml(isolated_config)
@@ -1171,7 +1172,7 @@ def test_add_subscription_keep_current_aborts(isolated_config) -> None:
     # L1 1=Claude → L2 2=+Add → anthropic menu 2=Claude subscription → replace
     # prompt 2=Keep the current one (abort) → L2 q=back → L1 q=exit.
     stdin = "\n".join(["1", "2", "2", "2", "q", "q"]) + "\n"
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=stdin)
+    result = CliRunner().invoke(cli, ["setup"], input=stdin)
     assert result.exit_code == 0, result.output
 
     cfg = _config_yaml(isolated_config)
@@ -1207,7 +1208,7 @@ def test_add_second_key_different_source_keeps_both(isolated_config) -> None:
     # env reuse — the add takes the paste path. L1 1=Claude → L2 2=+Add →
     # anthropic menu 1=Anthropic key → paste key → blank model → q, q.
     stdin = "\n".join(["1", "2", "1", "sk-ant-second", "", "q", "q"]) + "\n"
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=stdin)
+    result = CliRunner().invoke(cli, ["setup"], input=stdin)
     assert result.exit_code == 0, result.output
 
     cfg = _config_yaml(isolated_config)
@@ -1248,7 +1249,7 @@ def test_readd_same_source_key_updates_in_place(isolated_config, monkeypatch) ->
     # L1 1=Claude → L2 2=+Add → anthropic menu 1=Anthropic key → "y" reuse the
     # detected env var → blank model → q, q.
     stdin = "\n".join(["1", "2", "1", "y", "", "q", "q"]) + "\n"
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=stdin)
+    result = CliRunner().invoke(cli, ["setup"], input=stdin)
     assert result.exit_code == 0, result.output
 
     cfg = _config_yaml(isolated_config)
@@ -1288,7 +1289,7 @@ def test_multiple_keys_show_source_bracket(isolated_config) -> None:
     )
     # L1 1=Claude renders the level-2 credential rows; q=back, q=exit.
     stdin = "\n".join(["1", "q", "q"]) + "\n"
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=stdin)
+    result = CliRunner().invoke(cli, ["setup"], input=stdin)
     assert result.exit_code == 0, result.output
 
     # Both source hints render, so the two keys are told apart.
@@ -1318,7 +1319,7 @@ def test_configure_models_add_other_provider_prompts_for_name(
     # provider → xAI(1) → NAME "my-xai" → key → default model blank → L2
     # q=back → L1 q=exit.
     stdin = "\n".join(["2", "1", "6", "1", "my-xai", "sk-xai-test", "", "q", "q"]) + "\n"
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=stdin)
+    result = CliRunner().invoke(cli, ["setup"], input=stdin)
     assert result.exit_code == 0, result.output
 
     cfg = _config_yaml(isolated_config)
@@ -1348,7 +1349,7 @@ def test_configure_models_add_key_free_form_model(isolated_config) -> None:
     # L1 1=Claude → L2 1=+Add → anthropic menu 1=Anthropic key → key →
     # default model = <novel> (typed, not from catalog) → L2 q=back → L1 q=exit.
     stdin = "\n".join(["1", "1", "1", "sk-ant-test-key", novel, "q", "q"]) + "\n"
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=stdin)
+    result = CliRunner().invoke(cli, ["setup"], input=stdin)
     assert result.exit_code == 0, result.output
 
     cfg = _config_yaml(isolated_config)
@@ -1389,7 +1390,7 @@ def test_configure_models_add_gateway_serves_both_harnesses(isolated_config) -> 
         )
         + "\n"
     )
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=stdin)
+    result = CliRunner().invoke(cli, ["setup"], input=stdin)
     assert result.exit_code == 0, result.output
 
     entry = _config_yaml(isolated_config)["providers"]["litellm"]
@@ -1424,7 +1425,7 @@ def test_configure_models_add_openrouter_key_uses_vendor_endpoint_and_chat_wire(
     # ChatGPT sub, Gateway, OpenRouter, Databricks, Other) → key → default
     # model blank → L2 q=back → L1 q=exit.
     stdin = "\n".join(["2", "1", "4", "sk-or-test", "", "q", "q"]) + "\n"
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=stdin)
+    result = CliRunner().invoke(cli, ["setup"], input=stdin)
     assert result.exit_code == 0, result.output
 
     entry = _config_yaml(isolated_config)["providers"]["openrouter"]["openai"]
@@ -1443,8 +1444,8 @@ def test_promote_global_auth_backfills_databricks_for_existing_configs(isolated_
     defaulting both families (the config only ever had the auth: block, so
     routing already used databricks for both).
     """
-    from omnigent.cli import _save_global_config
-    from omnigent.cli_config import _promote_global_auth_to_provider
+    from triune.cli import _save_global_config
+    from triune.cli_config import _promote_global_auth_to_provider
 
     _save_global_config({"auth": {"type": "databricks", "profile": "oss"}})
 
@@ -1470,8 +1471,8 @@ def test_promote_global_auth_respects_explicit_default(isolated_config) -> None:
     must NOT steal it — it only claims families with no existing default. Here
     an explicit anthropic key default is kept while databricks takes openai.
     """
-    from omnigent.cli import _save_global_config
-    from omnigent.cli_config import _promote_global_auth_to_provider
+    from triune.cli import _save_global_config
+    from triune.cli_config import _promote_global_auth_to_provider
 
     _save_global_config(
         {
@@ -1501,8 +1502,8 @@ def test_promote_global_auth_respects_explicit_default(isolated_config) -> None:
 
 def test_promote_global_auth_noop_without_databricks_auth(isolated_config) -> None:
     """No databricks ``auth:`` block → nothing to backfill (returns None)."""
-    from omnigent.cli import _save_global_config
-    from omnigent.cli_config import _promote_global_auth_to_provider
+    from triune.cli import _save_global_config
+    from triune.cli_config import _promote_global_auth_to_provider
 
     # An api_key auth block (not databricks) must not synthesize a databricks
     # provider, and a config with no auth: block at all is a clean no-op.
@@ -1521,13 +1522,22 @@ def _databricks_add_menu_index() -> int:
     :returns: The 1-based index of the ``databricks``-kind option within the
         Claude (anthropic) add menu, e.g. ``4``.
     """
-    from omnigent.onboarding.configure_models import add_menu_options_for_family
-    from omnigent.onboarding.provider_config import ANTHROPIC_FAMILY, DATABRICKS_KIND
+    from triune.onboarding.configure_models import add_menu_options_for_family
+    from triune.onboarding.provider_config import ANTHROPIC_FAMILY, DATABRICKS_KIND
 
     opts = add_menu_options_for_family(ANTHROPIC_FAMILY)
     return next(i for i, o in enumerate(opts) if o.kind == DATABRICKS_KIND) + 1
 
 
+@pytest.fixture()
+def _databricks_sdk_available(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Provide the SDK availability precondition for the mocked workspace flow."""
+    monkeypatch.setattr(
+        "triune.onboarding.databricks_config.databricks_sdk_installed", lambda: True
+    )
+
+
+@pytest.mark.usefixtures("_databricks_sdk_available")
 def test_configure_harnesses_add_databricks_normalizes_url_and_persists(
     isolated_config, monkeypatch
 ) -> None:
@@ -1535,7 +1545,7 @@ def test_configure_harnesses_add_databricks_normalizes_url_and_persists(
     ucode against that same URL, and persists a default ``databricks`` provider.
 
     Drives the real ``_configure_harness_add`` databricks branch through the CLI
-    (numbered fallback), stubbing only the two boundary helpers that shell out
+    (numbered fallback), stubbing the SDK probe, the boundary helpers that shell out
     (``login_databricks_workspace`` → returns a profile; ``configure_ucode_for_workspace``)
     and ``ucode_workspace_exists`` (→ True). Asserts the user-entered
     ``"example.cloud.databricks.com/"`` (no scheme, trailing slash) is normalized to
@@ -1562,17 +1572,17 @@ def test_configure_harnesses_add_databricks_normalizes_url_and_persists(
 
     # Patch at the source modules — the databricks branch imports these at call
     # time, so the attribute lookup resolves to these stubs.
-    monkeypatch.setattr("omnigent.onboarding.setup.login_databricks_workspace", _fake_login)
+    monkeypatch.setattr("triune.onboarding.setup.login_databricks_workspace", _fake_login)
     monkeypatch.setattr(
-        "omnigent.onboarding.ucode_setup.configure_ucode_for_workspace", _fake_configure_ucode
+        "triune.onboarding.ucode_setup.configure_ucode_for_workspace", _fake_configure_ucode
     )
-    monkeypatch.setattr("omnigent.onboarding.ucode_setup.ucode_workspace_exists", _fake_exists)
+    monkeypatch.setattr("triune.onboarding.ucode_setup.ucode_workspace_exists", _fake_exists)
 
     db = _databricks_add_menu_index()
     # L1 1=Claude → L2 1=+Add → add menu <db>=Databricks → workspace URL (no
     # scheme + trailing slash, to exercise normalization) → L2 q=back → L1 q=exit.
     stdin = "\n".join(["1", "1", str(db), "example.cloud.databricks.com/", "q", "q"]) + "\n"
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=stdin)
+    result = CliRunner().invoke(cli, ["setup"], input=stdin)
     assert result.exit_code == 0, result.output
 
     normalized = "https://example.cloud.databricks.com"
@@ -1602,6 +1612,7 @@ def test_configure_harnesses_add_databricks_normalizes_url_and_persists(
     assert get_default_provider(cfg, "openai") is None
 
 
+@pytest.mark.usefixtures("_databricks_sdk_available")
 def test_configure_harnesses_add_databricks_fails_loud_when_ucode_records_no_state(
     isolated_config, monkeypatch
 ) -> None:
@@ -1613,21 +1624,19 @@ def test_configure_harnesses_add_databricks_fails_loud_when_ucode_records_no_sta
     the command exits non-zero and ``providers`` stays empty.
     """
     monkeypatch.setattr(
-        "omnigent.onboarding.setup.login_databricks_workspace",
+        "triune.onboarding.setup.login_databricks_workspace",
         lambda url, *, console=None: "my-ws",
     )
     monkeypatch.setattr(
-        "omnigent.onboarding.ucode_setup.configure_ucode_for_workspace",
+        "triune.onboarding.ucode_setup.configure_ucode_for_workspace",
         lambda url, *, agents=None: None,
     )
     # ucode "succeeded" but left no state for this workspace.
-    monkeypatch.setattr(
-        "omnigent.onboarding.ucode_setup.ucode_workspace_exists", lambda url: False
-    )
+    monkeypatch.setattr("triune.onboarding.ucode_setup.ucode_workspace_exists", lambda url: False)
 
     db = _databricks_add_menu_index()
     stdin = "\n".join(["1", "1", str(db), "https://example.cloud.databricks.com", "q", "q"]) + "\n"
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=stdin)
+    result = CliRunner().invoke(cli, ["setup"], input=stdin)
 
     # The branch raised ClickException → non-zero exit with an explanatory message.
     assert result.exit_code != 0
@@ -1637,6 +1646,7 @@ def test_configure_harnesses_add_databricks_fails_loud_when_ucode_records_no_sta
     assert "databricks" not in cfg.get("providers", {})
 
 
+@pytest.mark.usefixtures("_databricks_sdk_available")
 def test_configure_harnesses_add_databricks_under_codex_scopes_to_codex(
     isolated_config, monkeypatch
 ) -> None:
@@ -1647,26 +1657,26 @@ def test_configure_harnesses_add_databricks_under_codex_scopes_to_codex(
     whichever harness the user drilled into, so the Claude family is left
     untouched here.
     """
-    from omnigent.onboarding.configure_models import add_menu_options_for_family
-    from omnigent.onboarding.provider_config import DATABRICKS_KIND, OPENAI_FAMILY
+    from triune.onboarding.configure_models import add_menu_options_for_family
+    from triune.onboarding.provider_config import DATABRICKS_KIND, OPENAI_FAMILY
 
     ucode_calls: list[tuple[str, list[str] | None]] = []
     monkeypatch.setattr(
-        "omnigent.onboarding.setup.login_databricks_workspace",
+        "triune.onboarding.setup.login_databricks_workspace",
         lambda url, *, console=None: "my-ws",
     )
     monkeypatch.setattr(
-        "omnigent.onboarding.ucode_setup.configure_ucode_for_workspace",
+        "triune.onboarding.ucode_setup.configure_ucode_for_workspace",
         lambda url, *, agents=None: ucode_calls.append((url, agents)),
     )
-    monkeypatch.setattr("omnigent.onboarding.ucode_setup.ucode_workspace_exists", lambda url: True)
+    monkeypatch.setattr("triune.onboarding.ucode_setup.ucode_workspace_exists", lambda url: True)
 
     # Databricks position within the Codex (openai) add menu, computed live.
     codex_opts = add_menu_options_for_family(OPENAI_FAMILY)
     db = next(i for i, o in enumerate(codex_opts) if o.kind == DATABRICKS_KIND) + 1
     # L1 2=Codex → L2 1=+Add → add menu <db>=Databricks → URL → q → q.
     stdin = "\n".join(["2", "1", str(db), "https://example.cloud.databricks.com", "q", "q"]) + "\n"
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=stdin)
+    result = CliRunner().invoke(cli, ["setup"], input=stdin)
     assert result.exit_code == 0, result.output
 
     assert ucode_calls == [("https://example.cloud.databricks.com", ["codex"])]
@@ -1685,9 +1695,9 @@ def test_uninstalled_harness_shows_x_and_not_installed(isolated_config, monkeypa
     row).
     """
     monkeypatch.setattr(
-        "omnigent.onboarding.harness_install.harness_cli_installed", lambda family: False
+        "triune.onboarding.harness_install.harness_cli_installed", lambda family: False
     )
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input="q\n")
+    result = CliRunner().invoke(cli, ["setup"], input="q\n")
     assert result.exit_code == 0, result.output
     out = result.output
     assert "✗" in out
@@ -1725,7 +1735,7 @@ def test_overview_marks_unconfigured_with_x_and_configured_without_checkmark(
             f,
         )
 
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input="q\n")
+    result = CliRunner().invoke(cli, ["setup"], input="q\n")
     assert result.exit_code == 0, result.output
     out = result.output
     # Configured Claude: the green ✓ rides the aligned status column, not the
@@ -1774,8 +1784,8 @@ def _capture_setup_overview(
         )
         return -1
 
-    monkeypatch.setattr("omnigent.onboarding.interactive.select", _capture_select)
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"])
+    monkeypatch.setattr("triune.onboarding.interactive.select", _capture_select)
+    result = CliRunner().invoke(cli, ["setup"])
     assert result.exit_code == 0, result.output
     return (
         captured["options"],  # type: ignore[return-value]
@@ -1814,7 +1824,7 @@ def test_overview_lists_all_harnesses_in_priority_order(isolated_config, monkeyp
     reintroduces a collapse row fails here. The menu also opts into the compact
     top-level rendering.
     """
-    from omnigent.onboarding import interactive
+    from triune.onboarding import interactive
 
     options, selectable, descriptions, compact, max_visible = _capture_setup_overview(monkeypatch)
     expected = [
@@ -1941,7 +1951,7 @@ def test_overview_shows_one_row_when_acp_agent_shadows_builtin(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fd48f581d65b80"
 )
-def test_setup_reports_invalid_acp_omnigent_mcp(isolated_config) -> None:
+def test_setup_reports_invalid_acp_triune_mcp(isolated_config) -> None:
     config_path = os.path.join(isolated_config, "config.yaml")
     with open(config_path, "w") as f:
         yaml.safe_dump(
@@ -1951,7 +1961,7 @@ def test_setup_reports_invalid_acp_omnigent_mcp(isolated_config) -> None:
                         {
                             "name": "OpenClaw",
                             "command": "openclaw acp",
-                            "omnigent_mcp": "false",
+                            "triune_mcp": "false",
                         }
                     ]
                 }
@@ -1959,12 +1969,11 @@ def test_setup_reports_invalid_acp_omnigent_mcp(isolated_config) -> None:
             f,
         )
 
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input="q\n")
+    result = CliRunner().invoke(cli, ["setup"], input="q\n")
 
     assert result.exit_code != 0
     assert (
-        "Invalid acp.agents configuration: acp agent omnigent_mcp must be a boolean"
-        in result.output
+        "Invalid acp.agents configuration: acp agent triune_mcp must be a boolean" in result.output
     )
 
 
@@ -2021,7 +2030,7 @@ def test_setup_imports_openclaw_agents(isolated_config) -> None:
     )
 
     stdin = "\n".join(["17", "", "", "q"]) + "\n"
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=stdin)
+    result = CliRunner().invoke(cli, ["setup"], input=stdin)
 
     assert result.exit_code == 0, result.output
     assert "~/.acpx/config.json" in result.output
@@ -2043,7 +2052,7 @@ def test_setup_imports_openclaw_agents_from_user_selected_path(isolated_config) 
     )
 
     stdin = "\n".join(["17", "", str(selected), "", "q"]) + "\n"
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=stdin)
+    result = CliRunner().invoke(cli, ["setup"], input=stdin)
 
     assert result.exit_code == 0, result.output
     assert "Choose another file" in result.output
@@ -2063,7 +2072,7 @@ def test_setup_rejects_user_selected_unrelated_file(isolated_config) -> None:
     selected.write_text('{"name": "unrelated"}', encoding="utf-8")
 
     stdin = "\n".join(["17", "", str(selected), "2", "q"]) + "\n"
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=stdin)
+    result = CliRunner().invoke(cli, ["setup"], input=stdin)
 
     assert result.exit_code == 0, result.output
     assert "file is not an OpenClaw/acpx agent registry" in result.output
@@ -2101,7 +2110,7 @@ def test_overview_lists_kiro_row(isolated_config, monkeypatch) -> None:
     from rich.text import Text
 
     monkeypatch.setattr(
-        "omnigent.onboarding.harness_install.harness_cli_installed", lambda family: False
+        "triune.onboarding.harness_install.harness_cli_installed", lambda family: False
     )
     options, selectable, descriptions, _, _max_visible = _capture_setup_overview(monkeypatch)
     names = _overview_row_names(options, selectable)
@@ -2110,7 +2119,7 @@ def test_overview_lists_kiro_row(isolated_config, monkeypatch) -> None:
     assert "cli.kiro.dev/install" in Text.from_markup(descriptions[kiro]).plain
 
     monkeypatch.setattr(
-        "omnigent.onboarding.harness_install.harness_cli_installed", lambda family: True
+        "triune.onboarding.harness_install.harness_cli_installed", lambda family: True
     )
     options, selectable, descriptions, _, _max_visible = _capture_setup_overview(monkeypatch)
     names = _overview_row_names(options, selectable)
@@ -2127,7 +2136,7 @@ def test_overview_reports_missing_cursor_cli_despite_sdk_api_key(
 
     monkeypatch.setenv("CURSOR_API_KEY", "crsr_sdk_only")
     monkeypatch.setattr(
-        "omnigent.onboarding.harness_install.harness_cli_installed",
+        "triune.onboarding.harness_install.harness_cli_installed",
         lambda key: key != "cursor",
     )
 
@@ -2145,11 +2154,11 @@ def test_overview_reports_missing_cursor_cli_despite_sdk_api_key(
 def test_missing_cursor_cli_drillin_shows_install_and_login(isolated_config, monkeypatch) -> None:
     """The consolidated Cursor setup gives both steps needed by the web agent."""
     monkeypatch.setattr(
-        "omnigent.onboarding.harness_install.harness_cli_installed",
+        "triune.onboarding.harness_install.harness_cli_installed",
         lambda key: key != "cursor",
     )
 
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input="3\n1\nq\nq\n")
+    result = CliRunner().invoke(cli, ["setup"], input="3\n1\nq\nq\n")
 
     assert result.exit_code == 0, result.output
     assert "curl https://cursor.com/install -fsS | bash" in result.output
@@ -2175,7 +2184,7 @@ def test_overview_hermes_row_reflects_configured_model(isolated_config, monkeypa
     """
     from rich.text import Text
 
-    monkeypatch.setattr("omnigent.onboarding.hermes_auth.hermes_cli_installed", lambda: True)
+    monkeypatch.setattr("triune.onboarding.hermes_auth.hermes_cli_installed", lambda: True)
     hermes_dir = os.path.join(isolated_config, ".hermes")
     os.makedirs(hermes_dir, exist_ok=True)
     hermes_config = os.path.join(hermes_dir, "config.yaml")
@@ -2217,14 +2226,14 @@ def test_overview_truncates_long_status_for_narrow_terminal(isolated_config, mon
 
     from rich.cells import cell_len
 
-    from omnigent.onboarding import interactive
-    from omnigent.onboarding.opencode_auth import OpenCodeAuthSummary
+    from triune.onboarding import interactive
+    from triune.onboarding.opencode_auth import OpenCodeAuthSummary
 
     monkeypatch.setattr(
-        "omnigent.cli.shutil.get_terminal_size", lambda fallback: os.terminal_size((40, 24))
+        "triune.cli.shutil.get_terminal_size", lambda fallback: os.terminal_size((40, 24))
     )
     monkeypatch.setattr(
-        "omnigent.onboarding.opencode_auth.opencode_auth_summary",
+        "triune.onboarding.opencode_auth.opencode_auth_summary",
         lambda: OpenCodeAuthSummary(
             installed=True,
             stored_providers=("anthropic", "データブリックス", "🚀provider"),
@@ -2285,9 +2294,9 @@ def test_overview_dispatches_to_correct_manager(
     """
     called: list[str] = []
     monkeypatch.setattr(
-        f"omnigent.cli_config.{manager_attr}", lambda *a, **k: called.append(manager_attr)
+        f"triune.cli_config.{manager_attr}", lambda *a, **k: called.append(manager_attr)
     )
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=f"{choice}\nq\n")
+    result = CliRunner().invoke(cli, ["setup"], input=f"{choice}\nq\n")
     assert result.exit_code == 0, result.output
     assert called == [manager_attr]
 
@@ -2305,7 +2314,7 @@ def test_overview_status_color_distinguishes_missing_from_unconfigured(
     """
     # Installed but unconfigured → yellow ✗ (a usable harness awaiting setup).
     monkeypatch.setattr(
-        "omnigent.onboarding.harness_install.harness_cli_installed", lambda family: True
+        "triune.onboarding.harness_install.harness_cli_installed", lambda family: True
     )
     options, selectable, _descriptions, _compact, _max_visible = _capture_setup_overview(
         monkeypatch
@@ -2315,9 +2324,9 @@ def test_overview_status_color_distinguishes_missing_from_unconfigured(
 
     # CLI absent → red ✗ (nothing to use yet).
     monkeypatch.setattr(
-        "omnigent.onboarding.harness_install.harness_cli_installed", lambda family: False
+        "triune.onboarding.harness_install.harness_cli_installed", lambda family: False
     )
-    monkeypatch.setattr("omnigent._platform.resolve_cli_binary", lambda _name: None)
+    monkeypatch.setattr("triune._platform.resolve_cli_binary", lambda _name: None)
     options, selectable, _descriptions, _compact, _max_visible = _capture_setup_overview(
         monkeypatch
     )
@@ -2343,11 +2352,11 @@ def test_installed_native_cli_auth_unknown_rows_are_not_configured(
     the not-configured case, so ``kimi_auth_configured`` is forced ``False``.)
     """
     monkeypatch.setattr(
-        "omnigent.onboarding.harness_install.harness_cli_installed", lambda family: True
+        "triune.onboarding.harness_install.harness_cli_installed", lambda family: True
     )
     # Kimi's row now consults a combined auth probe; force "not configured" so
     # the assertion is deterministic regardless of the dev machine.
-    monkeypatch.setattr("omnigent.onboarding.kimi_auth.kimi_auth_configured", lambda: False)
+    monkeypatch.setattr("triune.onboarding.kimi_auth.kimi_auth_configured", lambda: False)
     options, selectable, descriptions, _compact, _max_visible = _capture_setup_overview(
         monkeypatch
     )
@@ -2366,9 +2375,9 @@ def test_overview_kimi_row_reflects_detected_login(isolated_config, monkeypatch)
     ready row when a login credential or a pay-per-use API key is present.
     """
     monkeypatch.setattr(
-        "omnigent.onboarding.harness_install.harness_cli_installed", lambda family: True
+        "triune.onboarding.harness_install.harness_cli_installed", lambda family: True
     )
-    monkeypatch.setattr("omnigent.onboarding.kimi_auth.kimi_auth_configured", lambda: True)
+    monkeypatch.setattr("triune.onboarding.kimi_auth.kimi_auth_configured", lambda: True)
     options, selectable, descriptions, _compact, _max_visible = _capture_setup_overview(
         monkeypatch
     )
@@ -2390,33 +2399,33 @@ def test_overview_descriptions_map_to_their_rows(isolated_config, monkeypatch) -
     """
     from rich.text import Text
 
-    from omnigent.onboarding.goose_auth import GooseConfigSummary
-    from omnigent.onboarding.hermes_auth import HermesConfigSummary
-    from omnigent.onboarding.opencode_auth import OpenCodeAuthSummary
+    from triune.onboarding.goose_auth import GooseConfigSummary
+    from triune.onboarding.hermes_auth import HermesConfigSummary
+    from triune.onboarding.opencode_auth import OpenCodeAuthSummary
 
-    monkeypatch.setattr("omnigent.onboarding.cursor_auth.cursor_sdk_installed", lambda: True)
+    monkeypatch.setattr("triune.onboarding.cursor_auth.cursor_sdk_installed", lambda: True)
     monkeypatch.setattr(
-        "omnigent.onboarding.antigravity_auth.antigravity_sdk_installed", lambda: True
+        "triune.onboarding.antigravity_auth.antigravity_sdk_installed", lambda: True
     )
     monkeypatch.setattr(
-        "omnigent.onboarding.harness_install.harness_cli_installed",
+        "triune.onboarding.harness_install.harness_cli_installed",
         lambda family: family != GEMINI_FAMILY,
     )
-    monkeypatch.setattr("omnigent.onboarding.copilot_auth.copilot_sdk_installed", lambda: True)
+    monkeypatch.setattr("triune.onboarding.copilot_auth.copilot_sdk_installed", lambda: True)
     # Kimi's row consults a combined auth probe; force "not configured" so the
     # hint is asserted deterministically.
-    monkeypatch.setattr("omnigent.onboarding.kimi_auth.kimi_auth_configured", lambda: False)
+    monkeypatch.setattr("triune.onboarding.kimi_auth.kimi_auth_configured", lambda: False)
     monkeypatch.setattr(
-        "omnigent.onboarding.opencode_auth.opencode_auth_summary",
+        "triune.onboarding.opencode_auth.opencode_auth_summary",
         lambda: OpenCodeAuthSummary(installed=True, stored_providers=(), env_providers=()),
     )
     monkeypatch.setattr(
-        "omnigent.onboarding.goose_auth.goose_config_summary",
+        "triune.onboarding.goose_auth.goose_config_summary",
         lambda: GooseConfigSummary(installed=True, provider=None, model=None),
     )
     # Installed but no provider picked → the "Open to configure" warn hint.
     monkeypatch.setattr(
-        "omnigent.onboarding.hermes_auth.hermes_config_summary",
+        "triune.onboarding.hermes_auth.hermes_config_summary",
         lambda: HermesConfigSummary(installed=True, provider=None, model=None),
     )
 
@@ -2457,17 +2466,17 @@ def test_drill_into_uninstalled_installs_then_proceeds(isolated_config, monkeypa
     the install or called it for the wrong harness fails here.
     """
     monkeypatch.setattr(
-        "omnigent.onboarding.harness_install.harness_cli_installed", lambda family: False
+        "triune.onboarding.harness_install.harness_cli_installed", lambda family: False
     )
     installed: list[str] = []
     monkeypatch.setattr(
-        "omnigent.onboarding.harness_install.install_harness_cli",
+        "triune.onboarding.harness_install.install_harness_cli",
         lambda family: installed.append(family) or True,
     )
     # L1 1=Claude → install prompt 1=Yes (install) → L2 credential menu q=back
     # → L1 q=exit.
     stdin = "\n".join(["1", "1", "q", "q"]) + "\n"
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=stdin)
+    result = CliRunner().invoke(cli, ["setup"], input=stdin)
     assert result.exit_code == 0, result.output
     assert installed == ["anthropic"]  # installed exactly the drilled-in harness
 
@@ -2475,18 +2484,16 @@ def test_drill_into_uninstalled_installs_then_proceeds(isolated_config, monkeypa
 def test_decline_install_returns_without_installing(isolated_config, monkeypatch) -> None:
     """Choosing 'No' at the install prompt returns to the picker, no install."""
     monkeypatch.setattr(
-        "omnigent.onboarding.harness_install.harness_cli_installed", lambda family: False
+        "triune.onboarding.harness_install.harness_cli_installed", lambda family: False
     )
 
     def _must_not_install(family: str) -> bool:
         raise AssertionError("install_harness_cli called despite declining")
 
-    monkeypatch.setattr(
-        "omnigent.onboarding.harness_install.install_harness_cli", _must_not_install
-    )
+    monkeypatch.setattr("triune.onboarding.harness_install.install_harness_cli", _must_not_install)
     # L1 1=Claude → install prompt 2=No → L1 q=exit.
     stdin = "\n".join(["1", "2", "q"]) + "\n"
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=stdin)
+    result = CliRunner().invoke(cli, ["setup"], input=stdin)
     assert result.exit_code == 0, result.output
 
 
@@ -2501,12 +2508,12 @@ def test_pi_add_menu_offers_keys_gateway_databricks_but_no_subscription() -> Non
     codex subscriptions must NOT (a CLI login is unusable outside its own
     CLI — offering it would configure a credential pi silently can't use).
     """
-    from omnigent.onboarding.provider_config import PI_SURFACE
+    from triune.onboarding.provider_config import PI_SURFACE
 
     options = add_menu_options_for_family(PI_SURFACE)
     kinds = {o.kind for o in options}
     # The pi subscription ("Pi — original auth") IS offered for pi — it lets
-    # users bypass Omnigent-managed auth and use Pi's own credentials.
+    # users bypass Triune-managed auth and use Pi's own credentials.
     assert any(o.kind == "subscription" and o.cli == "pi" for o in options)
     # claude/codex subscriptions must NOT appear — a CLI login is unusable
     # outside its own CLI, so offering one would configure a broken credential.
@@ -2528,7 +2535,7 @@ def test_configure_harnesses_pi_page_sets_explicit_pi_default(isolated_config) -
     scope, pi resolution must follow it, and BOTH family defaults must be
     untouched — the per-surface coexistence invariant extended to pi.
     """
-    from omnigent.onboarding.provider_config import default_provider_for_harness
+    from triune.onboarding.provider_config import default_provider_for_harness
 
     config_path = os.path.join(isolated_config, "config.yaml")
     with open(config_path, "w") as f:
@@ -2561,7 +2568,7 @@ def test_configure_harnesses_pi_page_sets_explicit_pi_default(isolated_config) -
     # L1 6=Pi → L2 (1=anthropic 2=openai 3=+Add): select openai (2) → L3
     # 1=Make default for Pi → back to L2 q=back → L1 q=exit.
     stdin = "\n".join(["6", "2", "1", "q", "q"]) + "\n"
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=stdin)
+    result = CliRunner().invoke(cli, ["setup"], input=stdin)
     assert result.exit_code == 0, result.output
 
     cfg = load_config()
@@ -2613,7 +2620,7 @@ def test_configure_harnesses_pi_page_excludes_subscription_rows(isolated_config)
     # L1 6=Pi → L2 renders its rows → q=back → L1 q=exit. The L2 frame is
     # cleared on exit under a TTY but the numbered fallback echoes options.
     stdin = "\n".join(["6", "q", "q"]) + "\n"
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=stdin)
+    result = CliRunner().invoke(cli, ["setup"], input=stdin)
     assert result.exit_code == 0, result.output
 
     # Isolate the Pi level-2 frame (after the "Pi — select or add" title).
@@ -2626,6 +2633,7 @@ def test_configure_harnesses_pi_page_excludes_subscription_rows(isolated_config)
     assert "Subscription" not in pi_frame
 
 
+@pytest.mark.usefixtures("_databricks_sdk_available")
 def test_configure_harnesses_add_databricks_under_pi_scopes_to_pi(
     isolated_config, monkeypatch
 ) -> None:
@@ -2637,8 +2645,8 @@ def test_configure_harnesses_add_databricks_under_pi_scopes_to_pi(
     routing Claude/Codex through a workspace ucode never configured for
     them would be the regression.
     """
-    from omnigent.onboarding.configure_models import add_menu_options_for_family
-    from omnigent.onboarding.provider_config import (
+    from triune.onboarding.configure_models import add_menu_options_for_family
+    from triune.onboarding.provider_config import (
         DATABRICKS_KIND,
         PI_SURFACE,
         default_provider_for_harness,
@@ -2646,21 +2654,21 @@ def test_configure_harnesses_add_databricks_under_pi_scopes_to_pi(
 
     ucode_calls: list[tuple[str, list[str] | None]] = []
     monkeypatch.setattr(
-        "omnigent.onboarding.setup.login_databricks_workspace",
+        "triune.onboarding.setup.login_databricks_workspace",
         lambda url, *, console=None: "my-ws",
     )
     monkeypatch.setattr(
-        "omnigent.onboarding.ucode_setup.configure_ucode_for_workspace",
+        "triune.onboarding.ucode_setup.configure_ucode_for_workspace",
         lambda url, *, agents=None: ucode_calls.append((url, agents)),
     )
-    monkeypatch.setattr("omnigent.onboarding.ucode_setup.ucode_workspace_exists", lambda url: True)
+    monkeypatch.setattr("triune.onboarding.ucode_setup.ucode_workspace_exists", lambda url: True)
 
     # Databricks position within the Pi add menu, computed live.
     pi_opts = add_menu_options_for_family(PI_SURFACE)
     db = next(i for i, o in enumerate(pi_opts) if o.kind == DATABRICKS_KIND) + 1
     # L1 6=Pi → L2 1=+Add → add menu <db>=Databricks → URL → q → q.
     stdin = "\n".join(["6", "1", str(db), "https://example.cloud.databricks.com", "q", "q"]) + "\n"
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=stdin)
+    result = CliRunner().invoke(cli, ["setup"], input=stdin)
     assert result.exit_code == 0, result.output
 
     # ucode ran once, for the pi agent only — not the legacy claude,codex,pi.
@@ -2687,7 +2695,7 @@ def test_add_key_does_not_steal_pi_from_fallback_default(isolated_config) -> Non
     pi scope: pi's effective default already resolves, and stealing it
     would silently re-route pi to the brand-new key.
     """
-    from omnigent.onboarding.provider_config import default_provider_for_harness
+    from triune.onboarding.provider_config import default_provider_for_harness
 
     config_path = os.path.join(isolated_config, "config.yaml")
     with open(config_path, "w") as f:
@@ -2710,7 +2718,7 @@ def test_add_key_does_not_steal_pi_from_fallback_default(isolated_config) -> Non
     # L1 2=Codex → L2 1=+Add → 1=OpenAI key → decline detected env (none set)
     # → paste key → accept catalog default model (blank) → L2 q → L1 q.
     stdin = "\n".join(["2", "1", "1", "sk-test-openai", "", "q", "q"]) + "\n"
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=stdin)
+    result = CliRunner().invoke(cli, ["setup"], input=stdin)
     assert result.exit_code == 0, result.output
 
     cfg = load_config()
@@ -2732,7 +2740,7 @@ def test_credential_label_cli_config_uses_provider_name() -> None:
     The display_name is ignored so cli-config providers show consistently
     alongside other kinds (e.g. isaac-databricks-codex → Isaac-Databricks-Codex).
     """
-    from omnigent.onboarding.configure_models import credential_label
+    from triune.onboarding.configure_models import credential_label
 
     label = credential_label(
         "cli-config", "isaac-databricks-codex", display_name="Databricks Unity Gateway"
@@ -2745,7 +2753,7 @@ def test_credential_label_cli_config_falls_back_to_entry_name() -> None:
 
     Failure (empty/None label) would render a blank credential row.
     """
-    from omnigent.onboarding.configure_models import credential_label
+    from triune.onboarding.configure_models import credential_label
 
     assert credential_label("cli-config", "codex-myproxy") == "Codex-Myproxy"
 
@@ -2756,7 +2764,7 @@ def test_build_cli_config_provider_entry_shapes() -> None:
     Full-equality assertions: a drifted key would make adoption write
     entries that fail to load on the next configure open.
     """
-    from omnigent.onboarding.configure_models import build_cli_config_provider_entry
+    from triune.onboarding.configure_models import build_cli_config_provider_entry
 
     assert build_cli_config_provider_entry("codex", "Databricks", "Databricks Unity Gateway") == {
         "kind": "cli-config",
@@ -2811,7 +2819,7 @@ def test_remove_cli_config_credential_dismisses_detection(isolated_config) -> No
     _write_codex_config_toml(isolated_config)
 
     # Open 1: plain open auto-adopts the detected config provider.
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input="q\n")
+    result = CliRunner().invoke(cli, ["setup"], input="q\n")
     assert result.exit_code == 0, result.output
     cfg = _config_yaml(isolated_config)
     # Adopted as a real entry — the feature's golden path. Absence means
@@ -2821,7 +2829,7 @@ def test_remove_cli_config_credential_dismisses_detection(isolated_config) -> No
     # Open 2: L1 2=Codex → L2 1=the credential → L3 1=Remove (it is the
     # codex default, so no "Make default" row precedes Remove) → q → q.
     stdin = "\n".join(["2", "1", "1", "q", "q"]) + "\n"
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=stdin)
+    result = CliRunner().invoke(cli, ["setup"], input=stdin)
     assert result.exit_code == 0, result.output
     cfg = _config_yaml(isolated_config)
     assert "codex-databricks" not in cfg["providers"]
@@ -2829,7 +2837,7 @@ def test_remove_cli_config_credential_dismisses_detection(isolated_config) -> No
     assert cfg["dismissed_detections"] == ["codex-databricks"]
 
     # Open 3: a plain reopen must NOT re-adopt the dismissed detection.
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input="q\n")
+    result = CliRunner().invoke(cli, ["setup"], input="q\n")
     assert result.exit_code == 0, result.output
     cfg = _config_yaml(isolated_config)
     assert "codex-databricks" not in cfg.get("providers", {})
@@ -2842,8 +2850,8 @@ def test_add_menu_readds_dismissed_cli_config_credential(isolated_config) -> Non
     detected-config row is the only way back. Re-adding must persist the
     entry, restore it as the codex default, and clear the dismissal.
     """
-    from omnigent.onboarding.configure_models import add_menu_options_for_family
-    from omnigent.onboarding.provider_config import OPENAI_FAMILY
+    from triune.onboarding.configure_models import add_menu_options_for_family
+    from triune.onboarding.provider_config import OPENAI_FAMILY
 
     _write_codex_config_toml(isolated_config)
     config_path = os.path.join(isolated_config, "config.yaml")
@@ -2856,7 +2864,7 @@ def test_add_menu_readds_dismissed_cli_config_credential(isolated_config) -> Non
     # L1 2=Codex → L2 1=+Add (no credentials yet) → add menu: the appended
     # detected-config row → back to L2 q → L1 q.
     stdin = "\n".join(["2", "1", detected_row, "q", "q"]) + "\n"
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=stdin)
+    result = CliRunner().invoke(cli, ["setup"], input=stdin)
     assert result.exit_code == 0, result.output
 
     cfg = _config_yaml(isolated_config)
@@ -2897,7 +2905,7 @@ def _cursor_sdk_present(monkeypatch):
     :param monkeypatch: Pytest monkeypatch fixture.
     """
     monkeypatch.setattr(
-        "omnigent.onboarding.cursor_auth.cursor_sdk_installed",
+        "triune.onboarding.cursor_auth.cursor_sdk_installed",
         lambda: True,
     )
 
@@ -2912,7 +2920,7 @@ def test_cursor_set_api_key_paste_writes_block_and_secret(
     """
     # L1 Cursor → Cursor SDK → Set API key → paste key → back through both menus.
     stdin = "\n".join(["3", "2", "1", "crsr_test_key_123", "q", "q", "q"]) + "\n"
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=stdin)
+    result = CliRunner().invoke(cli, ["setup"], input=stdin)
     assert result.exit_code == 0, result.output
 
     cfg = _config_yaml(isolated_config)
@@ -2933,7 +2941,7 @@ def test_cursor_adopt_env_api_key_writes_env_ref(
     monkeypatch.setenv("CURSOR_API_KEY", "crsr_env_key_456")
     # L1 Cursor → Cursor SDK → Set API key → adopt detected env key → back.
     stdin = "\n".join(["3", "2", "1", "y", "q", "q", "q"]) + "\n"
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=stdin)
+    result = CliRunner().invoke(cli, ["setup"], input=stdin)
     assert result.exit_code == 0, result.output
 
     cfg = _config_yaml(isolated_config)
@@ -2953,7 +2961,7 @@ def test_cursor_remove_api_key_drops_block_and_secret(
 
     # L1 Cursor → Cursor SDK → Remove → back through both menus.
     stdin = "\n".join(["3", "2", "2", "q", "q", "q"]) + "\n"
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=stdin)
+    result = CliRunner().invoke(cli, ["setup"], input=stdin)
     assert result.exit_code == 0, result.output
 
     cfg = _config_yaml(isolated_config)
@@ -2971,7 +2979,7 @@ def test_cursor_set_api_key_non_crsr_declined_is_not_stored(
     """
     # L1 Cursor → Cursor SDK → Set → decline the non-crsr_ warning → back.
     stdin = "\n".join(["3", "2", "1", "sk-not-a-cursor-key", "n", "q", "q", "q"]) + "\n"
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=stdin)
+    result = CliRunner().invoke(cli, ["setup"], input=stdin)
     assert result.exit_code == 0, result.output
 
     cfg = _config_yaml(isolated_config)
@@ -2995,7 +3003,7 @@ def _cursor_sdk_absent(monkeypatch):
     :param monkeypatch: Pytest monkeypatch fixture.
     """
     monkeypatch.setattr(
-        "omnigent.onboarding.cursor_auth.cursor_sdk_installed",
+        "triune.onboarding.cursor_auth.cursor_sdk_installed",
         lambda: False,
     )
 
@@ -3030,7 +3038,7 @@ def test_cursor_drillin_offers_install_when_sdk_missing(
     """
     # Cursor → Cursor SDK → show command → back through both menus.
     stdin = "\n".join(["3", "2", "3", "q", "q", "q"]) + "\n"
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=stdin)
+    result = CliRunner().invoke(cli, ["setup"], input=stdin)
     assert result.exit_code == 0, result.output
     out = result.output
     assert "isn't installed" in out
@@ -3046,7 +3054,7 @@ def test_cursor_key_settable_when_sdk_missing(isolated_config, _cursor_sdk_absen
     """
     # Cursor → Cursor SDK → set key anyway → Set → paste key → back.
     stdin = "\n".join(["3", "2", "2", "1", "crsr_key_no_sdk", "q", "q", "q"]) + "\n"
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=stdin)
+    result = CliRunner().invoke(cli, ["setup"], input=stdin)
     assert result.exit_code == 0, result.output
 
     cfg = _config_yaml(isolated_config)
@@ -3063,8 +3071,8 @@ def _assert_checkout_install(argv: list[str], extra: str) -> None:
         "-m",
         "pip",
         "install",
-        f"omnigent-client @ {(root / 'sdks/python-client').as_uri()}",
-        f"omnigent-ui-sdk @ {(root / 'sdks/ui').as_uri()}",
+        f"triune-client @ {(root / 'sdks/python-client').as_uri()}",
+        f"triune-ui-sdk @ {(root / 'sdks/ui').as_uri()}",
         f"triune[{extra}] @ {root.as_uri()}",
     ]
 
@@ -3085,13 +3093,13 @@ def test_cursor_install_now_invokes_runner_without_index(
         calls.append(argv)
         return subprocess.CompletedProcess(args=argv, returncode=0)
 
-    monkeypatch.setattr("omnigent.onboarding.extra_install._is_uv_tool_install", lambda: False)
-    monkeypatch.setattr("omnigent.onboarding.extra_install.shutil.which", lambda name: None)
-    monkeypatch.setattr("omnigent.onboarding.cursor_auth.subprocess.run", _run)
+    monkeypatch.setattr("triune.onboarding.extra_install._is_uv_tool_install", lambda: False)
+    monkeypatch.setattr("triune.onboarding.extra_install.shutil.which", lambda name: None)
+    monkeypatch.setattr("triune.onboarding.cursor_auth.subprocess.run", _run)
 
     # Cursor → Cursor SDK → install now → back through both menus.
     stdin = "\n".join(["3", "2", "1", "q", "q", "q"]) + "\n"
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=stdin)
+    result = CliRunner().invoke(cli, ["setup"], input=stdin)
     assert result.exit_code == 0, result.output
 
     assert len(calls) == 1, f"expected exactly one install invocation, got {calls}"
@@ -3119,7 +3127,7 @@ def _antigravity_sdk_present(monkeypatch):
     :param monkeypatch: Pytest monkeypatch fixture.
     """
     monkeypatch.setattr(
-        "omnigent.onboarding.antigravity_auth.antigravity_sdk_installed",
+        "triune.onboarding.antigravity_auth.antigravity_sdk_installed",
         lambda: True,
     )
 
@@ -3135,7 +3143,7 @@ def test_antigravity_set_api_key_paste_writes_block_and_secret(
     # L1 7=Antigravity → antigravity menu 1=Set API key →
     # paste key (AIza → no warn) → antigravity menu q=back → L1 q=quit.
     stdin = "\n".join(["7", "1", "AIza_test_key_123", "q", "q"]) + "\n"
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=stdin)
+    result = CliRunner().invoke(cli, ["setup"], input=stdin)
     assert result.exit_code == 0, result.output
 
     cfg = _config_yaml(isolated_config)
@@ -3157,7 +3165,7 @@ def test_antigravity_adopt_env_api_key_writes_env_ref(
     # L1 7=Antigravity → 1=Set API key →
     # "y" adopt detected $GEMINI_API_KEY → q back → q quit.
     stdin = "\n".join(["7", "1", "y", "q", "q"]) + "\n"
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=stdin)
+    result = CliRunner().invoke(cli, ["setup"], input=stdin)
     assert result.exit_code == 0, result.output
 
     cfg = _config_yaml(isolated_config)
@@ -3170,12 +3178,12 @@ def test_antigravity_sign_in_runs_agy_auth_service(
 ) -> None:
     """Selecting Antigravity sign-in launches bare ``agy`` through harness auth."""
     login = Mock(return_value=True)
-    monkeypatch.setattr("omnigent.onboarding.harness_install.harness_login", login)
+    monkeypatch.setattr("triune.onboarding.harness_install.harness_login", login)
 
     # L1 7=Antigravity → 2=Sign in → q back → q quit.
     result = CliRunner().invoke(
         cli,
-        ["setup", "--no-internal-beta"],
+        ["setup"],
         input="\n".join(["7", "2", "q", "q"]) + "\n",
     )
 
@@ -3186,17 +3194,17 @@ def test_antigravity_sign_in_runs_agy_auth_service(
 def test_antigravity_sign_in_skips_sdk_install_prompt(isolated_config, monkeypatch) -> None:
     """An installed agy can sign in even when the optional SDK is absent."""
     monkeypatch.setattr(
-        "omnigent.onboarding.antigravity_auth.antigravity_sdk_installed",
+        "triune.onboarding.antigravity_auth.antigravity_sdk_installed",
         lambda: False,
     )
     prompt = Mock()
-    monkeypatch.setattr("omnigent.cli_config._prompt_install_antigravity", prompt)
+    monkeypatch.setattr("triune.cli_config._prompt_install_antigravity", prompt)
     login = Mock(return_value=True)
-    monkeypatch.setattr("omnigent.onboarding.harness_install.harness_login", login)
+    monkeypatch.setattr("triune.onboarding.harness_install.harness_login", login)
 
     result = CliRunner().invoke(
         cli,
-        ["setup", "--no-internal-beta"],
+        ["setup"],
         input="\n".join(["7", "2", "q", "q"]) + "\n",
     )
 
@@ -3218,7 +3226,7 @@ def test_antigravity_remove_api_key_drops_block_and_secret(
     # L1 7=Antigravity → antigravity menu (key set:
     # 1=Replace 2=Remove 3=Back) → 2=Remove → q back → q quit.
     stdin = "\n".join(["7", "2", "q", "q"]) + "\n"
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=stdin)
+    result = CliRunner().invoke(cli, ["setup"], input=stdin)
     assert result.exit_code == 0, result.output
 
     cfg = _config_yaml(isolated_config)
@@ -3245,7 +3253,7 @@ def test_antigravity_remove_does_not_delete_foreign_keychain_secret(
     # L1 7=Antigravity → antigravity menu 2=Remove →
     # q back → q quit.
     stdin = "\n".join(["7", "2", "q", "q"]) + "\n"
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=stdin)
+    result = CliRunner().invoke(cli, ["setup"], input=stdin)
     assert result.exit_code == 0, result.output
 
     cfg = _config_yaml(isolated_config)
@@ -3265,7 +3273,7 @@ def test_antigravity_set_api_key_non_aiza_declined_is_not_stored(
     # L1 7=Antigravity → 1=Set API key →
     # paste non-AIza key → "n" decline warning → q back → q quit.
     stdin = "\n".join(["7", "1", "sk-not-a-gemini-key", "n", "q", "q"]) + "\n"
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=stdin)
+    result = CliRunner().invoke(cli, ["setup"], input=stdin)
     assert result.exit_code == 0, result.output
 
     cfg = _config_yaml(isolated_config)
@@ -3292,11 +3300,11 @@ def _antigravity_sdk_absent(monkeypatch):
     :param monkeypatch: Pytest monkeypatch fixture.
     """
     monkeypatch.setattr(
-        "omnigent.onboarding.antigravity_auth.antigravity_sdk_installed",
+        "triune.onboarding.antigravity_auth.antigravity_sdk_installed",
         lambda: False,
     )
     monkeypatch.setattr(
-        "omnigent.onboarding.harness_install.harness_cli_installed",
+        "triune.onboarding.harness_install.harness_cli_installed",
         lambda family: family != GEMINI_FAMILY,
     )
 
@@ -3336,7 +3344,7 @@ def _copilot_sdk_absent(monkeypatch):
     """
     for var in ("COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"):
         monkeypatch.delenv(var, raising=False)
-    monkeypatch.setattr("omnigent.onboarding.copilot_auth.copilot_sdk_installed", lambda: False)
+    monkeypatch.setattr("triune.onboarding.copilot_auth.copilot_sdk_installed", lambda: False)
 
 
 @pytest.mark.skipif(
@@ -3366,17 +3374,17 @@ def test_copilot_overview_install_command_is_selection_only(
     [
         (
             "3\n2",
-            "omnigent.onboarding.cursor_auth.cursor_sdk_installed",
+            "triune.onboarding.cursor_auth.cursor_sdk_installed",
             "Cursor — no API key yet",
         ),
         (
             "7",
-            "omnigent.onboarding.antigravity_auth.antigravity_sdk_installed",
+            "triune.onboarding.antigravity_auth.antigravity_sdk_installed",
             "Antigravity — no Gemini API key yet",
         ),
         (
             "10",
-            "omnigent.onboarding.copilot_auth.copilot_sdk_installed",
+            "triune.onboarding.copilot_auth.copilot_sdk_installed",
             "Copilot — no GitHub token yet",
         ),
     ],
@@ -3396,7 +3404,7 @@ def test_soft_sdk_install_prompt_abort_returns_to_overview(
     """
     monkeypatch.setattr(sdk_probe, lambda: False)
 
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=f"{choice}\nq\nq\nq\n")
+    result = CliRunner().invoke(cli, ["setup"], input=f"{choice}\nq\nq\nq\n")
 
     assert result.exit_code == 0, result.output
     assert unexpected_header not in result.output
@@ -3416,7 +3424,7 @@ def test_antigravity_drillin_offers_install_when_sdk_missing(
     # L1 7=Antigravity → install offer 3=show command →
     # key menu q=back → L1 q.
     stdin = "\n".join(["7", "3", "q", "q"]) + "\n"
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=stdin)
+    result = CliRunner().invoke(cli, ["setup"], input=stdin)
     assert result.exit_code == 0, result.output
     out = result.output
     assert "isn't installed" in out
@@ -3435,7 +3443,7 @@ def test_antigravity_key_settable_when_sdk_missing(
     # L1 7=Antigravity → install offer 2=set key anyway →
     # key menu 1=Set → paste AIza key → key menu q=back → L1 q=quit.
     stdin = "\n".join(["7", "2", "1", "AIza_key_no_sdk", "q", "q"]) + "\n"
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=stdin)
+    result = CliRunner().invoke(cli, ["setup"], input=stdin)
     assert result.exit_code == 0, result.output
 
     cfg = _config_yaml(isolated_config)
@@ -3459,14 +3467,14 @@ def test_antigravity_install_now_invokes_runner_without_index(
         calls.append(argv)
         return subprocess.CompletedProcess(args=argv, returncode=0)
 
-    monkeypatch.setattr("omnigent.onboarding.extra_install._is_uv_tool_install", lambda: False)
-    monkeypatch.setattr("omnigent.onboarding.extra_install.shutil.which", lambda name: None)
-    monkeypatch.setattr("omnigent.onboarding.antigravity_auth.subprocess.run", _run)
+    monkeypatch.setattr("triune.onboarding.extra_install._is_uv_tool_install", lambda: False)
+    monkeypatch.setattr("triune.onboarding.extra_install.shutil.which", lambda name: None)
+    monkeypatch.setattr("triune.onboarding.antigravity_auth.subprocess.run", _run)
 
     # L1 7=Antigravity → install offer 1=install now →
     # key menu q=back → L1 q.
     stdin = "\n".join(["7", "1", "q", "q"]) + "\n"
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=stdin)
+    result = CliRunner().invoke(cli, ["setup"], input=stdin)
     assert result.exit_code == 0, result.output
 
     assert len(calls) == 1, f"expected exactly one install invocation, got {calls}"
@@ -3483,8 +3491,8 @@ def _other_key_add_menu_index(family: str) -> int:
     :param family: The harness surface whose add menu is inspected.
     :returns: The 1-based index of the catch-all ``other``-key option.
     """
-    from omnigent.onboarding.configure_models import add_menu_options_for_family
-    from omnigent.onboarding.provider_config import KEY_KIND
+    from triune.onboarding.configure_models import add_menu_options_for_family
+    from triune.onboarding.provider_config import KEY_KIND
 
     opts = add_menu_options_for_family(family)
     return next(i for i, o in enumerate(opts) if o.kind == KEY_KIND and o.other) + 1
@@ -3499,25 +3507,25 @@ def test_configure_harnesses_add_other_key_no_remaining_providers_aborts_cleanly
     Regression for #820: when every catch-all key provider is already configured,
     ``other_key_providers()`` returns ``[]`` and the secondary ``select`` was
     handed an empty option list, raising ``ValueError: select() requires at least
-    one option`` out of ``omnigent setup``. The add branch must detect the empty
+    one option`` out of ``triune setup``. The add branch must detect the empty
     list, tell the user, and return — exit code 0, no traceback. Driven under Pi
     (the surface from the report), with the harness CLI forced installed so the
     drill-in reaches the add menu.
     """
-    from omnigent.onboarding.provider_config import PI_SURFACE
+    from triune.onboarding.provider_config import PI_SURFACE
 
     # Force the harness CLI "installed" so the Pi drill-in shows the add menu
     # rather than the install prompt, and pretend the catch-all catalog is
     # exhausted (the real-world trigger: all of Groq/DeepSeek/… already added).
     monkeypatch.setattr(
-        "omnigent.onboarding.harness_install.harness_cli_installed", lambda family: True
+        "triune.onboarding.harness_install.harness_cli_installed", lambda family: True
     )
-    monkeypatch.setattr("omnigent.onboarding.configure_models.other_key_providers", list)
+    monkeypatch.setattr("triune.onboarding.configure_models.other_key_providers", list)
 
     other = _other_key_add_menu_index(PI_SURFACE)
     # L1 6=Pi → L2 1=+Add → add menu <other>=Other provider — API key → L2 q=back → L1 q=exit.
     stdin = "\n".join(["6", "1", str(other), "q", "q"]) + "\n"
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=stdin)
+    result = CliRunner().invoke(cli, ["setup"], input=stdin)
 
     # Pre-fix this exited non-zero with a ValueError; the guard makes it graceful.
     assert result.exit_code == 0, result.output
@@ -3578,7 +3586,7 @@ def test_configure_models_add_bedrock_writes_entry_and_secret(
         )
         + "\n"
     )
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=stdin)
+    result = CliRunner().invoke(cli, ["setup"], input=stdin)
     assert result.exit_code == 0, result.output
 
     cfg = _config_yaml(isolated_config)
@@ -3600,8 +3608,8 @@ def test_credential_label_bedrock_not_duplicated() -> None:
     credential after the provider id used to render 'Bedrock Bedrock'. The
     generic default collapses to 'AWS Bedrock'; a custom name is qualified.
     """
-    from omnigent.onboarding.configure_models import credential_label
-    from omnigent.onboarding.provider_config import BEDROCK_KIND
+    from triune.onboarding.configure_models import credential_label
+    from triune.onboarding.provider_config import BEDROCK_KIND
 
     assert credential_label(BEDROCK_KIND, "bedrock") == "AWS Bedrock"
     assert credential_label(BEDROCK_KIND, "nexus") == "AWS Bedrock (nexus)"
@@ -3619,10 +3627,10 @@ def test_claude_subscription_relabeled_as_managed_gateway(tmp_path, monkeypatch)
     """
     import json
 
-    from omnigent.cli_config import _compact_credential_label, _credential_label
-    from omnigent.onboarding import ambient
-    from omnigent.onboarding.ambient import DetectedProvider
-    from omnigent.onboarding.provider_config import ProviderEntry
+    from triune.cli_config import _compact_credential_label, _credential_label
+    from triune.onboarding import ambient
+    from triune.onboarding.ambient import DetectedProvider
+    from triune.onboarding.provider_config import ProviderEntry
 
     entry = ProviderEntry(name="claude", kind="subscription", cli="claude")
     det = DetectedProvider(
@@ -3682,10 +3690,10 @@ def test_kind_glyph_falls_back_to_ascii_on_non_utf8_console(
     encode and keep the listing's columns aligned (2 display cells, same as
     the emoji it replaces).
     """
-    from omnigent.inner.banner import _display_width
+    from triune.inner.banner import _display_width
 
     legacy, _ = _cp1252_console()
-    monkeypatch.setattr("omnigent.onboarding.configure_models.console", legacy)
+    monkeypatch.setattr("triune.onboarding.configure_models.console", legacy)
 
     glyph = kind_glyph(kind)
     glyph.encode("cp1252")  # raises UnicodeEncodeError if the fallback didn't kick in
@@ -3698,10 +3706,10 @@ def test_kind_glyph_keeps_emoji_on_utf8_console(monkeypatch: pytest.MonkeyPatch)
 
     from rich.console import Console
 
-    from omnigent.onboarding.configure_models import _KIND_GLYPH
+    from triune.onboarding.configure_models import _KIND_GLYPH
 
     utf8 = Console(file=io.TextIOWrapper(io.BytesIO(), encoding="utf-8"), force_terminal=True)
-    monkeypatch.setattr("omnigent.onboarding.configure_models.console", utf8)
+    monkeypatch.setattr("triune.onboarding.configure_models.console", utf8)
 
     for kind, expected in _KIND_GLYPH.items():
         assert kind_glyph(kind) == expected
@@ -3716,11 +3724,11 @@ def test_render_listing_by_harness_survives_non_utf8_console(
     legacy ANSI codepage, so writing the emoji kind glyph raised
     UnicodeEncodeError and aborted the whole command.
     """
-    from omnigent.onboarding.configure_models import render_provider_listing_by_harness
-    from omnigent.onboarding.provider_config import load_providers
+    from triune.onboarding.configure_models import render_provider_listing_by_harness
+    from triune.onboarding.provider_config import load_providers
 
     legacy, buffer = _cp1252_console()
-    monkeypatch.setattr("omnigent.onboarding.configure_models.console", legacy)
+    monkeypatch.setattr("triune.onboarding.configure_models.console", legacy)
 
     config: dict[str, object] = {
         "providers": {"claude-subscription": {"kind": "subscription", "cli": "claude"}}
@@ -3735,11 +3743,11 @@ def test_render_listing_by_harness_survives_non_utf8_console(
 
 def test_render_listing_survives_non_utf8_console(monkeypatch: pytest.MonkeyPatch) -> None:
     """The flat provider listing survives a legacy-codepage console too."""
-    from omnigent.onboarding.configure_models import render_provider_listing
-    from omnigent.onboarding.provider_config import load_providers
+    from triune.onboarding.configure_models import render_provider_listing
+    from triune.onboarding.provider_config import load_providers
 
     legacy, buffer = _cp1252_console()
-    monkeypatch.setattr("omnigent.onboarding.configure_models.console", legacy)
+    monkeypatch.setattr("triune.onboarding.configure_models.console", legacy)
 
     config: dict[str, object] = {
         "providers": {"claude-subscription": {"kind": "subscription", "cli": "claude"}}
@@ -3753,10 +3761,10 @@ def test_render_listing_survives_non_utf8_console(monkeypatch: pytest.MonkeyPatc
 
 def test_add_menu_labels_survive_non_utf8_console(monkeypatch: pytest.MonkeyPatch) -> None:
     """The ``+ Add a credential`` menu labels are cp1252-encodable as well."""
-    from omnigent.onboarding.configure_models import add_menu_options
+    from triune.onboarding.configure_models import add_menu_options
 
     legacy, _ = _cp1252_console()
-    monkeypatch.setattr("omnigent.onboarding.configure_models.console", legacy)
+    monkeypatch.setattr("triune.onboarding.configure_models.console", legacy)
 
     for option in add_menu_options():
         option.label.encode("cp1252")
@@ -3771,10 +3779,10 @@ def test_default_marker_falls_back_to_ascii_on_non_utf8_console(
     fallback the listing would still depend entirely on the stream-level
     errors relaxation to survive a legacy codepage.
     """
-    from omnigent.onboarding.configure_models import default_marker
+    from triune.onboarding.configure_models import default_marker
 
     legacy, _ = _cp1252_console()
-    monkeypatch.setattr("omnigent.onboarding.configure_models.console", legacy)
+    monkeypatch.setattr("triune.onboarding.configure_models.console", legacy)
 
     marker = default_marker()
     marker.encode("cp1252")  # raises UnicodeEncodeError if the fallback didn't kick in
@@ -3789,10 +3797,10 @@ def test_default_marker_keeps_check_mark_on_utf8_console(
 
     from rich.console import Console
 
-    from omnigent.onboarding.configure_models import default_marker
+    from triune.onboarding.configure_models import default_marker
 
     utf8 = Console(file=io.TextIOWrapper(io.BytesIO(), encoding="utf-8"), force_terminal=True)
-    monkeypatch.setattr("omnigent.onboarding.configure_models.console", utf8)
+    monkeypatch.setattr("triune.onboarding.configure_models.console", utf8)
 
     assert default_marker() == "\N{CHECK MARK}"
 
@@ -3807,11 +3815,11 @@ def test_render_listing_default_marker_survives_non_utf8_console(
     write itself must survive, proving the marker's fallback makes the
     render layer independently safe.
     """
-    from omnigent.onboarding.configure_models import render_provider_listing
-    from omnigent.onboarding.provider_config import load_providers
+    from triune.onboarding.configure_models import render_provider_listing
+    from triune.onboarding.provider_config import load_providers
 
     legacy, buffer = _cp1252_console()
-    monkeypatch.setattr("omnigent.onboarding.configure_models.console", legacy)
+    monkeypatch.setattr("triune.onboarding.configure_models.console", legacy)
 
     config: dict[str, object] = {
         "providers": {
@@ -3836,7 +3844,7 @@ def test_render_listing_default_marker_survives_non_utf8_console(
 
 def test_antigravity_gateway_setup_persists_native_provider(isolated_config, monkeypatch) -> None:
     monkeypatch.setattr(
-        "omnigent.onboarding.databricks_config.databricks_sdk_installed", lambda: False
+        "triune.onboarding.databricks_config.databricks_sdk_installed", lambda: False
     )
     # Antigravity -> native providers -> add -> gateway; retain agy's model default.
     stdin = (
@@ -3857,7 +3865,7 @@ def test_antigravity_gateway_setup_persists_native_provider(isolated_config, mon
         )
         + "\n"
     )
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=stdin)
+    result = CliRunner().invoke(cli, ["setup"], input=stdin)
     assert result.exit_code == 0, result.output
     config = _config_yaml(isolated_config)
     entry = load_providers(config)["corp-gemini"]
@@ -3872,11 +3880,11 @@ def test_antigravity_gateway_setup_persists_native_provider(isolated_config, mon
 
 
 def test_native_gemini_key_setup_uses_agy_model_default(isolated_config) -> None:
-    from omnigent.harnesses.antigravity_native.credentials import resolve_antigravity_credentials
-    from omnigent.onboarding.gemini_gateway import GEMINI_API_BASE_URL
+    from triune.harnesses.antigravity_native.credentials import resolve_antigravity_credentials
+    from triune.onboarding.gemini_gateway import GEMINI_API_BASE_URL
 
     stdin = "\n".join(["7", "3", "1", "1", "gemini-fake-key", "", "q", "q", "q"]) + "\n"
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=stdin)
+    result = CliRunner().invoke(cli, ["setup"], input=stdin)
     assert result.exit_code == 0, result.output
     credentials = resolve_antigravity_credentials()
     assert credentials is not None
@@ -3893,9 +3901,7 @@ def test_gemini_gateway_setup_recovers_from_invalid_url(isolated_config, correct
     else:
         inputs += [""]
     inputs += ["q", "q", "q"]
-    result = CliRunner().invoke(
-        cli, ["setup", "--no-internal-beta"], input="\n".join(inputs) + "\n"
-    )
+    result = CliRunner().invoke(cli, ["setup"], input="\n".join(inputs) + "\n")
     assert result.exit_code == 0, result.output
     assert "OpenAI Responses and Chat Completions" in " ".join(result.output.split())
     assert "Databricks — profile" in result.output
@@ -3914,24 +3920,24 @@ def test_gemini_gateway_setup_recovers_from_invalid_url(isolated_config, correct
 def test_gemini_databricks_setup_recovers_from_auth_failure(
     isolated_config, monkeypatch, failure_at
 ) -> None:
-    from omnigent.errors import OmnigentError
+    from triune.errors import TriuneError
 
     source = Mock()
     if failure_at == "config":
         source.side_effect = ValueError("Invalid refresh token; private-config-details")
     else:
-        source.return_value.resolve.side_effect = OmnigentError(
+        source.return_value.resolve.side_effect = TriuneError(
             "Authentication failed; private-config-details"
         )
     monkeypatch.setattr(
-        "omnigent.harnesses.antigravity_native.credentials.databricks_token_source", source
+        "triune.harnesses.antigravity_native.credentials.databricks_token_source", source
     )
     monkeypatch.setattr(
-        "omnigent.onboarding.databricks_config.databricks_sdk_installed", lambda: True
+        "triune.onboarding.databricks_config.databricks_sdk_installed", lambda: True
     )
     result = CliRunner().invoke(
         cli,
-        ["setup", "--no-internal-beta"],
+        ["setup"],
         input="\n".join(["7", "3", "1", "3", "work", "q", "q", "q"]) + "\n",
     )
     assert result.exit_code == 0, result.output
@@ -3942,15 +3948,15 @@ def test_gemini_databricks_setup_recovers_from_auth_failure(
     assert "databricks-gemini-work" not in _config_yaml(isolated_config).get("providers", {})
 
 
-@pytest.mark.parametrize("prefix", ["", "OMNIGENT_"])
+@pytest.mark.parametrize("prefix", ["", "TRIUNE_"])
 def test_setup_does_not_adopt_rejected_gemini_endpoint(isolated_config, monkeypatch, prefix):
-    from omnigent.cli_config import _adopt_detected_providers
-    from omnigent.onboarding.ambient import DetectedProvider
+    from triune.cli_config import _adopt_detected_providers
+    from triune.onboarding.ambient import DetectedProvider
 
     monkeypatch.setenv(prefix + "GEMINI_API_KEY", "fake-key")
     monkeypatch.setenv(prefix + "GOOGLE_GEMINI_BASE_URL", "https://api.openai.com/v1")
     monkeypatch.setattr(
-        "omnigent.onboarding.detected.detect_providers",
+        "triune.onboarding.detected.detect_providers",
         lambda: [
             DetectedProvider(
                 name="gemini",
@@ -3976,10 +3982,10 @@ def test_detected_gemini_key_invalid_endpoint_returns_to_setup(isolated_config, 
     monkeypatch.setenv("GEMINI_API_KEY", "fake-env-key")
     monkeypatch.setenv("GOOGLE_GEMINI_BASE_URL", "https://api.openai.com/v1")
     # Suppress adoption so the detected-key confirmation path is exercised independently.
-    monkeypatch.setattr("omnigent.cli_config._adopt_detected_providers", list)
+    monkeypatch.setattr("triune.cli_config._adopt_detected_providers", list)
     result = CliRunner().invoke(
         cli,
-        ["setup", "--no-internal-beta"],
+        ["setup"],
         input="\n".join(["7", "4", "1", "1", "y", "", "q", "q", "q"]) + "\n",
     )
     assert result.exit_code == 0, result.output
@@ -4016,7 +4022,7 @@ def test_setup_repairs_gemini_upgrade_default_conflict(isolated_config, choice, 
     }
     config_path.write_text(yaml.safe_dump(original))
     before = config_path.read_bytes()
-    result = CliRunner().invoke(cli, ["setup", "--no-internal-beta"], input=f"{choice}\nq\n")
+    result = CliRunner().invoke(cli, ["setup"], input=f"{choice}\nq\n")
     assert result.exit_code == 0, result.output
     assert "Multiple defaults for Gemini" in result.output
     assert "Traceback" not in result.output
@@ -4051,11 +4057,11 @@ def test_databricks_setup_recovers_from_malformed_profile(
     profile.write_text(profile_text)
     monkeypatch.setenv("DATABRICKS_CONFIG_FILE", str(profile))
     monkeypatch.setattr(
-        "omnigent.onboarding.databricks_config.databricks_sdk_installed", lambda: True
+        "triune.onboarding.databricks_config.databricks_sdk_installed", lambda: True
     )
     result = CliRunner().invoke(
         cli,
-        ["setup", "--no-internal-beta"],
+        ["setup"],
         input="\n".join(["7", "3", "1", "3", "broken", "q", "q", "q"]) + "\n",
     )
     assert result.exit_code == 0, result.output

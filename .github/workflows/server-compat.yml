@@ -1,6 +1,7 @@
+# Modified for Triune.
 name: Backwards-Compat
 
-# Compare main with each stable Triune release in both directions.
+# Compare main with each stable release containing the Triune runtime in both directions.
 # The matrix scripts take numeric versions. Restore the full Git tag before checkout.
 #
 # The test runs are the SAME composite actions the normal gates use
@@ -15,7 +16,7 @@ on:
   workflow_dispatch:
     inputs:
       versions:
-        description: "Triune releases to compare with main (e.g. main,triune-v0.1.3). Empty selects all stable Triune releases."
+        description: "Triune releases to compare with main (e.g. main,triune-v0.2.0). Empty selects stable releases with the Triune runtime."
         required: false
         default: ""
   schedule:
@@ -28,9 +29,9 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
-      - "omnigent/runner/**"
-      - "omnigent/server/**"
-      - "omnigent/host/**"
+      - "triune/runner/**"
+      - "triune/server/**"
+      - "triune/host/**"
       - "web/src/**"
       - "tests/e2e/**"
       - "tests/e2e_ui/**"
@@ -46,8 +47,12 @@ concurrency:
 
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
+  gate:
+    uses: ./.github/workflows/security-gate.yml
+
   # ── Fast smoke: both compat configs against the latest stable release ──────
   # Runs on every PR that touches the server↔runner contract surface (paths
   # filter above), plus every schedule/dispatch run. Resolves the latest
@@ -55,6 +60,7 @@ jobs:
   # The full pairwise matrix (backcompat-e2e / backcompat-integration) still
   # runs on schedule/dispatch and covers the broader version history.
   resolve-latest:
+    needs: gate
     name: Resolve latest stable tag
     # PRs: always. Schedule/dispatch: always.
     runs-on: ubuntu-latest
@@ -75,20 +81,32 @@ jobs:
         env:
           REQUESTED: ${{ inputs.versions }}
         run: |
-          tags=$(git tag --list 'triune-v*' --sort=-v:refname |
-            awk '/^triune-v[0-9]+\.[0-9]+\.[0-9]+$/')
-          if [[ -z "$tags" ]]; then
-            echo "No stable Triune release tag found" >&2
-            exit 1
+          # A release tag alone does not establish an importable Triune runtime.
+          tags=()
+          all_tags=$(git tag --list 'triune-v*' --sort=-v:refname)
+          while IFS= read -r tag; do
+            [[ "$tag" =~ ^triune-v[0-9]+\.[0-9]+\.[0-9]+$ ]] || continue
+            runtime=$(git ls-tree --name-only "refs/tags/$tag" -- triune/__init__.py)
+            if [[ -n "$runtime" ]]; then
+              tags+=("$tag")
+            fi
+          done <<< "$all_tags"
+          if (( ${#tags[@]} == 0 )); then
+            if [[ -n "$REQUESTED" ]]; then
+              echo "::error::No requested release has the Triune runtime."
+              exit 1
+            fi
+            echo "::notice::No compatible stable release yet. Running current-version smoke tests only."
+            exit 0
           fi
-          echo "latest_tag=${tags%%$'\n'*}" >> "$GITHUB_OUTPUT"
+          echo "latest_tag=${tags[0]}" >> "$GITHUB_OUTPUT"
 
           versions=main
           if [[ -n "$REQUESTED" ]]; then
             [[ "$REQUESTED" != *$'\n'* ]] || exit 1
             IFS=, read -ra selected <<< "$REQUESTED"
           else
-            mapfile -t selected <<< "$tags"
+            selected=("${tags[@]}")
           fi
           for tag in "${selected[@]}"; do
             tag="${tag#"${tag%%[![:space:]]*}"}"
@@ -97,7 +115,7 @@ jobs:
             version=${tag#triune-}
             version=${version#v}
             if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
-               ! git show-ref --verify --quiet "refs/tags/triune-v$version"; then
+               ! git cat-file -e "refs/tags/triune-v$version:triune/__init__.py"; then
               echo "Invalid or missing Triune release" >&2
               exit 1
             fi
@@ -109,9 +127,26 @@ jobs:
           fi
           echo "versions=$versions" >> "$GITHUB_OUTPUT"
 
+  first-release-smoke:
+    name: Current version smoke (no compatible tag)
+    needs: resolve-latest
+    if: needs.resolve-latest.outputs.latest_tag == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/e2e-run
+        with:
+          dependency_smoke: "true"
+          shard_id: "0"
+          num_shards: "1"
+
   compat-smoke-config1:
     name: "Compat smoke – Config 1 (new server / old runner ${{ needs.resolve-latest.outputs.latest_tag }})"
     needs: resolve-latest
+    if: needs.resolve-latest.outputs.latest_tag != ''
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -119,6 +154,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
       - name: Run compat smoke (Config 1)
         uses: ./.github/actions/compat-smoke-run
         with:
@@ -128,6 +164,7 @@ jobs:
   compat-smoke-config2:
     name: "Compat smoke – Config 2 (new runner / old server ${{ needs.resolve-latest.outputs.latest_tag }})"
     needs: resolve-latest
+    if: needs.resolve-latest.outputs.latest_tag != ''
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -135,6 +172,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
       - name: Run compat smoke (Config 2)
         uses: ./.github/actions/compat-smoke-run
         with:
@@ -144,6 +182,7 @@ jobs:
   compat-smoke-ui-config-a:
     name: "Compat smoke – UI Config A (new SPA / old server ${{ needs.resolve-latest.outputs.latest_tag }})"
     needs: resolve-latest
+    if: needs.resolve-latest.outputs.latest_tag != ''
     # Match e2e-ui.yml for Playwright's Chromium dependencies.
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -152,6 +191,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
       - name: Run UI compat smoke (Config A)
         uses: ./.github/actions/compat-smoke-ui-run
         with:
@@ -161,6 +201,7 @@ jobs:
   compat-smoke-ui-config-b:
     name: "Compat smoke – UI Config B (old SPA ${{ needs.resolve-latest.outputs.latest_tag }} / new server)"
     needs: resolve-latest
+    if: needs.resolve-latest.outputs.latest_tag != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -168,6 +209,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
       - name: Run UI compat smoke (Config B)
         uses: ./.github/actions/compat-smoke-ui-run
         with:
@@ -183,7 +225,7 @@ jobs:
     name: setup
     # The full pairwise matrix is expensive — skip it on PR triggers (the
     # fast smoke jobs above cover the PR case).
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && needs.resolve-latest.outputs.latest_tag != ''
     needs: resolve-latest
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -225,6 +267,7 @@ jobs:
           # fetch-depth 0 so the action can `git worktree add` the old tags.
           ref: ${{ github.ref }}
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Run e2e suite for this cell
         uses: ./.github/actions/e2e-run
@@ -259,6 +302,7 @@ jobs:
         with:
           ref: ${{ github.ref }}
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Run integration suite for this cell
         uses: ./.github/actions/integration-run
@@ -276,7 +320,7 @@ jobs:
   # Test each release on both sides of the server and SPA boundary.
   setup-ui:
     name: setup-ui
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && needs.resolve-latest.outputs.latest_tag != ''
     needs: resolve-latest
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -311,6 +355,7 @@ jobs:
         with:
           ref: ${{ github.ref }}
           fetch-depth: 0
+          persist-credentials: false
       - name: Run e2e-ui suite for this cell
         uses: ./.github/actions/compat-smoke-ui-run
         with:

@@ -8,7 +8,7 @@ it("offers the same authorized session classes for pickup and nesting", () => {
   const legacy: BranchConversation = {
     ...conversation("legacy"),
     branch: { source_conversation_id: root.id, reference_only: true, recovery: "replay" },
-    labels: { "omnigent.side_chat": "1" },
+    labels: { "triune.side_chat": "1" },
   };
   const rejected = [
     conversation("agentless"),

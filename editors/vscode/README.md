@@ -1,27 +1,26 @@
 # Triune for VS Code
+<!-- Modified for Triune. -->
 
 A minimal VS Code extension that opens your **running local Triune server** inside
 the editor — an editor-beside pane that iframes the same UI you see at
 `http://127.0.0.1:6767`. It is a thin client of the local server's existing HTTP API
 (`server/API.md`); there is nothing new to run on the server side.
 
-The original Omnigent integration was a small upstream contribution (tracking
-[omnigent-ai/omnigent#1219](https://github.com/omnigent-ai/omnigent/issues/1219)):
-localhost discovery, the editor iframe pane, and the activity-bar / editor-title icons.
+The [upstream extension](../../NOTICE) introduced localhost discovery, the editor iframe pane and the activity-bar and editor-title icons (upstream issue #1219).
 Sessions, diffs, send-selection, and remote/embedded rendering are intentionally out of
 scope for now.
 
 Build Triune from [MrStrenggeheim/triune `main`](https://github.com/MrStrenggeheim/triune/tree/main), following the [fork guide](../../docs/custom-fork.md).
 Start its server with `triune server`, then run **Triune: Open** in VS Code.
-The extension retains the `omnigent-vscode` package identity, `omnigent.*` configuration/command/view IDs and `~/.omnigent` discovery path for compatibility.
+The `triune-vscode` extension uses only `triune.*` settings and commands and discovers servers under `~/.triune`.
 
 ## How it works
 
 - On activation the extension discovers a locally running server via
-  `~/.omnigent/local_server.pid` and a `/health` probe (or uses `omnigent.serverUrl`
+  `~/.triune/local_server.pid` and a `/health` probe (or uses `triune.serverUrl`
   when set to a localhost URL).
 - The Triune activity-bar view offers an **Open Triune** button. The
-  **Triune: Open** command (`omnigent.open`) — also on the editor title bar and in the
+  **Triune: Open** command (`triune.open`) — also on the editor title bar and in the
   command palette — opens an editor-beside pane that frames the running server.
 - The iframe path is used for **local** servers only; a local server is loopback and
   needs no auth, so no token ever appears in the iframe URL.
@@ -30,7 +29,7 @@ The extension retains the `omnigent-vscode` package identity, `omnigent.*` confi
 
 | Setting | Default | Purpose |
 |---|---|---|
-| `omnigent.serverUrl` | `""` | Manual **localhost** server URL override (e.g. `http://127.0.0.1:6767`); empty = auto-discover. Non-localhost URLs are not supported in this build. |
+| `triune.serverUrl` | `""` | Manual **localhost** server URL override (e.g. `http://127.0.0.1:6767`); empty = auto-discover. Non-localhost URLs are not supported in this build. |
 
 ## Known limitation
 
@@ -47,7 +46,7 @@ pnpm install --frozen-lockfile
 pnpm run type-check   # tsc --noEmit
 pnpm run test         # vitest run
 pnpm run build        # esbuild -> dist/extension.js
-pnpm run package      # @vscode/vsce package -> omnigent-vscode-<version>.vsix
+pnpm run package      # @vscode/vsce package -> triune-vscode-<version>.vsix
 ```
 
 Install the resulting `.vsix` via the Extensions view → "Install from VSIX…". The
@@ -58,7 +57,7 @@ Install the resulting `.vsix` via the Extensions view → "Install from VSIX…"
 ```
 src/
 ├── extension.ts        # activate()/deactivate() — wires discovery + panel + command + view
-├── commands/openPanel.ts  # the omnigent.open command
+├── commands/openPanel.ts  # the triune.open command
 ├── panel/              # EditorPanelController, host.ts (render), iframeHtml.ts, csp.ts
 ├── config/             # settings + localhost server-target resolution
 └── discovery/          # local-server discovery (pidfile / health / liveness)

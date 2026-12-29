@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createPresenceIdleTracker } from "./presenceIdle";

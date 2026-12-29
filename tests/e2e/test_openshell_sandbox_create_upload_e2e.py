@@ -1,9 +1,10 @@
-"""``omnigent sandbox create --provider openshell`` must ship the wheel bundle.
+# Modified for Triune.
+"""``triune sandbox create --provider openshell`` must ship the wheel bundle.
 
 An OpenShell gateway rejects any single inbound gRPC message over 1 MiB, so the
 ~13 MB wheel tarball has to reach it in ``ExecSandbox`` messages under that cap.
 The gateway here is a local stand-in with the same limit (see ``_FakeGateway``);
-the real ``omnigent`` CLI runs under a PTY, so no Docker or gateway is needed::
+the real ``triune`` CLI runs under a PTY, so no Docker or gateway is needed::
 
     pytest tests/e2e/test_openshell_sandbox_create_upload_e2e.py -v
 """
@@ -23,12 +24,12 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from omnigent.onboarding.sandboxes.bootstrap import DEFAULT_WHEELS_TGZ
 from tests._helpers.live_server import find_free_port
+from triune.onboarding.sandboxes.bootstrap import DEFAULT_WHEELS_TGZ
 
 pexpect = pytest.importorskip("pexpect")
 grpc = pytest.importorskip("grpc")
-pytest.importorskip("openshell", reason="openshell SDK not installed (omnigent[openshell])")
+pytest.importorskip("openshell", reason="openshell SDK not installed (triune[openshell])")
 
 from openshell._proto import (  # noqa: E402
     datamodel_pb2,
@@ -205,7 +206,7 @@ def _run_sandbox_create(config_home: Path) -> tuple[int | None, str]:
         sys.executable,
         [
             "-m",
-            "omnigent",
+            "triune",
             "sandbox",
             "create",
             "--provider",

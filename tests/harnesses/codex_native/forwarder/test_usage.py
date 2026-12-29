@@ -10,12 +10,12 @@ from unittest.mock import AsyncMock, call
 import httpx
 import pytest
 
-from omnigent.harnesses.codex_native import forwarder as fwd
-from omnigent.harnesses.codex_native import runtime_notices
-from omnigent.harnesses.codex_native.runtime_notices import CodexRuntimeNotices
 from tests.harnesses.codex_native.forwarder._support import (
     _RecordingClient,
 )
+from triune.harnesses.codex_native import forwarder as fwd
+from triune.harnesses.codex_native import runtime_notices
+from triune.harnesses.codex_native.runtime_notices import CodexRuntimeNotices
 
 # ── sub-agent usage pricing: seed the child coalescer's model ──────────
 

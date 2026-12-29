@@ -1,4 +1,4 @@
-"""Tests for the ``omnigent usage`` command and its renderer."""
+"""Tests for the ``triune usage`` command and its renderer."""
 
 # Modified for Triune.
 
@@ -14,7 +14,7 @@ import httpx
 import pytest
 from click.testing import CliRunner
 
-from omnigent.cli import _render_usage, cli
+from triune.cli import _render_usage, cli
 
 _REPORT: dict[str, Any] = {
     "cost_today": 1.5,
@@ -130,9 +130,9 @@ class _FakeClient:
 
 @pytest.fixture()
 def _stub_usage_fetch(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("omnigent.cli._load_effective_config", dict)
-    monkeypatch.setattr("omnigent.cli._resolve_attach_server", lambda *a, **k: "http://x")
-    monkeypatch.setattr("omnigent.chat._remote_headers", lambda **k: {})
+    monkeypatch.setattr("triune.cli._load_effective_config", dict)
+    monkeypatch.setattr("triune.cli._resolve_attach_server", lambda *a, **k: "http://x")
+    monkeypatch.setattr("triune.chat._remote_headers", lambda **k: {})
     monkeypatch.setattr(httpx, "Client", _FakeClient)
 
 
@@ -143,10 +143,10 @@ def test_usage_client_routing(monkeypatch: pytest.MonkeyPatch, configured: str |
     resolve = Mock(return_value=configured)
     headers = Mock(return_value={"X-Test": "usage"})
     client = Mock(wraps=_FakeClient)
-    monkeypatch.setattr("omnigent.cli._load_effective_config", lambda: {"server": configured})
-    monkeypatch.setattr("omnigent.cli._resolve_attach_server", resolve)
-    monkeypatch.setattr("omnigent.cli.ensure_local_omnigent_server", startup)
-    monkeypatch.setattr("omnigent.chat._remote_headers", headers)
+    monkeypatch.setattr("triune.cli._load_effective_config", lambda: {"server": configured})
+    monkeypatch.setattr("triune.cli._resolve_attach_server", resolve)
+    monkeypatch.setattr("triune.cli.ensure_local_triune_server", startup)
+    monkeypatch.setattr("triune.chat._remote_headers", headers)
     monkeypatch.setattr(httpx, "Client", client)
 
     result = CliRunner().invoke(cli, ["usage"])

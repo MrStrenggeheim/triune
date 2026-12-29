@@ -1,8 +1,8 @@
+// Modified for Triune.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readLastSandboxRepos, writeLastSandboxRepos } from "./repoPreferences";
 
-const KEY = "omnigent:last-sandbox-repos";
-const LEGACY_KEY = "omnigent:last-sandbox-repo";
+const KEY = "triune:last-sandbox-repos";
 
 afterEach(() => {
   localStorage.clear();
@@ -55,15 +55,12 @@ describe("repoPreferences", () => {
     ]);
   });
 
-  // TRIUNE-FULL-AUDIT-32e05a907b4a7e
-  it.skip("migrates a single-repo preference written by an older build", () => {
+  it("ignores a single repository in place of the list", () => {
     localStorage.setItem(
-      LEGACY_KEY,
-      JSON.stringify({ url: "https://github.com/org/legacy.git", branch: "main" }),
+      KEY,
+      JSON.stringify({ url: "https://github.com/org/a.git", branch: "main" }),
     );
-    expect(readLastSandboxRepos()).toEqual([
-      { url: "https://github.com/org/legacy.git", branch: "main" },
-    ]);
+    expect(readLastSandboxRepos()).toEqual([]);
   });
 
   // TRIUNE-FULL-AUDIT-fa45a40f12be74

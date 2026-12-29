@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Startup events identify observed boundaries without inferring TUI readiness."""
 
 from __future__ import annotations
@@ -12,8 +13,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from omnigent import _startup_events as startup
-from omnigent import debug_logging
+from triune import _startup_events as startup
+from triune import debug_logging
 
 
 @pytest.fixture(autouse=True)
@@ -28,7 +29,7 @@ def isolate_startup(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def records(caplog: pytest.LogCaptureFixture) -> list[dict]:
-    return [r.attributes for r in caplog.records if r.name == "omnigent.startup"]
+    return [r.attributes for r in caplog.records if r.name == "triune.startup"]
 
 
 def context(**changes: object) -> str:
@@ -53,7 +54,7 @@ def test_exec_handoff_includes_wrapper_and_import_time(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    caplog.set_level(logging.INFO, logger="omnigent.startup")
+    caplog.set_level(logging.INFO, logger="triune.startup")
     monkeypatch.setenv(
         startup.STARTUP_CONTEXT_ENV, context(**({"start_boundary": boundary} if boundary else {}))
     )
@@ -90,9 +91,9 @@ def test_host_state_event_carries_deterministic_process_classification(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """A native launch records whether the host process predated the command."""
-    from omnigent import cli
+    from triune import cli
 
-    caplog.set_level(logging.INFO, logger="omnigent.startup")
+    caplog.set_level(logging.INFO, logger="triune.startup")
     record = SimpleNamespace(pid=1234)
     monkeypatch.setattr(cli, "_find_daemon_record", lambda _target: record)
     monkeypatch.setattr(cli, "_daemon_owner_is_live", lambda _record: True)
@@ -119,9 +120,9 @@ def test_remote_backend_preserves_startup_context_in_host_thread(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Remote CLI launches retain startup telemetry in the daemon worker."""
-    from omnigent import _runner_startup, cli
+    from triune import _runner_startup, cli
 
-    caplog.set_level(logging.INFO, logger="omnigent.startup")
+    caplog.set_level(logging.INFO, logger="triune.startup")
     monkeypatch.setattr(
         cli,
         "_resolve_server_url",
@@ -177,12 +178,12 @@ def test_remote_backend_preserves_startup_context_in_host_thread(
 def test_invalid_or_cross_process_handoff_is_discarded(
     value: str, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    caplog.set_level(logging.INFO, logger="omnigent.startup")
+    caplog.set_level(logging.INFO, logger="triune.startup")
     monkeypatch.setenv(startup.STARTUP_CONTEXT_ENV, value)
     with startup.native_startup_attempt(harness="codex-native"):
         pass
     assert startup.STARTUP_CONTEXT_ENV not in os.environ
-    assert records(caplog)[0]["start_boundary"] == "omnigent_cli_entry"
+    assert records(caplog)[0]["start_boundary"] == "triune_cli_entry"
     assert records(caplog)[0]["elapsed_ms"] == 0
     assert records(caplog)[-1]["event"] == "launch_incomplete"
 
@@ -199,7 +200,7 @@ def test_invalid_or_cross_process_handoff_is_discarded(
 def test_unsuccessful_attempt_retained_without_content(
     error: BaseException, event: str, caplog: pytest.LogCaptureFixture
 ) -> None:
-    caplog.set_level(logging.INFO, logger="omnigent.startup")
+    caplog.set_level(logging.INFO, logger="triune.startup")
     with pytest.raises(type(error)):
         with startup.native_startup_attempt(harness="codex-native"):
             raise error
@@ -209,7 +210,7 @@ def test_unsuccessful_attempt_retained_without_content(
 
 
 def test_runtime_failure_does_not_reclassify_startup(caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.INFO, logger="omnigent.startup")
+    caplog.set_level(logging.INFO, logger="triune.startup")
     with pytest.raises(RuntimeError):
         with startup.native_startup_attempt(harness="codex-native"):
             startup.record_startup_event("terminal_available")
@@ -264,12 +265,12 @@ def test_structured_rows_reach_existing_debug_sink(monkeypatch: pytest.MonkeyPat
 def test_warning_cli_level_does_not_drop_uploaded_events(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    from omnigent import cli_diagnostics
+    from triune import cli_diagnostics
 
-    monkeypatch.setenv("OMNIGENT_LOG_LEVEL", "WARNING")
+    monkeypatch.setenv("TRIUNE_LOG_LEVEL", "WARNING")
     monkeypatch.setattr(cli_diagnostics, "_log_dir", lambda: tmp_path)
     monkeypatch.setattr(cli_diagnostics, "_current", None)
-    loggers = [logging.getLogger(name) for name in ("omnigent", "omnigent_ui_sdk")]
+    loggers = [logging.getLogger(name) for name in ("triune", "triune_ui_sdk")]
     for logger in loggers:
         monkeypatch.setattr(logger, "handlers", [])
         monkeypatch.setattr(logger, "level", logger.level)
@@ -308,9 +309,9 @@ async def test_attach_subprocess_spawn_is_distinct_from_availability(
 ) -> None:
     from pathlib import Path
 
-    from omnigent.harnesses.codex_native import main as native
+    from triune.harnesses.codex_native import main as native
 
-    caplog.set_level(logging.INFO, logger="omnigent.startup")
+    caplog.set_level(logging.INFO, logger="triune.startup")
 
     async def wait() -> int:
         assert records(caplog)[-1]["event"] == "terminal_attach_started"
@@ -342,9 +343,9 @@ def test_native_callback_tracks_backend_failure_before_launch(
 ) -> None:
     from click.testing import CliRunner
 
-    from omnigent import cli as cli_module
+    from triune import cli as cli_module
 
-    caplog.set_level(logging.INFO, logger="omnigent.startup")
+    caplog.set_level(logging.INFO, logger="triune.startup")
     monkeypatch.setattr(cli_module, "_load_effective_config", dict)
 
     def fail_backend(*args: object, **kwargs: object) -> None:

@@ -39,9 +39,9 @@ export function LocalIntroStep({
   onBack,
   onInstall,
 }: {
-  /** CLI installed → "Start"/"Open Omnigent"; missing → "Install Omnigent". */
+  /** CLI installed → "Start"/"Open Triune"; missing → "Install Triune". */
   installed?: boolean;
-  /** The local server is stopped, so the action boots it ("Start Omnigent"). */
+  /** The local server is stopped, so the action boots it ("Start Triune"). */
   startsLocal?: boolean;
   onBack: () => void;
   onInstall: () => void;

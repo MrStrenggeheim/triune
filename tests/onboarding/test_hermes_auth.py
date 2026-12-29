@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Unit tests for the Hermes onboarding readiness/config reporter."""
 
 from __future__ import annotations
@@ -8,8 +9,8 @@ from pathlib import Path
 import pytest
 import yaml
 
-from omnigent.onboarding import hermes_auth
-from omnigent.onboarding.hermes_auth import HermesConfigSummary, hermes_config_summary
+from triune.onboarding import hermes_auth
+from triune.onboarding.hermes_auth import HermesConfigSummary, hermes_config_summary
 
 
 def _write_config(home: Path, model_section: object) -> None:

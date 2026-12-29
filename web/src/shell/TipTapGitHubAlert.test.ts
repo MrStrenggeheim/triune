@@ -1,3 +1,4 @@
+// Modified for Triune.
 /**
  * Unit tests for the GitHub-alert-aware Blockquote:
  *   - extractAlert marker detection/stripping on parsed children

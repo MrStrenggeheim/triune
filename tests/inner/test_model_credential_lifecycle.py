@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Deterministic tests for signer-owned credential refresh."""
 
 from __future__ import annotations
@@ -10,8 +11,8 @@ from collections.abc import Awaitable, Callable
 
 import pytest
 
-from omnigent.inner.model_auth import ProviderAuthRequired
-from omnigent.inner.model_credential import (
+from triune.inner.model_auth import ProviderAuthRequired
+from triune.inner.model_credential import (
     CredentialLifecycle,
     _authoritative_expiry,
 )

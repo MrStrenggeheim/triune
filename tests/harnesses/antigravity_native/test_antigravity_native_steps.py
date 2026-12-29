@@ -1,6 +1,7 @@
+# Modified for Triune.
 """Tests for the pure RPC step→item mapper.
 
-These exercise :func:`omnigent.harnesses.antigravity_native.steps.map_step_to_events`
+These exercise :func:`triune.harnesses.antigravity_native.steps.map_step_to_events`
 using the real recorded fixtures captured from live agy sessions — from BOTH
 RPC shapes, since they differ (``stream_*`` fixtures are verbatim
 ``StreamAgentStateUpdates`` frames, the rest are ``GetCascadeTrajectorySteps``
@@ -29,7 +30,7 @@ from typing import Any, cast
 
 import pytest
 
-from omnigent.harnesses.antigravity_native.steps import (
+from triune.harnesses.antigravity_native.steps import (
     OutboundEvent,
     _execution_discriminator,
     map_step_to_events,

@@ -140,8 +140,8 @@ def test_uploaded_artifact_fence_retains_appearance_state_and_originals(
             )
     page.context.grant_permissions(["clipboard-read", "clipboard-write"])
     page.add_init_script("""
-      if (window === window.top && !localStorage.getItem('omnigent:list-density'))
-        localStorage.setItem('omnigent:list-density', 'comfortable');
+      if (window === window.top && !localStorage.getItem('triune:list-density'))
+        localStorage.setItem('triune:list-density', 'comfortable');
     """)
     page.set_viewport_size({"width": width, "height": 1000})
     page.emulate_media(reduced_motion="reduce")
@@ -348,7 +348,7 @@ def test_uploaded_artifact_fence_retains_appearance_state_and_originals(
     wrap.click()
     expect(wrap).to_have_attribute("aria-pressed", "false")
     expect(source.locator("pre")).to_have_css("white-space", "pre")
-    assert page.evaluate("localStorage.getItem('omnigent:wrap:chat')") == "false"
+    assert page.evaluate("localStorage.getItem('triune:wrap:chat')") == "false"
     source_toggle.click()
     expect(source_toggle).to_have_attribute("aria-pressed", "false")
     assert outer.evaluate("(node, original) => node === original", outer_identity)
@@ -522,7 +522,7 @@ def test_mobile_workspace_picker_keeps_tabs_draft_and_safe_bottom(
 
     page.evaluate("""() => {
       document.documentElement.dataset.listDensity = 'comfortable';
-      document.documentElement.style.setProperty('--omnigent-safe-bottom', '20px');
+      document.documentElement.style.setProperty('--triune-safe-bottom', '20px');
       document.querySelector('.unified-workbench').dataset.iosNative = 'true';
     }""")
     assert (
@@ -550,7 +550,7 @@ def test_mobile_workspace_picker_keeps_tabs_draft_and_safe_bottom(
     )
 
     page.evaluate("""() => {
-      document.documentElement.style.removeProperty('--omnigent-safe-bottom');
+      document.documentElement.style.removeProperty('--triune-safe-bottom');
       delete document.querySelector('.unified-workbench').dataset.iosNative;
     }""")
     page.set_viewport_size({"width": 1440, "height": 1000})

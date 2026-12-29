@@ -7,24 +7,24 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from omnigent.acp_cli_harnesses import ACP_CLI_HARNESSES
-from omnigent.harness_plugins import harness_modules, native_harnesses, valid_harnesses
-from omnigent.harnesses.resume_policy import ResumeUnavailable
-from omnigent.inner.acp_executor import AcpAgentConfig, AcpExecutor
-from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
-from omnigent.inner.codex_executor import _prompt_for_turn
-from omnigent.inner.copilot_executor import _build_copilot_prompt
-from omnigent.inner.cursor_executor import _build_cursor_prompt
-from omnigent.inner.executor import Message
-from omnigent.inner.pi_executor import _build_pi_prompt
-from omnigent.inner.resume import check_prompt_argument, cli_prompt
+from triune.acp_cli_harnesses import ACP_CLI_HARNESSES
+from triune.harness_plugins import harness_modules, native_harnesses, valid_harnesses
+from triune.harnesses.resume_policy import ResumeUnavailable
+from triune.inner.acp_executor import AcpAgentConfig, AcpExecutor
+from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
+from triune.inner.codex_executor import _prompt_for_turn
+from triune.inner.copilot_executor import _build_copilot_prompt
+from triune.inner.cursor_executor import _build_cursor_prompt
+from triune.inner.executor import Message
+from triune.inner.pi_executor import _build_pi_prompt
+from triune.inner.resume import check_prompt_argument, cli_prompt
 
 
 @pytest.mark.parametrize("harness", ["acp", *ACP_CLI_HARNESSES])
 @pytest.mark.asyncio
 async def test_acp_restart_and_live_followup(harness: str) -> None:
-    assert harness_modules()[harness] == "omnigent.inner.acp_harness"
-    executor = AcpExecutor(AcpAgentConfig(command=harness, omnigent_mcp=False))
+    assert harness_modules()[harness] == "triune.inner.acp_harness"
+    executor = AcpExecutor(AcpAgentConfig(command=harness, triune_mcp=False))
     executor._proc = Mock(returncode=None)
     executor._ensure_initialized = AsyncMock()
     executor._ensure_session = AsyncMock(return_value="s1")
@@ -113,14 +113,14 @@ def test_rebuilt_pi_prompt_carries_images_once() -> None:
 def test_cold_budget_preserves_active_turn_through_tool_output(
     adapter: str, with_notice: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from omnigent.harnesses.replay_budget import ReplayBudgetExceeded
-    from omnigent.inner.open_responses_sdk import OpenResponsesExecutor
-    from omnigent.inner.openai_agents_sdk_executor import (
+    from triune.harnesses.replay_budget import ReplayBudgetExceeded
+    from triune.inner.open_responses_sdk import OpenResponsesExecutor
+    from triune.inner.openai_agents_sdk_executor import (
         OpenAIAgentsSDKExecutor,
         _AgentsSessionState,
     )
 
-    monkeypatch.setattr(f"omnigent.inner.{adapter}.get_model_context_window", lambda _: 1000)
+    monkeypatch.setattr(f"triune.inner.{adapter}.get_model_context_window", lambda _: 1000)
 
     def build(messages: list[Message]) -> str:
         if adapter == "open_responses_sdk":

@@ -1,3 +1,4 @@
+# Modified for Triune.
 from __future__ import annotations
 
 import io
@@ -8,9 +9,9 @@ from typing import Any
 
 import pytest
 
-from omnigent.inner.hook_scripts import claude_router_hook, subagent_router
-from omnigent.models.claude_model_vocabulary import claude_model_alias
 from tests.inner.conftest import advertise_relay_tools, advertise_router
+from triune.inner.hook_scripts import claude_router_hook, subagent_router
+from triune.models.claude_model_vocabulary import claude_model_alias
 
 # Gateway model pins that alias resolution reads from the ambient environment.
 _ANTHROPIC_DEFAULT_MODEL_VARS = (
@@ -296,20 +297,20 @@ def test_redirect_denies_with_mcp_prefixed_session_create_instruction(
     reason = _redirect_reason(tmp_path, monkeypatch)
 
     # The instruction must name the tool the way Claude advertises it. Claude
-    # exposes Omnigent's MCP tools as ``mcp__omnigent__<tool>``, so the bare
+    # exposes Triune's MCP tools as ``mcp__triune__<tool>``, so the bare
     # name it used to quote made the model report the tool as nonexistent and
     # abandon the sub-task (live: session e26d94b2).
-    assert "mcp__omnigent__sys_session_create" in reason
-    assert "mcp__omnigent__sys_agent_list" in reason
+    assert "mcp__triune__sys_session_create" in reason
+    assert "mcp__triune__sys_agent_list" in reason
     # No bare occurrence outside the prefixed spelling.
-    assert "sys_session_create" not in reason.replace("mcp__omnigent__sys_session_create", "")
-    assert "sys_agent_list" not in reason.replace("mcp__omnigent__sys_agent_list", "")
+    assert "sys_session_create" not in reason.replace("mcp__triune__sys_session_create", "")
+    assert "sys_agent_list" not in reason.replace("mcp__triune__sys_agent_list", "")
     assert "sys_session_send" not in reason
     assert "other-model" in reason
     assert "codex" in reason
     # Claude Code defers MCP schemas behind tool search, so the tool is absent
     # from the up-front list; the reason must say to search rather than assume.
-    assert "omnigent" in reason
+    assert "triune" in reason
     assert "search" in reason.lower()
 
 
@@ -351,7 +352,7 @@ def test_redirect_without_a_relay_file_keeps_the_actionable_instruction(
 
     reason = _redirect_reason(tmp_path, monkeypatch)
 
-    assert "mcp__omnigent__sys_session_create" in reason
+    assert "mcp__triune__sys_session_create" in reason
     assert "yourself" not in reason
 
 
@@ -618,7 +619,7 @@ class _FakeOptions:
 
 
 def _install() -> _FakeOptions:
-    from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
+    from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
     options = _FakeOptions()
     ClaudeSDKExecutor()._install_subagent_router_hook(_FakeSDK(), options, "parent-model")  # type: ignore[arg-type]

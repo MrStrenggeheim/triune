@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -67,7 +68,7 @@ beforeEach(() => {
   identity = { cliInstalled: true, hostId: HOST };
   useUserAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)");
   Object.assign(window, {
-    omnigentDesktop: {
+    triuneDesktop: {
       kind: "electron",
       revealFile,
       getHostIdentity: () => Promise.resolve(identity),
@@ -82,7 +83,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
-  delete (window as { omnigentDesktop?: unknown }).omnigentDesktop;
+  delete (window as { triuneDesktop?: unknown }).triuneDesktop;
 });
 
 // TRIUNE-FULL-AUDIT-a1f077f8edc690
@@ -146,7 +147,7 @@ it.skip.each([
   [
     "a browser tab",
     () => {
-      delete (window as { omnigentDesktop?: unknown }).omnigentDesktop;
+      delete (window as { triuneDesktop?: unknown }).triuneDesktop;
       return renderTree();
     },
   ],

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """A concurrent binding change must not hide a genuinely unavailable runner."""
 
 from __future__ import annotations
@@ -5,9 +6,9 @@ from __future__ import annotations
 import httpx
 import pytest
 
-from omnigent.server.routes.sessions import routes_events
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 from tests.server.helpers import create_test_agent
+from triune.server.routes.sessions import routes_events
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 
 pytestmark = pytest.mark.asyncio
 
@@ -30,7 +31,7 @@ async def test_binding_change_does_not_hide_offline_runner(
     agent = await create_test_agent(client)
     created = await client.post(
         "/v1/sessions",
-        json={"agent_id": agent["id"], "labels": {"omnigent.wrapper": wrapper}},
+        json={"agent_id": agent["id"], "labels": {"triune.wrapper": wrapper}},
     )
     assert created.status_code == 201, created.text
     session_id = created.json()["id"]

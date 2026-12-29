@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Loopback HTTPS proxy that rejects Claude Code's OAuth token refresh.
 
 Claude Code honors ``HTTPS_PROXY`` and ``NODE_EXTRA_CA_CERTS``, so a throwaway
@@ -35,7 +36,7 @@ REFRESH_PATH = "/v1/oauth/token"
 def _write_cert_material(directory: Path) -> tuple[Path, Path, Path]:
     now = _dt.datetime.now(_dt.UTC)
     ca_key = ec.generate_private_key(ec.SECP256R1())
-    ca_name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "omnigent e2e refresh-proxy CA")])
+    ca_name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "triune e2e refresh-proxy CA")])
     ca_cert = (
         x509.CertificateBuilder()
         .subject_name(ca_name)

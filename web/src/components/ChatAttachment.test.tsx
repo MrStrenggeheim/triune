@@ -381,7 +381,7 @@ it.each([
 ])(
   "copies a short mounted chat viewer link without opening or downloading (%#)",
   async ({ compact, reference }) => {
-    vi.stubGlobal("__OMNIGENT_BASE_PATH__", "/triune");
+    vi.stubGlobal("__TRIUNE_BASE_PATH__", "/triune");
     const filename = "Résumé #1 & notes.md";
     const openAttachment = vi.fn();
     mount(

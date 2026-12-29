@@ -26,15 +26,15 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
-import omnigent.server.routes.sessions as sessions_routes
-import omnigent.stores.conversation_store.sqlalchemy_store as conversation_module
-from omnigent.runtime import pending_elicitations, session_change_signal
-from omnigent.server.auth import LEVEL_OWNER, UnifiedAuthProvider
-from omnigent.server.routes.sessions import SessionLiveness, create_sessions_router
-from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
-from omnigent.stores.comment_store.sqlalchemy_store import SqlAlchemyCommentStore
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
-from omnigent.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
+import triune.server.routes.sessions as sessions_routes
+import triune.stores.conversation_store.sqlalchemy_store as conversation_module
+from triune.runtime import pending_elicitations, session_change_signal
+from triune.server.auth import LEVEL_OWNER, UnifiedAuthProvider
+from triune.server.routes.sessions import SessionLiveness, create_sessions_router
+from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
+from triune.stores.comment_store.sqlalchemy_store import SqlAlchemyCommentStore
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
 
 ALICE = "alice@example.com"
 BOB = "bob@example.com"
@@ -182,7 +182,7 @@ def _recv_until(ws: object, wanted: set[str], *, max_frames: int = 50) -> dict[s
 def test_sidebar_recency_pages_and_updates_background_sessions(
     app, stores, monkeypatch, fast_rescan
 ):
-    from omnigent.entities import MessageData, NewConversationItem
+    from triune.entities import MessageData, NewConversationItem
 
     store = stores[0]
     stamp = 100
@@ -254,7 +254,7 @@ def test_sidebar_recency_pages_and_updates_background_sessions(
 
 
 def test_sidebar_branch_children_page_by_sidebar_recency(app, stores, monkeypatch):
-    from omnigent.entities import MessageData, NewConversationItem
+    from triune.entities import MessageData, NewConversationItem
 
     store = stores[0]
     stamp = 100
@@ -264,7 +264,7 @@ def test_sidebar_branch_children_page_by_sidebar_recency(app, stores, monkeypatc
     stamp = 110
     second = _seed_session(stores, owner=ALICE, title="Second child")
     for session_id in (first, second):
-        store.set_labels(session_id, {"omnigent.side_chat.source_id": root})
+        store.set_labels(session_id, {"triune.side_chat.source_id": root})
 
     stamp = 120
     store.append(
@@ -325,7 +325,7 @@ def test_watch_returns_snapshot_of_accessible_sessions(app: FastAPI, stores) -> 
 
 
 def test_list_activity_serializes_once_with_byte_identical_nulls(app, stores, monkeypatch):
-    from omnigent.server.schemas import SessionActivity, SessionListItem
+    from triune.server.schemas import SessionActivity, SessionListItem
 
     sid = _seed_session(stores, owner=ALICE, title="activity serialization")
     stores[0].create_conversation(parent_conversation_id=sid, agent_id="a" * 32)
@@ -380,7 +380,7 @@ def test_light_summary_payloads_equal_full_reads_and_keep_authority_and_freshnes
     private = store.fork_conversation(child.id)
     permissions.ensure_user(BOB)
     permissions.grant(BOB, private.id, LEVEL_OWNER)
-    store.set_labels(parent, {"omni_project": "audit", "omnigent.pinned.alice@example.com": "1"})
+    store.set_labels(parent, {"triune_project": "audit", "triune.pinned.alice@example.com": "1"})
     store.set_runner_id(child.id, "summary-runner")
     store.set_session_live_status(child.id, "waiting")
     store.set_pending_elicitation_count(child.id, 3)
@@ -574,7 +574,7 @@ def test_title_change_pushes_changed_frame(app: FastAPI, stores, fast_rescan: No
 )
 def test_rows_rebuild_only_after_a_signal_for_them(app: FastAPI, stores, monkeypatch) -> None:
     """With nothing changing the socket rebuilds no row; a signal rebuilds only its row."""
-    from omnigent.runtime import session_stream
+    from triune.runtime import session_stream
 
     conversation_store = stores[0]
     first = _seed_session(stores, owner=ALICE, title="first")
@@ -799,7 +799,7 @@ def test_watch_set_truncated_at_cap(
     s1 = _seed_session(stores, owner=ALICE, title="one")
     s2 = _seed_session(stores, owner=ALICE, title="two")
     s3 = _seed_session(stores, owner=ALICE, title="three")
-    with caplog.at_level(logging.WARNING, logger="omnigent.server.routes.sessions"):
+    with caplog.at_level(logging.WARNING, logger="triune.server.routes.sessions"):
         with TestClient(app).websocket_connect(
             "/v1/sessions/updates", headers={"X-Forwarded-Email": ALICE}
         ) as ws:
@@ -940,13 +940,13 @@ def test_session_added_for_inaccessible_session_is_not_pushed(
 def test_pin_label_collapses_to_canonical_key_on_the_wire(
     app: FastAPI, stores, fast_rescan: None
 ) -> None:
-    """Pins are stored per-user (``omnigent.pinned.<user>``), but the watch
+    """Pins are stored per-user (``triune.pinned.<user>``), but the watch
     stream collapses the caller's own pin key to the canonical
-    ``omnigent.pinned`` and never emits another user's per-user key. Exercised
+    ``triune.pinned`` and never emits another user's per-user key. Exercised
     via the normal rescan-diff path: pinning a watched session out of band
     surfaces on the next ``changed`` frame (``fast_rescan`` shrinks the tick).
     """
-    from omnigent.stores.conversation_store import pinned_label_key
+    from triune.stores.conversation_store import pinned_label_key
 
     conversation_store, _agent_store, _permission_store = stores
     s1 = _seed_session(stores, owner=ALICE, title="watched")
@@ -969,7 +969,7 @@ def test_pin_label_collapses_to_canonical_key_on_the_wire(
         assert s1 in items
         labels = items[s1]["labels"]
         # Alice's pin surfaces as the canonical bare key…
-        assert labels.get("omnigent.pinned") == "1721760000000"
+        assert labels.get("triune.pinned") == "1721760000000"
         # …and neither per-user key (hers or Bob's) leaks onto the wire.
         assert pinned_label_key(ALICE) not in labels
         assert pinned_label_key(BOB) not in labels
@@ -996,7 +996,7 @@ def comment_clock(monkeypatch: pytest.MonkeyPatch) -> dict[str, int]:
     """
     state = {"now": 1_000}
     monkeypatch.setattr(
-        "omnigent.stores.comment_store.sqlalchemy_store.now_epoch_us",
+        "triune.stores.comment_store.sqlalchemy_store.now_epoch_us",
         lambda: state["now"] * _US,
     )
     return state
@@ -1246,7 +1246,7 @@ def test_projects_changed_event_forwards_to_client(
 def test_sidebar_root_page_with_one_thousand_sqlite_roots(stores) -> None:
     from sqlalchemy import insert
 
-    from omnigent.db.db_models import SqlConversation
+    from triune.db.db_models import SqlConversation
 
     store, _, _ = stores
     root = _seed_session(stores, owner=ALICE, title="Seed")
@@ -1296,8 +1296,8 @@ def test_sidebar_root_page_with_one_thousand_sqlite_roots(stores) -> None:
 
 @pytest.mark.timeout(20)
 def test_sidebar_batches_latest_error_evidence_after_list_authorization(app, stores, monkeypatch):
-    from omnigent.entities import MessageData, NewConversationItem
-    from omnigent.entities.conversation import ErrorData
+    from triune.entities import MessageData, NewConversationItem
+    from triune.entities.conversation import ErrorData
 
     store, _, _ = stores
     sessions = {
@@ -1368,7 +1368,7 @@ def test_sidebar_batches_latest_error_evidence_after_list_authorization(app, sto
 def test_sidebar_reads_only_authorized_pages_and_active_lineage(
     app: FastAPI, stores, monkeypatch, fast_rescan: None
 ) -> None:
-    from omnigent.entities.subchat import SUBCHAT_PARENT_LABEL
+    from triune.entities.subchat import SUBCHAT_PARENT_LABEL
 
     store, _, permissions = stores
     root = _seed_session(stores, owner=ALICE, title="root")
@@ -1382,7 +1382,7 @@ def test_sidebar_reads_only_authorized_pages_and_active_lineage(
     store.set_labels(
         detached,
         {
-            "omnigent.side_chat.source_id": root,
+            "triune.side_chat.source_id": root,
             SUBCHAT_PARENT_LABEL: "",
         },
     )
@@ -1393,13 +1393,13 @@ def test_sidebar_reads_only_authorized_pages_and_active_lineage(
         (orphan, private),
         (nested, first),
     ]:
-        store.set_labels(child, {"omnigent.side_chat.source_id": parent})
-    store.set_labels(first, {"omnigent.side_chat.source_id": f"conv_{root}"})
-    store.set_labels(peer, {"omnigent.fork.source_id": root})
+        store.set_labels(child, {"triune.side_chat.source_id": parent})
+    store.set_labels(first, {"triune.side_chat.source_id": f"conv_{root}"})
+    store.set_labels(peer, {"triune.fork.source_id": root})
     native = store.create_conversation(
         parent_conversation_id=root,
         agent_id="087b7cb7ac30abf4debfaa578d052ec6",
-        labels={"omnigent.codex_native.agent_nickname": "Side chat"},
+        labels={"triune.codex_native.agent_nickname": "Side chat"},
     )
     delegate = store.create_conversation(
         title="Searchable delegation",
@@ -1410,7 +1410,7 @@ def test_sidebar_reads_only_authorized_pages_and_active_lineage(
     permissions.grant(ALICE, delegate.id, LEVEL_OWNER)
     # A restarted server can see a closed delegate's last persisted runtime state.
     for title, labels in [
-        ("closed delegate", {"omnigent.closed": "true"}),
+        ("closed delegate", {"triune.closed": "true"}),
         ("old delegate:closed:123", {}),
     ]:
         closed = store.create_conversation(parent_conversation_id=root, title=title, labels=labels)
@@ -1470,9 +1470,9 @@ def test_sidebar_reads_only_authorized_pages_and_active_lineage(
             get("", sidebar="matches", search_query="Searchable delegation")["data"][0]["id"]
             == delegate.id
         )
-        from omnigent.errors import ErrorCode, OmnigentError
+        from triune.errors import ErrorCode, TriuneError
 
-        with pytest.raises(OmnigentError) as denied:
+        with pytest.raises(TriuneError) as denied:
             client.get(f"/v1/sessions/{private}/branch-children", headers=headers)
         assert denied.value.code == ErrorCode.NOT_FOUND
 
@@ -1493,11 +1493,11 @@ def test_sidebar_reads_only_authorized_pages_and_active_lineage(
             assert members[nested]["status"] == "idle"
             assert changed["sidebar_tree_working"] is False
 
-            from omnigent.server.routes._sessions.helpers import (
+            from triune.server.routes._sessions.helpers import (
                 _cache_background_tasks,
                 _publish_terminal_pending,
             )
-            from omnigent.server.schemas import BackgroundTaskInfo
+            from triune.server.schemas import BackgroundTaskInfo
 
             worker = store.create_conversation(
                 parent_conversation_id=delegate.id, agent_id="087b7cb7ac30abf4debfaa578d052ec6"
@@ -1540,7 +1540,7 @@ def test_sidebar_reads_only_authorized_pages_and_active_lineage(
                 assert _recv_until(ws, {"changed"})["items"][0]["sidebar_tree_working"] is False
                 _publish_terminal_pending(worker.id, True)
                 assert _recv_until(ws, {"changed"})["items"][0]["sidebar_tree_working"] is True
-                store.set_labels(worker.id, {"omnigent.closed": "true"})
+                store.set_labels(worker.id, {"triune.closed": "true"})
                 session_change_signal.notify(worker.id)
                 assert _recv_until(ws, {"changed"})["items"][0]["sidebar_tree_working"] is False
             finally:
@@ -1760,9 +1760,9 @@ def test_descendant_own_facts_counts_and_viewer_seeds_match_rows_and_ws(
     store.set_labels(
         failed_id,
         {
-            "omnigent.pinned.alice@example.com": "100",
-            "omnigent.pinned.bob@example.com": "200",
-            "omni_project": "Example",
+            "triune.pinned.alice@example.com": "100",
+            "triune.pinned.bob@example.com": "200",
+            "triune_project": "Example",
             "unrelated": "not a sidebar filter fact",
         },
     )
@@ -1801,8 +1801,8 @@ def test_descendant_own_facts_counts_and_viewer_seeds_match_rows_and_ws(
             assert all(row["branch_source_id"] is None for row in facts.values())
             assert all(row["parent_session_id"] == parent for row in facts.values())
             assert facts[failed_id]["labels"] == {
-                "omnigent.pinned": "100" if viewer == ALICE else "200",
-                "omni_project": "Example",
+                "triune.pinned": "100" if viewer == ALICE else "200",
+                "triune_project": "Example",
             }
             # Directly listed descendants use the identical pending/read semantics.
             listed = client.get(
@@ -1849,7 +1849,7 @@ def _subscribe(ws, sid, **cursor):
 
 
 def _publish_question(sid: str, eid: str) -> None:
-    from omnigent.runtime import session_stream
+    from triune.runtime import session_stream
 
     session_stream.publish(
         sid,
@@ -1868,9 +1868,9 @@ def _publish_question(sid: str, eid: str) -> None:
 def test_stream_question_recovery_uses_current_request_after_cursor_resume(
     app, stores, monkeypatch, feed
 ):
-    from omnigent.runtime import session_stream
-    from omnigent.server.routes._sessions.helpers import _publish_elicitation_resolved
-    from omnigent.server.session_recovery import SessionRecovery
+    from triune.runtime import session_stream
+    from triune.server.routes._sessions.helpers import _publish_elicitation_resolved
+    from triune.server.session_recovery import SessionRecovery
 
     monkeypatch.setenv("TRIUNE_TRANSCRIPT_FEED", feed)
     sid = _seed_session(stores, owner=ALICE, title="streaming")
@@ -1927,8 +1927,8 @@ def test_stream_question_recovery_uses_current_request_after_cursor_resume(
 
 
 def test_passive_watch_signals_question_replacement_and_persisted_clear(app, stores, monkeypatch):
-    from omnigent.server import session_live_state
-    from omnigent.server.routes._sessions.helpers import _publish_elicitation_resolved
+    from triune.server import session_live_state
+    from triune.server.routes._sessions.helpers import _publish_elicitation_resolved
 
     monkeypatch.setattr(sessions_routes, "_SESSION_UPDATES_RESCAN_INTERVAL_S", 60)
     monkeypatch.setattr(sessions_routes, "_SESSION_UPDATES_HEARTBEAT_INTERVAL_S", 0.05)
@@ -1964,7 +1964,7 @@ def test_passive_watch_signals_question_replacement_and_persisted_clear(app, sto
 
 
 def test_disconnect_cleanup_tolerates_already_closed_transport(app, stores, monkeypatch):
-    from omnigent.runtime import session_stream
+    from triune.runtime import session_stream
 
     closed = []
 
@@ -1987,15 +1987,15 @@ def test_disconnect_cleanup_tolerates_already_closed_transport(app, stores, monk
 def test_peer_delivery_frames_follow_recipient_access_in_stable_feed(app, stores, monkeypatch):
     from uuid import uuid4
 
-    from omnigent.entities import MessageData, NewConversationItem
-    from omnigent.entities.communication import MessageCommunication
-    from omnigent.runtime import session_stream
-    from omnigent.server.auth import LEVEL_READ
-    from omnigent.server.session_orchestration import (
+    from triune.entities import MessageData, NewConversationItem
+    from triune.entities.communication import MessageCommunication
+    from triune.runtime import session_stream
+    from triune.server.auth import LEVEL_READ
+    from triune.server.session_orchestration import (
         peer_outgoing_item_id,
         publish_peer_delivery_change,
     )
-    from omnigent.stores.conversation_store import PENDING_INPUT_RESPONSE_ID
+    from triune.stores.conversation_store import PENDING_INPUT_RESPONSE_ID
 
     monkeypatch.setenv("TRIUNE_TRANSCRIPT_FEED", "2")
     source = _seed_session(stores, owner=ALICE, title="sender")
@@ -2094,9 +2094,9 @@ def test_peer_delivery_frames_follow_recipient_access_in_stable_feed(app, stores
 
 @pytest.mark.timeout(20)
 def test_multiplex_replay_watch_presence_and_unsubscribe(app, stores, monkeypatch):
-    from omnigent.entities import MessageData, NewConversationItem
-    from omnigent.runtime import session_stream
-    from omnigent.server import presence
+    from triune.entities import MessageData, NewConversationItem
+    from triune.runtime import session_stream
+    from triune.server import presence
 
     monkeypatch.setattr(presence, "_LEAVE_GRACE_S", 0)
     first = _seed_session(stores, owner=ALICE, title="first")
@@ -2158,7 +2158,7 @@ def test_multiplex_replay_watch_presence_and_unsubscribe(app, stores, monkeypatc
 def test_multiplex_authorization_and_active_revocation_are_member_scoped(
     app, stores, initial_limit
 ):
-    from omnigent.runtime import session_stream
+    from triune.runtime import session_stream
 
     first = _seed_session(stores, owner=ALICE, title="first")
     second = _seed_session(stores, owner=ALICE, title="second")
@@ -2211,9 +2211,9 @@ async def test_stream_grant_expires_with_cached_http_access(
 
     import httpx
 
-    from omnigent.errors import ErrorCode, OmnigentError
-    from omnigent.runtime import session_stream
-    from omnigent.server.auth import LEVEL_READ
+    from triune.errors import ErrorCode, TriuneError
+    from triune.runtime import session_stream
+    from triune.server.auth import LEVEL_READ
 
     conversations, agents, writer = stores
     reader = SqlAlchemyPermissionStore(db_uri)
@@ -2334,7 +2334,7 @@ async def test_stream_grant_expires_with_cached_http_access(
             assert (await viewer.get(detail)).status_code == 200
             publish("after-bound")
             if sse:
-                with pytest.raises(OmnigentError) as failure:
+                with pytest.raises(TriuneError) as failure:
                     await asyncio.wait_for(stream, timeout=3)
                 assert failure.value.code == ErrorCode.NOT_FOUND
                 while not outgoing.empty():
@@ -2349,7 +2349,7 @@ async def test_stream_grant_expires_with_cached_http_access(
             assert (await viewer.get(detail)).status_code == 200
 
             now = 105.125
-            with pytest.raises(OmnigentError) as failure:
+            with pytest.raises(TriuneError) as failure:
                 await viewer.get(detail)
             assert failure.value.code == ErrorCode.NOT_FOUND
             if scope != "direct":
@@ -2367,8 +2367,8 @@ async def test_stream_authorization_reuses_bounded_grant_and_rejects_changes(
 
     from starlette.requests import Request
 
-    from omnigent.errors import OmnigentError
-    from omnigent.runner.routing import RunnerRouter
+    from triune.errors import TriuneError
+    from triune.runner.routing import RunnerRouter
 
     store, agents, permissions = stores
     sid = _seed_session(stores, owner=ALICE, title="runner authorization")
@@ -2437,7 +2437,7 @@ async def test_stream_authorization_reuses_bounded_grant_and_rejects_changes(
         aged = time.monotonic() + session_change_signal.STREAM_GRANT_MAX_AGE_S
         monkeypatch.setattr(session_change_signal, "_clock", lambda: aged)
     # A revoke signals every grant to re-check before its next frame.
-    with pytest.raises(OmnigentError if change in {"revoke", "delete"} else ConnectionError):
+    with pytest.raises(TriuneError if change in {"revoke", "delete"} else ConnectionError):
         await request.state.stream_authorize()
     if change in {"rebind", "revoke", "delete"}:
         route.assert_not_called()
@@ -2445,7 +2445,7 @@ async def test_stream_authorization_reuses_bounded_grant_and_rejects_changes(
 
 @pytest.mark.timeout(20)
 def test_multiplex_member_overflow_keeps_other_subscription(app, stores, monkeypatch):
-    from omnigent.runtime import session_stream
+    from triune.runtime import session_stream
 
     monkeypatch.setattr(session_stream, "_SUBSCRIBER_QUEUE_MAX_EVENTS", 8)
     first = _seed_session(stores, owner=ALICE, title="slow")
@@ -2485,12 +2485,12 @@ def test_multiplex_member_overflow_keeps_other_subscription(app, stores, monkeyp
 def test_multiplex_runner_preparation_fails_before_subscribing(app, stores, monkeypatch):
     from unittest.mock import AsyncMock
 
-    from omnigent.errors import ErrorCode, OmnigentError
-    from omnigent.runtime import session_stream
+    from triune.errors import ErrorCode, TriuneError
+    from triune.runtime import session_stream
 
     sid = _seed_session(stores, owner=ALICE, title="runner")
     ensure = AsyncMock(
-        side_effect=OmnigentError("Runner is on another replica", code=ErrorCode.CONFLICT)
+        side_effect=TriuneError("Runner is on another replica", code=ErrorCode.CONFLICT)
     )
     monkeypatch.setattr(sessions_routes, "_ensure_runner_relay_ready", ensure)
     with TestClient(app).websocket_connect(
@@ -2507,9 +2507,9 @@ def test_multiplex_runner_preparation_fails_before_subscribing(app, stores, monk
 
 @pytest.mark.timeout(20)
 def test_multiplex_validates_cursor_and_caps_memberships(app, stores, monkeypatch):
-    from omnigent.runtime import session_stream
+    from triune.runtime import session_stream
 
-    monkeypatch.setattr("omnigent.server.session_multiplex.MAX_MEMBERSHIPS", 1)
+    monkeypatch.setattr("triune.server.session_multiplex.MAX_MEMBERSHIPS", 1)
     first = _seed_session(stores, owner=ALICE, title="active")
     second = _seed_session(stores, owner=ALICE, title="over limit")
     with TestClient(app).websocket_connect(
@@ -2529,7 +2529,7 @@ def test_multiplex_validates_cursor_and_caps_memberships(app, stores, monkeypatc
 
 @pytest.mark.timeout(20)
 def test_multiplex_negotiated_window_validation_and_expanded_resume(app, stores):
-    from omnigent.entities import MessageData, NewConversationItem
+    from triune.entities import MessageData, NewConversationItem
 
     sid = _seed_session(stores, owner=ALICE, title="window")
     originals = stores[0].append(
@@ -2590,7 +2590,7 @@ def test_sse_window_query_validation_and_shared_recovery_wiring(app, stores, mon
             yield event
 
     monkeypatch.setattr(
-        "omnigent.server.routes.sessions.routes_events._iter_live_events", finite_stream
+        "triune.server.routes.sessions.routes_events._iter_live_events", finite_stream
     )
     with TestClient(app) as client:
         url = f"/v1/sessions/{sid}/stream"
@@ -2604,9 +2604,9 @@ def test_sse_window_query_validation_and_shared_recovery_wiring(app, stores, mon
             "initial_limit=100&window_start_position=9007199254740992",
         ):
             assert client.get(url + "?" + query, headers=headers).status_code == 422
-        from omnigent.errors import ErrorCode, OmnigentError
+        from triune.errors import ErrorCode, TriuneError
 
-        with pytest.raises(OmnigentError) as invalid:
+        with pytest.raises(TriuneError) as invalid:
             client.get(url + "?window_start_position=0", headers=headers)
         assert invalid.value.code == ErrorCode.INVALID_INPUT
         response = client.get(url + "?initial_limit=999&window_start_position=0", headers=headers)
@@ -2623,7 +2623,7 @@ async def test_multiplex_writer_isolates_auth_and_rechecks_after_contention():
 
     from fastapi import APIRouter
 
-    from omnigent.server.session_multiplex import SessionMultiplex
+    from triune.server.session_multiplex import SessionMultiplex
 
     auth_started, release_auth = asyncio.Event(), asyncio.Event()
     write_started, release_write = asyncio.Event(), asyncio.Event()
@@ -2670,7 +2670,7 @@ async def test_multiplex_hot_backlog_yields_to_ready_sibling():
 
     from fastapi import APIRouter
 
-    from omnigent.server.session_multiplex import SessionMultiplex
+    from triune.server.session_multiplex import SessionMultiplex
 
     sent = []
     gate = asyncio.Event()
@@ -2704,7 +2704,7 @@ async def test_multiplex_writer_deadline_breaks_socket(monkeypatch):
 
     from fastapi import APIRouter
 
-    from omnigent.server import session_multiplex
+    from triune.server import session_multiplex
 
     monkeypatch.setattr(session_multiplex, "_WRITE_TIMEOUT_S", 0.01)
     socket = AsyncMock()
@@ -2725,7 +2725,7 @@ async def test_multiplex_writer_deadline_breaks_socket(monkeypatch):
 def test_slow_list_read_does_not_block_transcript_or_new_membership(app, stores, monkeypatch):
     import threading
 
-    from omnigent.runtime import session_stream
+    from triune.runtime import session_stream
 
     first = _seed_session(stores, owner=ALICE, title="first")
     second = _seed_session(stores, owner=ALICE, title="second")
@@ -2777,7 +2777,7 @@ def test_list_publication_rechecks_grants_after_liveness(
     import asyncio
     import threading
 
-    from omnigent.server.routes.sessions import routes_core
+    from triune.server.routes.sessions import routes_core
 
     store, _, permissions = stores
     root = _seed_session(stores, owner=ALICE, title="root")
@@ -2833,7 +2833,7 @@ async def test_ready_fifo_bounds_service_under_auth_and_write_contention():
 
     from fastapi import APIRouter
 
-    from omnigent.server.session_multiplex import SessionMultiplex
+    from triune.server.session_multiplex import SessionMultiplex
 
     writer_started, release_writer = asyncio.Event(), asyncio.Event()
     slow_ready = asyncio.Event()
@@ -2878,9 +2878,9 @@ async def test_ready_fifo_bounds_service_under_auth_and_write_contention():
 def test_expanded_real_replay_backpressures_without_losing_items(app, stores, monkeypatch, count):
     import asyncio
 
-    from omnigent.entities import NewConversationItem
-    from omnigent.entities.conversation import MessageData
-    from omnigent.server import session_multiplex
+    from triune.entities import NewConversationItem
+    from triune.entities.conversation import MessageData
+    from triune.server import session_multiplex
 
     sid = _seed_session(stores, owner=ALICE, title="expanded")
     originals = stores[0].append(
@@ -2931,7 +2931,7 @@ async def test_cancelled_physical_write_closes_socket_before_sibling():
 
     from fastapi import APIRouter
 
-    from omnigent.server.session_multiplex import SessionMultiplex
+    from triune.server.session_multiplex import SessionMultiplex
 
     started = asyncio.Event()
     socket = AsyncMock()
@@ -2960,8 +2960,8 @@ async def test_cancelled_physical_write_closes_socket_before_sibling():
 @pytest.mark.parametrize("resume", [False, True], ids=["cold", "retained"])
 @pytest.mark.parametrize("oversized", [False, True], ids=["supported", "legacy-oversized"])
 def test_stored_output_exact_delivery_or_terminal_size_error(app, stores, resume, oversized):
-    from omnigent.entities import NewConversationItem
-    from omnigent.entities.conversation import FunctionCallOutputData
+    from triune.entities import NewConversationItem
+    from triune.entities.conversation import FunctionCallOutputData
 
     sid = _seed_session(stores, owner=ALICE, title="large-output")
     text = "\0" * (2 * 1048576 if oversized else 1048576)
@@ -3019,12 +3019,12 @@ def test_legacy_peer_delivery_projection_preserves_transcript_identity(
     from hashlib import sha256
     from uuid import NAMESPACE_URL, uuid4, uuid5
 
-    from omnigent.entities import ErrorData, MessageData, NewConversationItem
-    from omnigent.entities.communication import MessageCommunication
-    from omnigent.server.routes.sessions import routes_events
-    from omnigent.server.session_recovery import saved_item_bytes
-    from omnigent.server.sidebar_error import sidebar_latest_errors
-    from omnigent.stores.conversation_store import PENDING_INPUT_RESPONSE_ID
+    from triune.entities import ErrorData, MessageData, NewConversationItem
+    from triune.entities.communication import MessageCommunication
+    from triune.server.routes.sessions import routes_events
+    from triune.server.session_recovery import saved_item_bytes
+    from triune.server.sidebar_error import sidebar_latest_errors
+    from triune.stores.conversation_store import PENDING_INPUT_RESPONSE_ID
 
     monkeypatch.setenv("TRIUNE_TRANSCRIPT_FEED", "2")
     store, _, _ = stores
@@ -3033,7 +3033,7 @@ def test_legacy_peer_delivery_projection_preserves_transcript_identity(
         kind="sub_agent",
         parent_conversation_id=parent,
         agent_id="087b7cb7ac30abf4debfaa578d052ec6",
-        labels={"omnigent.wrapper": "codex-native-ui-subagent"},
+        labels={"triune.wrapper": "codex-native-ui-subagent"},
     )
     store.set_session_live_status(child.id, "failed")
     receipt_ids = [uuid4().hex for _ in range(2)]
@@ -3186,11 +3186,11 @@ def test_oversized_saved_item_reference_is_ordered_exact_and_authorized(
 ):
     import hashlib
 
-    from omnigent.entities import NewConversationItem
-    from omnigent.entities.conversation import FunctionCallOutputData
-    from omnigent.errors import ErrorCode, OmnigentError
-    from omnigent.runtime import session_stream
-    from omnigent.server.routes.sessions import routes_events
+    from triune.entities import NewConversationItem
+    from triune.entities.conversation import FunctionCallOutputData
+    from triune.errors import ErrorCode, TriuneError
+    from triune.runtime import session_stream
+    from triune.server.routes.sessions import routes_events
 
     sid = _seed_session(stores, owner=ALICE, title="large referenced item")
     text = "\0" * (2 * 1048576) + " — exact"
@@ -3222,7 +3222,7 @@ def test_oversized_saved_item_reference_is_ordered_exact_and_authorized(
             monkeypatch.setattr(routes_events, "_iter_live_events", through_checkpoint)
             response = client.get(
                 f"/v1/sessions/{sid}/stream?initial_limit=100",
-                headers={**headers, "X-Omnigent-Item-References": "1"},
+                headers={**headers, "X-Triune-Item-References": "1"},
             )
             assert response.status_code == 200 and len(response.content) < 65536
             events = [
@@ -3290,10 +3290,10 @@ def test_oversized_saved_item_reference_is_ordered_exact_and_authorized(
         assert result.status_code == 200 and result.json() == saved.to_api_dict()
         assert len(result.content) == ref["byte_length"] > 8 * 1024 * 1024
         assert hashlib.sha256(result.content).hexdigest() == ref["sha256"]
-        with pytest.raises(OmnigentError) as denied:
+        with pytest.raises(TriuneError) as denied:
             client.get(path, params=params, headers={"X-Forwarded-Email": BOB})
         assert denied.value.code in {ErrorCode.FORBIDDEN, ErrorCode.NOT_FOUND}
-        with pytest.raises(OmnigentError) as stale:
+        with pytest.raises(TriuneError) as stale:
             client.get(path, params={**params, "sha256": "0" * 64}, headers=headers)
         assert stale.value.code == ErrorCode.CONFLICT
 
@@ -3310,9 +3310,9 @@ def test_publication_preserves_raw_branch_edges_and_overlapping_root_order(app, 
         agent_id="087b7cb7ac30abf4debfaa578d052ec6",
     )
     if malformed:
-        store.set_labels(branch.id, {"omnigent.branch.inherited_item_count": "-1"})
-        store.delete_label(branch.id, "omnigent.fork.source_id")
-        store.delete_label(branch.id, "omnigent.side_chat.source_id")
+        store.set_labels(branch.id, {"triune.branch.inherited_item_count": "-1"})
+        store.delete_label(branch.id, "triune.fork.source_id")
+        store.delete_label(branch.id, "triune.side_chat.source_id")
         assert store.get_conversation(branch.id).branch is None
     with TestClient(app) as client:
         page = client.get("/v1/sessions", headers={"X-Forwarded-Email": ALICE}).json()["data"]
@@ -3336,8 +3336,8 @@ async def test_broker_overflow_while_completion_waits_for_writer_is_terminal(mon
 
     from fastapi import APIRouter
 
-    from omnigent.runtime import inflight_text, session_stream
-    from omnigent.server.session_multiplex import SessionMultiplex
+    from triune.runtime import inflight_text, session_stream
+    from triune.server.session_multiplex import SessionMultiplex
 
     monkeypatch.setattr(session_stream, "_SUBSCRIBER_QUEUE_MAX_EVENTS", 2)
     router = APIRouter()
@@ -3406,8 +3406,8 @@ async def test_broker_overflow_while_completion_waits_for_writer_is_terminal(mon
 
 @pytest.mark.timeout(20)
 def test_negotiated_membership_ignores_retired_unsubscribe(app, stores, monkeypatch):
-    from omnigent.entities import MessageData, NewConversationItem
-    from omnigent.runtime import session_stream
+    from triune.entities import MessageData, NewConversationItem
+    from triune.runtime import session_stream
 
     monkeypatch.setenv("TRIUNE_TRANSCRIPT_FEED", "canary")
     sid = _seed_session(stores, owner=ALICE, title="generation")
@@ -3462,7 +3462,7 @@ def test_enrolled_tab_and_expiring_display_observation(app, monkeypatch, tmp_pat
 def test_feed_mode_file_is_release_scoped_and_rechecked_on_authenticated_handshake(
     app, monkeypatch, tmp_path
 ):
-    from omnigent.server import transcript_feed_mode
+    from triune.server import transcript_feed_mode
 
     commit = "a" * 40
     monkeypatch.setattr(transcript_feed_mode, "_installed_commit", lambda: commit)

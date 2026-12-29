@@ -1,4 +1,5 @@
-"""``omnigent copilot`` must be a recognized harness launcher: the real console
+# Modified for Triune.
+"""``triune copilot`` must be a recognized harness launcher: the real console
 script, spawned under a pseudo-TTY, answers ``copilot --help`` without a server
 or credential and lists ``copilot`` under ``Harnesses`` in ``--help``."""
 
@@ -9,7 +10,7 @@ import re
 
 import pytest
 
-from tests.e2e._native_resume_helpers import cli_env, omnigent_console_script
+from tests.e2e._native_resume_helpers import cli_env, triune_console_script
 
 pexpect = pytest.importorskip("pexpect")
 
@@ -21,7 +22,7 @@ def _run_cli(*args: str) -> tuple[str, int | None]:
     env = cli_env()
     env["NO_COLOR"] = "1"
     child = pexpect.spawn(
-        str(omnigent_console_script()),
+        str(triune_console_script()),
         list(args),
         env=env,
         encoding="utf-8",
@@ -42,7 +43,7 @@ def test_copilot_command_prints_its_own_usage() -> None:
 
     assert "No such command 'copilot'" not in output, output
     assert exit_code == 0, output
-    assert re.search(r"Usage: omnigent copilot\b", output), output
+    assert re.search(r"Usage: triune copilot\b", output), output
 
 
 def test_help_lists_copilot_under_harnesses() -> None:

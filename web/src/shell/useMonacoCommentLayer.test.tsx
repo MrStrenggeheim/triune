@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Tests for useMonacoCommentLayer — the shared comment-interaction layer wired
 // onto a Monaco editor instance. Monaco can't mount in jsdom, so we drive the
 // hook with a hand-rolled fake editor that records decoration sets and lets

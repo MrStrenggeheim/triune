@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Unit tests for useThrottledValue — the trailing-edge throttle that bounds how
 // often the live assistant bubble re-parses its markdown. Exercised in isolation
 // with fake timers so the timing invariants are deterministic. Each assertion is

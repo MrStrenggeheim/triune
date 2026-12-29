@@ -1,3 +1,4 @@
+# Modified for Triune.
 """An API exception can be joined to its request without logging request data."""
 
 import asyncio
@@ -8,7 +9,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from omnigent.debug_logging import record_to_row
+from triune.debug_logging import record_to_row
 
 
 @pytest.mark.asyncio
@@ -30,7 +31,7 @@ async def test_concurrent_api_errors_keep_request_identity(
         transport=httpx.ASGITransport(app=app, raise_app_exceptions=False),
         base_url="http://test",
     ) as client:
-        with caplog.at_level(logging.ERROR, logger="omnigent.server.app"):
+        with caplog.at_level(logging.ERROR, logger="triune.server.app"):
             responses = await asyncio.gather(
                 *(
                     client.get(
@@ -46,7 +47,7 @@ async def test_concurrent_api_errors_keep_request_identity(
     rows = [
         record_to_row(record, source="server")
         for record in caplog.records
-        if record.name == "omnigent.server.app"
+        if record.name == "triune.server.app"
         and record.getMessage().startswith("Unhandled exception:")
     ]
     assert len(rows) == 2

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Server integration test fixtures."""
 
 from __future__ import annotations
@@ -14,5 +15,5 @@ def _no_claude_prompt_wait(monkeypatch: pytest.MonkeyPatch) -> None:
     must be stubbed.
     """
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge.wait_for_input_ready", lambda *_a, **_k: None
+        "triune.harnesses.claude_native.bridge.wait_for_input_ready", lambda *_a, **_k: None
     )

@@ -1,4 +1,5 @@
 # Mobile workspace navigation
+<!-- Modified for Triune. -->
 
 Default mobile chat routes use the application Open menu and [docked views](unified-workspace.md).
 The legacy component harness has a separate Workspace button.
@@ -61,7 +62,7 @@ Use the [legacy shell harness](../web/src/test/LegacyAppShellHarness.tsx) for th
 
 ## Driving it with the repro environment
 
-Preconditions: use a matching built SPA for browser fixtures and the isolated [verification environment](skills/verify-omnigent/SKILL.md) for server journeys.
+Preconditions: use a matching built SPA for browser fixtures and the isolated [verification environment](skills/verify-triune/SKILL.md) for server journeys.
 Follow the [map's baseline and driving conventions](README.md#baseline-preconditions).
 
 ### Docked workspace

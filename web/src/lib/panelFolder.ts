@@ -1,3 +1,4 @@
+// Modified for Triune.
 import {
   readResourceViewState,
   writeResourceViewState,

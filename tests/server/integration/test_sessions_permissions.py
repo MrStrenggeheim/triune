@@ -27,30 +27,30 @@ import pytest
 import pytest_asyncio
 from fastapi import FastAPI
 
-from omnigent.entities.branch import ConversationBranch, branch_labels
-from omnigent.host.frames import HostHelloFrame
-from omnigent.runtime import inflight_text, session_stream
-from omnigent.runtime.agent_cache import AgentCache
-from omnigent.server import presence
-from omnigent.server.app import create_app
-from omnigent.server.auth import LEVEL_EDIT, LEVEL_MANAGE, LEVEL_OWNER, LEVEL_READ
-from omnigent.server.routes.sessions import routes_events
-from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
-from omnigent.stores.artifact_store.local import LocalArtifactStore
-from omnigent.stores.comment_store.sqlalchemy_store import SqlAlchemyCommentStore
-from omnigent.stores.conversation_store.sqlalchemy_store import (
-    SqlAlchemyConversationStore,
-)
-from omnigent.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
-from omnigent.stores.host_store import HostStore
-from omnigent.stores.permission_store.sqlalchemy_store import (
-    SqlAlchemyPermissionStore,
-)
 from tests.server.conftest import ControllableMockClient
 from tests.server.helpers import (
     build_agent_bundle,
     create_test_agent,
     start_session_stream_collector,
+)
+from triune.entities.branch import ConversationBranch, branch_labels
+from triune.host.frames import HostHelloFrame
+from triune.runtime import inflight_text, session_stream
+from triune.runtime.agent_cache import AgentCache
+from triune.server import presence
+from triune.server.app import create_app
+from triune.server.auth import LEVEL_EDIT, LEVEL_MANAGE, LEVEL_OWNER, LEVEL_READ
+from triune.server.routes.sessions import routes_events
+from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
+from triune.stores.artifact_store.local import LocalArtifactStore
+from triune.stores.comment_store.sqlalchemy_store import SqlAlchemyCommentStore
+from triune.stores.conversation_store.sqlalchemy_store import (
+    SqlAlchemyConversationStore,
+)
+from triune.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
+from triune.stores.host_store import HostStore
+from triune.stores.permission_store.sqlalchemy_store import (
+    SqlAlchemyPermissionStore,
 )
 
 pytestmark = pytest.mark.asyncio
@@ -76,7 +76,7 @@ def auth_app(
     :param db_uri: Test database URI.
     :param tmp_path: Pytest temporary directory fixture.
     """
-    from omnigent.server.auth import UnifiedAuthProvider
+    from triune.server.auth import UnifiedAuthProvider
 
     artifact_store = LocalArtifactStore(str(tmp_path / "artifacts"))
     return create_app(
@@ -93,7 +93,7 @@ def auth_app(
         # Explicit strict header mode (the deployed multi-user
         # posture): requests without X-Forwarded-Email are rejected
         # with 401. Constructed directly rather than via
-        # create_auth_provider() so ambient OMNIGENT_* env vars in
+        # create_auth_provider() so ambient TRIUNE_* env vars in
         # the test runner can't flip the mode.
         auth_provider=UnifiedAuthProvider(source="header", local_single_user=False),
     )
@@ -109,7 +109,7 @@ def local_auth_app(
 
     Same wiring as :func:`auth_app` but with
     ``local_single_user=True`` (the posture of a server spawned with
-    ``OMNIGENT_LOCAL_SINGLE_USER=1``): requests without
+    ``TRIUNE_LOCAL_SINGLE_USER=1``): requests without
     ``X-Forwarded-Email`` resolve to the reserved ``"local"``
     identity instead of being rejected.
 
@@ -117,7 +117,7 @@ def local_auth_app(
     :param db_uri: Test database URI.
     :param tmp_path: Pytest temporary directory fixture.
     """
-    from omnigent.server.auth import UnifiedAuthProvider
+    from triune.server.auth import UnifiedAuthProvider
 
     artifact_store = LocalArtifactStore(str(tmp_path / "artifacts"))
     return create_app(
@@ -145,8 +145,8 @@ async def local_auth_client(
 
     Same lifecycle pattern as :func:`auth_client`.
     """
-    from omnigent.runtime import set_harness_process_manager
-    from omnigent.runtime.harnesses.process_manager import HarnessProcessManager
+    from triune.runtime import set_harness_process_manager
+    from triune.runtime.harnesses.process_manager import HarnessProcessManager
 
     pm = HarnessProcessManager(tmp_parent=tmp_path / "harness_pm")
     await pm.start()
@@ -170,7 +170,7 @@ def host_perm_app(
     Same shape as :func:`auth_app` but passes ``host_store`` so the
     host-launch authorization path in ``POST /v1/sessions`` is live.
     """
-    from omnigent.server.auth import create_auth_provider
+    from triune.server.auth import create_auth_provider
 
     artifact_store = LocalArtifactStore(str(tmp_path / "artifacts"))
     return create_app(
@@ -196,8 +196,8 @@ async def host_perm_client(
     tmp_path: Path,
 ) -> AsyncIterator[httpx.AsyncClient]:
     """HTTP client for the host-enabled auth app (mirrors ``auth_client``)."""
-    from omnigent.runtime import set_harness_process_manager
-    from omnigent.runtime.harnesses.process_manager import HarnessProcessManager
+    from triune.runtime import set_harness_process_manager
+    from triune.runtime.harnesses.process_manager import HarnessProcessManager
 
     pm = HarnessProcessManager(tmp_parent=tmp_path / "harness_pm")
     await pm.start()
@@ -809,7 +809,7 @@ async def test_archive_and_placement_respect_distinct_branch_owners(
         branch["id"],
         {
             **branch_labels(ConversationBranch(source_conversation_id=parent["id"])),
-            "omnigent.subchat.conversation_id": branch["id"],
+            "triune.subchat.conversation_id": branch["id"],
         },
     )
 
@@ -1148,7 +1148,7 @@ async def test_single_user_local_can_access_own_session(
     The single-user app (``local_single_user=True``) resolves a
     missing ``X-Forwarded-Email`` to the reserved ``"local"``
     identity, which gets an owner auto-grant on sessions it creates
-    — the bare `omnigent run` / local web UI flow.
+    — the bare `triune run` / local web UI flow.
     """
     agent = await create_test_agent(local_auth_client, user="bryan")
 
@@ -1376,7 +1376,7 @@ async def test_session_creator_uses_authoritative_grant_result(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Create must not read back a permission that grant already returned."""
-    from omnigent.server.routes.sessions import routes_core
+    from triune.server.routes.sessions import routes_core
 
     owner = "owner@example.com"
     agent = await create_test_agent(auth_client, user=owner)
@@ -3300,7 +3300,7 @@ async def test_stream_local_single_user_not_tracked(
     try:
         resp = await asyncio.wait_for(task, 5)
         assert resp.status_code == 200
-        assert resp.headers["x-omnigent-stream-epoch"] == inflight_text.stream_epoch()
+        assert resp.headers["x-triune-stream-epoch"] == inflight_text.stream_epoch()
         # The stream's own snapshot-on-connect ran AFTER any (buggy)
         # registration would have happened, so a "local" viewer in it
         # proves the attribution filter was dropped from the route.
@@ -3492,7 +3492,7 @@ async def test_shared_parent_readiness_remains_private(
     bundle_mode: bool,
 ) -> None:
     """Read access to a parent does not expose the owner's host telemetry."""
-    from omnigent.stores.host_store import HostStore
+    from triune.stores.host_store import HostStore
 
     parent = await _create_session_as(auth_client, "ignored", "alice", title="shared-parent")
     grant = await _grant_permission(
@@ -3521,7 +3521,7 @@ async def test_shared_parent_readiness_remains_private(
                     "agent.tar.gz",
                     build_agent_bundle(
                         name="worker",
-                        executor={"type": "omnigent", "config": {"harness": "jcode"}},
+                        executor={"type": "triune", "config": {"harness": "jcode"}},
                     ),
                     "application/gzip",
                 )
@@ -3590,7 +3590,7 @@ async def test_branch_tree_keeps_ancestor_and_child_permissions_independent(
     # Forging a branch relationship cannot confer ancestry or edit access.
     forged = await auth_client.patch(
         f"/v1/sessions/{branch['id']}",
-        json={"labels": {"omnigent.branch.source_conversation_id": "forged"}},
+        json={"labels": {"triune.branch.source_conversation_id": "forged"}},
         headers=owner,
     )
     assert forged.status_code == 400, forged.text
@@ -3613,7 +3613,7 @@ async def test_branch_tree_keeps_ancestor_and_child_permissions_independent(
 async def test_root_placement_requires_both_owners_and_protects_label(
     auth_client: httpx.AsyncClient, db_uri: str
 ) -> None:
-    from omnigent.entities.subchat import SIDEBAR_PARENT_LABEL
+    from triune.entities.subchat import SIDEBAR_PARENT_LABEL
 
     agent = await create_test_agent(auth_client, user="bryan")
     parent = await _create_session_as(auth_client, agent["id"], "user-a")

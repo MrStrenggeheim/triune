@@ -1,7 +1,8 @@
+// Modified for Triune.
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useViewerId } from "@/hooks/useViewerId";
-import { getOmnigentServerIdentity } from "@/lib/host";
+import { getTriuneServerIdentity } from "@/lib/host";
 import {
   activityAttentionKey,
   parseActivityAttention,
@@ -9,11 +10,11 @@ import {
 } from "./activityAttention";
 
 vi.mock("@/hooks/useViewerId", () => ({ useViewerId: vi.fn(() => "account") }));
-vi.mock("@/lib/host", () => ({ getOmnigentServerIdentity: vi.fn(() => "server") }));
+vi.mock("@/lib/host", () => ({ getTriuneServerIdentity: vi.fn(() => "server") }));
 beforeEach(() => {
   localStorage.clear();
   vi.mocked(useViewerId).mockReturnValue("account");
-  vi.mocked(getOmnigentServerIdentity).mockReturnValue("server");
+  vi.mocked(getTriuneServerIdentity).mockReturnValue("server");
 });
 afterEach(() => {
   cleanup();
@@ -47,10 +48,10 @@ it("isolates account, server and conversation without overwriting prior attentio
   rerender({ id: "a" });
   expect(result.current.disposition("message", "1")).toBeUndefined();
   vi.mocked(useViewerId).mockReturnValue("account");
-  vi.mocked(getOmnigentServerIdentity).mockReturnValue("other");
+  vi.mocked(getTriuneServerIdentity).mockReturnValue("other");
   rerender({ id: "a" });
   expect(result.current.disposition("message", "1")).toBeUndefined();
-  vi.mocked(getOmnigentServerIdentity).mockReturnValue("server");
+  vi.mocked(getTriuneServerIdentity).mockReturnValue("server");
   rerender({ id: "a" });
   expect(result.current.disposition("message", "1")).toBe("read");
 });

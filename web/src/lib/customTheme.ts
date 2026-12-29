@@ -12,7 +12,7 @@ import {
 } from "./themePalette";
 import { getStyleRoot } from "./host";
 
-const STORAGE_KEY = "omnigent:custom-theme";
+const STORAGE_KEY = "triune:custom-theme";
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;
 const DEFAULT_CANVAS = { light: "#ffffff", dark: "#18181b" };
 

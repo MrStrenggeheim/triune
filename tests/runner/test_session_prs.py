@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Session PR identity, evidence extraction, and durable concurrent updates."""
 
 from __future__ import annotations
@@ -10,9 +11,9 @@ from pathlib import Path
 import pytest
 from filelock import FileLock
 
-from omnigent.runner.pr_observer import extract_prs, observe_hook
-from omnigent.runner.session_prs import PullRequestRef, SessionPrRegistry
 from tests.budgets import budget
+from triune.runner.pr_observer import extract_prs, observe_hook
+from triune.runner.session_prs import PullRequestRef, SessionPrRegistry
 
 A = "https://github.com/example/one/pull/42"
 B = "https://github.com/example/two/pull/42"
@@ -524,7 +525,7 @@ def test_mcp_review_state_changes_still_attach_prs(name: str, event: str) -> Non
 def test_reads_and_comments_do_not_refresh_existing_associations(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("OMNIGENT_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_DATA_DIR", str(tmp_path))
     store = SessionPrRegistry("conv_ignored")
     store.record([PullRequestRef.from_url(A)], relationship="created", source="test", timestamp=10)
     original = store.list()
@@ -745,7 +746,7 @@ def test_concurrent_writers_preserve_all_prs(
 ) -> None:
     # Allow serialized durable writes to finish even on a busy CI filesystem.
     monkeypatch.setattr(
-        "omnigent.runner.session_prs.FileLock",
+        "triune.runner.session_prs.FileLock",
         lambda path, **_kwargs: FileLock(path, timeout=budget(10)),
     )
 
@@ -777,8 +778,8 @@ def test_corruption_is_not_overwritten(tmp_path: Path) -> None:
     assert store.path.read_text() == "broken"
 
 
-def test_hook_uses_bound_omnigent_session(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("OMNIGENT_DATA_DIR", str(tmp_path))
+def test_hook_uses_bound_triune_session(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TRIUNE_DATA_DIR", str(tmp_path))
     observe_hook(
         "conv_owned",
         {
@@ -830,7 +831,7 @@ def test_mixed_operations_do_not_claim_creation() -> None:
 def test_auth_switch_before_creating_two_prs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tool_name: str, structured: bool
 ) -> None:
-    monkeypatch.setenv("OMNIGENT_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_DATA_DIR", str(tmp_path))
     for index, url in enumerate((A, B)):
         push = "git push -u origin topic && " if index else ""
         command = (
@@ -1113,7 +1114,7 @@ def test_mcp_structured_identity_and_url_fallback(
 def test_mcp_update_recovers_missed_pr_without_duplicates(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, already_created: bool
 ) -> None:
-    monkeypatch.setenv("OMNIGENT_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_DATA_DIR", str(tmp_path))
     registry = SessionPrRegistry("conv_recovery")
     if already_created:
         registry.record([PullRequestRef.from_url(A)], relationship="created", source="test")
@@ -1148,9 +1149,9 @@ def test_mcp_update_recovers_missed_pr_without_duplicates(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a27ddbf04c0e73"
 )
 async def test_runner_shell_dispatch_records_only_success(tmp_path, monkeypatch, failed) -> None:
-    from omnigent.runner import tool_dispatch
+    from triune.runner import tool_dispatch
 
-    monkeypatch.setenv("OMNIGENT_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_DATA_DIR", str(tmp_path))
     output = A + ("\n[exit code: 1]" if failed else "\n")
 
     async def shell(*_args, **_kwargs):

@@ -1,10 +1,11 @@
+# Modified for Triune.
 """E2E regression test: claude-native hook relay bind address under a hardened sandbox.
 
 Reproduces the user-reported bug: a ``claude-native`` session running inside a
 sandbox backend whose SSRF hardening **unconditionally denies loopback / link-
 local / metadata destinations** (OpenShell here, but a standard hardened-sandbox
 posture) fails every prompt with a ``policy_denied`` error, because
-``omnigent/harnesses/claude_native/bridge.py``'s internal Claude Code hook relay
+``triune/harnesses/claude_native/bridge.py``'s internal Claude Code hook relay
 (``start_tool_relay`` / ``_start_http_ingress``) hardcodes ``127.0.0.1`` as its
 bind address. The relay is therefore advertised at ``http://127.0.0.1:<port>``,
 so the ``UserPromptSubmit`` policy hook's ``POST /policies/evaluate`` targets a
@@ -14,8 +15,8 @@ consulted. ``post_evaluate_with_retry`` sees the sandbox's ``403`` as a final
 prompt is rejected before reaching the model:
 
     ● UserPromptSubmit operation blocked by hook:
-      Omnigent policy evaluation unavailable (could not reach or authenticate to
-      the Omnigent server); failing closed for this request.
+      Triune policy evaluation unavailable (could not reach or authenticate to
+      the Triune server); failing closed for this request.
       Detail: server returned 403: {"detail":"POST 127.0.0.1:38967/policies/evaluate
       not permitted by policy","error":"policy_denied"}
 
@@ -23,13 +24,13 @@ prompt is rejected before reaching the model:
 
 It stands up the REAL components a claude-native prompt submit flows through:
 
-* a real ``omnigent server`` subprocess (the policy authority the relay proxies
+* a real ``triune server`` subprocess (the policy authority the relay proxies
   ``/policies/evaluate`` to),
 * the production relay started **exactly as the runner starts it** —
   ``prepare_bridge_dir`` + ``start_tool_relay(policy_client=..., session_id=...)``
-  (see ``_ensure_comment_relay_started`` in ``omnigent/runner/app.py``),
+  (see ``_ensure_comment_relay_started`` in ``triune/runner/app.py``),
 * the REAL hook subprocess Claude Code spawns on every prompt submit —
-  ``python -m omnigent.harnesses.claude_native.hook evaluate-policy`` — reading
+  ``python -m triune.harnesses.claude_native.hook evaluate-policy`` — reading
   its target from the relay's own ``tool_relay.json``.
 
 The sandbox's loopback-filtering network layer is emulated by an in-process
@@ -38,7 +39,7 @@ cannot provision in CI: it denies loopback / link-local / unspecified / metadata
 destinations with OpenShell's exact ``policy_denied`` body and status, and
 forwards routable destinations untouched — the two behaviours the ticket's OCSF
 log documents. This is a **stand-in** for the reported environment (a real
-OpenShell-managed ``omnigent-host``); the mechanism it exercises — the hardcoded
+OpenShell-managed ``triune-host``); the mechanism it exercises — the hardcoded
 loopback relay bind — is the genuine product defect.
 
 ## Polarity (fail now → pass after the fix)
@@ -87,7 +88,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 # proxy, so bypass proxy autodetection for the test's own client entirely.
 _http = httpx.Client(trust_env=False)
 
-# The server subprocess imports omnigent + the bundled SDKs; in a worktree they
+# The server subprocess imports triune + the bundled SDKs; in a worktree they
 # resolve from sdks/, in an installed venv from site-packages.
 _PYTHONPATH = os.pathsep.join(
     [
@@ -266,7 +267,7 @@ class _SsrfHardenedProxy:
 
 # ---------------------------------------------------------------------------
 def _start_server(tmp_path: Path) -> tuple[subprocess.Popen[bytes], str]:
-    """Spawn a real ``omnigent server`` on a free loopback port; return it + base URL."""
+    """Spawn a real ``triune server`` on a free loopback port; return it + base URL."""
     port = find_free_port()
     base_url = f"http://127.0.0.1:{port}"
     log = (tmp_path / "server.log").open("w")
@@ -274,7 +275,7 @@ def _start_server(tmp_path: Path) -> tuple[subprocess.Popen[bytes], str]:
         [
             sys.executable,
             "-c",
-            "from omnigent.cli import main; main()",
+            "from triune.cli import main; main()",
             "server",
             "--host",
             "127.0.0.1",
@@ -334,7 +335,7 @@ def _run_prompt_submit_hook(
         [
             sys.executable,
             "-m",
-            "omnigent.harnesses.claude_native.hook",
+            "triune.harnesses.claude_native.hook",
             "evaluate-policy",
             "--bridge-dir",
             str(bridge_dir),
@@ -364,14 +365,14 @@ def test_claude_native_prompt_survives_loopback_filtering_sandbox(
     """A prompt submit must not fail-closed once the sandbox opt-in is set.
 
     Models the documented remediation: an SSRF-hardened sandbox integrator
-    sets ``OMNIGENT_BRIDGE_BIND_HOST=0.0.0.0`` so the relay advertises the
+    sets ``TRIUNE_BRIDGE_BIND_HOST=0.0.0.0`` so the relay advertises the
     host's routable address. Fails on the buggy build (the relay ignored the
     setting and advertised ``127.0.0.1`` → the sandbox stand-in denies the
     hook's POST → the prompt is blocked); passes once the relay honours the
     opt-in and advertises a routable, policy-evaluable address the sandbox
     forwards.
     """
-    from omnigent.harnesses.claude_native.bridge import (
+    from triune.harnesses.claude_native.bridge import (
         prepare_bridge_dir,
         start_tool_relay,
         write_active_session_id,
@@ -381,8 +382,8 @@ def test_claude_native_prompt_survives_loopback_filtering_sandbox(
     # host's real routable address. The SSRF stand-in forwards that routable
     # destination (rewriting it to the relay's loopback socket, modelling how
     # a real sandbox routes it), while the control leg reaches it directly.
-    monkeypatch.setenv("OMNIGENT_BRIDGE_BIND_HOST", "0.0.0.0")
-    monkeypatch.delenv("OMNIGENT_BRIDGE_PORT_POOL", raising=False)
+    monkeypatch.setenv("TRIUNE_BRIDGE_BIND_HOST", "0.0.0.0")
+    monkeypatch.delenv("TRIUNE_BRIDGE_PORT_POOL", raising=False)
 
     proxy = _SsrfHardenedProxy()
     server_proc: subprocess.Popen[bytes] | None = None

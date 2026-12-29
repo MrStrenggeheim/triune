@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2e: a transient timeout on the OpenCode launch-config fetch must not
 permanently lose the native terminal.
 
@@ -43,10 +44,10 @@ from pathlib import Path
 import httpx
 import pytest
 
-from omnigent.entities.session_resources import terminal_resource_id
-from omnigent.native.native_coding_agents import OPENCODE_NATIVE_AGENT_NAME
 from tests._helpers.compat import apply_runner_env, compat_runner_cwd, runner_executable
 from tests.e2e.helpers import POLL_INTERVAL_S
+from triune.entities.session_resources import terminal_resource_id
+from triune.native.native_coding_agents import OPENCODE_NATIVE_AGENT_NAME
 
 
 def _functional_opencode_dir() -> str | None:
@@ -272,11 +273,11 @@ class _TransientStallProxy:
 def _spawn_host_daemon(
     *, tmp_path: Path, server_url: str, data_dir: Path
 ) -> subprocess.Popen[bytes]:
-    """Spawn an ``omnigent host`` daemon pointed at *server_url* (the proxy)."""
+    """Spawn an ``triune host`` daemon pointed at *server_url* (the proxy)."""
     repo_root = Path(__file__).resolve().parents[2]
     env = os.environ.copy()
     # Absolute entries only: the runner's cwd is the session workspace, so a
-    # relative sdks/python-client entry (omnigent_client) would stop resolving.
+    # relative sdks/python-client entry (triune_client) would stop resolving.
     env["PYTHONPATH"] = os.pathsep.join(
         [
             str(repo_root),
@@ -288,7 +289,7 @@ def _spawn_host_daemon(
     # Pin the data dir so the runner's process log (where the bug's
     # "Failed to auto-create opencode terminal" signature lands) is
     # discoverable under <data_dir>/logs/runner/.
-    env["OMNIGENT_DATA_DIR"] = str(data_dir)
+    env["TRIUNE_DATA_DIR"] = str(data_dir)
     # The daemon gates opencode-native launches on an available provider
     # credential (opencode_auth_summary().has_provider). Terminal auto-create
     # never calls the LLM, so a placeholder env key is enough to un-gate the
@@ -301,7 +302,7 @@ def _spawn_host_daemon(
     daemon_log = tmp_path / "host-daemon.log"
     with open(daemon_log, "w") as log_fh:
         return subprocess.Popen(
-            [runner_executable(), "-m", "omnigent.host._daemon_entry", "--server", server_url],
+            [runner_executable(), "-m", "triune.host._daemon_entry", "--server", server_url],
             env=apply_runner_env(env),
             cwd=compat_runner_cwd(),
             stdout=subprocess.DEVNULL,
@@ -371,7 +372,7 @@ def test_transient_launch_config_timeout_does_not_lose_terminal(
 
     workspace = tmp_path / "ws"
     workspace.mkdir()
-    data_dir = tmp_path / "omnigent-data"
+    data_dir = tmp_path / "triune-data"
     data_dir.mkdir()
 
     server_host, server_port = live_server.split("//", 1)[1].rsplit(":", 1)

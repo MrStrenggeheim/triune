@@ -20,8 +20,8 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.runner.app import ResolvedSpec, _native_startup_raw_instructions_from_spec
-from omnigent.spec.types import AgentSpec, ExecutorSpec
+from triune.runner.app import ResolvedSpec, _native_startup_raw_instructions_from_spec
+from triune.spec.types import AgentSpec, ExecutorSpec
 
 
 def _spec(instructions: str | None) -> AgentSpec:
@@ -93,10 +93,10 @@ async def test_final_native_launch_receives_real_ui_contract(
 
     import yaml
 
-    from omnigent.runner.native import orchestration
-    from omnigent.runtime.ui_contract import UI_CONTRACT_VERSION
     from tests.runner.helpers import NullServerClient
     from tests.runner.native_helpers import _harness_spec
+    from triune.runner.native import orchestration
+    from triune.runtime.ui_contract import UI_CONTRACT_VERSION
 
     home = tmp_path / "home"
     home.mkdir()
@@ -105,9 +105,9 @@ async def test_final_native_launch_receives_real_ui_contract(
     monkeypatch.setenv("GOOSE_MOIM_MESSAGE_TEXT", "ENV AUTHOR")
     monkeypatch.setenv("HERMES_HOME", str(home / ".hermes"))
     monkeypatch.setenv("KIMI_CODE_HOME", str(home / ".kimi"))
-    monkeypatch.setattr("omnigent.runner._entry._make_auth_token_factory", lambda **_kwargs: None)
-    bridge = importlib.import_module(f"omnigent.harnesses.{harness}_native.bridge")
-    main = importlib.import_module(f"omnigent.harnesses.{harness}_native.main")
+    monkeypatch.setattr("triune.runner._entry._make_auth_token_factory", lambda **_kwargs: None)
+    bridge = importlib.import_module(f"triune.harnesses.{harness}_native.bridge")
+    main = importlib.import_module(f"triune.harnesses.{harness}_native.main")
     monkeypatch.setattr(bridge, "_BRIDGE_ROOT", tmp_path / "bridges")
     monkeypatch.setattr(main, f"resolve_{harness}_executable", lambda: "/mock/vendor")
 

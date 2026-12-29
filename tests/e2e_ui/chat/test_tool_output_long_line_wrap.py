@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: shell tool output renders terminal-style and soft-wraps long lines.
 
 The ToolCard expanded panel renders tool output through ``CodeBlock``
@@ -136,7 +137,7 @@ def long_output_session(
     :param mock_llm_server_url: Session-scoped mock LLM server URL.
     :returns: ``(base_url, session_id)``.
     """
-    ws = Path(tempfile.mkdtemp(prefix="omnigent-e2e-long-output-"))
+    ws = Path(tempfile.mkdtemp(prefix="triune-e2e-long-output-"))
     name = f"long_output_probe_{uuid.uuid4().hex[:8]}"
     model = f"long-output-probe-{uuid.uuid4().hex[:8]}"
 
@@ -249,7 +250,7 @@ def test_tool_output_long_line_wraps_instead_of_clipping(
     # terminal under the light app, then reload the persisted turn.
     page.evaluate(
         "() => { localStorage.setItem('web-theme', 'light');"
-        " localStorage.setItem('omnigent:terminal-theme', 'dark'); }"
+        " localStorage.setItem('triune:terminal-theme', 'dark'); }"
     )
     page.reload()
     _expand_tool_output(page)

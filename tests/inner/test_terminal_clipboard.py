@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Native copy helpers must submit text without touching the host clipboard."""
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from omnigent.inner import terminal_clipboard as clipboard
+from triune.inner import terminal_clipboard as clipboard
 
 
 @pytest.fixture
@@ -63,7 +64,7 @@ def test_native_helper_submits_exact_text_without_host_clipboard_access(
             "load-buffer",
             "-w",
             "-b",
-            "omnigent-clipboard",
+            "triune-clipboard",
             "-",
         ],
         input=text,

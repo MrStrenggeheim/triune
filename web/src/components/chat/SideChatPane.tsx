@@ -87,7 +87,7 @@ export function SideChatPane({
   const pending = childId.startsWith("pending:");
   const starting = useChatStore((s) => s.sideChatComposers[childId]?.starting ?? false);
   const { session } = useSession(pending || !visible ? null : childId);
-  const sealed = session?.labels?.["omnigent.closed"] === "true";
+  const sealed = session?.labels?.["triune.closed"] === "true";
   const durable = session?.labels?.[SUBCHAT_POLICY_LABEL] === childId;
   const reason =
     sealed || (readOnly && !durable) ? "This side chat has ended and can’t be continued." : null;

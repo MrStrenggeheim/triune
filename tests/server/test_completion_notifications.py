@@ -7,7 +7,7 @@ import pytest
 import requests
 from pydantic import ValidationError
 
-from omnigent.server.completion_notifications import (
+from triune.server.completion_notifications import (
     CompletionAck,
     CompletionClaim,
     CompletionNotificationService,
@@ -155,7 +155,7 @@ def test_push_transport_disables_redirects(monkeypatch: pytest.MonkeyPatch) -> N
         return SimpleNamespace(status_code=201)
 
     monkeypatch.setattr(
-        "omnigent.server.completion_notifications.import_module",
+        "triune.server.completion_notifications.import_module",
         lambda _name: SimpleNamespace(webpush=send),
     )
     assert send_web_push(subscription, "opaque", "private", "mailto:admin@example.com") == 201
@@ -194,10 +194,10 @@ async def test_status_transition_and_api_lease_suppress_phone_fallback(
     import httpx
     from fastapi import FastAPI
 
-    from omnigent.server import session_live_state
-    from omnigent.server.completion_notifications import account_key, bind_completion_service
-    from omnigent.server.routes._sessions.helpers import _publish_status
-    from omnigent.server.routes.completion_notifications import (
+    from triune.server import session_live_state
+    from triune.server.completion_notifications import account_key, bind_completion_service
+    from triune.server.routes._sessions.helpers import _publish_status
+    from triune.server.routes.completion_notifications import (
         create_completion_notifications_router,
     )
 
@@ -217,7 +217,7 @@ async def test_status_transition_and_api_lease_suppress_phone_fallback(
         event_sender=lambda key, event: published.put_nowait((key, event)),
         owner_lookup=lambda session_id: owner if session_id == conversation.id else None,
     )
-    monkeypatch.setattr("omnigent.server.completion_notifications._services", {})
+    monkeypatch.setattr("triune.server.completion_notifications._services", {})
     bind_completion_service(store, service)
     api_app = FastAPI()
     api_app.include_router(create_completion_notifications_router(service, None), prefix="/v1")

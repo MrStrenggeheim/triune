@@ -4,7 +4,7 @@ import type { QueuedMessage } from "@/store/chatStore";
 import { readComposerDraft } from "./replyDraft";
 import { randomUUID } from "./randomUUID";
 
-const DATABASE = "omnigent-message-queues";
+const DATABASE = "triune-message-queues";
 const STORE = "queues";
 interface StoredFile {
   name: string;

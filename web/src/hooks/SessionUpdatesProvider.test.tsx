@@ -697,17 +697,17 @@ describe("SessionUpdatesProvider scoped reconciliation", () => {
     mine: ["conversations", "", false, null, "mine"],
     shared: ["conversations", "", false, null, "shared"],
     ma: ["project-sessions", "MA"],
-    omnigent: ["project-sessions", "Omnigent"],
+    triune: ["project-sessions", "Triune"],
     branches: ["conversation-branches", "viewer", "ma", "mine", "updated_at"],
   } as const;
 
   function observeLists(delayMs = 0) {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const ma = { ...conv("ma"), title: "MA", labels: { omni_project: "MA" }, updated_at: 2 };
-    const omni = {
-      ...conv("omni"),
-      title: "Omnigent",
-      labels: { omni_project: "Omnigent" },
+    const ma = { ...conv("ma"), title: "MA", labels: { triune_project: "MA" }, updated_at: 2 };
+    const triune = {
+      ...conv("triune"),
+      title: "Triune",
+      labels: { triune_project: "Triune" },
       updated_at: 1,
     };
     const child = {
@@ -717,13 +717,15 @@ describe("SessionUpdatesProvider scoped reconciliation", () => {
       project_id: null,
       branch: { source_conversation_id: "ma", reference_only: true, recovery: "replay" },
     } as Conversation;
-    const serverRows = new Map<string, Conversation>([ma, omni, child].map((row) => [row.id, row]));
+    const serverRows = new Map<string, Conversation>(
+      [ma, triune, child].map((row) => [row.id, row]),
+    );
     const rowsFor = (name: keyof typeof keys) => {
       const rows = [...serverRows.values()].filter((row) => {
         if (row.archived) return false;
         if (name === "branches") return row.id === child.id;
         if (row.parent_session_id || name === "shared") return false;
-        return name === "mine" || row.labels.omni_project === (name === "ma" ? "MA" : "Omnigent");
+        return name === "mine" || row.labels.triune_project === (name === "ma" ? "MA" : "Triune");
       });
       return {
         pages: [
@@ -737,7 +739,7 @@ describe("SessionUpdatesProvider scoped reconciliation", () => {
         pageParams: [undefined],
       } satisfies ConversationsInfiniteData;
     };
-    const counts = { mine: 0, shared: 0, ma: 0, omnigent: 0, branches: 0 };
+    const counts = { mine: 0, shared: 0, ma: 0, triune: 0, branches: 0 };
     const aborted = { ...counts };
     const unsubscribers: (() => void)[] = [];
     for (const name of Object.keys(keys) as (keyof typeof keys)[]) {
@@ -806,7 +808,7 @@ describe("SessionUpdatesProvider scoped reconciliation", () => {
         await act(() => vi.advanceTimersByTimeAsync(300));
       }
       console.info("LIST-REFETCH child-only 30-event script", JSON.stringify(counts));
-      expect(counts).toEqual({ mine: 0, shared: 0, ma: 0, omnigent: 0, branches: 0 });
+      expect(counts).toEqual({ mine: 0, shared: 0, ma: 0, triune: 0, branches: 0 });
       expect(
         client
           .getQueryData<ConversationsInfiniteData>(keys.branches)!
@@ -828,11 +830,11 @@ describe("SessionUpdatesProvider scoped reconciliation", () => {
       });
       act(() => frameHandler()({ type: "snapshot", items: [child] }));
       await act(() => vi.advanceTimersByTimeAsync(300));
-      expect(counts).toEqual({ mine: 0, shared: 0, ma: 0, omnigent: 0, branches: 0 });
+      expect(counts).toEqual({ mine: 0, shared: 0, ma: 0, triune: 0, branches: 0 });
 
       act(() => frameHandler()({ type: "changed", items: [child] }));
       await act(() => vi.advanceTimersByTimeAsync(300));
-      expect(counts).toEqual({ mine: 0, shared: 0, ma: 0, omnigent: 0, branches: 1 });
+      expect(counts).toEqual({ mine: 0, shared: 0, ma: 0, triune: 0, branches: 1 });
     } finally {
       close();
     }
@@ -841,15 +843,15 @@ describe("SessionUpdatesProvider scoped reconciliation", () => {
   it("reorders a known background root locally without refetching unaffected lists", async () => {
     const { client, counts, change, close } = observeLists();
     try {
-      change({ id: "omni", updated_at: 10 });
+      change({ id: "triune", updated_at: 10 });
       await act(() => vi.advanceTimersByTimeAsync(300));
       console.info("LIST-REFETCH root sort script", JSON.stringify(counts));
-      expect(counts).toEqual({ mine: 0, shared: 0, ma: 0, omnigent: 0, branches: 0 });
+      expect(counts).toEqual({ mine: 0, shared: 0, ma: 0, triune: 0, branches: 0 });
       expect(
         client
           .getQueryData<ConversationsInfiniteData>(keys.mine)!
           .pages[0].data.map((row) => row.id),
-      ).toEqual(["omni", "ma"]);
+      ).toEqual(["triune", "ma"]);
     } finally {
       close();
     }
@@ -870,14 +872,14 @@ describe("SessionUpdatesProvider scoped reconciliation", () => {
           },
         ],
       });
-      change({ id: "omni", updated_at: 10 });
+      change({ id: "triune", updated_at: 10 });
       expect(
         client
           .getQueryData<ConversationsInfiniteData>(keys.mine)
           ?.pages[0].data.map(({ id }) => id),
       ).toEqual(["ma"]);
       await act(() => vi.advanceTimersByTimeAsync(300));
-      expect(counts).toEqual({ mine: 1, shared: 0, ma: 0, omnigent: 0, branches: 0 });
+      expect(counts).toEqual({ mine: 1, shared: 0, ma: 0, triune: 0, branches: 0 });
     } finally {
       close();
     }
@@ -886,18 +888,18 @@ describe("SessionUpdatesProvider scoped reconciliation", () => {
   it("keeps membership reconciliation across lists when a project changes", async () => {
     const { client, counts, change, close } = observeLists();
     try {
-      change({ id: "ma", labels: { omni_project: "Omnigent" } });
+      change({ id: "ma", labels: { triune_project: "Triune" } });
       await act(() => vi.advanceTimersByTimeAsync(300));
-      expect(counts).toEqual({ mine: 1, shared: 1, ma: 1, omnigent: 1, branches: 0 });
+      expect(counts).toEqual({ mine: 1, shared: 1, ma: 1, triune: 1, branches: 0 });
       expect(
         client.getQueryData<ConversationsInfiniteData>(keys.mine)!.pages[0].data[0].labels,
-      ).toEqual({ omni_project: "Omnigent" });
+      ).toEqual({ triune_project: "Triune" });
       expect(client.getQueryData<ConversationsInfiniteData>(keys.ma)!.pages[0].data).toEqual([]);
       expect(
         client
-          .getQueryData<ConversationsInfiniteData>(keys.omnigent)!
+          .getQueryData<ConversationsInfiniteData>(keys.triune)!
           .pages[0].data.map((row) => row.id),
-      ).toEqual(["ma", "omni"]);
+      ).toEqual(["ma", "triune"]);
     } finally {
       close();
     }
@@ -915,7 +917,7 @@ describe("SessionUpdatesProvider scoped reconciliation", () => {
         ).toBe(false);
       }
       await act(() => vi.advanceTimersByTimeAsync(300));
-      expect(counts).toEqual({ mine: 1, shared: 1, ma: 1, omnigent: 1, branches: 1 });
+      expect(counts).toEqual({ mine: 1, shared: 1, ma: 1, triune: 1, branches: 1 });
     } finally {
       close();
     }
@@ -944,7 +946,7 @@ describe("SessionUpdatesProvider scoped reconciliation", () => {
       const { client, counts, change, close } = observeLists();
       const matched =
         event === "rename"
-          ? { ...conv("omni"), title: "needle" }
+          ? { ...conv("triune"), title: "needle" }
           : { ...conv("child"), title: "Child" };
       const searchKey = ["conversations", "needle", false];
       const snapshotKey = ["conversations", "", false, "static"];
@@ -966,7 +968,7 @@ describe("SessionUpdatesProvider scoped reconciliation", () => {
       client.setQueryData(snapshotKey, empty);
       try {
         change(
-          event === "rename" ? { id: "omni", title: "needle" } : { id: "child", updated_at: 10 },
+          event === "rename" ? { id: "triune", title: "needle" } : { id: "child", updated_at: 10 },
         );
         await act(() => vi.advanceTimersByTimeAsync(300));
         expect(search).toHaveBeenCalledTimes(1);
@@ -975,7 +977,7 @@ describe("SessionUpdatesProvider scoped reconciliation", () => {
         ).toMatchObject(matched);
         expect(client.getQueryState(snapshotKey)?.isInvalidated).toBe(false);
         if (event !== "rename")
-          expect(counts).toEqual({ mine: 0, shared: 0, ma: 0, omnigent: 0, branches: 0 });
+          expect(counts).toEqual({ mine: 0, shared: 0, ma: 0, triune: 0, branches: 0 });
       } finally {
         stopSearch();
         close();
@@ -1124,7 +1126,7 @@ it("updates pending counts on a pinned row outside the scope windows", () => {
   const client = new QueryClient();
   client.setQueryData(["pinned-conversations"], {
     conversations: [
-      { ...conv("old-pin"), labels: { "omnigent.pinned": "123" }, pending_elicitations_count: 0 },
+      { ...conv("old-pin"), labels: { "triune.pinned": "123" }, pending_elicitations_count: 0 },
     ],
     filterHonored: true,
   });
@@ -1139,7 +1141,7 @@ it("updates pending counts on a pinned row outside the scope windows", () => {
   expect(data?.conversations[0]).toMatchObject({
     pending_elicitations_count: 3,
     comments_count: 2,
-    labels: { "omnigent.pinned": "123" },
+    labels: { "triune.pinned": "123" },
   });
 });
 

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Unit tests for provider-neutral model-intent resolution."""
 
 from __future__ import annotations
@@ -7,15 +8,15 @@ from collections.abc import Sequence
 
 import pytest
 
-from omnigent.models.model_catalog import ModelEntry
-from omnigent.models.model_metadata import (
+from triune.models.model_catalog import ModelEntry
+from triune.models.model_metadata import (
     ModelCapability,
     ModelCostTier,
     ModelIntent,
     ModelMetadata,
     ModelWireAPI,
 )
-from omnigent.models.model_resolver import (
+from triune.models.model_resolver import (
     ModelCandidate,
     ModelPreferencePolicy,
     ModelResolutionError,

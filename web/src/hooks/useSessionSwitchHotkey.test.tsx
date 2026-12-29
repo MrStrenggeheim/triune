@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Cmd/Ctrl+] / [ steps next/prev with wrap; off-list ] enters at top, [ at
 // bottom; platform-aware (only ⌘ on macOS, only Ctrl elsewhere); fires while the
 // composer is focused but bails inside terminals / the code editor; ignores

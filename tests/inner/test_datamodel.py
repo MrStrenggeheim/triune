@@ -1,4 +1,5 @@
-"""Tests for the Omnigent datamodel module."""
+# Modified for Triune.
+"""Tests for the Triune datamodel module."""
 
 import asyncio
 import os
@@ -8,7 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from omnigent.inner.datamodel import (
+from triune.inner.datamodel import (
     AgentDef,
     Connection,
     Credentials,

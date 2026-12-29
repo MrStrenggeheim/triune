@@ -1,3 +1,4 @@
+# Modified for Triune.
 """UI journey: a spawn_bounds-guarded orchestrator must not fan out past its cap.
 
 The session's agent bundle declares a function-type ``spawn_bounds``
@@ -79,7 +80,7 @@ guardrails:
     spawn_bounds:
       type: function
       function:
-        path: omnigent.policies.builtins.orchestration.spawn_bounds
+        path: triune.policies.builtins.orchestration.spawn_bounds
         arguments:
           max_dispatches_per_turn: {cap}
 

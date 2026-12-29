@@ -1,3 +1,4 @@
+// Modified for Triune.
 // DOM smoke for the RenderItem.reasoning -> <Reasoning> adapter. The
 // adapter's one job beyond threading props is deciding whether a section
 // is *expandable*: a settled section with no content must not render a

@@ -1,14 +1,15 @@
+// Modified for Triune.
 // Deep-link decision logic for the desktop shell, kept PURE (no Electron) so
 // it unit-tests without a BrowserWindow. main.js owns the wiring (ingestion
 // from open-url / second-instance / argv, the queue, and the orchestrator
 // that acts on these decisions); see README "Deep links".
 //
-// An `omnigent://<hostname>/c/<session_id>` URL names a server by host (with
+// An `triune://<hostname>/c/<session_id>` URL names a server by host (with
 // port if non-default) and a conversation by the SPA's own `/c/:id` route.
 // The link carries no http/https scheme — we infer it with the SAME rule the
 // setup page uses (defaultSchemeFor: http for loopback, https for remote),
 // so a deep link and a pasted URL can never disagree on scheme. The
-// workspace mount (`/omnigent`) is deliberately NOT in the link: it is
+// workspace mount (`/triune`) is deliberately NOT in the link: it is
 // server-determined and discovered by expandDatabricksWorkspaceUrl, exactly
 // as for a pasted workspace URL.
 
@@ -26,7 +27,7 @@ const { defaultSchemeFor } = require("./url");
 const DEEP_LINK_PATH_RE = /^\/c\/[^/]+\/?$/;
 
 /**
- * Parse an `omnigent://` deep link into a server origin + an in-app path.
+ * Parse an `triune://` deep link into a server origin + an in-app path.
  *
  * The origin is the http(s) origin inferred from the link's host (loopback →
  * http, else https), normalized via normalizeUrl. The path is the SPA
@@ -34,20 +35,20 @@ const DEEP_LINK_PATH_RE = /^\/c\/[^/]+\/?$/;
  * already emits for notification `navigatePath`, so the embedded
  * (workspace) build's `basenamedRouting` rebases it under the mount.
  *
- * @param {string} raw e.g. ``"omnigent://localhost:8000/c/conv_abc"``.
+ * @param {string} raw e.g. ``"triune://localhost:8000/c/conv_abc"``.
  * @returns {{ origin: string, path: string } | null} ``null`` for anything
- *   that isn't a valid `omnigent://.../c/<id>` link (wrong scheme, no host,
+ *   that isn't a valid `triune://.../c/<id>` link (wrong scheme, no host,
  *   non-`/c/` path, unparseable input).
  */
-function parseOmnigentDeepLink(raw) {
+function parseTriuneDeepLink(raw) {
   let url;
   try {
     url = new URL(String(raw ?? ""));
   } catch {
     return null;
   }
-  if (url.protocol !== "omnigent:") return null;
-  // No host → a bare `omnigent://` or `omnigent:`; nothing to connect to.
+  if (url.protocol !== "triune:") return null;
+  // No host → a bare `triune://` or `triune:`; nothing to connect to.
   if (url.host === "") return null;
   const path = url.pathname;
   if (!DEEP_LINK_PATH_RE.test(path)) return null;
@@ -129,4 +130,4 @@ function chooseDeepLinkStrategy(state) {
   return { strategy: "consent-unknown" };
 }
 
-module.exports = { parseOmnigentDeepLink, chooseDeepLinkStrategy, DEEP_LINK_PATH_RE };
+module.exports = { parseTriuneDeepLink, chooseDeepLinkStrategy, DEEP_LINK_PATH_RE };

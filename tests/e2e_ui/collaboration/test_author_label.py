@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: author attribution badge visibility in solo vs shared sessions.
 
 Guards the ``isSessionShared`` gate, the

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the custom-lint aggregate runner (``dev/lint/custom_lint.py``).
 
 One pre-commit hook runs every registered rule; the runner exits non-zero if

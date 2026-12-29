@@ -1,3 +1,4 @@
+# Modified for Triune.
 """The server persists a web user message under its client-minted stable id.
 
 Persisting a send under its 32-hex ``stable_id`` makes the append idempotent on
@@ -15,14 +16,14 @@ from typing import Any
 import httpx
 import pytest
 
-from omnigent.entities import NewConversationItem
-from omnigent.entities.conversation import ConversationItem
-from omnigent.errors import ErrorCode, OmnigentError
-from omnigent.server.routes._sessions.helpers import _stable_id_reuse_is_exact_retry
-from omnigent.server.routes.sessions import _build_new_item
-from omnigent.server.schemas import SessionEventInput
 from tests._image_fixtures import _TINY_PNG_BASE64
 from tests.server.helpers import create_test_agent
+from triune.entities import NewConversationItem
+from triune.entities.conversation import ConversationItem
+from triune.errors import ErrorCode, TriuneError
+from triune.server.routes._sessions.helpers import _stable_id_reuse_is_exact_retry
+from triune.server.routes.sessions import _build_new_item
+from triune.server.schemas import SessionEventInput
 
 _STABLE_ID = "0f" * 16  # 32 lowercase hex chars, the shape web clients mint
 _TEXT = "summarize the deploy status"
@@ -112,7 +113,7 @@ def test_stable_id_reuse_by_the_same_author_is_a_retry_only_when_the_body_matche
 
 def test_stable_id_reuse_by_another_author_is_refused() -> None:
     """A visible item id must never let someone else's prompt run under that item."""
-    with pytest.raises(OmnigentError) as excinfo:
+    with pytest.raises(TriuneError) as excinfo:
         _stable_id_reuse_is_exact_retry(
             _persisted(created_by="user_a"), _resend(created_by="user_b")
         )
@@ -142,7 +143,7 @@ def _stub_runner(
     async def get_runner_client(*_: Any, **__: Any) -> httpx.AsyncClient:
         return fake_runner
 
-    monkeypatch.setattr("omnigent.server.routes.sessions._get_runner_client", get_runner_client)
+    monkeypatch.setattr("triune.server.routes.sessions._get_runner_client", get_runner_client)
     return fake_runner
 
 
@@ -205,12 +206,12 @@ async def test_web_send_persists_under_its_stable_id_and_dedupes_a_retry(
 async def test_lost_runner_answer_waits_for_exact_evidence_without_sending_again(
     db_uri: str, monkeypatch: pytest.MonkeyPatch, native: bool
 ) -> None:
-    from omnigent.runtime import pending_inputs
-    from omnigent.server import message_delivery
-    from omnigent.server.message_queue_store import MessageQueueStore
-    from omnigent.server.routes._sessions import orchestration
-    from omnigent.server.session_command_receipts import SessionCommandReceipts
-    from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+    from triune.runtime import pending_inputs
+    from triune.server import message_delivery
+    from triune.server.message_queue_store import MessageQueueStore
+    from triune.server.routes._sessions import orchestration
+    from triune.server.session_command_receipts import SessionCommandReceipts
+    from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 
     store = SqlAlchemyConversationStore(db_uri)
     conv = store.create_conversation(title="Test")
@@ -278,9 +279,9 @@ async def test_lost_runner_answer_waits_for_exact_evidence_without_sending_again
 
 @pytest.mark.asyncio
 async def test_stale_runner_and_confirmed_refusal_allow_retry_under_same_id(db_uri):
-    from omnigent.server.routes._sessions import orchestration
-    from omnigent.server.session_command_receipts import SessionCommandReceipts
-    from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+    from triune.server.routes._sessions import orchestration
+    from triune.server.session_command_receipts import SessionCommandReceipts
+    from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 
     store = SqlAlchemyConversationStore(db_uri)
     conv = store.create_conversation(title="Test")
@@ -307,11 +308,11 @@ async def test_stale_runner_and_confirmed_refusal_allow_retry_under_same_id(db_u
                 conv.id, None, "command", event, submit
             )
 
-        with pytest.raises(OmnigentError, match="binding changed"):
+        with pytest.raises(TriuneError, match="binding changed"):
             await send()
         assert not calls
         conv = store.get_conversation(conv.id)
-        with pytest.raises(OmnigentError, match="Runner rejected"):
+        with pytest.raises(TriuneError, match="Runner rejected"):
             await send()
         assert await send() == await send() == {"queued": True, "item_id": _STABLE_ID}
         assert calls == [_STABLE_ID, _STABLE_ID]
@@ -330,7 +331,7 @@ async def test_runner_rejected_send_stays_persisted_without_delivery_acknowledge
     """
     consumed: list[str] = []
     monkeypatch.setattr(
-        "omnigent.server.routes._sessions.orchestration._publish_input_consumed",
+        "triune.server.routes._sessions.orchestration._publish_input_consumed",
         lambda _session_id, item, *_args, **_kwargs: consumed.append(item.id),
     )
     fake_runner = _stub_runner(monkeypatch, status=501)

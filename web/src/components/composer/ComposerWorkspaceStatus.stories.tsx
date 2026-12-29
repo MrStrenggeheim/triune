@@ -1,3 +1,4 @@
+// Modified for Triune.
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import type { QueuedMessage } from "@/store/chatStore";
 import { QueuedMessagesStrip } from "@/pages/QueuedMessagesStrip";
@@ -9,7 +10,7 @@ const meta = {
   component: ComposerWorkspaceStatus,
   tags: ["visual-snapshot"],
   args: {
-    workspacePath: "/Users/dev/projects/omnigent",
+    workspacePath: "/Users/dev/projects/triune",
     worktreePath: null,
     isWorktree: null,
     branch: null,
@@ -35,8 +36,8 @@ export const WorkspacePathOnly: Story = {};
 
 export const WorktreeAndBranch: Story = {
   args: {
-    workspacePath: "/Users/dev/projects/omnigent",
-    worktreePath: "/Users/dev/projects/omnigent-worktrees/composer-layout",
+    workspacePath: "/Users/dev/projects/triune",
+    worktreePath: "/Users/dev/projects/triune-worktrees/composer-layout",
     isWorktree: true,
     branch: "composer-layout",
     branchState: "branch",

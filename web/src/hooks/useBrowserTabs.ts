@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { useCallback, useEffect, useState } from "react";
 import { onBrowserActionRequest } from "@/lib/browserActionBus";
 import { onInAppLinkOpen } from "@/lib/openLinkInApp";
@@ -112,11 +113,11 @@ export function useBrowserTabs(conversationId: string) {
     const navigationEpoch = agentNavigationEpoch(conversationId);
     const desktop = (
       window as unknown as {
-        omnigentDesktop?: {
+        triuneDesktop?: {
           browserClose?: (viewId: string) => Promise<{ ok: boolean }>;
         };
       }
-    ).omnigentDesktop;
+    ).triuneDesktop;
     const result = await desktop
       ?.browserClose?.(browserViewId(conversationId, tabId))
       .catch(() => ({ ok: false }));

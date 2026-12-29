@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Host catalogs preserve session scope without depending on a runner."""
 
 from __future__ import annotations
@@ -16,12 +17,12 @@ import httpx
 import pytest
 import yaml
 
-from omnigent.host.frames import HostSkillsFrame
-from omnigent.host.skills import HostSkillDiscovery
-from omnigent.spec import load
-from omnigent.spec.skill_sources import resolve_session_skills
 from tests._helpers.polling import poll_until
 from tests.budgets import budget
+from triune.host.frames import HostSkillsFrame
+from triune.host.skills import HostSkillDiscovery
+from triune.spec import load
+from triune.spec.skill_sources import resolve_session_skills
 
 
 def _skill(name: str, *, hidden: bool = False) -> str:
@@ -142,7 +143,7 @@ def test_host_and_runner_discover_the_same_custom_config_directory(
     variable: str,
     subdir: str,
 ) -> None:
-    from omnigent.host.connect import _build_runner_env
+    from triune.host.connect import _build_runner_env
 
     config_dir = tmp_path / "custom-config"
     directory = config_dir / subdir / "custom"
@@ -191,7 +192,7 @@ def test_host_cache_expires_and_keys_by_directory_and_agent_version(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     now = [0.0]
-    monkeypatch.setattr("omnigent.host.skills.time", SimpleNamespace(monotonic=lambda: now[0]))
+    monkeypatch.setattr("triune.host.skills.time", SimpleNamespace(monotonic=lambda: now[0]))
     fetch = Mock(side_effect=lambda frame: _response(_bundle({}), frame.agent_version))
     discovery = HostSkillDiscovery(fetch)
     frame = HostSkillsFrame("request", "session", str(tmp_path), "session", "agent", "1")
@@ -255,7 +256,7 @@ def _codex_plugin(tmp_path: Path, name: str) -> Path:
 def test_marketplace_stall_keeps_local_results_and_bounds_independent_refreshes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from omnigent.host import skills as host_skills
+    from triune.host import skills as host_skills
 
     for name in ("stall", "parallel", "waiting"):
         (tmp_path / name).mkdir()
@@ -297,11 +298,11 @@ def test_marketplace_stall_keeps_local_results_and_bounds_independent_refreshes(
         ]
     )
     monkeypatch.setattr(host_skills, "_MAX_PLUGIN_REFRESHES", 2)
-    monkeypatch.setattr("omnigent.inner.codex_executor._find_codex_cli", lambda: "/test/codex")
-    monkeypatch.setattr("omnigent.spec.codex_plugin_skills.subprocess.run", inventory_call)
-    monkeypatch.setattr("omnigent.spec.codex_plugin_skills._inventory_failures", {})
+    monkeypatch.setattr("triune.inner.codex_executor._find_codex_cli", lambda: "/test/codex")
+    monkeypatch.setattr("triune.spec.codex_plugin_skills.subprocess.run", inventory_call)
+    monkeypatch.setattr("triune.spec.codex_plugin_skills._inventory_failures", {})
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.skill_discovery.loaded_codex_skills", fallback
+        "triune.harnesses.codex_native.skill_discovery.loaded_codex_skills", fallback
     )
     discovery = HostSkillDiscovery(lambda _: _response(bundle))
 
@@ -358,8 +359,8 @@ def test_marketplace_stall_keeps_local_results_and_bounds_independent_refreshes(
 def test_cached_plugins_respect_version_removal_and_hard_expiry(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from omnigent.host import skills as host_skills
-    from omnigent.spec.parser import _parse_skill
+    from triune.host import skills as host_skills
+    from triune.spec.parser import _parse_skill
 
     skill = _codex_plugin(tmp_path, "reviewer")
     now = [0.0]
@@ -414,8 +415,8 @@ def test_cached_plugins_respect_version_removal_and_hard_expiry(
 def test_configuration_change_discards_an_inflight_plugin_catalog(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from omnigent.host import skills as host_skills
-    from omnigent.spec.parser import _parse_skill
+    from triune.host import skills as host_skills
+    from triune.spec.parser import _parse_skill
 
     skill = _codex_plugin(tmp_path, "reviewer")
     started = threading.Event()

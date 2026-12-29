@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Shared "which shell to launch" logic for the workspace rail's "+" menu
 // (``NewTabMenu``) and the new-shell hotkey (``useNewShellHotkey``), so both
 // agree on the remembered default and persist picks the same way.
@@ -5,7 +6,7 @@
 // localStorage key for the last shell type launched. App-global (not
 // per-session): the user's preferred shell rarely varies by conversation, and
 // the "+" menu renders in two strip spots that must agree on the current pick.
-export const PREFERRED_SHELL_KEY = "omnigent:preferred-shell";
+export const PREFERRED_SHELL_KEY = "triune:preferred-shell";
 
 /** The remembered shell type, or null if unset / storage unavailable. */
 export function readPreferredShell(): string | null {

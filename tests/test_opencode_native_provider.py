@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Unit tests for opencode-native provider-config synthesis."""
 
 from __future__ import annotations
@@ -10,14 +11,14 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.harnesses.opencode_native.provider import (
+from triune.harnesses.opencode_native.provider import (
     OpenCodeGatewayResolution,
     _gateway_endpoint_for_model,
     _strip_jsonc_comments,
     _strip_trailing_commas,
     build_opencode_model_default_config,
-    build_opencode_omnigent_mcp_server,
     build_opencode_provider_config,
+    build_opencode_triune_mcp_server,
     managed_connect_opencode_config,
     maybe_merge_user_provider_config,
     resolve_databricks_gateway,
@@ -28,17 +29,17 @@ from omnigent.harnesses.opencode_native.provider import (
 @pytest.fixture(autouse=True)
 def _stub_catalog_default(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        "omnigent.models.model_catalog.resolve_catalog_model",
+        "triune.models.model_catalog.resolve_catalog_model",
         lambda provider_name, *, family, **kwargs: types.SimpleNamespace(
             model_id=f"catalog-{provider_name}-{family}-default"
         ),
     )
 
 
-def test_build_omnigent_mcp_server_points_serve_mcp_at_bridge_dir() -> None:
-    block = build_opencode_omnigent_mcp_server(Path("/tmp/bridge-xyz"))
-    assert set(block) == {"omnigent"}
-    entry = block["omnigent"]
+def test_build_triune_mcp_server_points_serve_mcp_at_bridge_dir() -> None:
+    block = build_opencode_triune_mcp_server(Path("/tmp/bridge-xyz"))
+    assert set(block) == {"triune"}
+    entry = block["triune"]
     assert entry["type"] == "local"
     assert entry["enabled"] is True
     # Milliseconds: must exceed the bridge's outer relay hop (330 s) so the
@@ -47,13 +48,13 @@ def test_build_omnigent_mcp_server_points_serve_mcp_at_bridge_dir() -> None:
     cmd = entry["command"]
     # Launches the SHARED serve-mcp relay, pointed at THIS bridge dir.
     assert cmd[-3:] == ["serve-mcp", "--bridge-dir", "/tmp/bridge-xyz"]
-    assert "omnigent.harnesses.claude_native.bridge" in cmd
+    assert "triune.harnesses.claude_native.bridge" in cmd
     assert entry.get("environment", {}).get("PYTHONUNBUFFERED") == "1"
 
 
-def test_build_omnigent_mcp_server_honors_python_executable() -> None:
-    block = build_opencode_omnigent_mcp_server(Path("/tmp/b"), python_executable="/custom/python")
-    assert block["omnigent"]["command"][0] == "/custom/python"
+def test_build_triune_mcp_server_honors_python_executable() -> None:
+    block = build_opencode_triune_mcp_server(Path("/tmp/b"), python_executable="/custom/python")
+    assert block["triune"]["command"][0] == "/custom/python"
 
 
 @pytest.mark.parametrize(
@@ -63,17 +64,17 @@ def test_build_omnigent_mcp_server_honors_python_executable() -> None:
         {"command": "python", "args": [], "env": {"TOKEN": 1}},
     ],
 )
-def test_build_omnigent_mcp_server_rejects_non_string_values(
+def test_build_triune_mcp_server_rejects_non_string_values(
     monkeypatch: pytest.MonkeyPatch,
     server: dict[str, object],
 ) -> None:
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge.build_mcp_config",
-        lambda bridge_dir, *, python_executable=None: {"mcpServers": {"omnigent": server}},
+        "triune.harnesses.claude_native.bridge.build_mcp_config",
+        lambda bridge_dir, *, python_executable=None: {"mcpServers": {"triune": server}},
     )
 
     with pytest.raises(ValueError, match="Claude MCP server"):
-        build_opencode_omnigent_mcp_server(Path("/tmp/b"))
+        build_opencode_triune_mcp_server(Path("/tmp/b"))
 
 
 def test_build_model_default_config_pins_model_without_provider_block() -> None:
@@ -131,7 +132,7 @@ def test_write_provider_config_is_0600_and_valid_json(tmp_path: Path) -> None:
 
 
 def test_write_provider_config_attributes_unity_gateway_models(tmp_path: Path) -> None:
-    """Each model of a Unity Gateway provider names OpenCode and Omnigent (+ ug)."""
+    """Each model of a Unity Gateway provider names OpenCode and Triune (+ ug)."""
     config = {
         "provider": {
             "databricks": {
@@ -153,7 +154,7 @@ def test_write_provider_config_attributes_unity_gateway_models(tmp_path: Path) -
     assert providers["databricks"]["models"]["system.ai.glm-5"]["headers"] == {
         "User-Agent": "ucode/0.1.0 opencode/1.2.0",
         "Databricks-Custom-Coding-Agent": "opencode",
-        "Databricks-Custom-Client-Surfaces": "omnigent, ug",
+        "Databricks-Custom-Client-Surfaces": "triune, ug",
     }
     assert providers["serving"]["models"]["databricks-x"] == {"name": "databricks-x"}
     # The caller's config is left as it was.
@@ -284,7 +285,7 @@ def test_resolve_gateway_single_model_when_discovery_unavailable(
 def test_resolve_gateway_env_default_applies(monkeypatch: pytest.MonkeyPatch) -> None:
     # No session model pinned -> the deployment env default steers the endpoint.
     _install_fake_sdk(monkeypatch, host="https://ws.databricks.com", token="t")
-    monkeypatch.setenv("OMNIGENT_DATABRICKS_GATEWAY_MODEL", "databricks-kimi-k3")
+    monkeypatch.setenv("TRIUNE_DATABRICKS_GATEWAY_MODEL", "databricks-kimi-k3")
     res = resolve_databricks_gateway("oss")
     assert res is not None
     assert res.model_id == "databricks-kimi-k3"
@@ -294,7 +295,7 @@ def test_resolve_gateway_session_model_beats_env_default(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _install_fake_sdk(monkeypatch, host="https://ws.databricks.com", token="t")
-    monkeypatch.setenv("OMNIGENT_DATABRICKS_GATEWAY_MODEL", "databricks-kimi-k3")
+    monkeypatch.setenv("TRIUNE_DATABRICKS_GATEWAY_MODEL", "databricks-kimi-k3")
     res = resolve_databricks_gateway("oss", model_id="databricks-gpt-5-5")
     assert res is not None
     assert res.model_id == "databricks-gpt-5-5"
@@ -305,7 +306,7 @@ def test_resolve_gateway_env_default_ignored_when_not_gateway_id(
 ) -> None:
     # A non ``databricks-*`` env value is not a routable endpoint -> catalog wins.
     _install_fake_sdk(monkeypatch, host="https://ws.databricks.com", token="t")
-    monkeypatch.setenv("OMNIGENT_DATABRICKS_GATEWAY_MODEL", "kimi-k3")
+    monkeypatch.setenv("TRIUNE_DATABRICKS_GATEWAY_MODEL", "kimi-k3")
     res = resolve_databricks_gateway("oss")
     assert res is not None
     assert res.model_id == "catalog-databricks-claude-default"
@@ -314,7 +315,7 @@ def test_resolve_gateway_env_default_ignored_when_not_gateway_id(
 def test_build_mcp_block_stdio_and_http() -> None:
     from types import SimpleNamespace as N
 
-    from omnigent.harnesses.opencode_native.provider import build_opencode_mcp_block
+    from triune.harnesses.opencode_native.provider import build_opencode_mcp_block
 
     servers = [
         N(
@@ -359,7 +360,7 @@ def test_build_mcp_block_stdio_and_http() -> None:
 def test_build_mcp_block_http_databricks_injects_bearer(monkeypatch: pytest.MonkeyPatch) -> None:
     from types import SimpleNamespace as N
 
-    import omnigent.harnesses.opencode_native.provider as prov
+    import triune.harnesses.opencode_native.provider as prov
 
     monkeypatch.setattr(prov, "_databricks_bearer_token", lambda _p: "tok123")
     servers = [
@@ -555,12 +556,12 @@ def test_merge_user_provider_config_preserves_plugins_and_deduplicates(
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
 
     config: dict[str, object] = {
-        "plugin": ["/tmp/omnigent-policy.js", "/opt/pulse-agents-harnesses/other"]
+        "plugin": ["/tmp/triune-policy.js", "/opt/pulse-agents-harnesses/other"]
     }
     result = maybe_merge_user_provider_config(config)
 
     assert result["plugin"] == [
-        "/tmp/omnigent-policy.js",
+        "/tmp/triune-policy.js",
         "/opt/pulse-agents-harnesses/other",
         "/opt/pulse-agents-harnesses/marshal-opencode",
     ]
@@ -578,11 +579,11 @@ def test_merge_user_provider_config_skips_non_string_plugins(
     )
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
 
-    config: dict[str, object] = {"plugin": ["/tmp/omnigent-policy.js"]}
+    config: dict[str, object] = {"plugin": ["/tmp/triune-policy.js"]}
     result = maybe_merge_user_provider_config(config)
 
     assert result["plugin"] == [
-        "/tmp/omnigent-policy.js",
+        "/tmp/triune-policy.js",
         "/opt/pulse-agents-harnesses/marshal-opencode",
     ]
 
@@ -740,9 +741,9 @@ def test_merge_user_provider_config_later_plugin_list_replaces_earlier(
         },
     )
 
-    result = maybe_merge_user_provider_config({"plugin": ["/tmp/omnigent-policy.js"]})
+    result = maybe_merge_user_provider_config({"plugin": ["/tmp/triune-policy.js"]})
 
-    assert result["plugin"] == ["/tmp/omnigent-policy.js", "/opt/plugins/from-jsonc"]
+    assert result["plugin"] == ["/tmp/triune-policy.js", "/opt/plugins/from-jsonc"]
 
 
 @pytest.mark.parametrize(
@@ -773,7 +774,7 @@ def test_merge_user_provider_config_skips_bad_file_keeps_others(
 def test_build_mcp_block_preserves_custom_timeout() -> None:
     from types import SimpleNamespace as N
 
-    from omnigent.harnesses.opencode_native.provider import build_opencode_mcp_block
+    from triune.harnesses.opencode_native.provider import build_opencode_mcp_block
 
     servers = [
         N(
@@ -804,7 +805,7 @@ def test_build_mcp_block_preserves_custom_timeout() -> None:
 
 
 def test_extract_progress_token_variants() -> None:
-    from omnigent.harnesses.claude_native.bridge import _extract_progress_token
+    from triune.harnesses.claude_native.bridge import _extract_progress_token
 
     # Meta style (MCP standard)
     assert _extract_progress_token({"_meta": {"progressToken": "tok-123"}}) == "tok-123"
@@ -834,7 +835,7 @@ def test_mcp_progress_heartbeat_lifecycle() -> None:
         with stdout_lock:
             written_messages.append(payload)
 
-    import omnigent.harnesses.claude_native.bridge as bridge_mod
+    import triune.harnesses.claude_native.bridge as bridge_mod
 
     orig_write = bridge_mod._write_jsonrpc
     bridge_mod._write_jsonrpc = fake_write
@@ -878,7 +879,7 @@ def test_managed_connect_opencode_config_consumes_ucode(
     # A managed connect host (broker sidecar present) — and the ucode config
     # already exists, so no on-demand configure is triggered.
     monkeypatch.setattr(
-        "omnigent.host.databricks_credential._read_sidecar",
+        "triune.host.databricks_credential._read_sidecar",
         lambda path: {
             "server": "s",
             "host_id": "h",
@@ -904,7 +905,7 @@ def test_managed_connect_opencode_config_none_without_sidecar(
 ) -> None:
     """No broker sidecar (e.g. a laptop) → None, so opencode's normal launch is
     untouched off a managed sandbox."""
-    monkeypatch.setattr("omnigent.host.databricks_credential._read_sidecar", lambda path: None)
+    monkeypatch.setattr("triune.host.databricks_credential._read_sidecar", lambda path: None)
     assert managed_connect_opencode_config(Path("/tmp/unused-xdg")) is None
 
 
@@ -929,7 +930,7 @@ def test_managed_connect_opencode_config_rejects_untrusted_base_url(
     )
     (ucode_dir / "plugin" / "ucode-auth.js").write_text("// ucode auth plugin\n")
     monkeypatch.setattr(
-        "omnigent.host.databricks_credential._read_sidecar",
+        "triune.host.databricks_credential._read_sidecar",
         lambda path: {
             "server": "s",
             "host_id": "h",

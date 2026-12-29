@@ -1,3 +1,4 @@
+// Modified for Triune.
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
 import { WorkspacePickerEntry } from "./WorkspacePickerEntry";
@@ -8,8 +9,8 @@ const meta = {
   tags: ["visual-snapshot"],
   args: {
     entry: {
-      name: "omni-omni",
-      path: "/Users/ajay/Desktop/omnigent-working-dir/omni-omni",
+      name: "triune-triune",
+      path: "/Users/ajay/Desktop/triune-working-dir/triune-triune",
       type: "directory",
       bytes: null,
       modified_at: 0,
@@ -38,7 +39,7 @@ export const File: Story = {
   args: {
     entry: {
       name: "README.md",
-      path: "/Users/ajay/Desktop/omnigent-working-dir/README.md",
+      path: "/Users/ajay/Desktop/triune-working-dir/README.md",
       type: "file",
       bytes: 1024,
       modified_at: 0,

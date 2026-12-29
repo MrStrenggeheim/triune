@@ -21,8 +21,8 @@ def cgroup(pid: int) -> str:
 
 def launch_runners() -> None:
     print("RUNNER_FIXTURE importing host launcher", file=sys.stderr, flush=True)
-    from omnigent.host.connect import HostProcess, _build_runner_env
-    from omnigent.host.identity import HostIdentity
+    from triune.host.connect import HostProcess, _build_runner_env
+    from triune.host.identity import HostIdentity
 
     host = HostProcess(
         HostIdentity(host_id="guest-runner-lab", name="Runner memory lab"),

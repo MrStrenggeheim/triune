@@ -1,4 +1,5 @@
 # Copilot Code Review Instructions
+<!-- Modified for Triune. -->
 
 ## E2E Test Requirement
 
@@ -13,7 +14,7 @@ For frontend-only changes, follow **Frontend Test Coverage** below instead.
 
 ## Backend Test Coverage
 
-A pull request that changes behaviour under `omnigent/` should add or update a
+A pull request that changes behaviour under `triune/` should add or update a
 test in the suite matching the area it touches. If a behaviour change ships
 without a covering test, flag it and name the suite the test belongs in.
 
@@ -24,7 +25,7 @@ where a unit test would suffice.
 
 Most backend areas mirror their source directory under `tests/`:
 
-| Area changed (`omnigent/…`) | Expected test suite (`tests/…`) |
+| Area changed (`triune/…`) | Expected test suite (`tests/…`) |
 | --- | --- |
 | `server/` | `server/` |
 | `runner/` | `runner/` |

@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Skill guidance must retain readable text on the canonical light tooltip surface.
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";

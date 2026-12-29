@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { terminalLayoutGeometry } from "@/lib/terminalSplitLayout";

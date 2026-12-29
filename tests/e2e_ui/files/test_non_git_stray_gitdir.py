@@ -1,8 +1,9 @@
+# Modified for Triune.
 """E2E: a session in a non-git folder below a stray ``.git`` dir shows no 502.
 
 A workspace that is not inside a git repository can still sit below a
 directory literally named ``.git`` that is NOT a repository — e.g. a leftover
-``~/.git`` holding only omnigent's untracked-cache lock file. ``_find_git_root``
+``~/.git`` holding only triune's untracked-cache lock file. ``_find_git_root``
 treated any ancestor ``.git`` entry as a repository, so such a workspace got a
 ``GitFilesystemRegistry`` rooted at a non-repo: every ``git status`` exited 128,
 the runner's ``/changes`` endpoint answered 500 ``git_status_failed``, the
@@ -50,7 +51,7 @@ def non_git_workspace_session(
     """A runner-bound session whose workspace is non-git below a stray ``.git``.
 
     Recreates the reporter-machine shape: a ``.git`` DIRECTORY that is not a
-    repository (it holds only omnigent's untracked-cache lock file) with a
+    repository (it holds only triune's untracked-cache lock file) with a
     plain non-git workspace nested below it. The session pins that workspace
     via ``metadata.workspace``, which is what the runner's per-session
     filesystem registry resolves against.
@@ -62,7 +63,7 @@ def non_git_workspace_session(
     """
     stray_home = tmp_path / "home"
     (stray_home / ".git").mkdir(parents=True)
-    (stray_home / ".git" / "omnigent-untracked-cache.lock").touch()
+    (stray_home / ".git" / "triune-untracked-cache.lock").touch()
     workspace = stray_home / "scratch" / "project"
     workspace.mkdir(parents=True)
     (workspace / "notes.txt").write_text("hello from a non-git folder\n")

@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   extractAssistantText,
@@ -178,14 +179,14 @@ describe("fetchLastAssistantText", () => {
 
   // TRIUNE-FULL-AUDIT-7c50fe731de980
   it.skip("prefixes the items endpoint with the configured base path", async () => {
-    window.__OMNIGENT_BASE_PATH__ = "/proxy/6767";
+    window.__TRIUNE_BASE_PATH__ = "/proxy/6767";
     try {
       fetchMock.mockResolvedValue(okResponse([]));
       await fetchLastAssistantText("conv_a");
       const url = fetchMock.mock.calls[0][0] as string;
       expect(url).toContain("/proxy/6767/v1/sessions/conv_a/items");
     } finally {
-      delete window.__OMNIGENT_BASE_PATH__;
+      delete window.__TRIUNE_BASE_PATH__;
     }
   });
 });

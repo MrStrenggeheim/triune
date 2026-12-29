@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Cross-harness ``harness_override`` must not be ignored on ``initial_items``.
 
 User journey (from the ticket's Steps to reproduce):
@@ -14,7 +15,7 @@ User journey (from the ticket's Steps to reproduce):
    state, and a runner that resolves a turn from the spec alone evicts the
    override harness mid-session (the split-brain between turns).
 
-The test boots a real ``omnigent server`` + external runner + the mock LLM
+The test boots a real ``triune server`` + external runner + the mock LLM
 (``tests/server/integration/mock_llm_server.py``) as subprocesses, drives the
 journey over HTTP, and asserts the kickoff never reaches the spec's claude
 brain. While the bug is live this fails: the mock records Anthropic-model
@@ -41,8 +42,8 @@ import httpx
 import pytest
 import yaml
 
-from omnigent.runner.identity import token_bound_runner_id
 from tests._helpers.live_server import find_free_port
+from triune.runner.identity import token_bound_runner_id
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -53,7 +54,7 @@ CLAUDE_MARKER = "KICKOFF-ANSWERED-BY-SPEC-CLAUDE-SDK-BRAIN"
 @pytest.fixture
 def rig(tmp_path: Path) -> Iterator[dict[str, Any]]:
     """
-    Boot mock LLM + omnigent server + external runner subprocesses.
+    Boot mock LLM + triune server + external runner subprocesses.
 
     Yields ``{"base_url", "mock_url", "runner_id"}`` once the server is
     healthy and the runner reports online. Tears all three down.
@@ -129,8 +130,8 @@ def rig(tmp_path: Path) -> Iterator[dict[str, Any]]:
             ),
             "OPENAI_API_KEY": "mock-key",
             "OPENAI_BASE_URL": f"{mock_url}/v1",
-            "OMNIGENT_RUNNER_TUNNEL_TOKEN": binding_token,
-            "OMNIGENT_BUILTIN_AGENT_DIRS": str(agent_dir / "sdk-chat-kickoff.yaml"),
+            "TRIUNE_RUNNER_TUNNEL_TOKEN": binding_token,
+            "TRIUNE_BUILTIN_AGENT_DIRS": str(agent_dir / "sdk-chat-kickoff.yaml"),
             "ANTHROPIC_API_KEY": "",
         }
         env.pop("CLAUDECODE", None)
@@ -141,7 +142,7 @@ def rig(tmp_path: Path) -> Iterator[dict[str, Any]]:
                 [
                     sys.executable,
                     "-m",
-                    "omnigent.cli",
+                    "triune.cli",
                     "server",
                     "--port",
                     str(server_port),
@@ -165,13 +166,13 @@ def rig(tmp_path: Path) -> Iterator[dict[str, Any]]:
         runner_log = open(logs / "runner.log", "w")  # noqa: SIM115 — lives for Popen's lifetime
         procs.append(
             subprocess.Popen(
-                [sys.executable, "-m", "omnigent.runner._entry"],
+                [sys.executable, "-m", "triune.runner._entry"],
                 env={
                     **env,
-                    "OMNIGENT_RUNNER_ID": runner_id,
-                    "OMNIGENT_RUNNER_TUNNEL_BINDING_TOKEN": binding_token,
-                    "OMNIGENT_RUNNER_PARENT_PID": str(os.getpid()),
-                    "OMNIGENT_RUNNER_WORKSPACE": str(runner_workspace),
+                    "TRIUNE_RUNNER_ID": runner_id,
+                    "TRIUNE_RUNNER_TUNNEL_BINDING_TOKEN": binding_token,
+                    "TRIUNE_RUNNER_PARENT_PID": str(os.getpid()),
+                    "TRIUNE_RUNNER_WORKSPACE": str(runner_workspace),
                     "RUNNER_SERVER_URL": base_url,
                 },
                 cwd=str(REPO),

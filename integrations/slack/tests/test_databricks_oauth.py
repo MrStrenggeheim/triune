@@ -1,3 +1,4 @@
+# Modified for Triune.
 from __future__ import annotations
 
 import base64
@@ -7,7 +8,7 @@ from urllib.parse import parse_qs, urlsplit
 import httpx
 import pytest
 import respx
-from omnigent_slack.databricks_oauth import (
+from triune_slack.databricks_oauth import (
     DatabricksAuthExpiredError,
     DatabricksOAuthClient,
     DatabricksOAuthError,

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for :class:`SqlAlchemyProjectStore`.
 
 Exercises ``create``, ``get``, ``list``, ``update`` and ``delete`` against a
@@ -12,8 +13,8 @@ import uuid
 import pytest
 from sqlalchemy.exc import IntegrityError
 
-from omnigent.errors import ErrorCode, OmnigentError
-from omnigent.stores.project_store.sqlalchemy_store import SqlAlchemyProjectStore
+from triune.errors import ErrorCode, TriuneError
+from triune.stores.project_store.sqlalchemy_store import SqlAlchemyProjectStore
 
 
 # projects.id is a Uuid16 column (16 raw bytes) read back as bare 32-char hex.
@@ -145,7 +146,7 @@ def test_named_owner_cannot_mutate_none_owner_project(store: SqlAlchemyProjectSt
 def test_create_rejects_duplicate_name_per_owner(store: SqlAlchemyProjectStore) -> None:
     """Two projects with the same name for one owner are rejected."""
     store.create(_uid("p1"), "Dup", "alice@example.com")
-    with pytest.raises(OmnigentError) as exc:
+    with pytest.raises(TriuneError) as exc:
         store.create(_uid("p2"), "Dup", "alice@example.com")
     assert exc.value.code == ErrorCode.ALREADY_EXISTS
 
@@ -164,7 +165,7 @@ def test_duplicate_name_rejected_for_null_owner(store: SqlAlchemyProjectStore) -
     index backs it.
     """
     store.create(_uid("p1"), "Solo", None)
-    with pytest.raises(OmnigentError) as exc:
+    with pytest.raises(TriuneError) as exc:
         store.create(_uid("p2"), "Solo", None)
     assert exc.value.code == ErrorCode.ALREADY_EXISTS
 
@@ -267,7 +268,7 @@ def test_create_rejects_oversized_config(store: SqlAlchemyProjectStore) -> None:
     unbounded blob is capped as defense-in-depth (INVALID_INPUT → HTTP 400).
     """
     huge = {"blob": "x" * (64 * 1024 + 1)}
-    with pytest.raises(OmnigentError) as exc:
+    with pytest.raises(TriuneError) as exc:
         store.create(_uid("p1"), "Big", "alice@example.com", huge)
     assert exc.value.code == ErrorCode.INVALID_INPUT
 
@@ -276,7 +277,7 @@ def test_update_rejects_oversized_config(store: SqlAlchemyProjectStore) -> None:
     """An oversized config is rejected on update, leaving the row unchanged."""
     store.create(_uid("p1"), "P", "alice@example.com", {"host_id": "keep"})
     huge = {"blob": "x" * (64 * 1024 + 1)}
-    with pytest.raises(OmnigentError) as exc:
+    with pytest.raises(TriuneError) as exc:
         store.update(_uid("p1"), user_id="alice@example.com", config=huge)
     assert exc.value.code == ErrorCode.INVALID_INPUT
     # The prior config is untouched (the encode guard fires before any write).
@@ -320,7 +321,7 @@ def test_archive_round_trip_and_noop(
     project = store.create(_uid("archive"), "Work", user_id, {"icon": "🔥"})
     assert project.archived is False
     store.save_order([project.id], user_id=user_id)
-    monkeypatch.setattr("omnigent.stores.project_store.sqlalchemy_store.now_epoch", lambda: 123)
+    monkeypatch.setattr("triune.stores.project_store.sqlalchemy_store.now_epoch", lambda: 123)
     archived = store.update(project.id, user_id=user_id, archived=True)
     assert archived is not None and archived.archived is True
     assert archived.updated_at == 123
@@ -331,7 +332,7 @@ def test_archive_round_trip_and_noop(
     assert reopened.list(user_id=user_id, include_archived=True) == [archived]
     assert reopened.get_order(user_id=user_id) == [project.id]
 
-    monkeypatch.setattr("omnigent.stores.project_store.sqlalchemy_store.now_epoch", lambda: 456)
+    monkeypatch.setattr("triune.stores.project_store.sqlalchemy_store.now_epoch", lambda: 456)
     assert reopened.update(project.id, user_id=user_id, archived=True) == archived
     assert reopened.update(project.id, user_id=user_id, archived=None) == archived
     renamed = reopened.update(project.id, user_id=user_id, name="Renamed")
@@ -343,7 +344,7 @@ def test_archive_round_trip_and_noop(
 
 
 def test_archive_owner_and_workspace_isolation(store: SqlAlchemyProjectStore) -> None:
-    from omnigent.db.db_models import workspace_scope
+    from triune.db.db_models import workspace_scope
 
     with workspace_scope(101):
         project = store.create(_uid("scoped-archive"), "Work", "alice")
@@ -395,7 +396,7 @@ def test_update_rejects_duplicate_name(store: SqlAlchemyProjectStore) -> None:
     """Renaming onto another of the owner's project names is rejected."""
     store.create(_uid("p1"), "First", "alice@example.com")
     store.create(_uid("p2"), "Second", "alice@example.com")
-    with pytest.raises(OmnigentError) as exc:
+    with pytest.raises(TriuneError) as exc:
         store.update(_uid("p2"), user_id="alice@example.com", name="First")
     assert exc.value.code == ErrorCode.ALREADY_EXISTS
 
@@ -434,7 +435,7 @@ def test_order_owner_isolation_and_last_write_wins(store: SqlAlchemyProjectStore
     store.save_order([a.id, b.id], user_id=None)
     assert store.get_order(user_id=None) == [a.id, b.id]
     for invalid in ([a.id, a.id], [other.id], ["missing"]):
-        with pytest.raises(OmnigentError):
+        with pytest.raises(TriuneError):
             store.save_order(invalid, user_id=None)
         assert store.get_order(user_id=None) == [a.id, b.id]
     store.save_order([], user_id=None)
@@ -446,14 +447,14 @@ def test_order_owner_isolation_and_last_write_wins(store: SqlAlchemyProjectStore
 
 def test_order_workspace_isolation(store: SqlAlchemyProjectStore) -> None:
     """An owner's saved IDs and write validation stay inside their workspace."""
-    from omnigent.db.db_models import workspace_scope
+    from triune.db.db_models import workspace_scope
 
     with workspace_scope(101):
         project = store.create(_uid("scoped-order"), "A", "alice")
         store.save_order([project.id], user_id="alice")
     with workspace_scope(102):
         assert store.get_order(user_id="alice") is None
-        with pytest.raises(OmnigentError):
+        with pytest.raises(TriuneError):
             store.save_order([project.id], user_id="alice")
         store.save_order([], user_id="alice")
     with workspace_scope(101):
@@ -468,7 +469,7 @@ def test_order_local_alias_does_not_change_project_ownership(
     assert store.get_order(user_id="local") is None
     store.save_order([project.id], user_id=None)
     assert store.get_order(user_id="local") == [project.id]
-    with pytest.raises(OmnigentError):
+    with pytest.raises(TriuneError):
         store.save_order([project.id], user_id="local")
     assert store.get(project.id, user_id=None) is not None
     assert store.get(project.id, user_id="local") is None
@@ -483,7 +484,7 @@ def test_order_preserves_authentication_fields(
     """Saving/resetting preferences leaves an existing account's identity intact."""
     from sqlalchemy.orm import Session
 
-    from omnigent.db.db_models import SqlUser
+    from triune.db.db_models import SqlUser
 
     preference_user_id = "local" if user_id is None else user_id
     with Session(store._engine) as session:
@@ -516,7 +517,7 @@ def test_order_preferences_do_not_create_accounts(
     """Project preferences can be saved without creating authentication rows."""
     from sqlalchemy.orm import Session
 
-    from omnigent.db.db_models import SqlPreference, SqlUser
+    from triune.db.db_models import SqlPreference, SqlUser
 
     with Session(store._engine) as session:
         user = session.get(SqlUser, (0, "local"))
@@ -540,7 +541,7 @@ def test_order_preferences_do_not_create_accounts(
 def test_order_updates_preserve_other_preferences(store: SqlAlchemyProjectStore) -> None:
     from sqlalchemy.orm import Session
 
-    from omnigent.db.db_models import SqlPreference
+    from triune.db.db_models import SqlPreference
 
     with Session(store._engine) as session:
         session.add(SqlPreference(workspace_id=0, user_id="local", key="theme", value='"dark"'))
@@ -580,7 +581,7 @@ def test_original_array_format_preserves_manual_order(store: SqlAlchemyProjectSt
     from sqlalchemy import update
     from sqlalchemy.orm import Session
 
-    from omnigent.db.db_models import SqlPreference
+    from triune.db.db_models import SqlPreference
 
     project = store.create(_uid("original-format"), "A", None)
     store.save_order([], user_id=None)
@@ -639,8 +640,8 @@ def test_order_enforces_compressed_blob_capacity(store: SqlAlchemyProjectStore) 
     from sqlalchemy import func, insert, select
     from sqlalchemy.orm import Session
 
-    from omnigent.db.db_models import SqlPreference, SqlProject
-    from omnigent.server.schemas import ProjectOrderRequest
+    from triune.db.db_models import SqlPreference, SqlProject
+    from triune.server.schemas import ProjectOrderRequest
 
     ids = [_uid(f"large-order-{i}") for i in range(10000)]
     with Session(store._engine) as session:
@@ -653,7 +654,7 @@ def test_order_enforces_compressed_blob_capacity(store: SqlAlchemyProjectStore) 
         )
         session.commit()
     request = ProjectOrderRequest(ordered_project_ids=ids)
-    with pytest.raises(OmnigentError, match="too large") as exc:
+    with pytest.raises(TriuneError, match="too large") as exc:
         store.save_order(request.ordered_project_ids, user_id="large")
     assert exc.value.code == ErrorCode.INVALID_INPUT
     assert store.get_order(user_id="large") is None
@@ -672,7 +673,7 @@ def test_order_enforces_compressed_blob_capacity(store: SqlAlchemyProjectStore) 
         )
     assert size is not None and size <= 65535
 
-    with pytest.raises(OmnigentError, match="too large") as exc:
+    with pytest.raises(TriuneError, match="too large") as exc:
         store.save_order(request.ordered_project_ids, user_id="large")
     assert exc.value.code == ErrorCode.INVALID_INPUT
     assert store.get_order(user_id="large") == fitting_ids
@@ -706,7 +707,7 @@ def test_invalid_order_falls_back_and_can_be_replaced(
 ) -> None:
     from sqlalchemy import LargeBinary, bindparam, update
 
-    from omnigent.db.db_models import SqlPreference
+    from triune.db.db_models import SqlPreference
 
     store.save_order([], user_id=None)
     with store._engine.begin() as connection:
@@ -735,8 +736,8 @@ def test_invalid_order_falls_back_and_can_be_replaced(
 def test_order_decoder_bounds_size_and_normalizes_duplicate_ids() -> None:
     import json
 
-    from omnigent.db.compression import encode
-    from omnigent.stores.project_store.sqlalchemy_store import _decode_order
+    from triune.db.compression import encode
+    from triune.stores.project_store.sqlalchemy_store import _decode_order
 
     a, b = _uid("decode-a"), _uid("decode-b")
     for preference in ([b, a, b], {"sort_mode": "manual", "ordered_project_ids": [b, a, b]}):
@@ -755,7 +756,7 @@ def test_order_decoder_bounds_size_and_normalizes_duplicate_ids() -> None:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-abf84d1886e34b"
 )
 def test_apply_order_deduplicates_and_appends_unranked_projects() -> None:
-    from omnigent.stores.project_store import apply_project_order
+    from triune.stores.project_store import apply_project_order
 
     assert apply_project_order(
         ["b", "c", "a"], ["a", "deleted", "a"], project_id=str, project_name=str

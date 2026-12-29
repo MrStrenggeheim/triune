@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Python session-list checks follow the actual request's query data flow."""
 
 from __future__ import annotations
@@ -230,12 +231,12 @@ def test_specializes_generic_helper_for_sessions_path() -> None:
     ("relative", "assignment"),
     [
         (
-            "sdks/python-client/omnigent_client/_sessions.py",
+            "sdks/python-client/triune_client/_sessions.py",
             '            "visibility": visibility,\n',
         ),
-        ("omnigent/cli.py", '        "visibility": "all",\n'),
+        ("triune/cli.py", '        "visibility": "all",\n'),
         (
-            "omnigent/runner/tool_dispatch.py",
+            "triune/runner/tool_dispatch.py",
             '        if path == "/v1/sessions":\n            params["visibility"] = "all"\n',
         ),
     ],

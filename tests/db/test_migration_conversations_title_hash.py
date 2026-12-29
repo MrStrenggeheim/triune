@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the ``conversations.title_hash`` column and its migration.
 
 Per-parent child-title uniqueness used to key a UNIQUE index on the wide
@@ -25,7 +26,7 @@ import sqlalchemy as sa
 from alembic import command
 from sqlalchemy.engine import Engine
 
-from omnigent.db.utils import (
+from triune.db.utils import (
     _build_alembic_config,
     clear_engine_cache,
 )

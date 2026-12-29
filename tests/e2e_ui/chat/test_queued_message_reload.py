@@ -139,7 +139,7 @@ def test_reload_after_server_accepts_before_queue_acknowledgement(
         # Wait for the browser's persisted queue to converge before inspecting the shelf.
         page.wait_for_function(
             """stable => new Promise((resolve, reject) => {
-                const open = indexedDB.open('omnigent-message-queues');
+                const open = indexedDB.open('triune-message-queues');
                 open.onerror = () => reject(open.error);
                 open.onsuccess = () => {
                     const db = open.result;

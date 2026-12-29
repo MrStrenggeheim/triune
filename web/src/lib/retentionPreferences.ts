@@ -1,6 +1,7 @@
+// Modified for Triune.
 import { ARCHIVED_AT_LABEL_KEY } from "@/lib/sessionListCache";
 
-const STORAGE_KEY = "omnigent:archived-retention-days";
+const STORAGE_KEY = "triune:archived-retention-days";
 
 export function readRetentionDays(): number | null {
   if (typeof window === "undefined") return null;
@@ -30,7 +31,7 @@ export function writeRetentionDays(days: number | null): void {
 /**
  * Epoch-seconds time a session was archived.
  *
- * Reads the server-written `omnigent.archived_at` label, falling back to
+ * Reads the server-written `triune.archived_at` label, falling back to
  * `updated_at` when it is absent (sessions archived before the label existed,
  * or a deployment that never wrote it). `updated_at` is bumped by archiving and
  * by any later edit, so it is never EARLIER than the true archive time: the

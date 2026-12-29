@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Cargo graph and manifest policy, including the trusted CLI entry points."""
 
 from __future__ import annotations
@@ -23,11 +24,11 @@ from tests.scripts.test_dependabot_automerge import (
 )
 
 SIDECAR = "tests/codex_parity/sidecar/Cargo.lock"
-OMNIDEV = "dev/omnidev/Cargo.lock"
+TRIUNEDEV = "dev/triunedev/Cargo.lock"
 SOURCE = "registry+https://github.com/rust-lang/crates.io-index"
 TARGETS = {
     SIDECAR: {"workflows": ["ci.yml", "e2e-ui.yml"], "checks": ["Pytest (codex-parity)"]},
-    OMNIDEV: {"workflows": ["ci.yml"], "checks": ["Rust tests (omnidev)"]},
+    TRIUNEDEV: {"workflows": ["ci.yml"], "checks": ["Rust tests (triunedev)"]},
 }
 
 
@@ -108,7 +109,7 @@ def cargo_update(policy_module, monkeypatch):
     return state, evaluate
 
 
-@pytest.mark.parametrize("target", [SIDECAR, OMNIDEV])
+@pytest.mark.parametrize("target", [SIDECAR, TRIUNEDEV])
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-848e5e219692f9"
 )
@@ -666,7 +667,7 @@ def test_cargo_manifest_preserves_workspace_and_settings(cargo_update, policy_mo
 
 
 @pytest.mark.parametrize(
-    "extra_path", [OMNIDEV, "other/Cargo.lock", "dev/omnidev/Cargo.toml", "README.md"]
+    "extra_path", [TRIUNEDEV, "other/Cargo.lock", "dev/triunedev/Cargo.toml", "README.md"]
 )
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b1ba5ab337f88e"
@@ -692,7 +693,7 @@ def test_cargo_rejects_multiple_or_untested_targets(cargo_update, policy_module,
         "missing-inventory",
     ],
 )
-@pytest.mark.parametrize("target", [SIDECAR, OMNIDEV])
+@pytest.mark.parametrize("target", [SIDECAR, TRIUNEDEV])
 def test_cargo_graph_updates_use_trusted_cli(tmp_path, api, cargo_update, target, entry):
     state, _evaluate = cargo_update
     manifest = '[dependencies]\nanyhow = { version = "1.2.3", features = ["std"] }\n'
@@ -735,9 +736,9 @@ def test_cargo_graph_updates_use_trusted_cli(tmp_path, api, cargo_update, target
         listing["total_count"] += 1
         listing["artifacts"].append({"name": artifact, "id": 13, "expired": False})
         api["artifact_reports"] = {"13": report}
-    api["routes"]["Rust tests (omnidev)"] = copy.deepcopy(api["routes"]["Pytest (codex-parity)"])
+    api["routes"]["Rust tests (triunedev)"] = copy.deepcopy(api["routes"]["Pytest (codex-parity)"])
     api["routes"][f"{PREFIX}/actions/runs/12/jobs?per_page=100&page=1"]["jobs"].append(
-        {"name": "Rust tests (omnidev)", "conclusion": "success"}
+        {"name": "Rust tests (triunedev)", "conclusion": "success"}
     )
     if entry == "skipped-consumer":
         required_check = TARGETS[target]["checks"][0]

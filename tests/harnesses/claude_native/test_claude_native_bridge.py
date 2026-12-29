@@ -34,9 +34,9 @@ from unittest.mock import Mock
 import httpx
 import pytest
 
-from omnigent.harnesses.claude_native import bridge as claude_native_bridge
-from omnigent.harnesses.claude_native import hook as claude_native_hook
-from omnigent.harnesses.claude_native.bridge import (
+from triune.harnesses.claude_native import bridge as claude_native_bridge
+from triune.harnesses.claude_native import hook as claude_native_hook
+from triune.harnesses.claude_native.bridge import (
     _BACKGROUND_TASK_FIELD_MAX_CHARS,
     _LOGIN_GUIDANCE,
     _build_tools,
@@ -73,14 +73,14 @@ from omnigent.harnesses.claude_native.bridge import (
     stop_hook_seen_since,
     write_tmux_target,
 )
-from omnigent.inner.datamodel import (
+from triune.inner.datamodel import (
     CredentialProxyEntry,
     CredentialProxySpec,
     CredentialSourceSpec,
     OSEnvSandboxSpec,
 )
-from omnigent.native import native_cost_popup
-from omnigent.util.reasoning_effort import CLAUDE_EFFORTS
+from triune.native import native_cost_popup
+from triune.util.reasoning_effort import CLAUDE_EFFORTS
 
 
 @pytest.fixture(autouse=True)
@@ -92,8 +92,8 @@ def _trust_tmp_bridge_parent(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) ->
     :param tmp_path: Per-test temp directory.
     :returns: None.
     """
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path)
 
 
 # The clear sent to a one-row input box: two Ctrl+K, then two Ctrl+U (CSI-u).
@@ -132,12 +132,12 @@ def subprocess_bridge_root() -> Iterator[Path]:
 
     :yields: Temporary directory path under the production trusted
         Claude bridge root, so a child
-        ``python -m omnigent.harnesses.claude_native.bridge`` accepts bridge
+        ``python -m triune.harnesses.claude_native.bridge`` accepts bridge
         writes without inheriting pytest monkeypatches.
     """
     production_root = (
         Path(tempfile.gettempdir())
-        / f"omnigent-{claude_native_bridge.stable_user_id()}"
+        / f"triune-{claude_native_bridge.stable_user_id()}"
         / "claude-native"
     )
     production_root.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -273,13 +273,13 @@ def test_prepare_bridge_dir_preserves_token_and_updates_runtime(
     """
     Bridge setup is stable across wrapper re-runs for one session.
 
-    If this regresses, reattaching ``omnigent claude`` can rotate the
+    If this regresses, reattaching ``triune claude`` can rotate the
     bearer token while the already-running MCP server still expects the
     old token.
     """
     root = tmp_path / "root"
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._BRIDGE_ROOT", root)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._BRIDGE_ROOT", root)
 
     first = prepare_bridge_dir(
         "conv_abc",
@@ -306,10 +306,10 @@ def test_prepare_bridge_dir_preserves_permission_hook_config(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """
-    Re-preparing a bridge keeps the permission command hook's Omnigent URL.
+    Re-preparing a bridge keeps the permission command hook's Triune URL.
 
     The claude-native ``PermissionRequest`` command hook reads
-    ``permission_hook.json`` at hook time to learn which Omnigent server to
+    ``permission_hook.json`` at hook time to learn which Triune server to
     POST to (the URL is not baked into Claude's launch args). A
     rebind/reattach that re-runs ``prepare_bridge_dir`` must NOT wipe
     that file — if it does, the permission subprocess bails with "AP
@@ -317,8 +317,8 @@ def test_prepare_bridge_dir_preserves_permission_hook_config(
     web UI (a regression we guard against).
     """
     root = tmp_path / "root"
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._BRIDGE_ROOT", root)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._BRIDGE_ROOT", root)
 
     bridge_dir = prepare_bridge_dir("conv_abc", workspace=tmp_path)
     # ``augment_claude_args`` is the production path that writes
@@ -357,9 +357,9 @@ def test_prepare_bridge_dir_restricts_filesystem_permissions(
     """
     import stat
 
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "claude-native"
+        "triune.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "claude-native"
     )
 
     bridge_dir = prepare_bridge_dir("conv_abc", workspace=tmp_path)
@@ -399,8 +399,8 @@ def test_prepare_bridge_dir_refuses_symlinked_ancestor(
     symlink = tmp_path / "claude-native"
     symlink.symlink_to(attacker_dir, target_is_directory=True)
 
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._BRIDGE_ROOT", symlink)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._BRIDGE_ROOT", symlink)
 
     with pytest.raises(RuntimeError, match="symlink"):
         prepare_bridge_dir("conv_abc", workspace=tmp_path)
@@ -453,7 +453,7 @@ def test_prepare_bridge_dir_persists_and_applies_resolved_sandbox(
         return
 
     monkeypatch.setattr(
-        "omnigent.inner.os_env.create_os_environment",
+        "triune.inner.os_env.create_os_environment",
         _fake_create_os_environment,
     )
     _build_tools(config)
@@ -469,7 +469,7 @@ def test_prepare_bridge_dir_without_sandbox_builds_unsandboxed_tools(
     """
     No resolved sandbox preserves the prior unsandboxed default.
 
-    Sessions with nothing to carry (e.g. the ``omnigent claude`` CLI's own
+    Sessions with nothing to carry (e.g. the ``triune claude`` CLI's own
     synthesized wrapper spec, which intentionally declares
     ``os_env.sandbox.type: none``) must keep working exactly as before —
     this is the fallback the fix above must not disturb.
@@ -540,7 +540,7 @@ def test_prepare_bridge_dir_drops_credential_proxy_instead_of_corrupting_it(
         return
 
     monkeypatch.setattr(
-        "omnigent.inner.os_env.create_os_environment",
+        "triune.inner.os_env.create_os_environment",
         _fake_create_os_environment,
     )
     _build_tools(config)
@@ -582,21 +582,21 @@ def test_trusted_parent_accepts_qwen_native_bridge_dir(
     ``_trusted_parent_for_bridge_dir``) writes its JSON file under the
     harness's bridge dir, validating it lives below a known bridge root.
     qwen-native reuses this relay but keeps files under its own root
-    (``$TMPDIR/omnigent-<uid>/qwen-native``); if that root is missing from the
+    (``$TMPDIR/triune-<uid>/qwen-native``); if that root is missing from the
     allowlist, every qwen-native session raises ``not under an allowed bridge
     root`` and the relay never starts (observed in a live runner log). This
     pins the qwen-native branch so the regression can't return.
     """
-    from omnigent.harnesses.qwen_native import bridge as qwen_native_bridge
+    from triune.harnesses.qwen_native import bridge as qwen_native_bridge
 
     # Distinct claude root so the qwen target can't match the claude branch
     # first (the autouse fixture points the claude root at ``tmp_path``).
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "claude-native"
+        "triune.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "claude-native"
     )
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
     # qwen root mirrors production shape: <uid-scoped temp>/qwen-native.
-    qwen_root = tmp_path / "omnigent-test" / "qwen-native"
+    qwen_root = tmp_path / "triune-test" / "qwen-native"
     monkeypatch.setattr(qwen_native_bridge, "_BRIDGE_ROOT", qwen_root)
 
     target = claude_native_bridge._absolute_syntactic_path(qwen_root / "abc123")
@@ -617,22 +617,22 @@ def test_trusted_parent_accepts_kiro_native_bridge_dir(
     The relay's bridge-root allowlist accepts kiro-native bridge dirs.
 
     kiro-native reuses the shared ``serve-mcp`` / relay infrastructure but keeps
-    files under its own root (``$TMPDIR/omnigent-<uid>/kiro-native``). Without the
+    files under its own root (``$TMPDIR/triune-<uid>/kiro-native``). Without the
     kiro branch, ``start_tool_relay`` -> ``_ensure_secure_dir`` ->
     ``_trusted_parent_for_bridge_dir`` raises ``not under an allowed bridge root``
     and the relay (and serve-mcp's own ``server.json`` write) never start. This
     pins the kiro-native branch.
     """
-    from omnigent.harnesses.kiro_native import bridge as kiro_native_bridge
+    from triune.harnesses.kiro_native import bridge as kiro_native_bridge
 
     # Distinct claude root so the kiro target can't match the claude branch
     # first (the autouse fixture points the claude root at ``tmp_path``).
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "claude-native"
+        "triune.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "claude-native"
     )
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
     # kiro root mirrors production shape: <uid-scoped temp>/kiro-native.
-    kiro_root = tmp_path / "omnigent-test" / "kiro-native"
+    kiro_root = tmp_path / "triune-test" / "kiro-native"
     monkeypatch.setattr(kiro_native_bridge, "_BRIDGE_ROOT", kiro_root)
 
     target = claude_native_bridge._absolute_syntactic_path(kiro_root / "abc123")
@@ -653,23 +653,23 @@ def test_trusted_parent_accepts_devin_native_bridge_dir(
     The relay's bridge-root allowlist accepts devin-native bridge dirs.
 
     devin-native keeps its bridge files under its own uid-scoped temp root
-    (``$TMPDIR/omnigent-<uid>/devin-native``), the same shape as cursor-native.
+    (``$TMPDIR/triune-<uid>/devin-native``), the same shape as cursor-native.
     Without the devin branch, the comment/tool relay's
     ``start_tool_relay`` -> ``_ensure_secure_dir`` ->
     ``_trusted_parent_for_bridge_dir`` raises ``not under an allowed bridge
     root`` and the relay never starts for devin sessions. This pins the
     devin-native branch.
     """
-    from omnigent.harnesses.devin_native import bridge as devin_native_bridge
+    from triune.harnesses.devin_native import bridge as devin_native_bridge
 
     # Distinct claude root so the devin target can't match the claude branch
     # first (the autouse fixture points the claude root at ``tmp_path``).
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "claude-native"
+        "triune.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "claude-native"
     )
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
     # devin root mirrors production shape: <uid-scoped temp>/devin-native.
-    devin_root = tmp_path / "omnigent-test" / "devin-native"
+    devin_root = tmp_path / "triune-test" / "devin-native"
     monkeypatch.setattr(devin_native_bridge, "_BRIDGE_ROOT", devin_root)
 
     target = claude_native_bridge._absolute_syntactic_path(devin_root / "abc123")
@@ -684,15 +684,15 @@ def test_trusted_parent_rejects_path_outside_all_roots_and_names_qwen(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A path under no known root is refused, and the error names the qwen root."""
-    from omnigent.harnesses.qwen_native import bridge as qwen_native_bridge
+    from triune.harnesses.qwen_native import bridge as qwen_native_bridge
 
     # Distinct claude root so ``outside`` below isn't swept under it (the autouse
     # fixture points the claude root at ``tmp_path``).
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "claude-native"
+        "triune.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "claude-native"
     )
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
-    qwen_root = tmp_path / "omnigent-test" / "qwen-native"
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
+    qwen_root = tmp_path / "triune-test" / "qwen-native"
     monkeypatch.setattr(qwen_native_bridge, "_BRIDGE_ROOT", qwen_root)
 
     outside = claude_native_bridge._absolute_syntactic_path(tmp_path / "somewhere-else" / "x")
@@ -910,7 +910,7 @@ def test_read_assistant_text_since_parses_claude_jsonl(tmp_path: Path) -> None:
     Transcript parsing returns only assistant text after the cursor.
 
     The parser must not echo channel/user records back into the
-    Omnigent assistant stream.
+    Triune assistant stream.
     """
     transcript_path = tmp_path / "session.jsonl"
     transcript_path.write_text(
@@ -997,7 +997,7 @@ def test_vault_tool_use_keeps_pending_arguments_private(tmp_path: Path) -> None:
     block = {
         "type": "tool_use",
         "id": "call-1",
-        "name": "mcp__omnigent__sys_vault_request",
+        "name": "mcp__triune__sys_vault_request",
         "input": proposal,
     }
     transcript = tmp_path / "session.jsonl"
@@ -1261,12 +1261,12 @@ def test_unwrap_pasted_content_markers_strips_claude_paste_wrappers() -> None:
     """
     Paste wrappers Claude adds to bracketed-paste input are removed for display.
 
-    Omnigent injects every web-UI message as a bracketed paste, so Claude
+    Triune injects every web-UI message as a bracketed paste, so Claude
     records even a short typed line wrapped in ``<pasted_content id=…>``
     markers. The mirrored user bubble must show the bare text.
     """
     unwrap = claude_native_bridge._unwrap_pasted_content_markers
-    # A bare paste (the omnigent-delivered shape) becomes clean text.
+    # A bare paste (the triune-delivered shape) becomes clean text.
     assert unwrap('\n\n<pasted_content id="a5f5">\nxyz\n</pasted_content id="a5f5">\n') == "xyz"
     # Interior newlines in the pasted body are preserved.
     assert (
@@ -1293,7 +1293,7 @@ def test_read_transcript_items_since_unwraps_pasted_content(tmp_path: Path) -> N
     A user message Claude wrapped as a paste mirrors to the UI as clean text.
 
     Reproduces the reported bug: a plainly typed ``xyz`` sent through the
-    Omnigent web UI is delivered as a bracketed paste, so Claude persists it
+    Triune web UI is delivered as a bracketed paste, so Claude persists it
     wrapped in ``<pasted_content id=…>`` markers. The forwarded user bubble
     must not carry the raw markers.
     """
@@ -2084,7 +2084,7 @@ def test_read_transcript_flag_inside_message_also_counts(tmp_path: Path) -> None
     _, _, items = read_transcript_items_since(transcript_path, 0, agent_name="claude-native-ui")
 
     rendered = items[0].data["content"][0]["text"]
-    assert "omni setup" in rendered
+    assert "triune setup" in rendered
     # The CLI's own diagnosis (a billing problem, not an expired login)
     # must survive: the guidance is appended, never a replacement.
     assert rendered.startswith("Credit balance too low · Run /login to switch accounts")
@@ -2096,7 +2096,7 @@ def test_read_transcript_flag_inside_message_also_counts(tmp_path: Path) -> None
         # Not about auth at all.
         "API Error: 500 Internal Server Error",
         # Auth errors that name /logout ALONE (verbatim from the binary).
-        # Their remedy is unsetting an env var, which `omni setup` does
+        # Their remedy is unsetting an env var, which `triune setup` does
         # not do — appending its guidance there would only add noise.
         "ANTHROPIC_API_KEY is set · unset it or /logout to clear the saved key",
         "Unset the ANTHROPIC_API_KEY environment variable, or claude /logout then say continue",
@@ -2118,7 +2118,7 @@ def test_read_transcript_flagged_record_without_login_is_untouched(
     (rate limits, overload, 5xx), and the auth errors that point at
     ``/logout`` alone. The latter describe an env var or a sibling
     session overriding the credential, and the instruction they carry —
-    unset ``ANTHROPIC_API_KEY`` — is one ``omni setup`` cannot perform,
+    unset ``ANTHROPIC_API_KEY`` — is one ``triune setup`` cannot perform,
     so replacing the message would strand the user. A message naming
     both (``...then /logout and /login.``) still matches on ``/login``.
     """
@@ -2135,7 +2135,7 @@ def test_read_transcript_rewrites_logout_and_login_together(tmp_path: Path) -> N
     The CLI's "...then /logout and /login." shape ends in a re-auth
     instruction, so it takes the guidance via its ``/login`` — but its
     env-var prerequisite (unset or re-mint ``CLAUDE_CODE_OAUTH_TOKEN``,
-    which ``omni setup`` cannot do) must stay on screen, so the CLI
+    which ``triune setup`` cannot do) must stay on screen, so the CLI
     text is kept and the guidance appended below it.
     """
     raw_text = (
@@ -2573,7 +2573,7 @@ def test_read_transcript_line_cursor_migration_preserves_legacy_source_ids(
 )
 def test_read_transcript_items_since_ignores_observed_status_records(tmp_path: Path) -> None:
     """
-    Non-conversation Claude JSONL records do not become Omnigent items.
+    Non-conversation Claude JSONL records do not become Triune items.
 
     The local transcript audit found status/UI records such as
     ``queue-operation``, ``branch-update``, ``progress``,
@@ -3963,7 +3963,7 @@ def test_read_transcript_items_from_offset_surfaces_skill_as_slash_command(
 )
 def test_augment_claude_args_injects_mcp_and_hooks(tmp_path: Path) -> None:
     """
-    Claude receives the Omnigent MCP server and hook settings in one launch.
+    Claude receives the Triune MCP server and hook settings in one launch.
 
     This fails if the terminal starts Claude without the bridge pieces
     needed for tool dispatch / transcript discovery. Also asserts the
@@ -3977,7 +3977,7 @@ def test_augment_claude_args_injects_mcp_and_hooks(tmp_path: Path) -> None:
 
     assert args[:2] == ["--resume", "abc"]
     mcp_config = json.loads(args[args.index("--mcp-config") + 1])
-    server = mcp_config["mcpServers"]["omnigent"]
+    server = mcp_config["mcpServers"]["triune"]
     assert server["command"] == "/venv/bin/python"
     assert server["args"][-2:] == ["--bridge-dir", str(tmp_path)]
     # Web-UI input does not flow through Claude Channels — that
@@ -3991,7 +3991,7 @@ def test_augment_claude_args_injects_mcp_and_hooks(tmp_path: Path) -> None:
     prompt_hooks = settings["hooks"]["UserPromptSubmit"][0]["hooks"]
     assert any("framework-context" in hook["command"] for hook in prompt_hooks)
     assert (
-        "omnigent.harnesses.claude_native.hook"
+        "triune.harnesses.claude_native.hook"
         in settings["hooks"]["Stop"][0]["hooks"][0]["command"]
     )
     # ``PreCompact`` must be wired so the forwarder can surface
@@ -4001,7 +4001,7 @@ def test_augment_claude_args_injects_mcp_and_hooks(tmp_path: Path) -> None:
         f"PreCompact hook must be registered; got hooks {sorted(settings['hooks'])!r}."
     )
     assert (
-        "omnigent.harnesses.claude_native.hook"
+        "triune.harnesses.claude_native.hook"
         in settings["hooks"]["PreCompact"][0]["hooks"][0]["command"]
     )
     # No built-in tools are disabled anymore: ``AskUserQuestion`` and
@@ -4022,7 +4022,7 @@ def test_generated_claude_subprocesses_pin_runner_tmpdir(
     runner_tmpdir = tmp_path / "runner-tmp"
     bridge_dir = (
         runner_tmpdir
-        / f"omnigent-{claude_native_bridge.stable_user_id()}"
+        / f"triune-{claude_native_bridge.stable_user_id()}"
         / "claude-native"
         / "session"
     )
@@ -4030,7 +4030,7 @@ def test_generated_claude_subprocesses_pin_runner_tmpdir(
     inherited_tmpdir = tmp_path / "shell-tmp"
     inherited_tmpdir.mkdir()
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT",
+        "triune.harnesses.claude_native.bridge._TRUSTED_PARENT",
         runner_tmpdir,
     )
     monkeypatch.setenv("TMPDIR", str(inherited_tmpdir))
@@ -4046,7 +4046,7 @@ def test_generated_claude_subprocesses_pin_runner_tmpdir(
     mcp_config = json.loads(args[args.index("--mcp-config") + 1])
     settings = _load_invocation_settings(args)
 
-    server_env = mcp_config["mcpServers"]["omnigent"]["env"]
+    server_env = mcp_config["mcpServers"]["triune"]["env"]
     assert server_env["TMPDIR"] == str(runner_tmpdir)
     python_commands = [
         hook["command"]
@@ -4081,7 +4081,7 @@ def test_augment_claude_args_observes_worktree_moves(tmp_path: Path) -> None:
     ]
     assert len(worktree_entries) == 1
     assert (
-        "omnigent.harnesses.claude_native.hook --bridge-dir"
+        "triune.harnesses.claude_native.hook --bridge-dir"
         in worktree_entries[0]["hooks"][0]["command"]
     )
 
@@ -4166,7 +4166,7 @@ def test_augment_claude_args_omits_model_overrides_when_unsupplied(tmp_path: Pat
 
 
 def test_augment_claude_args_preserves_catalog_effort_on_reexec(tmp_path: Path) -> None:
-    from omnigent.harnesses.claude_native.bridge import record_model_vocabulary
+    from triune.harnesses.claude_native.bridge import record_model_vocabulary
 
     (tmp_path / "bridge.json").write_text('{"bridge_id": "test"}')
     record_model_vocabulary(
@@ -4186,7 +4186,7 @@ def test_augment_claude_args_mirrors_launch_overrides_into_settings(
     while rebuilding argv without ``--model`` / ``--effort`` /
     ``--permission-mode``. Mirroring the same effective values into the
     sidecar prevents a restarted wrapped CLI from falling back to the user's
-    global ``~/.claude/settings.json`` and diverging from the Omnigent
+    global ``~/.claude/settings.json`` and diverging from the Triune
     session pill.
     """
     args = augment_claude_args(
@@ -4395,7 +4395,7 @@ def test_augment_claude_args_merges_caller_allowed_tools(tmp_path: Path) -> None
         ("--allowedTools", "Bash,mcp__user__tool"),
         bridge_dir=tmp_path,
         python_executable="/venv/bin/python",
-        allowed_tools=("mcp__omnigent__sys_session_rename", "Bash"),
+        allowed_tools=("mcp__triune__sys_session_rename", "Bash"),
     )
 
     assert args.count("--allowedTools") == 1
@@ -4403,7 +4403,7 @@ def test_augment_claude_args_merges_caller_allowed_tools(tmp_path: Path) -> None
     assert args[index + 1].split(",") == [
         "Bash",
         "mcp__user__tool",
-        "mcp__omnigent__sys_session_rename",
+        "mcp__triune__sys_session_rename",
     ]
 
 
@@ -4488,15 +4488,15 @@ def test_augment_claude_args_injects_plugin_dir_for_bundle_with_skills(
     assert "--mcp-config" in args
 
 
-def test_augment_claude_args_omits_permission_hook_without_omnigent_server(
+def test_augment_claude_args_omits_permission_hook_without_triune_server(
     tmp_path: Path,
 ) -> None:
     """
     No ``PermissionRequest`` hook is registered when the wrapper has
-    no Omnigent server URL to point Claude at.
+    no Triune server URL to point Claude at.
 
     This guards the default path: a call site that forgets to plumb
-    the Omnigent server URL must NOT silently fall through to Claude's TUI
+    the Triune server URL must NOT silently fall through to Claude's TUI
     prompt for every tool — but it also must not register an HTTP hook
     against an undefined URL. The expected behaviour is "no hook at
     all", which means Claude uses its built-in permission flow.
@@ -4516,7 +4516,7 @@ def test_augment_claude_args_registers_permission_command_hook(
     """
     Passing ``ap_server_url`` registers Claude's
     ``PermissionRequest`` hook as a command hook that resolves the
-    active Omnigent session at hook time.
+    active Triune session at hook time.
 
     If this regresses, Claude Code's built-in TUI permission prompt
     appears every time the user is supposed to approve from the web
@@ -4543,7 +4543,7 @@ def test_augment_claude_args_registers_permission_command_hook(
     # terminal prompt is still open. A failure here (missing key or a
     # short value) means that premature auto-resolve has regressed.
     assert hook["timeout"] == 86400
-    assert "omnigent.harnesses.claude_native.hook permission-request" in hook["command"]
+    assert "triune.harnesses.claude_native.hook permission-request" in hook["command"]
     assert "--bridge-dir" in hook["command"]
     assert "Bearer xyz" not in hook["command"]
     permission_config = json.loads((tmp_path / "permission_hook.json").read_text(encoding="utf-8"))
@@ -4598,7 +4598,7 @@ def test_augment_claude_args_omits_user_prompt_submit_policy_hook_without_server
     """
     Without ``ap_server_url`` the UserPromptSubmit policy hook is not wired.
 
-    Policy hooks only make sense when an Omnigent server is configured to
+    Policy hooks only make sense when a Triune server is configured to
     evaluate against; the forwarder's status hook still registers, but no
     evaluate-policy command should appear (mirrors PreToolUse/PostToolUse,
     which are also gated behind ``ap_server_url``).
@@ -4650,18 +4650,18 @@ def test_mcp_server_initialize_omits_blocked_channel_capability(
     org policy, breaking the native wrapper.
     """
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT",
+        "triune.harnesses.claude_native.bridge._TRUSTED_PARENT",
         Path(tempfile.gettempdir()),
     )
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._BRIDGE_ROOT", subprocess_bridge_root
+        "triune.harnesses.claude_native.bridge._BRIDGE_ROOT", subprocess_bridge_root
     )
     bridge_dir = prepare_bridge_dir("conv_abc", workspace=tmp_path)
     proc = subprocess.Popen(
         [
             sys.executable,
             "-m",
-            "omnigent.harnesses.claude_native.bridge",
+            "triune.harnesses.claude_native.bridge",
             "serve-mcp",
             "--bridge-dir",
             str(bridge_dir),
@@ -4779,7 +4779,7 @@ def test_inject_user_message_pastes_content_then_submits(
     regresses to send-keys argv delivery, drops the trailing Enter, or
     stops clearing the stale buffer.
     """
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
     bridge_dir = tmp_path / "bridge"
     write_tmux_target(
         bridge_dir,
@@ -4844,7 +4844,7 @@ def test_inject_user_message_pastes_content_then_submits(
         "/tmp/example/tmux.sock",
         "load-buffer",
         "-b",
-        "omnigent-paste",
+        "triune-paste",
     ]
     # -p (bracketed-paste markers) dropped = newlines submit per-line in
     # the TUI; -d dropped = stale buffer copies accumulate server-side.
@@ -4856,7 +4856,7 @@ def test_inject_user_message_pastes_content_then_submits(
         "-p",
         "-d",
         "-b",
-        "omnigent-paste",
+        "triune-paste",
         "-t",
         "claude:0.0",
     ]
@@ -5042,7 +5042,7 @@ def _run_unknown_command_injection(
     # answers instantly, so a short timeout keeps the no-rejection case
     # from sleeping out the full production window.
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._UNKNOWN_COMMAND_WATCH_TIMEOUT_S", 0.5
+        "triune.harnesses.claude_native.bridge._UNKNOWN_COMMAND_WATCH_TIMEOUT_S", 0.5
     )
 
     loaded_payloads: list[bytes] = []
@@ -5163,7 +5163,7 @@ def test_stale_rejection_in_scrollback_does_not_trigger_redelivery(
         tmux_target="claude:0.0",
     )
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._UNKNOWN_COMMAND_WATCH_TIMEOUT_S", 0.5
+        "triune.harnesses.claude_native.bridge._UNKNOWN_COMMAND_WATCH_TIMEOUT_S", 0.5
     )
     stale = "● Unknown command: /my-skill\n"
 
@@ -5232,7 +5232,7 @@ def test_inject_user_message_raises_when_tmux_target_never_published(
     """
     The injection helper fails loud when the runner has not written tmux.json.
 
-    Failing silently would let the Omnigent turn complete with no user
+    Failing silently would let the Triune turn complete with no user
     message ever reaching Claude — the executor needs the
     RuntimeError so it can surface an ExecutorError.
     """
@@ -5299,7 +5299,7 @@ def test_inject_user_message_waits_for_claude_prompt_before_typing(
     no send-keys is issued until ``capture-pane`` shows the prompt
     glyph, and that injection proceeds once it does.
     """
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
     bridge_dir = tmp_path / "bridge"
     write_tmux_target(
         bridge_dir,
@@ -5375,7 +5375,7 @@ def test_inject_user_message_raises_when_prompt_never_renders(
     the web UI stuck on "Working…". The RuntimeError surfaces as an
     ExecutorError instead. No keystrokes must be sent on this path.
     """
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
     bridge_dir = tmp_path / "bridge"
     write_tmux_target(
         bridge_dir,
@@ -5423,7 +5423,7 @@ def test_inject_user_message_ignores_prompt_glyph_in_scrollback(
     appears only in an early line, with later non-empty lines lacking
     it, so the gate must NOT treat the pane as ready.
     """
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
     monkeypatch.setattr(claude_native_bridge, "time", _VirtualClock())
     bridge_dir = tmp_path / "bridge"
     write_tmux_target(
@@ -5478,14 +5478,14 @@ def test_inject_user_message_verifies_submit_after_transient_capture_loss(
     draft must return before another Enter. If it was accepted, capture
     recovery shows the empty input box and no second Enter is sent.
     """
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
     # Shrink the polling cadence so the retry happens in milliseconds —
     # the production defaults (1s retry spacing) would make this test slow.
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._CLAUDE_READY_POLL_INTERVAL_S", 0.01
+        "triune.harnesses.claude_native.bridge._CLAUDE_READY_POLL_INTERVAL_S", 0.01
     )
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._SUBMIT_RETRY_INTERVAL_S", 0.02)
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._PASTE_SETTLE_S", 0.0)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._SUBMIT_RETRY_INTERVAL_S", 0.02)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._PASTE_SETTLE_S", 0.0)
     bridge_dir = tmp_path / "bridge"
     write_tmux_target(
         bridge_dir,
@@ -5557,12 +5557,12 @@ def test_inject_user_message_retries_enter_for_a_draft_below_the_prompt_row(
     until someone pressed Enter.
     """
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._CLAUDE_READY_POLL_INTERVAL_S", 0.01
+        "triune.harnesses.claude_native.bridge._CLAUDE_READY_POLL_INTERVAL_S", 0.01
     )
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._SUBMIT_RETRY_INTERVAL_S", 0.02)
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._PASTE_SETTLE_S", 0.0)
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._PASTE_COMMIT_TIMEOUT_S", 0.2)
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._SUBMIT_RETRY_INTERVAL_S", 0.02)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._PASTE_SETTLE_S", 0.0)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._PASTE_COMMIT_TIMEOUT_S", 0.2)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
     bridge_dir = tmp_path / "bridge"
     write_tmux_target(
         bridge_dir,
@@ -5635,11 +5635,11 @@ def test_inject_user_message_sends_no_extra_enter_after_an_accepted_submit(
     permission dialog that Enter approves the tool.
     """
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._CLAUDE_READY_POLL_INTERVAL_S", 0.01
+        "triune.harnesses.claude_native.bridge._CLAUDE_READY_POLL_INTERVAL_S", 0.01
     )
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._SUBMIT_RETRY_INTERVAL_S", 0.02)
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._PASTE_SETTLE_S", 0.0)
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._SUBMIT_RETRY_INTERVAL_S", 0.02)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._PASTE_SETTLE_S", 0.0)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
     bridge_dir = tmp_path / "bridge"
     write_tmux_target(
         bridge_dir,
@@ -5688,12 +5688,12 @@ def test_inject_user_message_retries_enter_for_a_draft_with_invisible_characters
     sent after that one Enter and it sat unsent.
     """
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._CLAUDE_READY_POLL_INTERVAL_S", 0.01
+        "triune.harnesses.claude_native.bridge._CLAUDE_READY_POLL_INTERVAL_S", 0.01
     )
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._SUBMIT_RETRY_INTERVAL_S", 0.02)
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._PASTE_SETTLE_S", 0.0)
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._PASTE_COMMIT_TIMEOUT_S", 0.2)
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._SUBMIT_RETRY_INTERVAL_S", 0.02)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._PASTE_SETTLE_S", 0.0)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._PASTE_COMMIT_TIMEOUT_S", 0.2)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
     bridge_dir = tmp_path / "bridge"
     write_tmux_target(
         bridge_dir,
@@ -5747,12 +5747,12 @@ def test_inject_user_message_ignores_rows_below_an_unclosed_input_box(
     send retry Enters into the running turn.
     """
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._CLAUDE_READY_POLL_INTERVAL_S", 0.01
+        "triune.harnesses.claude_native.bridge._CLAUDE_READY_POLL_INTERVAL_S", 0.01
     )
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._SUBMIT_RETRY_INTERVAL_S", 0.02)
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._SUBMIT_VERIFY_TIMEOUT_S", 0.5)
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._PASTE_SETTLE_S", 0.0)
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._SUBMIT_RETRY_INTERVAL_S", 0.02)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._SUBMIT_VERIFY_TIMEOUT_S", 0.5)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._PASTE_SETTLE_S", 0.0)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
     bridge_dir = tmp_path / "bridge"
     write_tmux_target(
         bridge_dir,
@@ -5802,17 +5802,17 @@ def test_inject_user_message_raises_when_draft_never_submits(
     Injection fails loud when the draft never leaves the input box.
 
     If every submit Enter is swallowed (e.g. the pane is wedged in a
-    dialog), returning success would complete the Omnigent turn with
+    dialog), returning success would complete the Triune turn with
     the message still sitting unsent in Claude's input box. The
     RuntimeError surfaces as an ExecutorError instead.
     """
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._CLAUDE_READY_POLL_INTERVAL_S", 0.01
+        "triune.harnesses.claude_native.bridge._CLAUDE_READY_POLL_INTERVAL_S", 0.01
     )
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._SUBMIT_RETRY_INTERVAL_S", 0.02)
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._SUBMIT_VERIFY_TIMEOUT_S", 0.2)
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._PASTE_SETTLE_S", 0.0)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._SUBMIT_RETRY_INTERVAL_S", 0.02)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._SUBMIT_VERIFY_TIMEOUT_S", 0.2)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._PASTE_SETTLE_S", 0.0)
     bridge_dir = tmp_path / "bridge"
     write_tmux_target(
         bridge_dir,
@@ -5868,18 +5868,18 @@ def test_inject_user_message_backs_off_enter_retries_on_stalled_tui(
     (capped), so the eventual replay burst stays small, while a fully
     wedged pane still fails loud at the end of the window.
     """
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._CLAUDE_READY_POLL_INTERVAL_S", 0.01
+        "triune.harnesses.claude_native.bridge._CLAUDE_READY_POLL_INTERVAL_S", 0.01
     )
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._SUBMIT_RETRY_INTERVAL_S", 0.05)
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._SUBMIT_VERIFY_TIMEOUT_S", 0.5)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._SUBMIT_RETRY_INTERVAL_S", 0.05)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._SUBMIT_VERIFY_TIMEOUT_S", 0.5)
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._SUBMIT_RETRY_MAX_INTERVAL_S",
+        "triune.harnesses.claude_native.bridge._SUBMIT_RETRY_MAX_INTERVAL_S",
         0.2,
         raising=False,
     )
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._PASTE_SETTLE_S", 0.0)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._PASTE_SETTLE_S", 0.0)
     bridge_dir = tmp_path / "bridge"
     write_tmux_target(
         bridge_dir,
@@ -5933,18 +5933,18 @@ def test_inject_user_message_outlasts_slow_submit_acceptance(
     delivers: the bridge warns that the TUI is slow and keeps retrying
     instead of abandoning the committed draft as undelivered.
     """
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._CLAUDE_READY_POLL_INTERVAL_S", 0.01
+        "triune.harnesses.claude_native.bridge._CLAUDE_READY_POLL_INTERVAL_S", 0.01
     )
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._SUBMIT_RETRY_INTERVAL_S", 0.02)
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._SUBMIT_VERIFY_TIMEOUT_S", 2.0)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._SUBMIT_RETRY_INTERVAL_S", 0.02)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._SUBMIT_VERIFY_TIMEOUT_S", 2.0)
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._SUBMIT_SLOW_ACCEPT_WARN_S",
+        "triune.harnesses.claude_native.bridge._SUBMIT_SLOW_ACCEPT_WARN_S",
         0.1,
         raising=False,
     )
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._PASTE_SETTLE_S", 0.0)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._PASTE_SETTLE_S", 0.0)
     bridge_dir = tmp_path / "bridge"
     write_tmux_target(
         bridge_dir,
@@ -5978,7 +5978,7 @@ def test_inject_user_message_outlasts_slow_submit_acceptance(
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
     monkeypatch.setattr("subprocess.run", _fake_run)
-    with caplog.at_level("WARNING", logger="omnigent.harnesses.claude_native.bridge"):
+    with caplog.at_level("WARNING", logger="triune.harnesses.claude_native.bridge"):
         inject_user_message(bridge_dir, content="fix the flaky test")
 
     assert any("not accepted after" in record.getMessage() for record in caplog.records), [
@@ -6000,16 +6000,16 @@ def test_inject_slash_command_outlasts_slow_submit_acceptance(
     warning) instead of failing the turn.
     """
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._CLAUDE_READY_POLL_INTERVAL_S", 0.01
+        "triune.harnesses.claude_native.bridge._CLAUDE_READY_POLL_INTERVAL_S", 0.01
     )
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._SUBMIT_RETRY_INTERVAL_S", 0.02)
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._SUBMIT_VERIFY_TIMEOUT_S", 2.0)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._SUBMIT_RETRY_INTERVAL_S", 0.02)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._SUBMIT_VERIFY_TIMEOUT_S", 2.0)
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._SUBMIT_SLOW_ACCEPT_WARN_S",
+        "triune.harnesses.claude_native.bridge._SUBMIT_SLOW_ACCEPT_WARN_S",
         0.1,
         raising=False,
     )
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._PASTE_SETTLE_S", 0.0)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._PASTE_SETTLE_S", 0.0)
     bridge_dir = tmp_path / "bridge"
     write_tmux_target(
         bridge_dir,
@@ -6043,7 +6043,7 @@ def test_inject_slash_command_outlasts_slow_submit_acceptance(
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
     monkeypatch.setattr("subprocess.run", _fake_run)
-    with caplog.at_level("WARNING", logger="omnigent.harnesses.claude_native.bridge"):
+    with caplog.at_level("WARNING", logger="triune.harnesses.claude_native.bridge"):
         claude_native_bridge.inject_slash_command(bridge_dir, command="/effort high")
 
     assert any("not accepted after" in record.getMessage() for record in caplog.records), [
@@ -6060,7 +6060,7 @@ def test_inject_interrupt_sends_escape_keystroke(
 
     Without the ``-l`` flag, tmux interprets ``Escape`` as the key
     name (the single ASCII byte 0x1b). If the flag leaks in or the
-    keyword changes, Claude won't see a cancel and the Omnigent stop
+    keyword changes, Claude won't see a cancel and the Triune stop
     button silently degrades back to a no-op.
     """
     bridge_dir = tmp_path / "bridge"
@@ -6116,7 +6116,7 @@ def test_inject_interrupt_raises_when_tmux_target_never_published(
     inject_interrupt fails loud if tmux.json hasn't been written.
 
     The runner route catches RuntimeError and returns 503 so the
-    Omnigent server falls back to the DBOS cancel path. Swallowing this
+    Triune server falls back to the DBOS cancel path. Swallowing this
     silently would make the stop button appear to work while
     actually doing nothing.
     """
@@ -6525,7 +6525,7 @@ def test_cycleable_permission_modes_match_the_server_patch_vocabulary() -> None:
     unreachable (rejected at the API after the UI offered it) or
     reachable but un-offerable. Pin them together.
     """
-    from omnigent.server.routes._sessions.common import _CLAUDE_NATIVE_PERMISSION_MODES
+    from triune.server.routes._sessions.common import _CLAUDE_NATIVE_PERMISSION_MODES
 
     assert set(claude_native_bridge.CYCLEABLE_PERMISSION_MODES) == set(
         _CLAUDE_NATIVE_PERMISSION_MODES
@@ -6542,7 +6542,7 @@ def test_readable_permission_modes_match_the_server_read_back_vocabulary() -> No
     The forwarder posts the parsed footer as ``external_permission_mode_change``;
     a mode readable here but unknown there is rejected on every poll.
     """
-    from omnigent.server.routes._sessions.common import (
+    from triune.server.routes._sessions.common import (
         _CLAUDE_NATIVE_READABLE_PERMISSION_MODES,
     )
 
@@ -6898,7 +6898,7 @@ def test_permission_mode_from_pane_reads_the_footer_below_the_input_box() -> Non
         "  Opus 5 │ 0/1M (0%)\n"
         "  ⏵⏵ auto mode on (shift+tab to cycle)\n"
         "  ↓ 2 subagents running\n"
-        "  ⧉ In omnigent\n"
+        "  ⧉ In triune\n"
     )
 
     assert claude_native_bridge._permission_mode_from_pane(pane) == "auto"
@@ -7122,7 +7122,7 @@ def test_post_tools_changed_preserves_programming_errors(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("result_kind", ["text", "images", "image_error"])
 @pytest.mark.parametrize("cancellable", [False, True])
-async def test_channel_server_relays_active_omnigent_tools(
+async def test_channel_server_relays_active_triune_tools(
     result_kind: str,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -7133,21 +7133,21 @@ async def test_channel_server_relays_active_omnigent_tools(
     Active turn tools are advertised to Claude and dispatched through AP.
 
     This fails if Claude Code can receive web-channel inputs but cannot
-    call the Omnigent tools made available to the server-side agent.
+    call the Triune tools made available to the server-side agent.
     """
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT",
+        "triune.harnesses.claude_native.bridge._TRUSTED_PARENT",
         Path(tempfile.gettempdir()),
     )
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._BRIDGE_ROOT", subprocess_bridge_root
+        "triune.harnesses.claude_native.bridge._BRIDGE_ROOT", subprocess_bridge_root
     )
     bridge_dir = prepare_bridge_dir("conv_tools", workspace=tmp_path)
     proc = subprocess.Popen(
         [
             sys.executable,
             "-m",
-            "omnigent.harnesses.claude_native.bridge",
+            "triune.harnesses.claude_native.bridge",
             "serve-mcp",
             "--bridge-dir",
             str(bridge_dir),
@@ -7160,8 +7160,8 @@ async def test_channel_server_relays_active_omnigent_tools(
     calls: list[dict[str, object]] = []
     from PIL import Image
 
-    from omnigent.runtime.mcp_tool_result import encode_mcp_image_result
-    from omnigent.util.json_types import JsonObject
+    from triune.runtime.mcp_tool_result import encode_mcp_image_result
+    from triune.util.json_types import JsonObject
 
     image_blocks: list[JsonObject] = []
     for color in ("red", "blue"):
@@ -7208,7 +7208,7 @@ async def test_channel_server_relays_active_omnigent_tools(
             tools=[
                 {
                     "name": "sys_custom",
-                    "description": "Test-only active Omnigent tool.",
+                    "description": "Test-only active Triune tool.",
                     "parameters": {
                         "type": "object",
                         "properties": {"value": {"type": "string"}},
@@ -7232,7 +7232,7 @@ async def test_channel_server_relays_active_omnigent_tools(
         assert custom_tools == [
             {
                 "name": "sys_custom",
-                "description": "Test-only active Omnigent tool.",
+                "description": "Test-only active Triune tool.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {"value": {"type": "string"}},
@@ -7375,11 +7375,11 @@ async def test_serve_mcp_survives_handler_exception_and_keeps_serving(
     ``_serve_mcp`` and the ``tools/list`` read below times out.
     """
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT",
+        "triune.harnesses.claude_native.bridge._TRUSTED_PARENT",
         Path(tempfile.gettempdir()),
     )
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._BRIDGE_ROOT", subprocess_bridge_root
+        "triune.harnesses.claude_native.bridge._BRIDGE_ROOT", subprocess_bridge_root
     )
     bridge_dir = prepare_bridge_dir("conv_crash", workspace=tmp_path)
 
@@ -7442,7 +7442,7 @@ async def test_serve_mcp_survives_handler_exception_and_keeps_serving(
         [
             sys.executable,
             "-m",
-            "omnigent.harnesses.claude_native.bridge",
+            "triune.harnesses.claude_native.bridge",
             "serve-mcp",
             "--bridge-dir",
             str(bridge_dir),
@@ -7754,10 +7754,10 @@ async def test_start_tool_relay_accepts_pi_native_bridge_root(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Relay startup accepts Pi-native's persistent bridge root."""
-    from omnigent.harnesses.pi_native import bridge as pi_native_bridge
+    from triune.harnesses.pi_native import bridge as pi_native_bridge
 
-    pi_root = tmp_path / ".omnigent" / "pi-native"
-    monkeypatch.setattr("omnigent.harnesses.pi_native.bridge._BRIDGE_ROOT", pi_root)
+    pi_root = tmp_path / ".triune" / "pi-native"
+    monkeypatch.setattr("triune.harnesses.pi_native.bridge._BRIDGE_ROOT", pi_root)
     bridge_dir = pi_native_bridge.prepare_bridge_dir("conv_pi")
     relay_file = bridge_dir / claude_native_bridge._TOOL_RELAY_FILE
 
@@ -7773,7 +7773,7 @@ async def test_start_tool_relay_accepts_pi_native_bridge_root(
             tools=[
                 {
                     "name": "sys_session_list",
-                    "description": "List Omnigent sessions.",
+                    "description": "List Triune sessions.",
                     "parameters": {"type": "object", "properties": {}},
                 }
             ],
@@ -7802,7 +7802,7 @@ async def test_start_tool_relay_accepts_codex_native_bridge_root(
     Relay startup accepts Codex-native's persistent bridge root.
 
     Codex-native reuses the Claude MCP relay but stores bridge files in
-    ``~/.omnigent/codex-native`` instead of Claude's ``/tmp`` bridge
+    ``~/.triune/codex-native`` instead of Claude's ``/tmp`` bridge
     root. A regression here logs "Failed to start comment relay" and
     leaves Codex without comment/session tools.
 
@@ -7811,10 +7811,10 @@ async def test_start_tool_relay_accepts_codex_native_bridge_root(
     :param monkeypatch: Pytest monkeypatch fixture.
     :returns: None.
     """
-    from omnigent.harnesses.codex_native import bridge as codex_native_bridge
+    from triune.harnesses.codex_native import bridge as codex_native_bridge
 
-    codex_root = tmp_path / ".omnigent" / "codex-native"
-    monkeypatch.setattr("omnigent.harnesses.codex_native.bridge._BRIDGE_ROOT", codex_root)
+    codex_root = tmp_path / ".triune" / "codex-native"
+    monkeypatch.setattr("triune.harnesses.codex_native.bridge._BRIDGE_ROOT", codex_root)
     bridge_dir = codex_native_bridge.prepare_bridge_dir("conv_codex")
     relay_file = bridge_dir / claude_native_bridge._TOOL_RELAY_FILE
 
@@ -7866,7 +7866,7 @@ async def test_start_tool_relay_accepts_antigravity_native_bridge_root(
     Relay startup accepts Antigravity-native's persistent bridge root (#1194).
 
     Antigravity-native reuses the Claude MCP relay but stores bridge files in
-    ``~/.omnigent/antigravity-native`` (the same ``$HOME/.omnigent/<harness>``
+    ``~/.triune/antigravity-native`` (the same ``$HOME/.triune/<harness>``
     shape codex uses). A regression in :func:`_trusted_parent_for_bridge_dir`
     would reject the bridge dir, the relay would fail to write
     ``tool_relay.json``, and the wrapped agy would get no ``sys_*`` tools.
@@ -7876,11 +7876,11 @@ async def test_start_tool_relay_accepts_antigravity_native_bridge_root(
     :param monkeypatch: Pytest monkeypatch fixture.
     :returns: None.
     """
-    from omnigent.harnesses.antigravity_native import bridge as antigravity_native_bridge
+    from triune.harnesses.antigravity_native import bridge as antigravity_native_bridge
 
-    antigravity_root = tmp_path / ".omnigent" / "antigravity-native"
+    antigravity_root = tmp_path / ".triune" / "antigravity-native"
     monkeypatch.setattr(
-        "omnigent.harnesses.antigravity_native.bridge._BRIDGE_ROOT", antigravity_root
+        "triune.harnesses.antigravity_native.bridge._BRIDGE_ROOT", antigravity_root
     )
     bridge_dir = antigravity_native_bridge.prepare_bridge_dir("conv_agy")
     relay_file = bridge_dir / claude_native_bridge._TOOL_RELAY_FILE
@@ -7903,7 +7903,7 @@ async def test_start_tool_relay_accepts_antigravity_native_bridge_root(
             tools=[
                 {
                     "name": "sys_session_create",
-                    "description": "Spawn an Omnigent sub-agent session.",
+                    "description": "Spawn a Triune sub-agent session.",
                     "parameters": {"type": "object", "properties": {}},
                 }
             ],
@@ -7934,7 +7934,7 @@ async def test_start_tool_relay_accepts_opencode_native_bridge_root(
     Relay startup accepts OpenCode-native's persistent bridge root.
 
     opencode-native reuses the Claude MCP relay but stores bridge files in
-    ``~/.omnigent/opencode-native`` (the same ``$HOME/.omnigent/<harness>``
+    ``~/.triune/opencode-native`` (the same ``$HOME/.triune/<harness>``
     shape codex/antigravity use). The missing allowlist entry made ``serve-mcp``
     crash on startup (``_ensure_secure_dir`` → "not under an allowed bridge
     root"), which opencode surfaced as ``MCP error -32000: Connection closed``
@@ -7944,10 +7944,10 @@ async def test_start_tool_relay_accepts_opencode_native_bridge_root(
     :param monkeypatch: Pytest monkeypatch fixture.
     :returns: None.
     """
-    from omnigent.harnesses.opencode_native import bridge as opencode_native_bridge
+    from triune.harnesses.opencode_native import bridge as opencode_native_bridge
 
-    opencode_root = tmp_path / ".omnigent" / "opencode-native"
-    monkeypatch.setattr("omnigent.harnesses.opencode_native.bridge._BRIDGE_ROOT", opencode_root)
+    opencode_root = tmp_path / ".triune" / "opencode-native"
+    monkeypatch.setattr("triune.harnesses.opencode_native.bridge._BRIDGE_ROOT", opencode_root)
     bridge_dir = opencode_native_bridge.prepare_bridge_dir("conv_oc")
     relay_file = bridge_dir / claude_native_bridge._TOOL_RELAY_FILE
 
@@ -7963,7 +7963,7 @@ async def test_start_tool_relay_accepts_opencode_native_bridge_root(
             tools=[
                 {
                     "name": "sys_session_list",
-                    "description": "List Omnigent sessions.",
+                    "description": "List Triune sessions.",
                     "parameters": {"type": "object", "properties": {}},
                 }
             ],
@@ -7999,10 +7999,10 @@ async def test_relay_close_keeps_advertisement_owned_by_newer_relay(
     # gettempdir(), not a literal /tmp: the fixture root lives under the
     # platform temp dir (/var/folders/… on macOS), which /tmp never contains.
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", Path(tempfile.gettempdir())
+        "triune.harnesses.claude_native.bridge._TRUSTED_PARENT", Path(tempfile.gettempdir())
     )
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._BRIDGE_ROOT", subprocess_bridge_root
+        "triune.harnesses.claude_native.bridge._BRIDGE_ROOT", subprocess_bridge_root
     )
     bridge_dir = prepare_bridge_dir("conv_shared_bridge", workspace=tmp_path)
     relay_file = bridge_dir / claude_native_bridge._TOOL_RELAY_FILE
@@ -8468,7 +8468,7 @@ def test_read_transcript_items_ignores_ai_title_and_blank_custom_title(
     """
     Claude's own ``aiTitle`` and a blank ``customTitle`` are both ignored.
 
-    Omnigent runs its own background titler, so forwarding Claude's
+    Triune runs its own background titler, so forwarding Claude's
     generated title would put two auto-titlers in a fight over one field;
     only an explicit ``/rename`` propagates.
     """
@@ -8582,7 +8582,7 @@ def test_read_user_status_line_command_returns_string(
     The user's global statusLine.command is returned for chaining.
 
     The wrapper invokes it post-capture so claude-hud / the user's
-    custom status bar still renders for omnigent-launched sessions.
+    custom status bar still renders for triune-launched sessions.
     """
     fake_home = tmp_path
     settings = fake_home / ".claude" / "settings.json"
@@ -8718,7 +8718,7 @@ def test_prepare_bridge_dir_stores_launch_model(
 ) -> None:
     """``launch_model`` is persisted in bridge.json when provided."""
     root = tmp_path / "root"
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._BRIDGE_ROOT", root)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._BRIDGE_ROOT", root)
 
     bridge_dir = prepare_bridge_dir(
         "conv_abc",
@@ -8738,7 +8738,7 @@ def test_prepare_bridge_dir_omits_launch_model_when_none(
 ) -> None:
     """``launch_model`` key is absent from bridge.json when not provided."""
     root = tmp_path / "root"
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._BRIDGE_ROOT", root)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._BRIDGE_ROOT", root)
 
     bridge_dir = prepare_bridge_dir(
         "conv_abc",
@@ -8757,7 +8757,7 @@ def test_read_launch_model_returns_stored_value(
 ) -> None:
     """``read_launch_model`` round-trips the value stored by ``prepare_bridge_dir``."""
     root = tmp_path / "root"
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._BRIDGE_ROOT", root)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._BRIDGE_ROOT", root)
 
     bridge_dir = prepare_bridge_dir(
         "conv_abc",
@@ -8776,7 +8776,7 @@ def test_read_launch_model_returns_none_when_absent(
 ) -> None:
     """``read_launch_model`` returns ``None`` when no launch model was stored."""
     root = tmp_path / "root"
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._BRIDGE_ROOT", root)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._BRIDGE_ROOT", root)
 
     bridge_dir = prepare_bridge_dir(
         "conv_abc",
@@ -8803,10 +8803,10 @@ def test_model_env_round_trips_the_launch_vocabulary(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The runner reads the alias pinning from here, not from its own env."""
-    from omnigent.harnesses.claude_native.bridge import read_model_env
+    from triune.harnesses.claude_native.bridge import read_model_env
 
     root = tmp_path / "root"
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._BRIDGE_ROOT", root)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._BRIDGE_ROOT", root)
 
     bridge_dir = prepare_bridge_dir(
         "conv_abc",
@@ -8838,14 +8838,14 @@ def test_record_model_vocabulary_backfills_a_runner_prepared_bridge(
     so the pins and launch model land via a second write — and must read
     back exactly as the CLI path's prepare-time record does.
     """
-    from omnigent.harnesses.claude_native.bridge import (
+    from triune.harnesses.claude_native.bridge import (
         read_launch_model,
         read_model_env,
         record_model_vocabulary,
     )
 
     root = tmp_path / "root"
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._BRIDGE_ROOT", root)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._BRIDGE_ROOT", root)
 
     bridge_dir = prepare_bridge_dir("conv_abc", workspace=tmp_path)
     assert read_model_env(bridge_dir) == {}
@@ -8883,13 +8883,13 @@ def test_record_model_vocabulary_never_materializes_an_unprepared_bridge(
     into a nonexistent bridge would materialize an incomplete dir with no
     owner.pid, which orphan pruning then skips forever.
     """
-    from omnigent.harnesses.claude_native.bridge import (
+    from triune.harnesses.claude_native.bridge import (
         bridge_dir_for_bridge_id,
         record_model_vocabulary,
     )
 
     root = tmp_path / "root"
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._BRIDGE_ROOT", root)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._BRIDGE_ROOT", root)
 
     bridge_dir = bridge_dir_for_bridge_id("conv_unprepared")
     record_model_vocabulary(
@@ -8914,13 +8914,13 @@ def test_picker_values_round_trip_from_either_launch_path(
     alias pin spells, so the routed and mid-session switch paths translate
     against these rows.
     """
-    from omnigent.harnesses.claude_native.bridge import (
+    from triune.harnesses.claude_native.bridge import (
         read_model_picker_values,
         record_model_vocabulary,
     )
 
     root = tmp_path / "root"
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._BRIDGE_ROOT", root)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._BRIDGE_ROOT", root)
 
     bridge_dir = prepare_bridge_dir(
         "conv_abc",
@@ -8957,10 +8957,10 @@ def test_model_env_is_empty_without_a_ucode_launch(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from omnigent.harnesses.claude_native.bridge import read_model_env
+    from triune.harnesses.claude_native.bridge import read_model_env
 
     root = tmp_path / "root"
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._BRIDGE_ROOT", root)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._BRIDGE_ROOT", root)
 
     bridge_dir = prepare_bridge_dir("conv_abc", workspace=tmp_path)
     assert read_model_env(bridge_dir) == {}
@@ -9239,7 +9239,7 @@ def test_hook_record_stop_failure_message_gets_web_chat_guidance() -> None:
     )
     assert login.failure_message is not None
     assert login.failure_message.startswith("Login expired · Please run /login\n\n")
-    assert "omni setup" in login.failure_message
+    assert "triune setup" in login.failure_message
 
 
 @pytest.mark.skipif(
@@ -9425,7 +9425,7 @@ def test_ensure_trusted_creates_config_when_missing(
     """
     A fresh host (no ``~/.claude.json``) gets both first-run gates set.
 
-    This is the core workspace-trust case: an ``omnigent host`` machine that
+    This is the core workspace-trust case: an ``triune host`` machine that
     has never run Claude interactively. Both the global onboarding gate
     and the per-workspace trust gate must be pre-accepted so Claude does
     not block on its TUI prompts.
@@ -9864,9 +9864,9 @@ def test_display_cost_approval_popup_builds_detached_tmux_command(
     cost-popup module with all resolve inputs.
 
     Proves the modal targets the right tmux socket + pane + attached
-    client (``-c``), launches :mod:`omnigent.native.native_cost_popup`, and
+    client (``-c``), launches :mod:`triune.native.native_cost_popup`, and
     forwards the session/elicitation/message plus THIS bridge's
-    ``permission_hook.json`` (where the popup reads the Omnigent url/token). A
+    ``permission_hook.json`` (where the popup reads the Triune url/token). A
     failure means native approval would render at the wrong pane/client,
     run the wrong program, or omit an input the resolve POST needs — i.e.
     it silently wouldn't work.
@@ -9912,7 +9912,7 @@ def test_display_cost_approval_popup_builds_detached_tmux_command(
     assert args[args.index("-t") + 1] == "claude:0.0"
     # Inner command runs the popup module with every resolve input.
     inner = shlex.split(args[-1])
-    assert "omnigent.native.native_cost_popup" in inner
+    assert "triune.native.native_cost_popup" in inner
     assert "conv_abc123" in inner  # --session-id value
     assert "elicit_deadbeef" in inner  # --elicitation-id value
     assert "Cost $0.12 crossed the $0.10 checkpoint. Continue?" in inner  # --message
@@ -10561,14 +10561,14 @@ def test_compute_transcript_cumulative_cost_dedupes_inference_records(
     identities: list[tuple[str | None, str | None]],
 ) -> None:
     """Repeated inference records retain the last priceable usage, including legacy IDs."""
-    from omnigent.llms.context_window import ModelPricing
+    from triune.llms.context_window import ModelPricing
 
     pricing = ModelPricing(input_per_token=10.0, output_per_token=20.0)
     monkeypatch.setattr(
-        "omnigent.llms.context_window.fetch_model_pricing",
+        "triune.llms.context_window.fetch_model_pricing",
         lambda model: pricing if model == "m" else None,
     )
-    monkeypatch.setattr("omnigent.onboarding.provider_config.load_config", dict)
+    monkeypatch.setattr("triune.onboarding.provider_config.load_config", dict)
     claude_native_bridge._TRANSCRIPT_PRICING_CACHE.clear()
     path = tmp_path / "transcript.jsonl"
     (first_message_id, first_request_id), (last_message_id, last_request_id) = identities
@@ -10630,11 +10630,11 @@ def test_compute_transcript_cumulative_cost_sums_priced_messages(
     a regression in per-message summation or token pricing fails loudly —
     not just "some positive number".
     """
-    from omnigent.llms.context_window import ModelPricing
+    from triune.llms.context_window import ModelPricing
 
     pricing = ModelPricing(input_per_token=10.0, output_per_token=20.0)
-    monkeypatch.setattr("omnigent.llms.context_window.fetch_model_pricing", lambda model: pricing)
-    monkeypatch.setattr("omnigent.onboarding.provider_config.load_config", dict)
+    monkeypatch.setattr("triune.llms.context_window.fetch_model_pricing", lambda model: pricing)
+    monkeypatch.setattr("triune.onboarding.provider_config.load_config", dict)
     claude_native_bridge._TRANSCRIPT_PRICING_CACHE.clear()
     path = tmp_path / "transcript.jsonl"
     (first_message_id, first_request_id), (last_message_id, last_request_id) = identities
@@ -10690,7 +10690,7 @@ def test_compute_transcript_cumulative_cost_refreshes_changed_custom_pricing(
 
     active_config = provider_config(1.0)
     monkeypatch.setattr(
-        "omnigent.onboarding.provider_config.load_config",
+        "triune.onboarding.provider_config.load_config",
         lambda: active_config,
     )
     claude_native_bridge._TRANSCRIPT_PRICING_CACHE.clear()
@@ -10724,10 +10724,10 @@ def test_compute_transcript_cumulative_cost_excludes_parent_sidechains(
     own transcript would double-bill, so the parent path must drop them.
     The sub-agent path (``include_sidechains=True``) counts everything.
     """
-    from omnigent.llms.context_window import ModelPricing
+    from triune.llms.context_window import ModelPricing
 
     pricing = ModelPricing(input_per_token=10.0, output_per_token=0.0)
-    monkeypatch.setattr("omnigent.llms.context_window.fetch_model_pricing", lambda model: pricing)
+    monkeypatch.setattr("triune.llms.context_window.fetch_model_pricing", lambda model: pricing)
     claude_native_bridge._TRANSCRIPT_PRICING_CACHE.clear()
     path = tmp_path / "parent.jsonl"
     _write_transcript_jsonl(
@@ -10760,7 +10760,7 @@ def test_compute_transcript_cumulative_cost_none_when_nothing_priceable(
     model with no available pricing — each must yield ``None`` so the
     forwarder treats it as "no estimate" rather than "$0 spent".
     """
-    from omnigent.llms.context_window import ModelPricing
+    from triune.llms.context_window import ModelPricing
 
     claude_native_bridge._TRANSCRIPT_PRICING_CACHE.clear()
     # Missing file.
@@ -10772,7 +10772,7 @@ def test_compute_transcript_cumulative_cost_none_when_nothing_priceable(
     )
     # File with no assistant usage.
     pricing = ModelPricing(input_per_token=10.0, output_per_token=20.0)
-    monkeypatch.setattr("omnigent.llms.context_window.fetch_model_pricing", lambda model: pricing)
+    monkeypatch.setattr("triune.llms.context_window.fetch_model_pricing", lambda model: pricing)
     no_usage = tmp_path / "no_usage.jsonl"
     _write_transcript_jsonl(no_usage, [{"message": {"role": "user", "content": "hi"}}])
     assert (
@@ -10781,7 +10781,7 @@ def test_compute_transcript_cumulative_cost_none_when_nothing_priceable(
     )
     # Pricing unavailable for the model.
     claude_native_bridge._TRANSCRIPT_PRICING_CACHE.clear()
-    monkeypatch.setattr("omnigent.llms.context_window.fetch_model_pricing", lambda model: None)
+    monkeypatch.setattr("triune.llms.context_window.fetch_model_pricing", lambda model: None)
     priced = tmp_path / "priced.jsonl"
     _write_transcript_jsonl(priced, [_assistant_entry(model="m", input_tokens=5, output_tokens=5)])
     assert (
@@ -10828,7 +10828,7 @@ def test_format_terminal_failure_tail_caps_length(monkeypatch: pytest.MonkeyPatc
     :param monkeypatch: Pytest monkeypatch fixture.
     :returns: None.
     """
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TERMINAL_FAILURE_TAIL_CHARS", 50)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._TERMINAL_FAILURE_TAIL_CHARS", 50)
     pane = "\n".join(f"line {i}" for i in range(100))
     tail = claude_native_bridge._format_terminal_failure_tail(pane)
     body = tail.split("\n", 1)[1]
@@ -10861,12 +10861,12 @@ def test_wait_for_claude_prompt_ready_surfaces_terminal_output_on_timeout(
         "  at parse (unknown)\n"
     )
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._capture_pane",
+        "triune.harnesses.claude_native.bridge._capture_pane",
         lambda socket_path, tmux_target: crash_pane,
     )
     # The pane is alive, so the wait runs out its budget rather than seeing it gone.
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._claude_pane_state",
+        "triune.harnesses.claude_native.bridge._claude_pane_state",
         lambda socket_path, tmux_target: claude_native_bridge._ClaudePaneState(True),
     )
     with pytest.raises(RuntimeError) as excinfo:
@@ -10901,11 +10901,11 @@ def test_wait_for_claude_prompt_ready_reports_empty_capture_count(
     :returns: None.
     """
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._capture_pane",
+        "triune.harnesses.claude_native.bridge._capture_pane",
         lambda socket_path, tmux_target: "",
     )
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._claude_pane_state",
+        "triune.harnesses.claude_native.bridge._claude_pane_state",
         lambda socket_path, tmux_target: claude_native_bridge._ClaudePaneState(True),
     )
     with pytest.raises(RuntimeError) as excinfo:
@@ -10956,7 +10956,7 @@ def test_wait_for_claude_prompt_ready_tail_is_observed_not_recaptured(
         # rewritten gate must never fetch, since it does not re-capture.
         return observed if calls["n"] == 1 else late_ready
 
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._capture_pane", fake_capture)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._capture_pane", fake_capture)
     with pytest.raises(RuntimeError) as excinfo:
         claude_native_bridge._wait_for_claude_prompt_ready(
             "/tmp/example/tmux.sock",
@@ -10990,11 +10990,11 @@ def test_wait_for_claude_prompt_ready_outlasts_base_budget_while_pane_alive(
     """
     frames = iter([_BOOTING_PANE, _BOOTING_PANE, _READY_PANE])
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._capture_pane",
+        "triune.harnesses.claude_native.bridge._capture_pane",
         lambda socket_path, tmux_target: next(frames, _READY_PANE),
     )
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._claude_pane_state",
+        "triune.harnesses.claude_native.bridge._claude_pane_state",
         lambda socket_path, tmux_target: claude_native_bridge._ClaudePaneState(True),
     )
     # timeout_s=0.0 exhausts the base budget on the first poll, so any
@@ -11028,9 +11028,9 @@ def test_wait_for_claude_prompt_ready_fails_fast_with_the_sign_in_link(
         captures.append(join_wrapped)
         return _SIGN_IN_PANE
 
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._capture_pane", _capture)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._capture_pane", _capture)
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._claude_pane_state",
+        "triune.harnesses.claude_native.bridge._claude_pane_state",
         lambda socket_path, tmux_target: claude_native_bridge._ClaudePaneState(True),
     )
     with pytest.raises(claude_native_bridge.ClaudeSignInPending) as raised:
@@ -11060,13 +11060,13 @@ def test_wait_for_claude_prompt_ready_reports_a_sign_in_running_elsewhere(
     sign-in instead of waiting out the budget and reaping the waiting pane.
     """
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._capture_pane",
+        "triune.harnesses.claude_native.bridge._capture_pane",
         lambda socket_path, tmux_target, *, join_wrapped=False: (
             "Waiting for another process to finish OAuth on port 8020...\n^[^[\n"
         ),
     )
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._claude_pane_state",
+        "triune.harnesses.claude_native.bridge._claude_pane_state",
         lambda socket_path, tmux_target: claude_native_bridge._ClaudePaneState(True),
     )
     with pytest.raises(claude_native_bridge.ClaudeSignInPending) as raised:
@@ -11094,9 +11094,9 @@ def test_wait_for_claude_prompt_ready_reports_a_launcher_password_prompt(
         captures.append(1)
         return "Installing launcher...\nEnter password to configure settings.\nPassword:\n"
 
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._capture_pane", _capture)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._capture_pane", _capture)
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._claude_pane_state",
+        "triune.harnesses.claude_native.bridge._claude_pane_state",
         lambda socket_path, tmux_target: claude_native_bridge._ClaudePaneState(True),
     )
     with pytest.raises(claude_native_bridge.ClaudeTerminalDialog) as raised:
@@ -11117,7 +11117,7 @@ def test_wait_for_claude_prompt_ready_prefers_a_rendered_prompt_over_a_link(
 ) -> None:
     """An address left in scrollback is not a sign-in gate once the input box is up."""
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._capture_pane",
+        "triune.harnesses.claude_native.bridge._capture_pane",
         lambda socket_path, tmux_target, *, join_wrapped=False: _SIGN_IN_PANE + _READY_PANE,
     )
     claude_native_bridge._wait_for_claude_prompt_ready(
@@ -11145,11 +11145,11 @@ def test_wait_for_claude_prompt_ready_reports_the_exit_when_pane_dead(
     wait-status is what tells a clean quit from a crash.
     """
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._capture_pane",
+        "triune.harnesses.claude_native.bridge._capture_pane",
         lambda socket_path, tmux_target: _BOOTING_PANE,
     )
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._claude_pane_state",
+        "triune.harnesses.claude_native.bridge._claude_pane_state",
         lambda socket_path, tmux_target: claude_native_bridge._ClaudePaneState(
             False, exited=True, exit_status="0"
         ),
@@ -11182,11 +11182,11 @@ def test_wait_for_claude_prompt_ready_slow_boot_wait_is_bounded(
     waited so the extension is visible in diagnostics.
     """
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._capture_pane",
+        "triune.harnesses.claude_native.bridge._capture_pane",
         lambda socket_path, tmux_target: _BOOTING_PANE,
     )
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._claude_pane_state",
+        "triune.harnesses.claude_native.bridge._claude_pane_state",
         lambda socket_path, tmux_target: claude_native_bridge._ClaudePaneState(True),
     )
     monkeypatch.setattr(claude_native_bridge, "_TMUX_READY_SLOW_BOOT_TIMEOUT_S", 0.4)
@@ -11362,11 +11362,11 @@ def test_wait_for_claude_prompt_ready_survives_unanswered_liveness_probe(
     """
     frames = iter([_BOOTING_PANE, _BOOTING_PANE, _READY_PANE])
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._capture_pane",
+        "triune.harnesses.claude_native.bridge._capture_pane",
         lambda socket_path, tmux_target: next(frames, _READY_PANE),
     )
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._claude_pane_state",
+        "triune.harnesses.claude_native.bridge._claude_pane_state",
         lambda socket_path, tmux_target: claude_native_bridge._ClaudePaneState(None),
     )
     # timeout_s=0.0 exhausts the base budget on the first poll, so a
@@ -11673,7 +11673,7 @@ def test_hook_record_non_stop_event_has_no_background_task_detail() -> None:
 
 # ── /model switching + pane readiness ───────────────────────────────────
 
-#: Claude Code's interactive ``/model`` picker. Omnigent never drives it —
+#: Claude Code's interactive ``/model`` picker. Triune never drives it —
 #: it types ``/model <id>`` — but a picker the person opened by hand covers
 #: the input box, so the readiness gate has to recognise it.
 _MODEL_PICKER_PANE = """\
@@ -13051,9 +13051,9 @@ def test_inject_user_message_restores_an_occupied_input_box_first(
     (its own documented dismissal), restoring the empty input box, then
     deliver the message normally.
     """
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._CLAUDE_READY_POLL_INTERVAL_S", 0.01
+        "triune.harnesses.claude_native.bridge._CLAUDE_READY_POLL_INTERVAL_S", 0.01
     )
     bridge_dir = tmp_path / "bridge"
     write_tmux_target(
@@ -13264,7 +13264,7 @@ def test_wait_for_claude_prompt_ready_fails_fast_on_a_terminal_dialog(
     tells the person what to do, and still carries the pane tail.
     """
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._capture_pane",
+        "triune.harnesses.claude_native.bridge._capture_pane",
         lambda socket_path, tmux_target: _MCP_APPROVAL_DIALOG_PANE,
     )
     started = time.monotonic()
@@ -13295,7 +13295,7 @@ def test_wait_for_claude_prompt_ready_ignores_a_single_dialog_frame(
     """
     frames = iter([_MCP_APPROVAL_DIALOG_PANE, _READY_PANE])
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._capture_pane",
+        "triune.harnesses.claude_native.bridge._capture_pane",
         lambda socket_path, tmux_target: next(frames, _READY_PANE),
     )
     claude_native_bridge._wait_for_claude_prompt_ready(
@@ -13458,12 +13458,12 @@ def test_inject_user_message_retries_a_swallowed_occupied_input_escape(
     Retries fire only while the surface is verifiably on screen, so none
     can reach the restored composer (where Escape interrupts a turn).
     """
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._CLAUDE_READY_POLL_INTERVAL_S", 0.01
+        "triune.harnesses.claude_native.bridge._CLAUDE_READY_POLL_INTERVAL_S", 0.01
     )
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._OCCUPIED_INPUT_DISMISS_RETRY_INTERVAL_S", 0.0
+        "triune.harnesses.claude_native.bridge._OCCUPIED_INPUT_DISMISS_RETRY_INTERVAL_S", 0.0
     )
     bridge_dir = tmp_path / "bridge"
     write_tmux_target(
@@ -13524,9 +13524,9 @@ def test_inject_user_message_sends_no_escape_into_launcher_output(
     and Escapes spent on it reach Claude Code once its input box mounts —
     where two in a row open the rewind dialog.
     """
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._CLAUDE_READY_POLL_INTERVAL_S", 0.01
+        "triune.harnesses.claude_native.bridge._CLAUDE_READY_POLL_INTERVAL_S", 0.01
     )
     bridge_dir = tmp_path / "bridge"
     write_tmux_target(
@@ -14360,11 +14360,11 @@ def test_statusline_shell_command_captures_and_chains(
     forwarder-side sync, and the chained command must receive the exact
     stdin Claude sent.
     """
-    from omnigent.harnesses.claude_native.status import CONTEXT_RAW_FILE, sync_raw_status_context
+    from triune.harnesses.claude_native.status import CONTEXT_RAW_FILE, sync_raw_status_context
 
     chain_out = tmp_path / "chain_out.json"
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge.read_user_status_line_command",
+        "triune.harnesses.claude_native.bridge.read_user_status_line_command",
         lambda: f"cat > {chain_out}",
     )
     args = augment_claude_args((), bridge_dir=tmp_path)
@@ -14458,9 +14458,9 @@ def _policy_retry_clock(monkeypatch: pytest.MonkeyPatch) -> Mock:
 
 def _hook_relay(tmp_path, monkeypatch, client):
     """Boot a relay wired with *client* for the hook-evaluate tests."""
-    from omnigent.harnesses.pi_native import bridge as pi_native_bridge
+    from triune.harnesses.pi_native import bridge as pi_native_bridge
 
-    monkeypatch.setattr("omnigent.harnesses.pi_native.bridge._BRIDGE_ROOT", tmp_path / "pi-native")
+    monkeypatch.setattr("triune.harnesses.pi_native.bridge._BRIDGE_ROOT", tmp_path / "pi-native")
     bridge_dir = pi_native_bridge.prepare_bridge_dir("conv_hook_eval")
 
     async def _executor(name: str, arguments: dict[str, object]) -> dict[str, object]:
@@ -14569,7 +14569,7 @@ async def test_hook_evaluate_endpoint_allows(
         assert client.calls == 2, f"every event must evaluate upstream, saw {client.calls}"
         # The relay wrote the shell-sourceable env file the curl hooks use.
         env_text = (bridge_dir / claude_native_bridge._TOOL_RELAY_ENV_FILE).read_text("utf-8")
-        assert "OMNIGENT_RELAY_URL=" in env_text and "OMNIGENT_RELAY_TOKEN=" in env_text
+        assert "TRIUNE_RELAY_URL=" in env_text and "TRIUNE_RELAY_TOKEN=" in env_text
     finally:
         relay.close()
 
@@ -14647,7 +14647,7 @@ async def test_hook_evaluate_endpoint_retries_connect_failures_within_budget(
         assert body == "", f"recovered lookup must let the prompt through, got {body!r}"
         assert client.calls == 4
         assert [call.args[0] for call in _policy_retry_clock.sleep.call_args_list] == [1, 2, 4]
-        assert len({body["_omnigent_elicitation_id"] for body in client.bodies if body}) == 1
+        assert len({body["_triune_elicitation_id"] for body in client.bodies if body}) == 1
     finally:
         relay.close()
 
@@ -14875,12 +14875,12 @@ def test_prepare_bridge_dir_writes_owner_pid_marker(
 ) -> None:
     """prepare_bridge_dir records the creating pid so the periodic sweep can
     prune the dir only when its owner is provably dead."""
-    from omnigent.harnesses.claude_native.bridge import prepare_bridge_dir
+    from triune.harnesses.claude_native.bridge import prepare_bridge_dir
 
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "claude-native"
+        "triune.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "claude-native"
     )
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
 
     bridge_dir = prepare_bridge_dir("conv_owner", workspace=tmp_path)
 
@@ -14892,11 +14892,11 @@ def test_prune_orphaned_bridge_dirs_only_removes_dead_owners(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Prune removes only provably-dead-owner dirs; live and unmarked survive."""
-    from omnigent.harnesses.claude_native.bridge import prune_orphaned_bridge_dirs
+    from triune.harnesses.claude_native.bridge import prune_orphaned_bridge_dirs
 
     root = tmp_path / "claude-native"
     root.mkdir(parents=True)
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._BRIDGE_ROOT", root)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._BRIDGE_ROOT", root)
 
     dead = subprocess.Popen([sys.executable, "-c", "pass"])
     dead.wait()
@@ -15185,7 +15185,7 @@ def test_borderless_btw_dismiss_ignores_other_panes(
 # hardening (e.g. OpenShell) deny loopback destinations unconditionally, so a
 # loopback-advertised relay is unreachable from hook subprocesses inside such
 # a sandbox; that integrator opts into an all-interfaces bind via
-# OMNIGENT_BRIDGE_BIND_HOST="0.0.0.0", which advertises the host's routable
+# TRIUNE_BRIDGE_BIND_HOST="0.0.0.0", which advertises the host's routable
 # address. Ports come from a stable, allowlistable pool.
 # ---------------------------------------------------------------------------
 
@@ -15219,7 +15219,7 @@ async def test_tool_relay_defaults_to_loopback(
     prove detection alone never widens the bind without the opt-in.
     """
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._routable_local_address",
+        "triune.harnesses.claude_native.bridge._routable_local_address",
         lambda: "203.0.113.9",
     )
     bridge_dir = prepare_bridge_dir("conv_default_loopback", workspace=tmp_path)
@@ -15238,7 +15238,7 @@ async def test_tool_relay_defaults_to_loopback(
         env_text = (bridge_dir / claude_native_bridge._TOOL_RELAY_ENV_FILE).read_text(
             encoding="utf-8"
         )
-        assert "OMNIGENT_RELAY_URL='http://127.0.0.1:" in env_text
+        assert "TRIUNE_RELAY_URL='http://127.0.0.1:" in env_text
     finally:
         relay.close()
     assert not (bridge_dir / claude_native_bridge._TOOL_RELAY_FILE).exists(), (
@@ -15250,7 +15250,7 @@ async def test_tool_relay_defaults_to_loopback(
 async def test_all_interfaces_opt_in_advertises_routable_host_reachable_locally(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """OMNIGENT_BRIDGE_BIND_HOST=0.0.0.0 advertises the routable host.
+    """TRIUNE_BRIDGE_BIND_HOST=0.0.0.0 advertises the routable host.
 
     This is the sandbox integrator's opt-in: a loopback advertisement is
     unreachable from an SSRF-hardened sandbox, so the relay must advertise a
@@ -15260,7 +15260,7 @@ async def test_all_interfaces_opt_in_advertises_routable_host_reachable_locally(
     address itself, so loopback consumers keep working.
     """
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._routable_local_address",
+        "triune.harnesses.claude_native.bridge._routable_local_address",
         lambda: "203.0.113.9",
     )
     monkeypatch.setenv(claude_native_bridge.BRIDGE_BIND_HOST_ENV_VAR, "0.0.0.0")
@@ -15281,7 +15281,7 @@ async def test_all_interfaces_opt_in_advertises_routable_host_reachable_locally(
         env_text = (bridge_dir / claude_native_bridge._TOOL_RELAY_ENV_FILE).read_text(
             encoding="utf-8"
         )
-        assert f"OMNIGENT_RELAY_URL='http://203.0.113.9:{port}'" in env_text
+        assert f"TRIUNE_RELAY_URL='http://203.0.113.9:{port}'" in env_text
         # Bound on all interfaces: local (loopback) consumers keep working
         # even though the advertised host is not bindable here.
         with socket.create_connection(("127.0.0.1", port), timeout=5):
@@ -15304,7 +15304,7 @@ async def test_all_interfaces_opt_in_falls_back_to_loopback_advertise(
     no routable interface, but that is a misconfiguration, not this fix's path.
     """
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._routable_local_address",
+        "triune.harnesses.claude_native.bridge._routable_local_address",
         lambda: None,
     )
     monkeypatch.setenv(claude_native_bridge.BRIDGE_BIND_HOST_ENV_VAR, "0.0.0.0")
@@ -15330,7 +15330,7 @@ async def test_tool_relay_bind_host_override_pins_advertised_host(
 ) -> None:
     """An explicit bind-host override wins over routable-address detection."""
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._routable_local_address",
+        "triune.harnesses.claude_native.bridge._routable_local_address",
         lambda: "203.0.113.9",
     )
     monkeypatch.setenv(claude_native_bridge.BRIDGE_BIND_HOST_ENV_VAR, "127.0.0.1")
@@ -15440,7 +15440,7 @@ def test_http_ingress_all_interfaces_opt_in_advertises_routable_host(
     tools-changed control calls.
     """
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._routable_local_address",
+        "triune.harnesses.claude_native.bridge._routable_local_address",
         lambda: "203.0.113.9",
     )
     monkeypatch.setenv(claude_native_bridge.BRIDGE_BIND_HOST_ENV_VAR, "0.0.0.0")
@@ -15466,7 +15466,7 @@ def test_http_ingress_all_interfaces_opt_in_advertises_routable_host(
 def _short_harness_socket_root(monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     """Point the harness socket root at a short ``/tmp`` dir (``sun_path`` caps at 104 bytes)."""
     with tempfile.TemporaryDirectory(prefix="og-mcp-", dir="/tmp") as root:
-        monkeypatch.setenv("OMNIGENT_HARNESS_TMP_PARENT", root)
+        monkeypatch.setenv("TRIUNE_HARNESS_TMP_PARENT", root)
         yield Path(root)
 
 
@@ -15543,7 +15543,7 @@ def test_http_ingress_refuses_symlinked_socket_root(
     real.mkdir(mode=0o700)
     link = _short_harness_socket_root / "link"
     link.symlink_to(real)
-    monkeypatch.setenv("OMNIGENT_HARNESS_TMP_PARENT", str(link))
+    monkeypatch.setenv("TRIUNE_HARNESS_TMP_PARENT", str(link))
     bridge_dir = prepare_bridge_dir("conv_ingress_symlink", workspace=tmp_path)
     notifications: queue.Queue[dict[str, object] | None] = queue.Queue()
     with pytest.raises(RuntimeError, match="is a symlink"):
@@ -15556,7 +15556,7 @@ def test_http_ingress_advertises_absolute_socket_path(
 ) -> None:
     """A relative, not-yet-created socket root is created and advertised absolute.
 
-    ``OMNIGENT_HARNESS_TMP_PARENT=.tmp/oa`` is a documented shape: nested under a
+    ``TRIUNE_HARNESS_TMP_PARENT=.tmp/oa`` is a documented shape: nested under a
     parent that may not exist yet, and relative to whatever directory
     ``serve-mcp`` starts in. The runner reads ``server.json`` from its own working
     directory, so the advertised path has to be absolute to resolve there.
@@ -15564,7 +15564,7 @@ def test_http_ingress_advertises_absolute_socket_path(
     relative_root = os.path.relpath(_short_harness_socket_root / "nested" / "oa")
     assert not os.path.isabs(relative_root)
     assert not (_short_harness_socket_root / "nested").exists()
-    monkeypatch.setenv("OMNIGENT_HARNESS_TMP_PARENT", relative_root)
+    monkeypatch.setenv("TRIUNE_HARNESS_TMP_PARENT", relative_root)
     bridge_dir = prepare_bridge_dir("conv_ingress_abs", workspace=tmp_path)
     notifications: queue.Queue[dict[str, object] | None] = queue.Queue()
     httpd = claude_native_bridge._start_http_ingress(bridge_dir, "test-token", notifications)
@@ -15647,13 +15647,13 @@ def test_approval_wait_marker_tracks_a_parked_permission_hook(
     so a marker that reads stale mid-wait reproduces the wedge where a reaped
     pane strands its approval card unanswerable.
     """
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._BRIDGE_ROOT_PARENT", tmp_path / "omnigent-test"
+        "triune.harnesses.claude_native.bridge._BRIDGE_ROOT_PARENT", tmp_path / "triune-test"
     )
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._APPROVAL_WAIT_ROOT",
-        tmp_path / "omnigent-test" / "approval-parent" / "approval-waits",
+        "triune.harnesses.claude_native.bridge._APPROVAL_WAIT_ROOT",
+        tmp_path / "triune-test" / "approval-parent" / "approval-waits",
     )
 
     assert not claude_native_bridge.approval_wait_is_fresh("conv_wait")
@@ -15703,7 +15703,7 @@ def test_approval_wait_marker_tracks_a_parked_permission_hook(
 
     # A hook subprocess derives the root from the bridge dir it was handed,
     # which must land on the same path the runner-side reaper checks.
-    bridge_dir = tmp_path / "omnigent-test" / "approval-parent" / "abc123"
+    bridge_dir = tmp_path / "triune-test" / "approval-parent" / "abc123"
     assert (
         claude_native_bridge.approval_wait_marker_path("conv_wait", bridge_dir=bridge_dir)
         == marker
@@ -15855,7 +15855,7 @@ def test_usable_composer_height_does_not_deliver_after_resize_failure(
 def test_native_prompt_id_receipt_preserves_identity_without_system_text_classifier(tmp_path):
     from dataclasses import replace
 
-    from omnigent.native.input_diagnostics import input_delivery_scope
+    from triune.native.input_diagnostics import input_delivery_scope
 
     bridge = claude_native_bridge
     bridge.record_hook_event(
@@ -15911,7 +15911,7 @@ def test_native_prompt_id_receipt_preserves_identity_without_system_text_classif
 
 
 def test_expired_native_submission_does_not_promote_a_later_prompt(tmp_path, monkeypatch):
-    from omnigent.native.input_diagnostics import input_delivery_scope
+    from triune.native.input_diagnostics import input_delivery_scope
 
     bridge = claude_native_bridge
     bridge.record_hook_event(
@@ -15947,7 +15947,7 @@ def test_expired_native_submission_does_not_promote_a_later_prompt(tmp_path, mon
 
 
 def test_ordinary_human_input_never_arms_system_receipt(tmp_path):
-    from omnigent.native.input_diagnostics import input_delivery_scope
+    from triune.native.input_diagnostics import input_delivery_scope
 
     bridge = claude_native_bridge
     bridge.record_hook_event(
@@ -15976,8 +15976,8 @@ def test_ordinary_human_input_never_arms_system_receipt(tmp_path):
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a035293edcfb95"
 )
 def test_system_origin_identity_survives_existing_message_envelope(kind):
-    from omnigent.native.input_diagnostics import INPUT_FIELDS, input_attributes
-    from omnigent.runtime.harnesses._scaffold import MessageEvent
+    from triune.native.input_diagnostics import INPUT_FIELDS, input_attributes
+    from triune.runtime.harnesses._scaffold import MessageEvent
 
     identity = input_attributes({"input_stable_id": "e" * 32, "communication": {"kind": kind}})
     request = MessageEvent(
@@ -15996,7 +15996,7 @@ def test_system_origin_identity_survives_existing_message_envelope(kind):
 def test_startup_product_contract_preserves_an_explicit_cli_append_prompt(
     tmp_path: Path, model: str
 ) -> None:
-    from omnigent.runtime.ui_contract import FIGURE_GUIDANCE, FILE_GUIDANCE, native_ui_contract
+    from triune.runtime.ui_contract import FIGURE_GUIDANCE, FILE_GUIDANCE, native_ui_contract
 
     args = augment_claude_args(
         ("--model", model, "--append-system-prompt", "CLI AUTHOR"),
@@ -16037,7 +16037,7 @@ def test_peer_receipt_uses_one_use_submission_token_and_survives_restart(
 ):
     from dataclasses import replace
 
-    from omnigent.native.input_diagnostics import input_delivery_scope
+    from triune.native.input_diagnostics import input_delivery_scope
 
     bridge = claude_native_bridge
     bridge.record_hook_event(
@@ -16139,7 +16139,7 @@ def test_peer_receipt_uses_one_use_submission_token_and_survives_restart(
 
 
 def test_peer_receipt_generation_invalidates_superseded_attempts_and_requires_identity(tmp_path):
-    from omnigent.native.input_diagnostics import input_delivery_scope
+    from triune.native.input_diagnostics import input_delivery_scope
 
     bridge = claude_native_bridge
     bridge.record_hook_event(

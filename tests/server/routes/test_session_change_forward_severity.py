@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Severity contract for the session-change runner forward.
 
 A transport-level miss on ``POST /v1/sessions/<id>/events`` (runner asleep,
@@ -14,7 +15,7 @@ from typing import Any
 import httpx
 import pytest
 
-from omnigent.server.routes._sessions.helpers import (
+from triune.server.routes._sessions.helpers import (
     _forward_session_change_to_runner_impl,
 )
 
@@ -37,13 +38,13 @@ async def test_transport_miss_warns_and_falls_back(
     :param caplog: Pytest log capture fixture.
     :returns: None.
     """
-    helpers = "omnigent.server.routes._sessions.helpers"
+    helpers = "triune.server.routes._sessions.helpers"
     monkeypatch.setattr(
         f"{helpers}._get_runner_client",
         lambda *a, **k: _async_return(_RefusingClient()),
     )
 
-    logger_name = "omnigent.server.routes.sessions"
+    logger_name = "triune.server.routes.sessions"
     with caplog.at_level(logging.WARNING, logger=logger_name):
         result = await _forward_session_change_to_runner_impl(
             "conv_abc123",

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for opencode-native credential reporting (``opencode_auth.py``)."""
 
 from __future__ import annotations
@@ -8,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-import omnigent.onboarding.opencode_auth as oc
+import triune.onboarding.opencode_auth as oc
 
 # The AWS credential-chain variables OpenCode's Bedrock loader autoloads on.
 _AWS_BEDROCK_VARS = (

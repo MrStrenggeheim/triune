@@ -1,4 +1,5 @@
-"""Unit tests for :mod:`omnigent.inner.os_env` helper-env construction."""
+# Modified for Triune.
+"""Unit tests for :mod:`triune.inner.os_env` helper-env construction."""
 
 from __future__ import annotations
 
@@ -15,8 +16,8 @@ from typing import IO
 
 import pytest
 
-from omnigent.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
-from omnigent.inner.os_env import (
+from triune.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
+from triune.inner.os_env import (
     CallerProcessOSEnvironment,
     _child_shell_env,
     _project_root,
@@ -25,11 +26,11 @@ from omnigent.inner.os_env import (
     build_helper_env,
     create_os_environment,
 )
-from omnigent.inner.sandbox import HOST_SANDBOX_BACKEND_ENV, SandboxPolicy
-from omnigent.runner.identity import (
-    OMNIGENT_SESSION_ENV_VALUE,
-    OMNIGENT_SESSION_ENV_VAR,
+from triune.inner.sandbox import HOST_SANDBOX_BACKEND_ENV, SandboxPolicy
+from triune.runner.identity import (
     RUNNER_TUNNEL_BINDING_TOKEN_ENV_VAR,
+    TRIUNE_SESSION_ENV_VALUE,
+    TRIUNE_SESSION_ENV_VAR,
 )
 
 
@@ -118,24 +119,24 @@ def test_build_helper_env_active_drops_binding_token() -> None:
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d10e052ad3ae00"
 )
-def test_build_helper_env_active_passes_omnigent_session_marker() -> None:
-    """The ``OMNIGENT`` session marker survives the active allowlist.
+def test_build_helper_env_active_passes_triune_session_marker() -> None:
+    """The ``TRIUNE`` session marker survives the active allowlist.
 
     The marker (set once on the runner process) must reach an agent's
     sandboxed shell so code running there can detect it is inside an
-    Omnigent session, the way ``CLAUDE_CODE`` / ``CODEX`` are visible in
+    Triune session, the way ``CLAUDE_CODE`` / ``CODEX`` are visible in
     their own agents' shells.
 
     :returns: None.
     """
     parent = {
         "PATH": "/usr/bin",
-        OMNIGENT_SESSION_ENV_VAR: OMNIGENT_SESSION_ENV_VALUE,
+        TRIUNE_SESSION_ENV_VAR: TRIUNE_SESSION_ENV_VALUE,
     }
 
     env = build_helper_env(parent, _active_policy())
 
-    assert env[OMNIGENT_SESSION_ENV_VAR] == OMNIGENT_SESSION_ENV_VALUE
+    assert env[TRIUNE_SESSION_ENV_VAR] == TRIUNE_SESSION_ENV_VALUE
 
 
 @pytest.mark.parametrize("active", [False, True])
@@ -457,7 +458,7 @@ def test_read_impl_nul_byte_file_classified_binary(tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
-# _child_shell_env — omnigent's own package root must not leak onto the
+# _child_shell_env — triune's own package root must not leak onto the
 # PYTHONPATH of agent shell commands (it would shadow the project's packages).
 # ---------------------------------------------------------------------------
 
@@ -465,11 +466,11 @@ def test_read_impl_nul_byte_file_classified_binary(tmp_path: Path) -> None:
 def test_child_shell_env_strips_project_root_entry(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """omnigent's project root is removed; a project entry is preserved.
+    """triune's project root is removed; a project entry is preserved.
 
     The helper prepends its project root to ``PYTHONPATH`` so it can import
-    omnigent at startup. Commands the agent runs must not inherit that entry,
-    or omnigent's ``site-packages`` shadows the project venv's own packages.
+    triune at startup. Commands the agent runs must not inherit that entry,
+    or triune's ``site-packages`` shadows the project venv's own packages.
 
     :returns: None.
     """
@@ -484,7 +485,7 @@ def test_child_shell_env_strips_project_root_entry(
 def test_child_shell_env_drops_var_when_only_project_root(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """When the sole entry is omnigent's root, ``PYTHONPATH`` is unset.
+    """When the sole entry is triune's root, ``PYTHONPATH`` is unset.
 
     Leaving an empty ``PYTHONPATH`` would put the shell command's cwd on
     ``sys.path``; dropping the var entirely avoids that surprise.
@@ -518,21 +519,21 @@ def test_child_shell_env_noop_without_pythonpath(
 
 
 # ---------------------------------------------------------------------------
-# End-to-end: the real helper must not leak omnigent's package root into a
+# End-to-end: the real helper must not leak triune's package root into a
 # sys_os_shell command's PYTHONPATH. Guards the wiring in _shell_impl, not
 # just _child_shell_env in isolation.
 # ---------------------------------------------------------------------------
 
 
-def test_shell_command_does_not_see_omnigent_project_root(
+def test_shell_command_does_not_see_triune_project_root(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A shell command's ``PYTHONPATH`` drops omnigent's root, keeps the rest.
+    """A shell command's ``PYTHONPATH`` drops triune's root, keeps the rest.
 
     Spawns a real ``caller_process`` helper (``sandbox: none`` so it runs on
-    every platform) with omnigent's root pre-seeded on ``PYTHONPATH`` — the
+    every platform) with triune's root pre-seeded on ``PYTHONPATH`` — the
     same shape the helper spawn produces — and asserts the agent's command
-    sees the sibling project entry but not omnigent's, so project subprocesses
+    sees the sibling project entry but not triune's, so project subprocesses
     resolve their own packages.
 
     :returns: None.
@@ -577,7 +578,7 @@ def _helper_env(workspace: Path, backend: str) -> CallerProcessOSEnvironment:
             cwd=str(workspace),
             sandbox=OSEnvSandboxSpec(
                 type=backend,
-                read_paths=[str(_project_root() / "omnigent")],
+                read_paths=[str(_project_root() / "triune")],
                 write_paths=["."],
             ),
         )

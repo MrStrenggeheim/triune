@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Browser e2e: a project rename must reach other connected clients live.
 
 Renaming a project folder in one client (sidebar folder context menu ->
@@ -42,11 +43,11 @@ _MOBILE_VIEWPORT: ViewportSize = {"width": 390, "height": 844}
 def _context_kwargs() -> dict[str, Any]:
     """Video-record kwargs for manually created contexts.
 
-    The conftest's ``OMNIGENT_E2E_RECORD_DIR`` auto-injection patches the
+    The conftest's ``TRIUNE_E2E_RECORD_DIR`` auto-injection patches the
     async API only; these tests open sync contexts by hand, so they honor the
     same env var explicitly to keep the journey filmable.
     """
-    record_dir = os.environ.get("OMNIGENT_E2E_RECORD_DIR")
+    record_dir = os.environ.get("TRIUNE_E2E_RECORD_DIR")
     return {"record_video_dir": record_dir} if record_dir else {}
 
 

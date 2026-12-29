@@ -116,7 +116,7 @@ describe("authorized message-order gallery inventory", () => {
         id: "tool",
         type: "native_tool",
         item: {
-          omnigent_attachments: [
+          triune_attachments: [
             { type: "output_image", file_id: "rendered", filename: "rendered.png" },
           ],
         },

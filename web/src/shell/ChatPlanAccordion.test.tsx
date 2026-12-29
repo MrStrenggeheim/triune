@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Tests for ChatPlanAccordion — the pinned "Plan (N/M)" tracker above the
 // chat thread. We mock the store so the summary count logic and self-hide are
 // exercised in isolation; TodoPanel (the expanded list) is covered separately.

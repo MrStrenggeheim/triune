@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Local OpenSSH Git server used by broker and sandbox tests."""
 
 from __future__ import annotations
@@ -12,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.inner.datamodel import GitSshBinding
+from triune.inner.datamodel import GitSshBinding
 
 
 def _run(

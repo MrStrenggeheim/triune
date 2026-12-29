@@ -77,8 +77,8 @@ it("uses a late native nickname for the same child across steering", () => {
   const native = child({
     id: "child",
     labels: {
-      "omnigent.subagent.dispatch_id": "dispatch-1",
-      "omnigent.codex_native.agent_nickname": "Hooke",
+      "triune.subagent.dispatch_id": "dispatch-1",
+      "triune.codex_native.agent_nickname": "Hooke",
     },
   });
   expect(subagentActivityName(activity, native)).toBe("Hooke");
@@ -95,8 +95,8 @@ it("keeps real Codex nicknames ahead of role, tool and task-derived labels", () 
         tool: "reviewer",
         task_summary: "Inspect navigation",
         labels: {
-          "omnigent.codex_native.agent_nickname": "James",
-          "omnigent.codex_native.agent_role": "worker",
+          "triune.codex_native.agent_nickname": "James",
+          "triune.codex_native.agent_role": "worker",
         },
       }),
     ),
@@ -108,7 +108,7 @@ it.skip("separates a namespaced Claude agent identity from its recorded task des
   const agent = child({
     title: "plugin:reviewer:opaque-id",
     tool: "Inspect navigation",
-    labels: { "omnigent.claude_native.description": "Inspect navigation" },
+    labels: { "triune.claude_native.description": "Inspect navigation" },
   });
   expect(subagentName(agent)).toBe("plugin:reviewer");
   expect(subagentTaskDescription(agent)).toBe("Inspect navigation");
@@ -127,7 +127,7 @@ it("keeps raw instructions and message previews out of task titles", () => {
   expect(subagentTaskDescription(child({ last_message_preview: "It looks finished" }))).toBeNull();
   expect(
     subagentTaskDescription(
-      child({ labels: { "omnigent.codex_native.prompt": "Check navigation" } }),
+      child({ labels: { "triune.codex_native.prompt": "Check navigation" } }),
     ),
   ).toBeNull();
 });
@@ -138,8 +138,8 @@ it("retains the original dispatch title ahead of steering-derived child summarie
       child({
         task_summary: "Later steering",
         labels: {
-          "omnigent.subagent.task_summary": "Original task",
-          "omnigent.codex_native.task_name": "Native task",
+          "triune.subagent.task_summary": "Original task",
+          "triune.codex_native.task_name": "Native task",
         },
       }),
     ),
@@ -148,7 +148,7 @@ it("retains the original dispatch title ahead of steering-derived child summarie
     subagentTaskDescription(
       child({
         task_summary: "Later steering",
-        labels: { "omnigent.codex_native.task_name": "Native task" },
+        labels: { "triune.codex_native.task_name": "Native task" },
       }),
     ),
   ).toBe("Native task");
@@ -276,9 +276,9 @@ it.skip.each([
 });
 
 it.each([
-  "omnigent.subagent.dispatch_id",
-  "omnigent.codex_native.collab_tool_call_id",
-  "omnigent.claude_native.tool_use_id",
+  "triune.subagent.dispatch_id",
+  "triune.codex_native.collab_tool_call_id",
+  "triune.claude_native.tool_use_id",
 ])("matches the same child across changes to dispatch label %s", (key) => {
   const activity = readSubagentActivity(event("delegated"))!;
   expect(
@@ -299,8 +299,8 @@ it("keeps child identity when dispatch identity has changed", () => {
       child({
         id: "child",
         labels: {
-          "omnigent.subagent.dispatch_id": "dispatch-1",
-          "omnigent.codex_native.collab_tool_call_id": "later",
+          "triune.subagent.dispatch_id": "dispatch-1",
+          "triune.codex_native.collab_tool_call_id": "later",
         },
       }),
     ),

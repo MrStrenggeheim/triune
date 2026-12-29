@@ -1,7 +1,8 @@
+# Modified for Triune.
 import os
 
 import pytest
-from omnigent_slack.text import strip_bot_mention, truncate_for_slack
+from triune_slack.text import strip_bot_mention, truncate_for_slack
 
 
 @pytest.mark.skipif(

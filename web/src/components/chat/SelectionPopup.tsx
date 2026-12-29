@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { useScopedConversationId } from "./conversationScope";
 import { QuoteDestinationMenu } from "./QuoteDestinationMenu";
 import type { QuoteSource } from "@/lib/contextReferences";

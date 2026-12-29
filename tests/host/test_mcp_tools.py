@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Real stdio/HTTP probes, bounded work, private transport diagnostics, and cleanup."""
 
 from __future__ import annotations
@@ -11,10 +12,10 @@ from dataclasses import asdict
 import psutil
 import pytest
 
-from omnigent.host import mcp_tools
-from omnigent.host.mcp_inventory import ConfiguredMcpServer
-from omnigent.host.mcp_tools import HostMcpTools, _effective_config
 from tests.budgets import budget
+from triune.host import mcp_tools
+from triune.host.mcp_inventory import ConfiguredMcpServer
+from triune.host.mcp_tools import HostMcpTools, _effective_config
 
 SERVER_SCRIPT = """import json, os, subprocess, sys, time
 from pathlib import Path
@@ -242,7 +243,7 @@ async def test_cache_config_digest_unknown_and_concurrency(monkeypatch):
 
 def test_effective_config_expansion_and_inheritance(tmp_path, monkeypatch):
     monkeypatch.setenv("EXPLICIT_TOKEN", "value")
-    monkeypatch.setenv("OMNIGENT_RUNNER_TOKEN", "private")
+    monkeypatch.setenv("TRIUNE_RUNNER_TOKEN", "private")
     entry = _entry(
         {
             "command": "${CLAUDE_PLUGIN_ROOT}/run",
@@ -255,7 +256,7 @@ def test_effective_config_expansion_and_inheritance(tmp_path, monkeypatch):
     assert config.command == f"{tmp_path}/run"
     assert config.args == ["fallback"]
     assert config.env["TOKEN"] == "value"
-    assert "OMNIGENT_RUNNER_TOKEN" not in config.env
+    assert "TRIUNE_RUNNER_TOKEN" not in config.env
     config, _, _ = _effective_config(
         _entry({"command": "fixture", "env_vars": ["EXPLICIT_TOKEN"]}, harness="codex")
     )
@@ -307,7 +308,7 @@ async def test_plugin_identity_selects_marketplace_and_never_probes_disabled(
 ):
     from pathlib import Path
 
-    from omnigent.host.plugins import discover_plugins
+    from triune.host.plugins import discover_plugins
 
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     claude = tmp_path / ".claude"
@@ -375,7 +376,7 @@ async def test_http_worker_inherits_only_network_settings(monkeypatch):
     }
     for key, value in settings.items():
         monkeypatch.setenv(key, value)
-    for key in ("OMNIGENT_RUNNER_TOKEN", "DATABRICKS_TOKEN", "OPENAI_API_KEY"):
+    for key in ("TRIUNE_RUNNER_TOKEN", "DATABRICKS_TOKEN", "OPENAI_API_KEY"):
         monkeypatch.setenv(key, "synthetic-private-token")
     monkeypatch.setattr(
         mcp_tools, "configured_mcp_servers", lambda: [_entry({"url": "https://example.test/mcp"})]

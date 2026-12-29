@@ -1,3 +1,4 @@
+# Modified for Triune.
 public_url: http://localhost:18780
 services:
   - id: tracker
@@ -10,5 +11,5 @@ services:
     oauth:
       authorize_url: http://localhost:18782/authorize
       token_url: http://127.0.0.1:18782/token
-      client_id: omnigent-local-demo
+      client_id: triune-local-demo
       scopes: [tickets:read, offline_access]

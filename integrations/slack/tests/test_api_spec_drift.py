@@ -1,6 +1,7 @@
-"""Guard the Slack client against Omnigent API spec drift.
+# Modified for Triune.
+"""Guard the Slack client against Triune API spec drift.
 
-The Slack integration is deliberately decoupled from the ``omnigent`` server
+The Slack integration is deliberately decoupled from the ``triune`` server
 package (it can't import it), so it can't introspect the live FastAPI app. But
 the repo commits the server's generated OpenAPI document at ``openapi.json``
 (produced by ``scripts/dump_openapi.py`` and itself drift-guarded server-side by
@@ -8,7 +9,7 @@ the repo commits the server's generated OpenAPI document at ``openapi.json``
 description of the server contract.
 
 This test reconciles the endpoints the Slack client actually calls
-(:data:`OMNIGENT_ENDPOINTS` in ``fakes.py``, kept next to the fake server) with
+(:data:`TRIUNE_ENDPOINTS` in ``fakes.py``, kept next to the fake server) with
 that document, so:
 
 - If the server RENAMES or REMOVES a documented endpoint/method the bot depends
@@ -37,7 +38,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from fakes import OMNIGENT_ENDPOINTS, OMNIGENT_RESPONSE_FIELDS
+from fakes import TRIUNE_ENDPOINTS, TRIUNE_RESPONSE_FIELDS
 
 # ``openapi.json`` lives at the monorepo root: integrations/slack/tests/ → ../../../
 _OPENAPI_PATH = Path(__file__).resolve().parents[3] / "openapi.json"
@@ -54,8 +55,8 @@ _needs_spec = pytest.mark.skipif(
     _SPEC is None, reason=f"openapi.json not found at {_OPENAPI_PATH}"
 )
 
-_DOCUMENTED = [(m, p) for m, p, documented in OMNIGENT_ENDPOINTS if documented]
-_INTERNAL = [(m, p) for m, p, documented in OMNIGENT_ENDPOINTS if not documented]
+_DOCUMENTED = [(m, p) for m, p, documented in TRIUNE_ENDPOINTS if documented]
+_INTERNAL = [(m, p) for m, p, documented in TRIUNE_ENDPOINTS if not documented]
 
 
 @pytest.mark.skipif(
@@ -68,7 +69,7 @@ def test_endpoint_catalog_is_well_formed() -> None:
     """
     seen: set[tuple[str, str]] = set()
     valid_methods = {"GET", "POST", "PUT", "PATCH", "DELETE"}
-    for method, path, _documented in OMNIGENT_ENDPOINTS:
+    for method, path, _documented in TRIUNE_ENDPOINTS:
         key = (method, path)
         assert key not in seen, f"duplicate catalog entry: {method} {path}"
         seen.add(key)
@@ -89,7 +90,7 @@ def test_documented_endpoint_present_in_openapi(method: str, path: str) -> None:
     assert path in paths, (
         f"{method} {path}: the Slack client calls this endpoint but it is gone "
         f"from openapi.json — the server renamed/removed it, or the client and "
-        f"server drifted. Update OmnigentClient and the fakes.py catalog together."
+        f"server drifted. Update TriuneClient and the fakes.py catalog together."
     )
     methods = {m.upper() for m in paths[path]}
     assert method in methods, (
@@ -115,12 +116,12 @@ def test_internal_endpoint_absent_from_openapi(method: str, path: str) -> None:
     assert method not in methods, (
         f"{method} {path} is now in the public OpenAPI schema but the Slack "
         f"catalog marks it internal (documented=False). If this is intended, "
-        f"flip it to documented=True in fakes.py's OMNIGENT_ENDPOINTS."
+        f"flip it to documented=True in fakes.py's TRIUNE_ENDPOINTS."
     )
 
 
 @_needs_spec
-@pytest.mark.parametrize("schema_name", sorted(OMNIGENT_RESPONSE_FIELDS))
+@pytest.mark.parametrize("schema_name", sorted(TRIUNE_RESPONSE_FIELDS))
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-194c459192a578"
 )
@@ -133,10 +134,10 @@ def test_response_fields_present_in_schema(schema_name: str) -> None:
     schemas = _SPEC.get("components", {}).get("schemas", {})
     assert schema_name in schemas, (
         f"schema {schema_name} vanished from openapi.json — the client parses it; "
-        f"update the OMNIGENT_RESPONSE_FIELDS catalog and OmnigentClient together."
+        f"update the TRIUNE_RESPONSE_FIELDS catalog and TriuneClient together."
     )
     properties = schemas[schema_name].get("properties", {})
-    for field in OMNIGENT_RESPONSE_FIELDS[schema_name]:
+    for field in TRIUNE_RESPONSE_FIELDS[schema_name]:
         assert field in properties, (
             f"{schema_name}.{field} is gone from openapi.json but the Slack client "
             f"reads it. Confirm the server rename and update the client + catalog."

@@ -66,7 +66,7 @@ afterEach(() => {
   client.clear();
   vi.useRealTimers();
   localStorage.clear();
-  delete window.__OMNIGENT_BASE_PATH__;
+  delete window.__TRIUNE_BASE_PATH__;
   onlineManager.setOnline(true);
 });
 
@@ -114,7 +114,7 @@ it("scopes Later to the viewer, server and version and refreshes after six hours
     cleanup();
     client.clear();
     mocks.viewer = viewer;
-    window.__OMNIGENT_BASE_PATH__ = path;
+    window.__TRIUNE_BASE_PATH__ = path;
     mount();
     await act(() => vi.advanceTimersByTimeAsync(10));
     expect(Boolean(screen.queryByRole("dialog"))).toBe(prompt);

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for host identity management (config.yaml host section)."""
 
 from __future__ import annotations
@@ -9,7 +10,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from omnigent.host.identity import (
+from triune.host.identity import (
     HOST_SLICE_KEY_ENABLED_ENV_VAR,
     export_configured_slice_key,
     host_identity_env_override_active,
@@ -44,8 +45,8 @@ def test_create_identity_when_no_config(tmp_path: Path) -> None:
 def test_default_config_path_honors_config_home(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Default identity lookup must stay inside ``OMNIGENT_CONFIG_HOME``."""
-    from omnigent.host import identity as identity_module
+    """Default identity lookup must stay inside ``TRIUNE_CONFIG_HOME``."""
+    from triune.host import identity as identity_module
 
     fallback_path = tmp_path / "fallback" / "config.yaml"
     fallback_path.parent.mkdir(parents=True)
@@ -61,7 +62,7 @@ def test_default_config_path_honors_config_home(
     )
     config_home = tmp_path / "isolated"
     monkeypatch.setattr(identity_module, "CONFIG_PATH", fallback_path)
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(config_home))
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(config_home))
 
     identity = load_or_create_host_identity()
 
@@ -193,8 +194,8 @@ def test_env_override_returns_identity_without_touching_config(
     must not read or write config.yaml (managed sandboxes are
     disposable; the server owns their identity).
     """
-    monkeypatch.setenv("OMNIGENT_HOST_ID", "329c39d03aad39ccf2f8597d596676bd")
-    monkeypatch.setenv("OMNIGENT_HOST_NAME", "managed-env")
+    monkeypatch.setenv("TRIUNE_HOST_ID", "329c39d03aad39ccf2f8597d596676bd")
+    monkeypatch.setenv("TRIUNE_HOST_NAME", "managed-env")
     config_path = tmp_path / "config.yaml"
 
     identity = load_or_create_host_identity(config_path)
@@ -210,8 +211,8 @@ def test_env_override_requires_both_vars(tmp_path: Path, monkeypatch: pytest.Mon
     Setting only one identity env var is a launcher bug — fail loud
     instead of mixing a server-chosen id with a generated name.
     """
-    monkeypatch.setenv("OMNIGENT_HOST_ID", "329c39d03aad39ccf2f8597d596676bd")
-    monkeypatch.delenv("OMNIGENT_HOST_NAME", raising=False)
+    monkeypatch.setenv("TRIUNE_HOST_ID", "329c39d03aad39ccf2f8597d596676bd")
+    monkeypatch.delenv("TRIUNE_HOST_NAME", raising=False)
 
     with pytest.raises(ValueError, match="must be set together"):
         load_or_create_host_identity(tmp_path / "config.yaml")
@@ -221,19 +222,19 @@ def test_env_non_uuid_host_id_raises_actionable(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    A non-UUID OMNIGENT_HOST_ID must fail loud and locally with an
+    A non-UUID TRIUNE_HOST_ID must fail loud and locally with an
     actionable message — not sail through to be refused remotely by the
     tunnel as an opaque 403. Regression for the customer-reported case
     where host_id was a human-readable name.
     """
-    monkeypatch.setenv("OMNIGENT_HOST_ID", "superagent-databricks-host")
-    monkeypatch.setenv("OMNIGENT_HOST_NAME", "supercell")
+    monkeypatch.setenv("TRIUNE_HOST_ID", "superagent-databricks-host")
+    monkeypatch.setenv("TRIUNE_HOST_NAME", "supercell")
 
     with pytest.raises(ValueError) as excinfo:
         load_or_create_host_identity(tmp_path / "config.yaml")
 
     msg = str(excinfo.value)
-    assert "OMNIGENT_HOST_ID" in msg, "error must name the env var to fix"
+    assert "TRIUNE_HOST_ID" in msg, "error must name the env var to fix"
     assert "UUID" in msg, "error must state host ids are UUIDs"
     assert "superagent-databricks-host" in msg, "error must echo the bad value"
 
@@ -241,11 +242,11 @@ def test_env_non_uuid_host_id_raises_actionable(
 def test_env_dashed_uuid_host_id_accepted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A canonical dashed uuid is accepted (it resolves to the same host bytes
     the server stores, whether or not the client canonicalises the string)."""
-    from omnigent.db.db_models import uuid_to_bytes
+    from triune.db.db_models import uuid_to_bytes
 
     dashed = "329c39d0-3aad-39cc-f2f8-597d596676bd"
-    monkeypatch.setenv("OMNIGENT_HOST_ID", dashed)
-    monkeypatch.setenv("OMNIGENT_HOST_NAME", "managed-env")
+    monkeypatch.setenv("TRIUNE_HOST_ID", dashed)
+    monkeypatch.setenv("TRIUNE_HOST_NAME", "managed-env")
 
     identity = load_or_create_host_identity(tmp_path / "config.yaml")
 
@@ -256,8 +257,8 @@ def test_env_legacy_prefixed_host_id_accepted(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A legacy ``host_<hex>`` id is accepted and normalised to bare hex."""
-    monkeypatch.setenv("OMNIGENT_HOST_ID", "host_329c39d03aad39ccf2f8597d596676bd")
-    monkeypatch.setenv("OMNIGENT_HOST_NAME", "managed-env")
+    monkeypatch.setenv("TRIUNE_HOST_ID", "host_329c39d03aad39ccf2f8597d596676bd")
+    monkeypatch.setenv("TRIUNE_HOST_NAME", "managed-env")
 
     identity = load_or_create_host_identity(tmp_path / "config.yaml")
 
@@ -308,8 +309,8 @@ def test_if_present_env_non_uuid_host_id_returns_none(monkeypatch: pytest.Monkey
     builder funnels through, so a bad id must degrade to "no slice key" rather
     than crash unrelated commands — the fail-fast lives on the connect path
     (load_or_create_host_identity)."""
-    monkeypatch.setenv("OMNIGENT_HOST_ID", "superagent-databricks-host")
-    monkeypatch.setenv("OMNIGENT_HOST_NAME", "supercell")
+    monkeypatch.setenv("TRIUNE_HOST_ID", "superagent-databricks-host")
+    monkeypatch.setenv("TRIUNE_HOST_NAME", "supercell")
 
     assert load_host_identity_if_present(Path("/nonexistent/config.yaml")) is None
 
@@ -376,8 +377,8 @@ def test_reset_host_id_next_load_returns_the_new_identity(
     """After a reset, the normal load path picks up the fresh id."""
     # The load path honors the managed-host env override; clear it so the
     # test reads the file identity regardless of the ambient environment.
-    monkeypatch.delenv("OMNIGENT_HOST_ID", raising=False)
-    monkeypatch.delenv("OMNIGENT_HOST_NAME", raising=False)
+    monkeypatch.delenv("TRIUNE_HOST_ID", raising=False)
+    monkeypatch.delenv("TRIUNE_HOST_NAME", raising=False)
     config_path = tmp_path / "config.yaml"
     before = load_or_create_host_identity(config_path)
 
@@ -407,7 +408,7 @@ def test_reset_host_id_write_is_atomic_and_preserves_config_on_dump_failure(
     def _boom(*_args: object, **_kwargs: object) -> None:
         raise RuntimeError("disk full")
 
-    monkeypatch.setattr("omnigent.host.identity.yaml.safe_dump", _boom)
+    monkeypatch.setattr("triune.host.identity.yaml.safe_dump", _boom)
 
     with pytest.raises(RuntimeError, match="disk full"):
         reset_host_id(config_path)
@@ -427,15 +428,15 @@ def test_host_identity_env_override_active_reflects_env(
     env identity without reading it — so the CLI must detect the override and
     refuse rather than report a reset that the next load would ignore.
     """
-    monkeypatch.delenv("OMNIGENT_HOST_ID", raising=False)
-    monkeypatch.delenv("OMNIGENT_HOST_NAME", raising=False)
+    monkeypatch.delenv("TRIUNE_HOST_ID", raising=False)
+    monkeypatch.delenv("TRIUNE_HOST_NAME", raising=False)
     assert host_identity_env_override_active() is False
 
-    monkeypatch.setenv("OMNIGENT_HOST_ID", "b" * 32)
+    monkeypatch.setenv("TRIUNE_HOST_ID", "b" * 32)
     assert host_identity_env_override_active() is True
 
-    monkeypatch.delenv("OMNIGENT_HOST_ID", raising=False)
-    monkeypatch.setenv("OMNIGENT_HOST_NAME", "managed-host")
+    monkeypatch.delenv("TRIUNE_HOST_ID", raising=False)
+    monkeypatch.setenv("TRIUNE_HOST_NAME", "managed-host")
     assert host_identity_env_override_active() is True
 
 

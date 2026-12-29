@@ -1,3 +1,4 @@
+# Modified for Triune.
 name: PR Size Labeling
 
 # Applies a `size/{XS,S,M,L,XL}` label to each PR based on its added +

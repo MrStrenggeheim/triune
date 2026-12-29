@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for ``PolicyEngine.evaluate(read_only=True)`` bypass of persistence.
 
 Verifies that when ``read_only=True`` is passed to ``evaluate``:
@@ -19,11 +20,11 @@ from typing import Any
 
 import pytest
 
-from omnigent.entities import ConversationItem, PagedList
-from omnigent.policies.base import Policy
-from omnigent.policies.types import EvaluationContext, PolicyResult
-from omnigent.runtime.policies.engine import PolicyEngine
-from omnigent.spec.types import (
+from triune.entities import ConversationItem, PagedList
+from triune.policies.base import Policy
+from triune.policies.types import EvaluationContext, PolicyResult
+from triune.runtime.policies.engine import PolicyEngine
+from triune.spec.types import (
     FunctionPolicySpec,
     Phase,
     PolicyAction,

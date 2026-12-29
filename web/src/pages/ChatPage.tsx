@@ -362,7 +362,7 @@ import {
 import { isCodexNativeSession } from "@/lib/codexPlanMode";
 import { isPermissionModeCycleKey, nextCycledPermissionMode } from "@/lib/permissionModeCycle";
 import { getCliServerUrl } from "@/lib/host";
-import { useOmnigentAnalytics } from "@/lib/analyticsEmit";
+import { useTriuneAnalytics } from "@/lib/analyticsEmit";
 import { GoalDialog, CommandGoalDialog, useGoalState } from "@/components/goal";
 import { useIsCoarsePointer } from "@/hooks/useIsCoarsePointer";
 import { useIsMobileViewport } from "@/hooks/useIsMobileViewport";
@@ -652,7 +652,7 @@ const ChatPageContent = memo(function ChatPageContent({
   const composerSessionHarness = useChatStore((s) => s.sessionHarness);
   const composerSessionModelSeeded = useChatStore((s) => s.sessionModelSeeded);
   const composerSeededHostId = useChatStore((s) => s.sessionHostId);
-  // Fallback for session-scoped agents (created by `omnigent run --server`):
+  // Fallback for session-scoped agents (created by `triune run --server`):
   // the sessions-derived list only carries id+name, so fetch the full
   // agent object for the active session. Drives the picker's
   // name/description; the same react-query cache also feeds the header
@@ -673,7 +673,7 @@ const ChatPageContent = memo(function ChatPageContent({
   // picker alone in those cases.
   //
   // On the landing page, if the bound agent isn't in the cached list
-  // (e.g. a new agent registered by a fresh `omnigent run` after load),
+  // (e.g. a new agent registered by a fresh `triune run` after load),
   // refetch on demand — useAgents is only enabled there.
   useEffect(() => {
     if (boundAgentId === null) return;
@@ -855,8 +855,8 @@ const ChatPageContent = memo(function ChatPageContent({
   // NOT sufficient to decide whether to OPEN the picker. Prefer the
   // snapshot's labels, falling back to the sidebar row.
   const forkSourceId =
-    activeSession?.labels?.["omnigent.fork.source_id"] ??
-    activeConv?.labels?.["omnigent.fork.source_id"] ??
+    activeSession?.labels?.["triune.fork.source_id"] ??
+    activeConv?.labels?.["triune.fork.source_id"] ??
     null;
   // Only an *unbound* fork (no workspace yet) routes the offline guard to
   // the directory picker — which binds + launches. A bound fork that is
@@ -872,7 +872,7 @@ const ChatPageContent = memo(function ChatPageContent({
   // machine) instead of the terminal reconnect dead-end — but only when that
   // resume would actually work. The picker calls launch_runner, which requires
   // the caller to OWN the session (a shared non-owner 404s), and — for imports —
-  // only harnesses that reconstruct context from the omnigent transcript carry
+  // only harnesses that reconstruct context from the triune transcript carry
   // onto a chosen host (kimi can't resume at all; kiro/qwen resume from a local
   // file that lives on the original machine). Everything else falls through to
   // the reconnect path rather than a picker that would fail or start blank.
@@ -957,7 +957,7 @@ const ChatPageContent = memo(function ChatPageContent({
   // background tabs signal parent activity without duplicating child-session
   // badges from the sidebar/Agents rail. An open-but-untitled session
   // (no synthesized title yet) reads as "New session" to match its
-  // sidebar row; the landing page (no active session) stays "Omnigent".
+  // sidebar row; the landing page (no active session) stays "Triune".
   // Sub-agent (child) sessions are absent from the sidebar list, so
   // ``activeConv`` is null and the title would otherwise read "New session";
   // name the tab after the sub-agent instead, mirroring the header.
@@ -1061,7 +1061,7 @@ const ChatPageContent = memo(function ChatPageContent({
     sidebarLoaded,
   );
   const nativeChildWrapper =
-    activeSession?.labels?.["omnigent.wrapper"] ?? activeConv?.labels?.["omnigent.wrapper"];
+    activeSession?.labels?.["triune.wrapper"] ?? activeConv?.labels?.["triune.wrapper"];
   const isNativeChild =
     nativeChildWrapper === "codex-native-ui-subagent" ||
     nativeChildWrapper === "claude-code-native-ui-subagent";
@@ -1252,7 +1252,7 @@ const ChatPageContent = memo(function ChatPageContent({
     embedded?.readOnlyReason ??
     (isNativeChild &&
     nativeControls.isError &&
-    !(activeSession?.labels?.["omnigent.closed"] === "true")
+    !(activeSession?.labels?.["triune.closed"] === "true")
       ? "This sub-agent's controls are unavailable; its history remains readable"
       : structuralReadOnlyReason);
   // Once present, the live session snapshot is authoritative. Memoized so the
@@ -1422,7 +1422,7 @@ const ChatPageContent = memo(function ChatPageContent({
   // composer's host badge, which offers reconnect whenever the host tunnel is
   // down — including states liveness still calls reachable (a runner that
   // outlived its host). A host-bound session always reconnects via
-  // `omnigent host`; only an unbound one relaunches locally. Ownership gates
+  // `triune host`; only an unbound one relaunches locally. Ownership gates
   // the host command — a non-owner can't reach that machine.
   const hostBound = !!(activeSession?.hostId ?? activeConv?.host_id);
   const reconnectState = hostBound ? "host_offline" : "local_stranded";
@@ -1437,7 +1437,7 @@ const ChatPageContent = memo(function ChatPageContent({
         localReconnect={localReconnect}
         conversationId={urlConvId}
         serverUrl={getCliServerUrl()}
-        wrapper={activeConv?.labels?.["omnigent.wrapper"]}
+        wrapper={activeConv?.labels?.["triune.wrapper"]}
         harness={activeSession?.harness}
         state={reconnectState}
         isOwner={reconnectIsOwner}
@@ -1463,7 +1463,7 @@ const ChatPageContent = memo(function ChatPageContent({
             gitBranch: activeSession?.gitBranch ?? null,
           }}
           serverUrl={getCliServerUrl()}
-          wrapper={activeConv?.labels?.["omnigent.wrapper"]}
+          wrapper={activeConv?.labels?.["triune.wrapper"]}
           harness={activeSession?.harness}
         />
       )}
@@ -1590,7 +1590,7 @@ interface MainAgentSurfaceProps {
    * Names the recipient in the idle composer placeholder.
    */
   subAgentLabel: string | null;
-  /** The session's ``omnigent.wrapper`` label; see ``ComposerProps``. */
+  /** The session's ``triune.wrapper`` label; see ``ComposerProps``. */
   wrapperLabel: string | null;
 }
 
@@ -2185,7 +2185,7 @@ interface ComposerProps {
   /**
    * Native-CLI wrapper session (claude-native / codex-native). Drops the
    * `/model` slash command unless the session also has a model picker
-   * (`showModels`); terminal-first SDK sessions (embedded Omnigent REPL
+   * (`showModels`); terminal-first SDK sessions (embedded Triune REPL
    * terminal) keep it.
    */
   isNativeWrapper?: boolean;
@@ -2216,7 +2216,7 @@ interface ComposerProps {
    */
   subAgentLabel?: string | null;
   /**
-   * The session's ``omnigent.wrapper`` label, or ``null`` when it carries
+   * The session's ``triune.wrapper`` label, or ``null`` when it carries
    * none. Only the identity label reads it — to name the vendor running a
    * native sub-agent child (see ``composerHarnessLabel``). Behavior gates
    * keep using ``modelPickerKind`` / ``isNativeWrapper``.
@@ -2328,7 +2328,7 @@ export { formatStatusModelLabel, formatModelEffortStatusLabel };
  * A native sub-agent child (a Claude Code Task, a Codex collab thread) reads
  * as its vendor's product name ("Claude Code"), matching the Agents rail's
  * main row. Its ``sub_agent_name`` is the VENDOR's agent type — Claude's
- * ``subagent_type``, e.g. ``"general-purpose"`` — not an Omnigent agent, so
+ * ``subagent_type``, e.g. ``"general-purpose"`` — not a Triune agent, so
  * the wrapper label has to win over the name-based path below; the instance
  * itself is named in the idle composer placeholder.
  *
@@ -2337,7 +2337,7 @@ export { formatStatusModelLabel, formatModelEffortStatusLabel };
  * @param agentName - Bound agent name (lowercase slug), if any.
  * @param sessionHarness - Effective brain harness id (override-aware).
  * @param harnessLabels - harness id → picker label.
- * @param wrapper - The session's ``omnigent.wrapper`` label, if any.
+ * @param wrapper - The session's ``triune.wrapper`` label, if any.
  * @returns Display label, or ``null`` when nothing is known.
  */
 export function composerHarnessLabel(
@@ -2625,7 +2625,7 @@ function ComposerImpl(
   // Single send-telemetry point (see submit()). Emitting here rather than via
   // the Button's componentId covers Enter-key sends too — a textarea Enter never
   // submits the form, so it would otherwise bypass the Button entirely.
-  const { trackClick } = useOmnigentAnalytics();
+  const { trackClick } = useTriuneAnalytics();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const tailTextareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -2688,7 +2688,7 @@ function ComposerImpl(
     // For a sub-agent (head) session, identify the head family being viewed
     // (e.g. the GPT head → "Gpt") rather than the bundle orchestrator
     // ("Debby") — the bundle is already named in the breadcrumb / Agents rail.
-    // A native sub-agent's name is vendor-side, not an Omnigent head, so the
+    // A native sub-agent's name is vendor-side, not a Triune head, so the
     // wrapper below outranks it.
     subAgentName ??
       agents?.find((a) => a.id === selectedAgentId)?.name ??
@@ -5263,7 +5263,7 @@ export function dispatchInitialPrompt(
  * Whether a session is an *unbound* coding fork — one that still needs the
  * directory picker to bind a host + workspace before it can run.
  *
- * The ``omnigent.fork.source_id`` label is *provenance*: it stays on the
+ * The ``triune.fork.source_id`` label is *provenance*: it stays on the
  * clone forever, including after it is bound. So the label alone can't gate
  * the picker — a bound fork whose runner is merely offline would wrongly
  * open the picker, and the bind endpoint would 400 with "session already
@@ -5273,7 +5273,7 @@ export function dispatchInitialPrompt(
  * returns false, routing an offline bound fork to the CLI reconnect dialog
  * like any other session.
  *
- * @param forkSourceId - The `omnigent.fork.source_id` label value, or null.
+ * @param forkSourceId - The `triune.fork.source_id` label value, or null.
  * @param workspace - The session's bound workspace, or null/undefined when
  *   never bound.
  */
@@ -5285,7 +5285,7 @@ export function isUnboundCodingFork(params: {
 }
 
 // Import sources whose resume reconstructs conversation context from the
-// omnigent-stored transcript, so it carries onto any chosen host. Kimi has no
+// triune-stored transcript, so it carries onto any chosen host. Kimi has no
 // resume path (blank context regardless of host); kiro/qwen resume only from a
 // local recording file that exists on the original machine, so a different host
 // starts blank. The in-app resume picker is restricted to this portable set.
@@ -5301,7 +5301,7 @@ const HOST_PORTABLE_IMPORT_SOURCES = new Set(["claude", "codex", "pi", "opencode
  *
  * @param unbound - Session has no host and no runner.
  * @param isOwner - Caller holds owner level on the session.
- * @param importSource - `omnigent.import.source` label, or null for non-imports
+ * @param importSource - `triune.import.source` label, or null for non-imports
  *   (e.g. an unbound fork, which is host-portable and owned by its creator).
  */
 export function unboundSessionResumableInApp(params: {
@@ -5364,7 +5364,7 @@ type LabelSource =
  * The live session snapshot is checked first because child sessions do
  * not appear in the sidebar list and because labels can change after
  * initial navigation (for example ``sys_session_close`` marks a child
- * ``omnigent.closed=true``). The sidebar row is only a fallback.
+ * ``triune.closed=true``). The sidebar row is only a fallback.
  *
  * @param activeSession - Live session snapshot, if loaded.
  * @param activeConv - Sidebar/session-list row fallback.
@@ -5376,25 +5376,24 @@ export function readOnlyReasonForSessionLabels(
   activeConv: LabelSource,
   nativeCapabilities?: NativeChildCapabilities | null,
 ): string | null {
-  const closed =
-    activeSession?.labels?.["omnigent.closed"] ?? activeConv?.labels?.["omnigent.closed"];
+  const closed = activeSession?.labels?.["triune.closed"] ?? activeConv?.labels?.["triune.closed"];
   if (closed === "true") {
     // A codex /side child is sealed (server-computed) once its ephemeral fork's
     // runner is gone; give it a side-chat-specific reason rather than the
     // generic sub-agent one so the user understands it's read-only for good.
     // "Side chat" is the nickname the server stamps on a /side fork.
     const wrapperLabel =
-      activeSession?.labels?.["omnigent.wrapper"] ?? activeConv?.labels?.["omnigent.wrapper"];
+      activeSession?.labels?.["triune.wrapper"] ?? activeConv?.labels?.["triune.wrapper"];
     const nickname =
-      activeSession?.labels?.["omnigent.codex_native.agent_nickname"] ??
-      activeConv?.labels?.["omnigent.codex_native.agent_nickname"];
+      activeSession?.labels?.["triune.codex_native.agent_nickname"] ??
+      activeConv?.labels?.["triune.codex_native.agent_nickname"];
     if (wrapperLabel === "codex-native-ui-subagent" && nickname === "Side chat") {
       return "This side chat has ended and can't receive new messages";
     }
     return "This sub-agent session is closed";
   }
   const wrapper =
-    activeSession?.labels?.["omnigent.wrapper"] ?? activeConv?.labels?.["omnigent.wrapper"];
+    activeSession?.labels?.["triune.wrapper"] ?? activeConv?.labels?.["triune.wrapper"];
   if (wrapper === "claude-code-native-ui-subagent" || wrapper === "codex-native-ui-subagent") {
     return nativeChildReadOnlyReason(nativeCapabilities ?? activeSession?.nativeChildCapabilities);
   }
@@ -5404,7 +5403,7 @@ export function readOnlyReasonForSessionLabels(
 /**
  * A custom (label-less) session resolved to the native Codex harness.
  *
- * Custom YAML agents get no `omnigent.wrapper` presentation label, so the
+ * Custom YAML agents get no `triune.wrapper` presentation label, so the
  * resolved harness is the capability evidence. Any wrapper label — including
  * sub-agent variants like `codex-native-ui-subagent`, which cannot honor
  * mid-session overrides — keeps the label authoritative and skips the
@@ -5415,7 +5414,7 @@ export function readOnlyReasonForSessionLabels(
  * implies.
  *
  * A session created before its harness was renamed carries no
- * ``omnigent.wrapper`` label — the ACP-era Devin rows are the live example — so
+ * ``triune.wrapper`` label — the ACP-era Devin rows are the live example — so
  * every label-driven surface below (model picker, effort ladder, permission mode)
  * would read it as non-native even though the runner resolves it to a native
  * harness and gives it a pane. Deriving from the harness fixes that for any
@@ -5434,7 +5433,7 @@ function effectiveWrapperLabel(
     | null
     | undefined,
 ): string | undefined {
-  const label = conv?.labels?.["omnigent.wrapper"];
+  const label = conv?.labels?.["triune.wrapper"];
   if (label != null) return label;
   if (conv?.parentSessionId != null) return undefined;
   return nativeCodingAgentForHarness(conv?.harness)?.wrapperLabel;
@@ -5469,7 +5468,7 @@ export function effortLevelsForConv(
 /**
  * Which native model picker should be visible for *conv*?
  *
- * Gated on the wrapper label, not `omnigent.ui === "terminal"`:
+ * Gated on the wrapper label, not `triune.ui === "terminal"`:
  * other terminal-first wrappers may not be Claude/Codex-native (see
  * `TerminalFirstContext.tsx`).
  */
@@ -5702,7 +5701,7 @@ function SessionTargetSections({
     account.showAccount &&
     isHarnessTarget(source) &&
     source.name === native?.agentName &&
-    session.labels?.["omnigent.wrapper"] === native.wrapperLabel;
+    session.labels?.["triune.wrapper"] === native.wrapperLabel;
   const action = ({ agent, harness, group }: ComposerTarget) => {
     if (group === "agents") return "fork";
     if (account.showAccount && harness === session.harness) return "account";
@@ -5819,7 +5818,7 @@ function SessionHarnessPicker({
   const [modelSearch, setModelSearch] = useState("");
   const account = useSessionHarnessAccount({
     conversationId: accountSession?.id ?? null,
-    harness: accountSession?.harness ?? accountSession?.labels?.["omnigent.wrapper"],
+    harness: accountSession?.harness ?? accountSession?.labels?.["triune.wrapper"],
     hostId:
       accountSession?.archived || accountSession?.parentSessionId ? null : accountSession?.hostId,
     permissionLevel: accountSession?.permissionLevel ?? permissionLevel,

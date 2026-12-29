@@ -1,3 +1,4 @@
+# Modified for Triune.
 """
 Regression test: human approval waits must not trip the harness idle
 watchdog.
@@ -52,8 +53,8 @@ from typing import Any
 import httpx
 import pytest
 
-from omnigent.runtime.harnesses import _HARNESS_MODULES
-from omnigent.runtime.harnesses.process_manager import HarnessProcessManager
+from triune.runtime.harnesses import _HARNESS_MODULES
+from triune.runtime.harnesses.process_manager import HarnessProcessManager
 
 _TEST_HARNESS_NAME = "scaffold_fixture"
 _TEST_HARNESS_MODULE = "tests.runtime.harnesses._test_scaffold_harnesses"

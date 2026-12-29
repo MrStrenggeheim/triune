@@ -8,12 +8,12 @@ from unittest.mock import Mock
 
 import pytest
 
-from omnigent.harnesses.claude_native.bridge import read_transcript_items_since
-from omnigent.harnesses.claude_native.forwarder import _external_conversation_item_event
-from omnigent.runtime import pending_inputs
-from omnigent.server.routes._sessions.orchestration import _persist_external_conversation_item
-from omnigent.server.schemas import SessionEventInput
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.harnesses.claude_native.bridge import read_transcript_items_since
+from triune.harnesses.claude_native.forwarder import _external_conversation_item_event
+from triune.runtime import pending_inputs
+from triune.server.routes._sessions.orchestration import _persist_external_conversation_item
+from triune.server.schemas import SessionEventInput
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 
 _ENVELOPE = '<teammate-message teammate_id="reviewer">Review this</teammate-message>'
 # Completion emitted by a named Claude Agent Teams worker.
@@ -73,7 +73,7 @@ async def test_native_authorship_survives_delivery_and_retries(
     if match and internal:
         pending.append(match)
     publish = Mock()
-    monkeypatch.setattr("omnigent.runtime.session_stream.publish", publish)
+    monkeypatch.setattr("triune.runtime.session_stream.publish", publish)
     await _persist_external_conversation_item(conv.id, conv, body, store, created_by=author)
     [item] = SqlAlchemyConversationStore(db_uri).list_items(conv.id, type="message").data
     assert item.data.content == content

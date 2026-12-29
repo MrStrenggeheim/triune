@@ -4,12 +4,12 @@
 
 import pytest
 
-from omnigent.server.runtime_notices import (
+from triune.server.runtime_notices import (
     observe_runtime_notice,
     runtime_notices,
     runtime_quotas,
 )
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 
 
 def test_quota_sparse_revision_reset_and_account_scope(db_uri):
@@ -171,13 +171,13 @@ def test_codex_legacy_root_and_named_windows_stay_separate(db_uri):
 def test_quota_sharing_rechecks_runner_server_generation_and_workspace(db_uri, monkeypatch):
     from unittest.mock import Mock
 
-    from omnigent.db.account_authority import account_authority_scope
-    from omnigent.db.db_models import current_workspace_id, workspace_scope
-    from omnigent.server.accounts_store import SqlAlchemyAccountStore
-    from omnigent.server.auth import LEVEL_OWNER, UnifiedAuthProvider
-    from omnigent.server.runtime_quota_sharing import RuntimeQuotaSharing
-    from omnigent.server.session_harness_accounts import HARNESS_ACCOUNT_LABEL
-    from omnigent.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
+    from triune.db.account_authority import account_authority_scope
+    from triune.db.db_models import current_workspace_id, workspace_scope
+    from triune.server.accounts_store import SqlAlchemyAccountStore
+    from triune.server.auth import LEVEL_OWNER, UnifiedAuthProvider
+    from triune.server.runtime_quota_sharing import RuntimeQuotaSharing
+    from triune.server.session_harness_accounts import HARNESS_ACCOUNT_LABEL
+    from triune.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
 
     store = SqlAlchemyConversationStore(db_uri)
     permissions = SqlAlchemyPermissionStore(db_uri)
@@ -427,15 +427,15 @@ def _claude_limits(sequence: int, windows: dict, **overrides) -> dict:
 def test_linked_plan_windows_follow_current_identity_across_machines(
     db_uri, provider, monkeypatch
 ):
-    from omnigent.db.account_authority import account_authority_scope
-    from omnigent.runtime import session_stream
-    from omnigent.server.accounts_store import SqlAlchemyAccountStore
-    from omnigent.server.auth import LEVEL_OWNER, UnifiedAuthProvider
-    from omnigent.server.runtime_quota_sharing import RuntimeQuotaSharing
-    from omnigent.server.session_harness_accounts import HARNESS_ACCOUNT_LABEL
-    from omnigent.stores.harness_identity_store import Profile
-    from omnigent.stores.host_store import HostStore
-    from omnigent.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
+    from triune.db.account_authority import account_authority_scope
+    from triune.runtime import session_stream
+    from triune.server.accounts_store import SqlAlchemyAccountStore
+    from triune.server.auth import LEVEL_OWNER, UnifiedAuthProvider
+    from triune.server.runtime_quota_sharing import RuntimeQuotaSharing
+    from triune.server.session_harness_accounts import HARNESS_ACCOUNT_LABEL
+    from triune.stores.harness_identity_store import Profile
+    from triune.stores.host_store import HostStore
+    from triune.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
 
     store = SqlAlchemyConversationStore(db_uri)
     permissions = SqlAlchemyPermissionStore(db_uri)
@@ -702,6 +702,6 @@ def test_claude_sparse_new_window_has_no_previous_utilization(db_uri, change):
     ],
 )
 def test_message_phase_retains_only_known_boundaries(phase, expected):
-    from omnigent.entities.conversation import MessageData
+    from triune.entities.conversation import MessageData
 
     assert MessageData(role="assistant", agent="test", content=[], phase=phase).phase == expected

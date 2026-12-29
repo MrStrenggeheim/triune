@@ -37,7 +37,7 @@ def test_cancelled_startup_inputs_survive_reload_and_restore_to_draft(
         }
         for position in (2, 1, 0)
     ]
-    chat.update_session(labels={"omnigent.startup_inputs_retained": "true"})
+    chat.update_session(labels={"triune.startup_inputs_retained": "true"})
     chat.contract.json(
         f"/v1/sessions/{chat.session_id}/startup-input-receipts",
         lambda _: {"data": receipts, "has_more": False},
@@ -121,7 +121,7 @@ def test_retained_peer_failure_preserves_completed_answer(
     open_live(page, chat, {"width": width, "height": 960})
     expect(page.get_by_text(answer_text, exact=True)).to_be_visible()
     expect(page.get_by_text("Delivery failed", exact=True)).to_have_count(0)
-    chat.update_session(labels={"omnigent.peer_failures_retained": "true"})
+    chat.update_session(labels={"triune.peer_failures_retained": "true"})
     chat.emit(
         {
             "event": "session.peer_delivery.changed",
@@ -182,7 +182,7 @@ def test_expanded_turn_preserves_tool_and_message_order(
     turn = "chronology"
     saved_preference = str(fold_narration).lower()
     page.add_init_script(
-        f"localStorage.setItem('omnigent:fold-assistant-narration', '{saved_preference}')"
+        f"localStorage.setItem('triune:fold-assistant-narration', '{saved_preference}')"
     )
 
     def shell(call_id: str) -> list[dict]:

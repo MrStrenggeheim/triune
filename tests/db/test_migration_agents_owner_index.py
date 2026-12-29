@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Migration ``mm1a2b3c4d5e`` adds ``ix_agents_kind_owner_created``.
 
 The new-session picker lists the caller's own agents newest first by walking
@@ -14,7 +15,7 @@ import pytest
 import sqlalchemy as sa
 from alembic import command
 
-from omnigent.db.utils import (
+from triune.db.utils import (
     _build_alembic_config,
     _run_migrations,
     clear_engine_cache,
@@ -84,8 +85,8 @@ def _pg_index_valid(conn: sa.Connection, schema: str) -> bool | None:
 
 
 @pytest.mark.skipif(
-    not os.environ.get("OMNIGENT_TEST_DB_URI", "").startswith("postgresql"),
-    reason="needs PostgreSQL (OMNIGENT_TEST_DB_URI)",
+    not os.environ.get("TRIUNE_TEST_DB_URI", "").startswith("postgresql"),
+    reason="needs PostgreSQL (TRIUNE_TEST_DB_URI)",
 )
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8a29bfdb5fcd44"
@@ -93,7 +94,7 @@ def _pg_index_valid(conn: sa.Connection, schema: str) -> bool | None:
 def test_postgres_retry_rebuilds_only_its_own_invalid_index() -> None:
     """A retry after a failed concurrent build rebuilds the agents index, and an
     INVALID index with the same name in another schema is left alone."""
-    root = sa.make_url(os.environ["OMNIGENT_TEST_DB_URI"])
+    root = sa.make_url(os.environ["TRIUNE_TEST_DB_URI"])
     name = f"mm1_recovery_{os.getpid()}"
     uri = root.set(database=name).render_as_string(hide_password=False)
     admin = sa.create_engine(root, isolation_level="AUTOCOMMIT")

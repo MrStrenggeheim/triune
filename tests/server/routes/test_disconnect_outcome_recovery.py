@@ -1,11 +1,12 @@
+# Modified for Triune.
 """Disconnect-failure outcome logging on the real reconnect recovery path."""
 
 from __future__ import annotations
 
 import pytest
 
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 from tests.debug_log_helpers import capture_debug_rows
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 
 
 @pytest.mark.asyncio
@@ -22,9 +23,9 @@ async def test_disconnect_failure_outcome_after_reconnect(
     db_uri: str, passive: bool, next_step: str, expected: list[str]
 ) -> None:
     """A reconnect-cleared disconnect failure records whether its turn resumed."""
-    from omnigent.runtime import disconnect_outcome, session_stream
-    from omnigent.server.routes import sessions as sessions_module
-    from omnigent.server.schemas import ErrorDetail
+    from triune.runtime import disconnect_outcome, session_stream
+    from triune.server.routes import sessions as sessions_module
+    from triune.server.schemas import ErrorDetail
 
     disconnect_outcome.reset_for_tests()
     store = SqlAlchemyConversationStore(db_uri)
@@ -66,8 +67,8 @@ async def test_disconnect_failure_outcome_after_reconnect(
 @pytest.mark.asyncio
 async def test_passive_reconnect_keeps_genuine_failure_unwatched(db_uri: str) -> None:
     """A real task failure survives a reconnect and is never marked resumed."""
-    from omnigent.runtime import disconnect_outcome, session_stream
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.runtime import disconnect_outcome, session_stream
+    from triune.server.routes import sessions as sessions_module
 
     disconnect_outcome.reset_for_tests()
     store = SqlAlchemyConversationStore(db_uri)
@@ -75,8 +76,8 @@ async def test_passive_reconnect_keeps_genuine_failure_unwatched(db_uri: str) ->
     store.set_labels(
         conv.id,
         {
-            "omnigent.last_task_error_code": "native_turn_error",
-            "omnigent.last_task_error_message": "Synthetic provider rejection",
+            "triune.last_task_error_code": "native_turn_error",
+            "triune.last_task_error_message": "Synthetic provider rejection",
         },
     )
     sessions_module._session_status_cache[conv.id] = "failed"

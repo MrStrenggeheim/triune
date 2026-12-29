@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: the iOS shell applies safe-area and keyboard layout at iPad widths."""
 
 from __future__ import annotations
@@ -10,7 +11,7 @@ _IPAD_SAFE_AREA = {"top": 24, "left": 0, "bottom": 20, "right": 0}
 _KEYBOARD_TOP = 500
 
 _IOS_SHELL_INIT_SCRIPT = """
-window.omnigentNative = {
+window.triuneNative = {
   kind: "ios",
   setBadgeCount: function () {},
   notify: function () { return Promise.resolve(false); },
@@ -58,7 +59,7 @@ def test_ios_ipad_keeps_header_and_composer_in_visible_viewport(
     expect(composer).to_be_visible(timeout=15_000)
     page.evaluate(
         "height => document.documentElement.style"
-        ".setProperty('--omnigent-viewport-height', `${height}px`)",
+        ".setProperty('--triune-viewport-height', `${height}px`)",
         _KEYBOARD_TOP,
     )
     expect(app_shell).to_have_css("height", f"{_KEYBOARD_TOP}px")
@@ -88,10 +89,10 @@ def test_ios_ipad_uses_docked_keyboard_geometry(
         let visibleHeight = innerHeight;
         let webHeight = innerHeight;
         const callbacks = new Set();
-        window.omnigentNative.getKeyboardViewport = () => ({
+        window.triuneNative.getKeyboardViewport = () => ({
             width: innerWidth, height: visibleHeight,
         });
-        window.omnigentNative.onKeyboardViewportChanged = callback => {
+        window.triuneNative.onKeyboardViewportChanged = callback => {
             callbacks.add(callback);
             return () => callbacks.delete(callback);
         };

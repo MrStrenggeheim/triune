@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E (hermetic): the new-session gear must offer Codex reasoning effort.
 
 When creating a new Codex session in the Web UI, the composer gear's config
@@ -89,7 +90,7 @@ async def _drive_codex_effort_prelaunch(base_url: str, session_id: str) -> None:
         browser = await pw.chromium.launch()
         # Explicit context so the `finally` can close IT before the browser —
         # closing only the browser can drop an in-flight video recording
-        # (OMNIGENT_E2E_RECORD_DIR) on the floor as a 0-byte file.
+        # (TRIUNE_E2E_RECORD_DIR) on the floor as a 0-byte file.
         context = await browser.new_context()
         page = await context.new_page()
         try:
@@ -128,7 +129,7 @@ async def _drive_codex_effort_prelaunch(base_url: str, session_id: str) -> None:
             )
             await page.add_init_script(
                 f"""window.localStorage.setItem(
-                    "omnigent:recent-workspaces",
+                    "triune:recent-workspaces",
                     JSON.stringify({{ {_HOST_ID}: ["/work/repo"] }})
                 );"""
             )

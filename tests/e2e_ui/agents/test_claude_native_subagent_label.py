@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Claude Code sub-agent naming, from the forwarder's event to the rail row."""
 
 from __future__ import annotations
@@ -52,10 +53,10 @@ def test_claude_subagent_rows_show_names_not_hex_ids(
     """
     base_url, session_id = seeded_session
     # Mark the parent as a Claude Code session so the sub-agent event is
-    # accepted for it, the way ``omnigent claude`` stamps a real one.
+    # accepted for it, the way ``triune claude`` stamps a real one.
     patched = httpx.patch(
         f"{base_url}/v1/sessions/{session_id}",
-        json={"labels": {"omnigent.wrapper": "claude-code-native-ui"}},
+        json={"labels": {"triune.wrapper": "claude-code-native-ui"}},
         timeout=10.0,
     )
     assert patched.status_code == 200, patched.text

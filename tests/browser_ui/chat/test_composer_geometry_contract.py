@@ -1,3 +1,4 @@
+# Modified for Triune.
 # Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
 """Browser-only contract for composer, transcript, and workbench geometry."""
 
@@ -460,7 +461,7 @@ def _mention_files(chat: ChatSessionContract, surface: str, names: list[str]) ->
     root = "/workspace"
     if surface == "landing":
         chat.page.add_init_script(
-            "localStorage.setItem('omnigent:recent-workspaces', "
+            "localStorage.setItem('triune:recent-workspaces', "
             f"JSON.stringify({{'{chat.host_id}': ['{root}']}}))"
         )
         chat.contract.json("/v1/skills", list_payload([]))
@@ -787,7 +788,7 @@ def test_picker_rows_follow_the_row_grid(
         selected_model="opus[1m]",
     )
     chat.update_session(
-        labels={"omnigent.wrapper": "claude-code-native-ui"}, reasoning_effort="high"
+        labels={"triune.wrapper": "claude-code-native-ui"}, reasoning_effort="high"
     )
     _surface(page, chat, surface, viewport)
     if surface == "landing":
@@ -842,7 +843,7 @@ def test_workspace_controls_live_in_the_card_action_row(
     chat = chat_session_contract
     path = "/work/projects/browser-workspace"
     page.add_init_script(
-        "localStorage.setItem('omnigent:recent-workspaces', "
+        "localStorage.setItem('triune:recent-workspaces', "
         f"JSON.stringify({{'{chat.host_id}': ['{path}']}}))"
     )
     for suffix in ("", path):
@@ -1180,7 +1181,7 @@ def test_project_and_session_rows_share_desktop_controls(
     page.set_viewport_size({"width": 1280, "height": 800})
     page.add_init_script(
         f"localStorage.setItem('web-theme', {json.dumps(theme)});"
-        f"localStorage.setItem('omnigent:list-density', {json.dumps(density)});"
+        f"localStorage.setItem('triune:list-density', {json.dumps(density)});"
     )
     project = "A long project name to check title and action clearance"
     project_record = {"id": "test-project", "name": project}

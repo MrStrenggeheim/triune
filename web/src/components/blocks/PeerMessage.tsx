@@ -23,7 +23,7 @@ import { cn } from "@/lib/utils";
 import { useWorkbenchActions } from "@/workbench/WorkbenchContext";
 import { getSessionSlim, postEvent } from "@/lib/sessionsApi";
 import { toast } from "@/lib/notifications";
-import { getOmnigentServerIdentity } from "@/lib/host";
+import { getTriuneServerIdentity } from "@/lib/host";
 import { useViewerId } from "@/hooks/useViewerId";
 
 interface PeerMessageProps {
@@ -109,7 +109,7 @@ function AuthorizedPeerMessage(props: PeerMessageProps) {
   const viewing = useChatStore((state) => scoped ?? state.conversationId);
   const outgoing = !!id && viewing === id;
   const query = useQuery({
-    queryKey: ["peer-source-label", getOmnigentServerIdentity(), viewer, id],
+    queryKey: ["peer-source-label", getTriuneServerIdentity(), viewer, id],
     queryFn: () => getSessionSlim(id!, { refreshState: false }),
     enabled: visible && !!id,
     staleTime: 30_000,
@@ -121,7 +121,7 @@ function AuthorizedPeerMessage(props: PeerMessageProps) {
   const destination = useQuery({
     queryKey: [
       "peer-source-label",
-      getOmnigentServerIdentity(),
+      getTriuneServerIdentity(),
       viewer,
       props.communication.destination_conversation_id,
     ],

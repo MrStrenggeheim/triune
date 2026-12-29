@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Integration tests for the native (RFC 8252 loopback / private-use scheme) OIDC sign-in.
 
 Drives the real ``/auth/login`` → ``/auth/callback`` → ``/auth/native-token``
@@ -7,7 +8,7 @@ routes on a FastAPI app with OIDC auth enabled. Only the external IdP
 
 from __future__ import annotations
 
-import tempfile
+import time
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 from urllib.parse import parse_qs, urlencode, urlparse
@@ -16,24 +17,34 @@ import httpx
 import jwt
 import pytest
 
-from omnigent.server.admin_list import AdminList
-from omnigent.server.auth import UnifiedAuthProvider
-from omnigent.server.oidc import OIDCConfig, derive_code_challenge
-from omnigent.server.routes import auth as auth_routes
-from omnigent.server.routes.auth import create_auth_router
+from triune.db.db_models import workspace_scope
+from triune.server.accounts_store import SqlAlchemyAccountStore
+from triune.server.admin_list import AdminList, resolve_admin_list_path
+from triune.server.auth import UnifiedAuthProvider
+from triune.server.device_grant_store import DeviceGrantStore
+from triune.server.oidc import OIDCConfig, derive_code_challenge
+from triune.server.routes import auth as auth_routes
+from triune.server.routes.auth import create_auth_router
+from triune.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
 
 pytestmark = pytest.mark.asyncio
 
 _TEST_SECRET = b"n" * 32
 _REDIRECT = "http://127.0.0.1:53682/callback"
-_IOS_REDIRECT = "ai.omnigent.ios:/oauth/callback"
-_ANDROID_REDIRECT = "ai.omnigent.android:/oauth/callback"
+_IOS_REDIRECT = "io.github.mrstrenggeheim.triune.ios:/oauth/callback"
+_ANDROID_REDIRECT = "io.github.mrstrenggeheim.triune.android:/oauth/callback"
 _APP_REDIRECTS = [_IOS_REDIRECT, _ANDROID_REDIRECT]
 _VERIFIER = "v" * 64
 _NATIVE_STATE = "desktop-state-123"
 
 
-def _config(allowed_domains: frozenset[str] | None = None) -> OIDCConfig:
+@pytest.fixture(autouse=True)
+def _isolate_admission_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TRIUNE_ADMIN_LIST_PATH", str(tmp_path / "admins"))
+    monkeypatch.setenv("TRIUNE_OIDC_ALLOWED_DOMAINS_PATH", str(tmp_path / "domains"))
+
+
+def _config(allowed_domains: frozenset[str] | None, *, allow_invites: bool) -> OIDCConfig:
     """Build a GitHub-flavoured OIDC config whose IdP calls are mocked."""
     return OIDCConfig(
         issuer="https://github.com",
@@ -50,25 +61,30 @@ def _config(allowed_domains: frozenset[str] | None = None) -> OIDCConfig:
         token_endpoint="https://github.com/login/oauth/access_token",
         jwks_uri=None,
         userinfo_endpoint="https://api.github.com/user",
-        allow_invites=False,
+        allow_invites=allow_invites,
     )
 
 
 def _transport(
     *,
     allowed_domains: frozenset[str] | None = None,
-    device_grant_store: object | None = None,
+    device_grant_store: DeviceGrantStore | None = None,
+    permission_store: SqlAlchemyPermissionStore | None = None,
+    account_store: SqlAlchemyAccountStore | None = None,
+    admins: frozenset[str] = frozenset(),
+    mobile_existing_accounts_only: bool = False,
 ) -> httpx.ASGITransport:
     """Mount only the OIDC auth router on a bare FastAPI app."""
     from fastapi import FastAPI
 
-    config = _config(allowed_domains)
+    config = _config(allowed_domains, allow_invites=account_store is not None)
     router = create_auth_router(
         auth_provider=UnifiedAuthProvider(source="oidc", oidc_config=config),
-        permission_store=None,
-        # A fresh directory, so no admin list on the host can leak in.
-        admin_list=AdminList(Path(tempfile.mkdtemp()) / "no-admins.txt"),
-        device_grant_store=device_grant_store,  # type: ignore[arg-type]
+        permission_store=permission_store,
+        account_store=account_store,
+        admin_list=AdminList(resolve_admin_list_path(), extra=admins),
+        device_grant_store=device_grant_store,
+        mobile_existing_accounts_only=mobile_existing_accounts_only,
     )
     app = FastAPI()
     app.include_router(router, prefix="/auth")
@@ -101,9 +117,13 @@ def _native_params(**overrides: str) -> dict[str, str]:
     return params
 
 
-async def _start(client: httpx.AsyncClient, redirect: str = _REDIRECT) -> tuple[str, str]:
+async def _start(
+    client: httpx.AsyncClient, redirect: str = _REDIRECT, **params: str
+) -> tuple[str, str]:
     """Begin a native sign-in; return the IdP ``state`` and the state cookie."""
-    resp = await client.get("/auth/login", params=_native_params(native_redirect_uri=redirect))
+    resp = await client.get(
+        "/auth/login", params=_native_params(native_redirect_uri=redirect, **params)
+    )
     assert resp.status_code == 302
     idp_state = parse_qs(urlparse(resp.headers["location"]).query)["state"][0]
     return idp_state, resp.cookies["ap_auth_state"]
@@ -118,7 +138,7 @@ async def _callback(
 ) -> httpx.Response:
     client.cookies.clear()
     client.cookies.set("ap_auth_state", state_cookie)
-    with patch("omnigent.server.routes.auth.httpx.AsyncClient", return_value=idp or _idp_client()):
+    with patch("triune.server.routes.auth.httpx.AsyncClient", return_value=idp or _idp_client()):
         return await client.get(
             "/auth/callback",
             params=params if params is not None else {"code": "idp-code", "state": idp_state},
@@ -365,9 +385,16 @@ async def test_callback_without_valid_state_never_redirects_to_loopback() -> Non
     assert resp.json() == {"error": "Missing code or state parameter"}
 
 
-async def test_browser_login_is_unchanged_by_native_support() -> None:
+@pytest.mark.parametrize("existing_only", [False, True])
+async def test_browser_login_is_unchanged_by_native_support(
+    db_uri: str, existing_only: bool
+) -> None:
     """A plain browser login still lands on the app with a session cookie."""
-    async with _client(_transport()) as client:
+    permissions = SqlAlchemyPermissionStore(db_uri)
+    transport = _transport(
+        permission_store=permissions, mobile_existing_accounts_only=existing_only
+    )
+    async with _client(transport) as client:
         resp = await client.get("/auth/login", params={"return_to": "/c/1"})
         idp_state = parse_qs(urlparse(resp.headers["location"]).query)["state"][0]
         callback = await _callback(client, idp_state, resp.cookies["ap_auth_state"])
@@ -375,6 +402,7 @@ async def test_browser_login_is_unchanged_by_native_support() -> None:
     assert callback.status_code == 302
     assert callback.headers["location"] == "/c/1"
     assert "ap_session" in callback.cookies
+    assert permissions.user_exists("alice@example.com")
 
 
 async def test_redirect_query_round_trips() -> None:
@@ -405,28 +433,199 @@ async def test_app_sign_in_delivers_code_to_app_scheme_and_exchanges(redirect: s
     assert resp.json()["user_id"] == "alice@example.com"
 
 
+@pytest.mark.parametrize("redirect", [*_APP_REDIRECTS, _REDIRECT])
+async def test_first_login_still_provisions_outside_mobile_gate(
+    db_uri: str, redirect: str
+) -> None:
+    permissions = SqlAlchemyPermissionStore(db_uri)
+    transport = _transport(
+        permission_store=permissions, mobile_existing_accounts_only=redirect == _REDIRECT
+    )
+    async with _client(transport) as client:
+        start = await _start(client, redirect)
+        callback = await _callback(client, *start)
+        code = _app_query(callback, redirect)["code"]
+        response = await _exchange(
+            client, code=code, code_verifier=_VERIFIER, redirect_uri=redirect
+        )
+
+    assert response.status_code == 200
+    assert permissions.user_exists("alice@example.com")
+
+
+@pytest.mark.parametrize("redirect", _APP_REDIRECTS)
+async def test_mobile_requires_membership_before_redeeming_invite(
+    db_uri: str, redirect: str
+) -> None:
+    permissions = SqlAlchemyPermissionStore(db_uri)
+    accounts = SqlAlchemyAccountStore(db_uri)
+    now = int(time.time())
+    accounts.create_token(
+        "invite",
+        kind="invite",
+        user_id=None,
+        created_by="admin@example.com",
+        created_at=now,
+        expires_at=now + 3600,
+    )
+    transport = _transport(
+        mobile_existing_accounts_only=True,
+        permission_store=permissions,
+        account_store=accounts,
+        device_grant_store=DeviceGrantStore(db_uri),
+        allowed_domains=frozenset({"corp.example"}),
+    )
+    async with _client(transport) as client:
+        start = await _start(client, redirect, invite="invite")
+        denied = _app_query(await _callback(client, *start), redirect)
+        assert denied["error"] == "access_denied"
+        assert "code" not in denied
+        assert not permissions.user_exists("alice@example.com")
+        assert not accounts.is_email_invited("alice@example.com")
+
+        permissions.ensure_user("alice@example.com")
+        start = await _start(client, redirect)
+        denied = _app_query(await _callback(client, *start), redirect)
+        assert denied["error"] == "access_denied"
+        assert "Email domain" in denied["error_description"]
+
+        start = await _start(client, redirect, invite="invite")
+        callback = await _callback(client, *start, idp=_idp_client(email="Alice@Example.com"))
+        code = _app_query(callback, redirect)["code"]
+        response = await _exchange(
+            client, code=code, code_verifier=_VERIFIER, redirect_uri=redirect
+        )
+
+    assert accounts.is_email_invited("alice@example.com")
+    assert response.status_code == 200
+    assert response.json()["user_id"] == "alice@example.com"
+    assert response.json()["refresh_token"]
+
+
+@pytest.mark.parametrize("redirect", _APP_REDIRECTS)
+@pytest.mark.parametrize("status", ["new", "no-store", "deleted", "foreign", "password"])
+async def test_mobile_denies_nonmembers_even_with_open_domains(
+    db_uri: str, redirect: str, status: str
+) -> None:
+    email = "alice@example.com"
+    permissions = SqlAlchemyPermissionStore(db_uri)
+    if status == "deleted":
+        permissions.ensure_user(email)
+        assert SqlAlchemyAccountStore(db_uri).delete_user(email)
+    elif status == "foreign":
+        with workspace_scope(7):
+            permissions.ensure_user(email)
+    elif status == "password":
+        SqlAlchemyAccountStore(db_uri).create_user_with_password(email, "synthetic-hash")
+
+    transport = _transport(
+        mobile_existing_accounts_only=True,
+        permission_store=None if status == "no-store" else permissions,
+        admins=frozenset({email}),
+    )
+    before = permissions.get_user(email)
+    async with _client(transport) as client:
+        start = await _start(client, redirect)
+        callback = await _callback(client, *start)
+
+    query = _app_query(callback, redirect)
+    assert query["error"] == "access_denied"
+    assert query["state"] == _NATIVE_STATE
+    assert "code" not in query
+    assert "ap_session" not in callback.cookies
+    assert permissions.get_user(email) == before
+
+
+@pytest.mark.parametrize("redirect", _APP_REDIRECTS)
+async def test_mobile_callback_requires_original_workspace_and_never_upserts(
+    db_uri: str, redirect: str
+) -> None:
+    email = "alice@example.com"
+    permissions = SqlAlchemyPermissionStore(db_uri)
+    permissions.ensure_user(email)
+    transport = _transport(
+        mobile_existing_accounts_only=True,
+        permission_store=permissions,
+        admins=frozenset({email}),
+    )
+    async with _client(transport) as client:
+        with workspace_scope(7):
+            start = await _start(client, redirect)
+        denied = _app_query(await _callback(client, *start), redirect)
+        assert denied["error"] == "access_denied"
+        assert not permissions.is_admin(email)
+
+        with patch.object(permissions, "ensure_user", wraps=permissions.ensure_user) as upsert:
+            start = await _start(client, redirect)
+            allowed = _app_query(await _callback(client, *start), redirect)
+            assert "code" in allowed
+            upsert.assert_not_called()
+        assert permissions.is_admin(email)
+
+
+@pytest.mark.parametrize("redirect", _APP_REDIRECTS)
+@pytest.mark.parametrize("change", ["deleted", "replaced", "workspace", "unavailable", "domain"])
+async def test_mobile_exchange_rechecks_membership_and_burns_code(
+    db_uri: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, redirect: str, change: str
+) -> None:
+    email = "alice@example.com"
+    permissions = SqlAlchemyPermissionStore(db_uri)
+    permissions.ensure_user(email)
+    transport = _transport(
+        mobile_existing_accounts_only=True,
+        permission_store=permissions,
+        device_grant_store=DeviceGrantStore(db_uri),
+    )
+    async with _client(transport) as client:
+        start = await _start(client, redirect)
+        callback = await _callback(client, *start)
+        code = _app_query(callback, redirect)["code"]
+        form = {"code": code, "code_verifier": _VERIFIER, "redirect_uri": redirect}
+        if change in {"deleted", "replaced"}:
+            accounts = SqlAlchemyAccountStore(db_uri)
+            assert accounts.delete_user(email)
+            if change == "replaced":
+                accounts.create_user_with_password(email, "synthetic-hash")
+        elif change == "domain":
+            (tmp_path / "domains").write_text("corp.example\n")
+        elif change == "workspace":
+            with workspace_scope(7):
+                permissions.ensure_user(email)
+        elif change == "unavailable":
+            monkeypatch.setattr(permissions, "get_user", MagicMock(side_effect=OSError))
+
+        with workspace_scope(7 if change == "workspace" else 0):
+            denied = await _exchange(client, **form)
+        retry = await _exchange(client, **form)
+
+    for response in (denied, retry):
+        assert response.status_code == 400
+        assert response.json() == {"error": "invalid_grant"}
+        assert response.headers["cache-control"] == "no-store"
+
+
 @pytest.mark.parametrize(
     "redirect",
     [
-        "ai.omnigent.ios://oauth/callback",
-        "ai.omnigent.ios:/oauth/callback/",
-        "ai.omnigent.ios:/oauth/other",
-        "ai.omnigent.ios:/oauth/callback?x=1",
-        "ai.omnigent.ios:/oauth/callback#x",
-        "ai.omnigent.ios://user@localhost/oauth/callback",
-        "ai.omnigent.ios:/oauth/callback ",
-        "AI.OMNIGENT.IOS:/oauth/callback",
-        "ai.omnigent.ios:/OAuth/Callback",
-        "ai.omnigent.ios.evil:/oauth/callback",
-        "ai.omnigent.android://oauth/callback",
-        "ai.omnigent.android:/oauth/callback/",
-        "ai.omnigent.android:/oauth/callback?x=1",
-        "AI.OMNIGENT.ANDROID:/oauth/callback",
-        "ai.omnigent.android.evil:/oauth/callback",
-        "ai.omnigent.android://mobile-redirect",
+        "io.github.mrstrenggeheim.triune.ios://oauth/callback",
+        "io.github.mrstrenggeheim.triune.ios:/oauth/callback/",
+        "io.github.mrstrenggeheim.triune.ios:/oauth/other",
+        "io.github.mrstrenggeheim.triune.ios:/oauth/callback?x=1",
+        "io.github.mrstrenggeheim.triune.ios:/oauth/callback#x",
+        "io.github.mrstrenggeheim.triune.ios://user@localhost/oauth/callback",
+        "io.github.mrstrenggeheim.triune.ios:/oauth/callback ",
+        "IO.GITHUB.MRSTRENGGEHEIM.TRIUNE.IOS:/oauth/callback",
+        "io.github.mrstrenggeheim.triune.ios:/OAuth/Callback",
+        "io.github.mrstrenggeheim.triune.ios.evil:/oauth/callback",
+        "io.github.mrstrenggeheim.triune.android://oauth/callback",
+        "io.github.mrstrenggeheim.triune.android:/oauth/callback/",
+        "io.github.mrstrenggeheim.triune.android:/oauth/callback?x=1",
+        "IO.GITHUB.MRSTRENGGEHEIM.TRIUNE.ANDROID:/oauth/callback",
+        "io.github.mrstrenggeheim.triune.android.evil:/oauth/callback",
+        "io.github.mrstrenggeheim.triune.android://mobile-redirect",
         "com.example.evil:/oauth/callback",
-        "omnigent://oauth/callback",
-        "omnigent:/oauth/callback",
+        "triune://oauth/callback",
+        "triune:/oauth/callback",
     ],
 )
 async def test_login_rejects_near_miss_app_redirects(redirect: str) -> None:
@@ -456,7 +655,7 @@ async def test_app_callback_reports_admission_denial_to_app_scheme(redirect: str
     ("issued_to", "exchanged_with"),
     [
         (_IOS_REDIRECT, _REDIRECT),
-        (_IOS_REDIRECT, "ai.omnigent.ios://oauth/callback"),
+        (_IOS_REDIRECT, "io.github.mrstrenggeheim.triune.ios://oauth/callback"),
         (_REDIRECT, _IOS_REDIRECT),
         (_ANDROID_REDIRECT, _IOS_REDIRECT),
         (_IOS_REDIRECT, _ANDROID_REDIRECT),

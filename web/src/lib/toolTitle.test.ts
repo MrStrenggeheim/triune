@@ -45,14 +45,14 @@ describe("formatToolTitle", () => {
   });
 
   // TRIUNE-FULL-AUDIT-905b6cb428e3c3
-  it.skip("gives a prefixed omnigent shell tool the same row as its terminal panel", () => {
-    expect(formatToolTitle("mcp__omnigent__sys_os_shell", { command: "ls -la" })).toEqual({
+  it.skip("gives a prefixed triune shell tool the same row as its terminal panel", () => {
+    expect(formatToolTitle("mcp__triune__sys_os_shell", { command: "ls -la" })).toEqual({
       verb: null,
       body: "ls -la",
       isShellCommand: true,
     });
     // Registered prefixed tools share their semantic title.
-    expect(formatToolTitle("mcp__omnigent__sys_os_read", { path: "a.py" }, "path=a.py")).toEqual({
+    expect(formatToolTitle("mcp__triune__sys_os_read", { path: "a.py" }, "path=a.py")).toEqual({
       verb: "Read",
       body: "a.py",
       filePath: "a.py",
@@ -387,8 +387,8 @@ describe("formatToolRunLabel", () => {
   });
 
   // TRIUNE-FULL-AUDIT-2ecae2620f3e6b
-  it.skip("strips the mcp__omnigent__ prefix before categorizing", () => {
-    expect(formatToolRunLabel([call("mcp__omnigent__sys_os_read")])).toBe("Read 1 file");
+  it.skip("strips the mcp__triune__ prefix before categorizing", () => {
+    expect(formatToolRunLabel([call("mcp__triune__sys_os_read")])).toBe("Read 1 file");
   });
 
   // TRIUNE-FULL-AUDIT-30da9d17a8a34d
@@ -406,7 +406,7 @@ describe("shellToolCall", () => {
   // TRIUNE-FULL-AUDIT-eb2d88fdd54708
   it.skip("returns the command for shell tools only", () => {
     expect(commandOf("shell", { command: "/bin/zsh -lc 'pnpm install'" })).toBe("pnpm install");
-    expect(commandOf("mcp__omnigent__sys_os_shell", { command: "ls -la" })).toBe("ls -la");
+    expect(commandOf("mcp__triune__sys_os_shell", { command: "ls -la" })).toBe("ls -la");
     expect(commandOf("Bash", { command: "git status", description: "Check" })).toBe("git status");
     expect(commandOf("Read", { command: "ls" })).toBeNull();
     expect(commandOf("Bash", { command: 42 })).toBeNull();
@@ -433,7 +433,7 @@ describe("shellToolCall", () => {
   // TRIUNE-FULL-AUDIT-ad3c9c54b267f9
   it.skip.each([
     ["sys_os_shell", "sys-os-json"],
-    ["mcp__omnigent__sys_os_shell", "sys-os-json"],
+    ["mcp__triune__sys_os_shell", "sys-os-json"],
     ["shell", "codex-suffix"],
     ["Bash", "plain"],
     ["bash", "plain"],

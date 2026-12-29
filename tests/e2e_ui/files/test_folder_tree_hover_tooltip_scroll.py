@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: hovering a Working-folder row must not resize or jolt the Files rail."""
 
 from __future__ import annotations

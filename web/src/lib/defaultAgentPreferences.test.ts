@@ -5,7 +5,7 @@ import type * as HostModule from "./host";
 import type * as IdentityModule from "./identity";
 import { readLastAgentId, writeLastAgentId } from "./agentPreferences";
 import { FALLBACK_SERVER_INFO, getCachedServerInfo } from "./capabilities";
-import { getOmnigentServerIdentity } from "./host";
+import { getTriuneServerIdentity } from "./host";
 import { getCurrentUserId } from "./identity";
 import {
   DEFAULT_AGENT_STORAGE_KEY,
@@ -20,7 +20,7 @@ vi.mock("./identity", async (original) => ({
 }));
 vi.mock("./host", async (original) => ({
   ...(await original<typeof HostModule>()),
-  getOmnigentServerIdentity: vi.fn(() => "server"),
+  getTriuneServerIdentity: vi.fn(() => "server"),
 }));
 vi.mock("./capabilities", async (original) => ({
   ...(await original<typeof CapabilitiesModule>()),
@@ -34,7 +34,7 @@ afterEach(() => {
   localStorage.clear();
 });
 
-const lastKey = "omnigent:last-agent-id";
+const lastKey = "triune:last-agent-id";
 
 function choices() {
   return [readDefaultAgentId(), readLastAgentId()];
@@ -54,10 +54,10 @@ it("isolates both choices and portable settings across accounts, servers and bas
   applyImportedSettings({ version: 1, settings: {} });
   expect(choices()).toEqual([null, "bob-recent"]);
   vi.mocked(getCurrentUserId).mockReturnValue("alice");
-  vi.mocked(getOmnigentServerIdentity).mockReturnValue("second");
+  vi.mocked(getTriuneServerIdentity).mockReturnValue("second");
   expect(choices()).toEqual([null, null]);
-  vi.mocked(getOmnigentServerIdentity).mockReturnValue("server");
-  vi.stubGlobal("__OMNIGENT_BASE_PATH__", "/other");
+  vi.mocked(getTriuneServerIdentity).mockReturnValue("server");
+  vi.stubGlobal("__TRIUNE_BASE_PATH__", "/other");
   expect(choices()).toEqual([null, null]);
   vi.unstubAllGlobals();
   expect(choices()).toEqual(["chosen", "recent"]);
@@ -73,7 +73,7 @@ it("never assigns unbound choices to shared or unresolved identities", () => {
   expect(writeDefaultAgentId(null)).toBe(false);
   vi.mocked(getCurrentUserId).mockReturnValue("local");
   expect(choices()).toEqual([null, null]);
-  vi.mocked(getOmnigentServerIdentity).mockReturnValue(null);
+  vi.mocked(getTriuneServerIdentity).mockReturnValue(null);
   expect(writeDefaultAgentId("unknown")).toBe(false);
   expect(choices()).toEqual([null, null]);
   expect(localStorage.getItem(DEFAULT_AGENT_STORAGE_KEY)).toBe("old");
@@ -87,9 +87,9 @@ it("keeps both legacy choices for one confirmed local server and honors clearing
   expect(choices()).toEqual([null, null]);
   vi.mocked(getCurrentUserId).mockReturnValue("local");
   expect(readDefaultAgentId()).toBe("chosen");
-  vi.mocked(getOmnigentServerIdentity).mockReturnValue("second");
+  vi.mocked(getTriuneServerIdentity).mockReturnValue("second");
   expect(choices()).toEqual([null, null]);
-  vi.mocked(getOmnigentServerIdentity).mockReturnValue("server");
+  vi.mocked(getTriuneServerIdentity).mockReturnValue("server");
   expect(choices()).toEqual(["chosen", "recent"]);
   expect(writeDefaultAgentId(null)).toBe(true);
   expect(choices()).toEqual([null, "recent"]);
@@ -97,11 +97,11 @@ it("keeps both legacy choices for one confirmed local server and honors clearing
 
 // TRIUNE-FULL-AUDIT-312bc593849c5a
 it.skip("keeps an explicit default separate from the last-used agent and supports clearing it", () => {
-  localStorage.setItem("omnigent:last-agent-id", "remembered");
+  localStorage.setItem("triune:last-agent-id", "remembered");
   expect(readDefaultAgentId()).toBeNull();
   expect(writeDefaultAgentId("  agent-id  ")).toBe(true);
   expect(readDefaultAgentId()).toBe("agent-id");
-  expect(localStorage.getItem("omnigent:last-agent-id")).toBe("remembered");
+  expect(localStorage.getItem("triune:last-agent-id")).toBe("remembered");
   expect(writeDefaultAgentId(null)).toBe(true);
   expect(localStorage.getItem(DEFAULT_AGENT_STORAGE_KEY)).toBeNull();
 });

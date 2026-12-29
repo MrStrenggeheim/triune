@@ -13,9 +13,9 @@ from pathlib import Path
 import httpx
 import pytest
 
-from omnigent.harnesses.claude_native import bridge, forwarder
-from omnigent.harnesses.claude_native.failure_telemetry import claude_failure_context
-from omnigent.native.failure_telemetry import FailureContext
+from triune.harnesses.claude_native import bridge, forwarder
+from triune.harnesses.claude_native.failure_telemetry import claude_failure_context
+from triune.native.failure_telemetry import FailureContext
 
 
 @pytest.mark.parametrize(
@@ -224,7 +224,7 @@ async def test_category_only_failure_retains_current_api_error_after_restart(
     # A later prompt without output leaves the hook to end the failed turn.
     if scenario in {"current_error", "multiple_error_blocks", "failed_error_item", "later_turn"}:
         assert failure["failure_detail"].startswith(error_text + "\n\n")
-        assert "omni setup" in failure["failure_detail"]
+        assert "triune setup" in failure["failure_detail"]
         assert context["detail_source"] == "explicit_api_error"
         assert context["native_api_error_message"] is True
         assert context["native_error_message"] == error_text
@@ -353,7 +353,7 @@ def _record_events(
 async def test_resume_only_preserves_confirmed_claude_turns(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scenario: str
 ) -> None:
-    from omnigent.harnesses.claude_native import main
+    from triune.harnesses.claude_native import main
 
     monkeypatch.setattr(main, "_CLAUDE_PROJECTS_DIR", tmp_path / "projects")
     workspace = tmp_path / "project"
@@ -648,8 +648,8 @@ async def test_completed_parent_turn_supersedes_an_offline_failure(
     telemetry_failure: bool,
     previous_attempt_failed: bool,
 ) -> None:
-    from omnigent.runtime import session_stream
-    from omnigent.server.routes import sessions
+    from triune.runtime import session_stream
+    from triune.server.routes import sessions
 
     bridge_dir = tmp_path / "bridge"
     transcript_path = tmp_path / "session.jsonl"
@@ -1039,7 +1039,7 @@ async def test_explicit_transcript_api_error_is_observed_without_failing_session
         return httpx.Response(
             422 if retry_after_rejection and len(posted) == 1 else 202,
             json=[{"item_id": f"item-{index}"} for index in range(block_count)] if batch else {},
-            headers={"x-request-id": "omnigent-event-post-id"},
+            headers={"x-request-id": "triune-event-post-id"},
         )
 
     caplog.set_level(logging.INFO, logger=forwarder.__name__)
@@ -1095,7 +1095,7 @@ async def test_explicit_transcript_api_error_is_observed_without_failing_session
     assert attrs["failure_decision"] == "observed"
     assert "provider_request_id" in attrs["failure_context_missing_fields"]
     assert "gateway_request_id" in attrs["failure_context_missing_fields"]
-    assert "omnigent-event-post-id" not in str(attrs)
+    assert "triune-event-post-id" not in str(attrs)
 
 
 @pytest.mark.skipif(

@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Desktop-shell recording lane: shared cookies within a conversation, isolated
 // cookies between conversations.
 //
@@ -8,7 +9,7 @@
 // cookie; with per-conversation partitions B's jar starts empty.
 //
 // Run from web/electron after building the SPA:
-//   OMNIGENT_PW_NO_SANDBOX=1 xvfb-run -a node --test e2e/desktop_cookie_isolation.e2e.js
+//   TRIUNE_PW_NO_SANDBOX=1 xvfb-run -a node --test e2e/desktop_cookie_isolation.e2e.js
 
 "use strict";
 
@@ -17,7 +18,6 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { buildBrowserActionScript } = require("../src/browserActionScript.mjs");
 
 const {
   desktopDepsAvailable,
@@ -31,14 +31,14 @@ const {
 const deps = desktopDepsAvailable();
 
 // Drive the preload-exposed browser APIs from the shell renderer. Each helper
-// runs in the SPA window's context, where window.omnigentDesktop exists.
+// runs in the SPA window's context, where window.triuneDesktop exists.
 async function openView(window, conversationId, url) {
   return openBrowserFixture(window, conversationId, url);
 }
 
 async function setActive(window, conversationId) {
   const result = await window.evaluate(
-    (cid) => window.omnigentDesktop.browserSetActive(cid),
+    (cid) => window.triuneDesktop.browserSetActive(cid),
     conversationId,
   );
   assert.equal(result.ok, true, `activate ${conversationId} failed: ${result.error}`);
@@ -106,9 +106,9 @@ describe(
     let recordDir;
 
     before(async () => {
-      tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "omni-desktop-e2e-"));
+      tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "triune-desktop-e2e-"));
       recordDir =
-        process.env.OMNIGENT_DESKTOP_RECORD_DIR ||
+        process.env.TRIUNE_DESKTOP_RECORD_DIR ||
         fs.mkdtempSync(path.join(os.tmpdir(), "desktop-cookie-isolation-"));
       server = await spawnServer(tmpDir);
     });
@@ -131,7 +131,7 @@ describe(
           await window
             .getByText("What should we build?")
             .waitFor({ state: "visible", timeout: 20_000 });
-          await window.waitForFunction(() => !!window.omnigentDesktop?.browserPerformAction);
+          await window.waitForFunction(() => !!window.triuneDesktop?.browserPerformAction);
           const opened = await openView(window, conversationId, `${server.serverUrl}/health`);
           assert.equal(opened.ok, true, opened.error);
           await setActive(window, conversationId);
@@ -149,45 +149,36 @@ describe(
         `,
           );
           assert.equal(fixture.ok, true, fixture.error);
-          /* oxlint-disable no-await-in-loop -- Both transports act sequentially on the same browser view. */
-          for (const transport of ["typed", "legacy"]) {
-            const perform = (action, params = {}) =>
-              transport === "typed"
-                ? window.evaluate(
-                    ({ cid, action: requestedAction, params: requestedParams }) =>
-                      window.omnigentDesktop.browserPerformAction(
-                        cid,
-                        requestedAction,
-                        requestedParams,
-                      ),
-                    { cid: conversationId, action, params },
-                  )
-                : window.evaluate(
-                    ({ cid, script }) => window.omnigentDesktop.browserExecute(cid, script),
-                    { cid: conversationId, script: buildBrowserActionScript(action, params) },
-                  );
-            const snapshot = await perform("snapshot");
-            assert.equal(snapshot.ok, true, snapshot.error);
-            const { tree, snapshot_id: snapshotId } = JSON.parse(snapshot.result);
-            const buttonRef = Number(tree.match(/button "Save" \[ref=(\d+)\]/)[1]);
-            const inputRef = Number(tree.match(/textbox "Name" \[ref=(\d+)\]/)[1]);
-            const typed = await perform("type", {
-              ref: inputRef,
-              snapshot_id: snapshotId,
-              text: `Ada ${transport}`,
-            });
-            assert.equal(typed.ok, true, typed.error);
-            const clicked = await perform("click", { ref: buttonRef, snapshot_id: snapshotId });
-            assert.equal(clicked.ok, true, clicked.error);
-            const observed = await execInBrowserView(
-              window,
-              conversationId,
-              "document.querySelector('#saved').textContent",
+          const perform = (action, params = {}) =>
+            window.evaluate(
+              (request) =>
+                window.triuneDesktop.browserPerformAction(
+                  request.cid,
+                  request.action,
+                  request.params,
+                ),
+              { cid: conversationId, action, params },
             );
-            assert.equal(observed.ok, true, observed.error);
-            assert.equal(observed.result, `Ada ${transport}`);
-          }
-          /* oxlint-enable no-await-in-loop */
+          const snapshot = await perform("snapshot");
+          assert.equal(snapshot.ok, true, snapshot.error);
+          const { tree, snapshot_id: snapshotId } = JSON.parse(snapshot.result);
+          const buttonRef = Number(tree.match(/button "Save" \[ref=(\d+)\]/)[1]);
+          const inputRef = Number(tree.match(/textbox "Name" \[ref=(\d+)\]/)[1]);
+          const typed = await perform("type", {
+            ref: inputRef,
+            snapshot_id: snapshotId,
+            text: "Ada",
+          });
+          assert.equal(typed.ok, true, typed.error);
+          const clicked = await perform("click", { ref: buttonRef, snapshot_id: snapshotId });
+          assert.equal(clicked.ok, true, clicked.error);
+          const observed = await execInBrowserView(
+            window,
+            conversationId,
+            "document.querySelector('#saved').textContent",
+          );
+          assert.equal(observed.ok, true, observed.error);
+          assert.equal(observed.result, "Ada");
         } finally {
           await electronApp.close();
           await stopDisplayCapture();
@@ -219,8 +210,8 @@ describe(
           // The SPA is up — its preload bridge carries the browser APIs.
           await window.waitForFunction(
             () =>
-              !!window.omnigentDesktop &&
-              typeof window.omnigentDesktop.browserOpenOrNavigate === "function",
+              !!window.triuneDesktop &&
+              typeof window.triuneDesktop.browserOpenOrNavigate === "function",
             null,
             { timeout: 20_000 },
           );
@@ -243,7 +234,7 @@ describe(
 
           const blocked = await window.evaluate(
             (url) =>
-              window.omnigentDesktop.browserOpenOrNavigate("restricted-fixture", url, undefined, {
+              window.triuneDesktop.browserOpenOrNavigate("restricted-fixture", url, undefined, {
                 agent: false,
               }),
             server.serverUrl,
@@ -269,7 +260,7 @@ describe(
           assert.equal(changed.ok, true, `cookie update failed: ${changed.error}`);
           await waitForIdentityCookie(window, "conv_A", "agent_identity=bob");
           const closed = await window.evaluate(
-            (id) => window.omnigentDesktop.browserClose(id),
+            (id) => window.triuneDesktop.browserClose(id),
             firstTab,
           );
           assert.equal(closed.ok, true, `tab close failed: ${closed.error}`);

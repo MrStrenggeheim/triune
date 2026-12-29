@@ -1,3 +1,4 @@
+// Modified for Triune.
 /**
  * Regression test: opening a markdown file that contains a blockquote whose
  * content is a lone inline image (`> ![x](img)`) or an empty blockquote (`>`)

@@ -12,11 +12,11 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from omnigent.server.auth import UnifiedAuthProvider
-from omnigent.server.routes.vault import create_vault_router
-from omnigent.server.routes.vault_browser import _command_valid, _destination
-from omnigent.stores.preference_store.sqlalchemy_store import SqlAlchemyPreferenceStore
-from omnigent.vault import VaultEnvelope, VaultWrite
+from triune.server.auth import UnifiedAuthProvider
+from triune.server.routes.vault import create_vault_router
+from triune.server.routes.vault_browser import _command_valid, _destination
+from triune.stores.preference_store.sqlalchemy_store import SqlAlchemyPreferenceStore
+from triune.vault import VaultEnvelope, VaultWrite
 
 PATH = "/v1/vault/browser"
 ORIGIN = "https://preview.example.test:8445"
@@ -36,7 +36,7 @@ FRAME = {
 def relay(db_uri, monkeypatch):
     from tempfile import TemporaryDirectory
 
-    monkeypatch.setenv("OMNIGENT_LOCAL_SINGLE_USER", "0")
+    monkeypatch.setenv("TRIUNE_LOCAL_SINGLE_USER", "0")
     monkeypatch.setenv("PREVIEW_ORIGIN", ORIGIN)
     store = SqlAlchemyPreferenceStore(db_uri, authority_id="test-vault")
     initial = store.read_vault(user_id="alice")
@@ -93,14 +93,14 @@ def test_main_application_serves_browser_before_spa(db_uri, tmp_path, monkeypatc
     import socket
     from tempfile import TemporaryDirectory
 
-    from omnigent.runtime.agent_cache import AgentCache
-    from omnigent.server.app import create_app
-    from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
-    from omnigent.stores.artifact_store.local import LocalArtifactStore
-    from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
-    from omnigent.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
+    from triune.runtime.agent_cache import AgentCache
+    from triune.server.app import create_app
+    from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
+    from triune.stores.artifact_store.local import LocalArtifactStore
+    from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+    from triune.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
 
-    monkeypatch.setenv("OMNIGENT_WS_ALLOWED_ORIGINS", ORIGIN)
+    monkeypatch.setenv("TRIUNE_WS_ALLOWED_ORIGINS", ORIGIN)
     monkeypatch.setenv("PREVIEW_ORIGIN", ORIGIN)
     artifacts = LocalArtifactStore(str(tmp_path / "artifacts"))
     app = create_app(

@@ -271,7 +271,7 @@
       #start-local:hover:not(:disabled) {
         background: color-mix(in srgb, var(--primary) 90%, transparent);
       }
-      /* Settings gear (top-right) — opens the Omnigent CLI modal. no-drag so it's
+      /* Settings gear (top-right) — opens the Triune CLI modal. no-drag so it's
          clickable over the drag strip. */
       .gear-btn {
         position: fixed;
@@ -448,10 +448,10 @@
     <div class="card">
       <picture>
         <source
-          srcset="../../platform-assets/logos/omnigents-logo-reverse.svg"
+          srcset="../../platform-assets/logos/triune-logo-reverse.svg"
           media="(prefers-color-scheme: dark)"
         />
-        <img class="logo" src="../../platform-assets/logos/omnigents-logo.svg" alt="Triune" />
+        <img class="logo" src="../../platform-assets/logos/triune-logo.svg" alt="Triune" />
       </picture>
       <p class="sub">Run a Triune server on this machine, or connect to an existing one.</p>
       <div id="local-section">
@@ -497,18 +497,18 @@
       </div>
     </div>
 
-    <!-- Omnigent CLI settings, opened from the gear. Hidden by default. -->
+    <!-- Triune CLI settings, opened from the gear. Hidden by default. -->
     <div class="modal-overlay" id="cli-modal" hidden>
       <div class="modal" role="dialog" aria-modal="true" aria-label="Triune CLI settings">
         <p class="modal-title">Triune CLI</p>
         <p class="cli-note" id="cli-status"></p>
         <p class="cli-note" id="cli-managed" hidden>
-          Managed by your organization. Host enrollment uses <code>isaac omni</code>.
+          Managed by your organization. Host enrollment uses <code>isaac triune</code>.
         </p>
         <div id="cli-install" hidden>
           <p>
             <a
-              href="https://github.com/MrStrenggeheim/triune#quick-start"
+              href="https://github.com/MrStrenggeheim/triune#run-on-your-machine"
               target="_blank"
               rel="noreferrer"
               >Install the Triune CLI ↗</a
@@ -522,7 +522,7 @@
           <input
             id="cli-path"
             type="text"
-            placeholder="/path/to/omni"
+            placeholder="/path/to/triune"
             autocomplete="off"
             spellcheck="false"
           />
@@ -537,11 +537,11 @@
     </div>
     <script src="../src/url.js"></script>
     <script>
-      // Shared URL helpers (electron/src/url.js), exposed as window.omnigentUrl
+      // Shared URL helpers (electron/src/url.js), exposed as window.triuneUrl
       // — the same module the main process uses, so the two never drift.
-      const { isPlainHttpRemote, serverDisplayLabel } = window.omnigentUrl;
+      const { isPlainHttpRemote, serverDisplayLabel } = window.triuneUrl;
       // Uses the Electron preload bridge (electron/src/preload.js).
-      const setup = window.omnigentSetup;
+      const setup = window.triuneSetup;
       const input = document.getElementById("url");
       const button = document.getElementById("connect");
       const connectGroup = document.getElementById("connect-group");
@@ -777,10 +777,10 @@
         if (e.key === "Enter") connect();
       });
 
-      // --- Start locally + omnigent CLI detection ---------------------------
-      // "Start locally" runs `omnigent server` via the main process, then
+      // --- Start locally + triune CLI detection ---------------------------
+      // "Start locally" runs `triune server` via the main process, then
       // connects this window to it through the normal flow. It
-      // needs the local omnigent CLI, so we detect the CLI on load and, when
+      // needs the local triune CLI, so we detect the CLI on load and, when
       // it's missing, show install instructions plus a way to point at the
       // binary. Remote Connect never depends on the CLI.
       const startLocalBtn = document.getElementById("start-local");
@@ -836,7 +836,7 @@
             ? `Found: ${status.version}`
             : "Triune CLI found."
           : "Triune CLI not found.";
-        cliPathInput.placeholder = status.path || "/path/to/omni";
+        cliPathInput.placeholder = status.path || "/path/to/triune";
         // Draw the eye to the (otherwise quiet) gear when the CLI is missing,
         // unless policy disabled the gear entirely.
         cliGear.classList.toggle("attention", !cliCustomizationDisabled && !installed);

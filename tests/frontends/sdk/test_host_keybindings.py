@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the terminal prompt's modified-key (Kitty CSI-u) handling.
 
 The host opts into the Kitty keyboard protocol (to get Shift+Enter etc.), so
@@ -20,7 +21,6 @@ import asyncio
 import os
 
 import pytest
-from omnigent_ui_sdk.terminal._host import _install_csi_u_sequences
 from prompt_toolkit.application import Application
 from prompt_toolkit.application.current import create_app_session
 from prompt_toolkit.buffer import Buffer
@@ -31,6 +31,7 @@ from prompt_toolkit.key_binding.key_processor import KeyProcessor
 from prompt_toolkit.keys import Keys
 from prompt_toolkit.layout import Layout, Window
 from prompt_toolkit.layout.controls import BufferControl
+from triune_ui_sdk.terminal._host import _install_csi_u_sequences
 
 # Populate the global ANSI_SEQUENCES table the Vt100Parser reads (idempotent).
 _install_csi_u_sequences()

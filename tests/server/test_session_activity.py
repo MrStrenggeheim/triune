@@ -9,9 +9,9 @@ from pathlib import Path
 import httpx
 import pytest
 
-from omnigent.server.session_activity import SessionActivityService
-from omnigent.stores.artifact_store.local import LocalArtifactStore
-from omnigent.terminals.history import ActivityEntry, activity_page
+from triune.server.session_activity import SessionActivityService
+from triune.stores.artifact_store.local import LocalArtifactStore
+from triune.terminals.history import ActivityEntry, activity_page
 
 
 @pytest.mark.asyncio
@@ -107,7 +107,7 @@ async def test_failed_capture_uses_history_without_claiming_exit(
 
 
 def _command_items(response_id: str, output: str | None, *, tool: str = "shell"):
-    from omnigent.entities import ConversationItem
+    from triune.entities import ConversationItem
 
     call = ConversationItem(
         id=f"call-{response_id}",
@@ -136,7 +136,7 @@ def _command_items(response_id: str, output: str | None, *, tool: str = "shell")
 
 
 def test_native_recorded_commands_keep_completion_separate_from_shells() -> None:
-    from omnigent.server.session_activity import recorded_commands
+    from triune.server.session_activity import recorded_commands
 
     items = [
         *_command_items("pending", None),
@@ -163,7 +163,7 @@ def test_native_recorded_commands_keep_completion_separate_from_shells() -> None
 
 @pytest.mark.asyncio
 async def test_native_persisted_commands_available_without_runner(tmp_path: Path) -> None:
-    from omnigent.entities import PagedList
+    from triune.entities import PagedList
 
     items = [
         item.model_copy(update={"position": position})
@@ -198,8 +198,8 @@ async def test_native_persisted_commands_available_without_runner(tmp_path: Path
 def test_claude_activity_uses_native_task_id_without_equating_equal_commands(
     metadata: bool,
 ) -> None:
-    from omnigent.entities import ConversationItem
-    from omnigent.server.session_activity import recorded_commands
+    from triune.entities import ConversationItem
+    from triune.server.session_activity import recorded_commands
 
     items = []
     for key in ("one", "two"):
@@ -232,8 +232,8 @@ def test_claude_activity_uses_native_task_id_without_equating_equal_commands(
     assert rows[0].name == rows[1].name
     assert len({row.id for row in rows}) == 2
 
-    from omnigent.server.schemas import BackgroundTaskInfo
-    from omnigent.server.session_activity import project_running_commands
+    from triune.server.schemas import BackgroundTaskInfo
+    from triune.server.session_activity import project_running_commands
 
     page = activity_page(rows, available=True)
     retained = page["data"]
@@ -261,8 +261,8 @@ def test_claude_activity_uses_native_task_id_without_equating_equal_commands(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cea7032c908f4c"
 )
 def test_legacy_claude_text_and_unidentified_shells_remain_unlinked() -> None:
-    from omnigent.entities import ConversationItem
-    from omnigent.server.session_activity import recorded_commands
+    from triune.entities import ConversationItem
+    from triune.server.session_activity import recorded_commands
 
     items = _command_items("legacy", "Background task id: not-structured", tool="Bash")
     payload = items[-1].model_dump(mode="json")
@@ -275,7 +275,7 @@ def test_legacy_claude_text_and_unidentified_shells_remain_unlinked() -> None:
 
 
 def test_completed_exec_tool_with_continuing_process_is_not_an_exited_command() -> None:
-    from omnigent.server.session_activity import recorded_commands
+    from triune.server.session_activity import recorded_commands
 
     for output in ('{"session_id":42,"output":"working"}', "Process running with session ID 42"):
         row = recorded_commands(_command_items("background", output, tool="exec_command"), "chat")[
@@ -325,13 +325,13 @@ async def test_agent_primary_terminal_is_absent_from_legacy_activity_shell_ledge
 )
 async def test_persisted_commands_read_only_new_tool_rows(db_uri: str, tmp_path: Path) -> None:
     """Later reads decode only tool rows written since the previous read."""
-    from omnigent.entities import NewConversationItem
-    from omnigent.entities.conversation import (
+    from triune.entities import NewConversationItem
+    from triune.entities.conversation import (
         FunctionCallData,
         FunctionCallOutputData,
         MessageData,
     )
-    from omnigent.stores.conversation_store.sqlalchemy_store import (
+    from triune.stores.conversation_store.sqlalchemy_store import (
         SqlAlchemyConversationStore,
     )
 

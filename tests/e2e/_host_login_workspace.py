@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Local OAuth workspace and authenticated edge for the host onboarding journey."""
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ import httpx
 USER_EMAIL = "onboarding@example.test"
 WORKSPACE_ID = "1234567890123456"
 ACCESS_TOKEN = "local-onboarding-access-token"
-MOUNT = "/api/2.0/omnigent"
+MOUNT = "/api/2.0/triune"
 
 
 class HostLoginWorkspace(AbstractContextManager):

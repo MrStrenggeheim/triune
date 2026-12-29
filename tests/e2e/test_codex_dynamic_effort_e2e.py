@@ -6,11 +6,11 @@ import tomllib
 import uuid
 from pathlib import Path
 
-from omnigent.harnesses.codex_native.bridge import read_bridge_state
 from tests._helpers.live_server import terminate_process
 from tests._helpers.polling import poll_until
 from tests._helpers.session import send_user_text
 from tests.e2e import test_codex_native_supported_efforts_e2e as native
+from triune.harnesses.codex_native.bridge import read_bridge_state
 
 pytestmark = native.pytestmark
 codex_effort_rig = native.codex_effort_rig

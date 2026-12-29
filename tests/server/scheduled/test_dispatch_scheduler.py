@@ -12,18 +12,18 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from omnigent.db.db_models import current_workspace_id, workspace_scope
-from omnigent.server.scheduled.dispatch_scheduler import (
+from tests._helpers.polling import poll_until_async
+from tests.server.scheduled.test_scheduler import FakeClock
+from triune.db.db_models import current_workspace_id, workspace_scope
+from triune.server.scheduled.dispatch_scheduler import (
     PersistentTaskScheduler,
     StartupLease,
     StartupLeaseLost,
 )
-from omnigent.server.scheduled.schedule import occurrence_host_id
-from omnigent.stores.scheduled_task_store.sqlalchemy_store import SqlAlchemyScheduledTaskStore
-from tests._helpers.polling import poll_until_async
-from tests.server.scheduled.test_scheduler import FakeClock
+from triune.server.scheduled.schedule import occurrence_host_id
+from triune.stores.scheduled_task_store.sqlalchemy_store import SqlAlchemyScheduledTaskStore
 
-_SCHEDULER_LOGGER = "omnigent.server.scheduled.dispatch_scheduler"
+_SCHEDULER_LOGGER = "triune.server.scheduled.dispatch_scheduler"
 
 
 @pytest.fixture
@@ -63,7 +63,7 @@ async def _drain(scheduler: PersistentTaskScheduler) -> None:
 
 @pytest.mark.parametrize("window,status", [(None, "skipped"), (3600, "failed")])
 async def test_missed_window_skips_stale_but_custom_window_attempts_once(store, window, status):
-    from omnigent.server.scheduled.fire import FireDeps, build_dispatch_hooks
+    from triune.server.scheduled.fire import FireDeps, build_dispatch_hooks
 
     task = _task(store, catch_up_seconds=window)
     clock = FakeClock(task.next_run_at + 1800)
@@ -133,7 +133,7 @@ async def test_attached_completion_wins_over_startup_and_recovery(store):
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7c3d7695e90dea"
 )
 async def test_enabling_dispatch_does_not_replay_legacy_timer_occurrences(store, monkeypatch):
-    from omnigent.stores.scheduled_task_store import sqlalchemy_store
+    from triune.stores.scheduled_task_store import sqlalchemy_store
 
     store.configure_dispatch(False)
     task = _task(store)
@@ -1182,7 +1182,7 @@ def test_d1_dispatch_is_rejected_before_polling(store, monkeypatch) -> None:
 async def test_subminimum_legacy_schedule_is_paused(store, bootstrap, caplog) -> None:
     from sqlalchemy import update
 
-    from omnigent.db.db_models import SqlScheduledTask
+    from triune.db.db_models import SqlScheduledTask
 
     task = _task(store)
     invalid = store.update(task.id, rrule="FREQ=MINUTELY")
@@ -1213,7 +1213,7 @@ async def test_lease_expiring_while_waiting_for_row_lock_is_not_revived(
 ) -> None:
     from sqlalchemy.orm import Session
 
-    from omnigent.db.db_models import SqlScheduledTaskRun
+    from triune.db.db_models import SqlScheduledTaskRun
 
     task = _task(store)
     clock = FakeClock(task.next_run_at)
@@ -1300,9 +1300,9 @@ async def test_schedule_search_failure_preserves_next_run_at_and_retries(
 ) -> None:
     from sqlalchemy import update
 
-    from omnigent.db.db_models import SqlScheduledTask
-    from omnigent.server.scheduled import dispatch_scheduler, schedule
-    from omnigent.server.scheduled.rrule import RRuleSearchError
+    from triune.db.db_models import SqlScheduledTask
+    from triune.server.scheduled import dispatch_scheduler, schedule
+    from triune.server.scheduled.rrule import RRuleSearchError
 
     task = _task(store)
     healthy = _task(store, "healthy")
@@ -1364,7 +1364,7 @@ async def test_initialization_advances_pages_past_bad_rows_while_work_continues(
 ):
     from sqlalchemy import update
 
-    from omnigent.db.db_models import SqlScheduledTask
+    from triune.db.db_models import SqlScheduledTask
 
     legacy = sorted([_task(store, f"legacy-{i}") for i in range(5)], key=lambda task: task.id)
     due = _task(store, "due")
@@ -1552,7 +1552,7 @@ async def test_restart_after_stop_starts_recovery_scan_from_the_beginning(store)
 async def test_debug_events_cover_fire_success_delays_and_recovery(store, caplog):
     from sqlalchemy import update
 
-    from omnigent.db.db_models import SqlScheduledTask
+    from triune.db.db_models import SqlScheduledTask
 
     caplog.set_level(logging.INFO, logger=_SCHEDULER_LOGGER)
     pinned = {"execution_target": "connected_host", "host_id": uuid.uuid4().hex}
@@ -1660,7 +1660,7 @@ async def test_debug_events_cover_fire_success_delays_and_recovery(store, caplog
 async def test_failed_operations_log_debug_events(store, monkeypatch, caplog, failure):
     from sqlalchemy import update
 
-    from omnigent.db.db_models import SqlScheduledTask
+    from triune.db.db_models import SqlScheduledTask
 
     caplog.set_level(logging.INFO, logger=_SCHEDULER_LOGGER)
     task = _task(store)
@@ -1751,7 +1751,7 @@ async def test_failed_operations_log_debug_events(store, monkeypatch, caplog, fa
 
 
 async def test_failed_outcome_log_does_not_fail_committed_finish(store, monkeypatch, caplog):
-    from omnigent.server.scheduled import dispatch_scheduler
+    from triune.server.scheduled import dispatch_scheduler
 
     task = _task(store)
     clock = FakeClock(task.next_run_at)
@@ -1926,7 +1926,7 @@ async def test_recovery_failure_after_stop_is_still_logged(store, monkeypatch, c
 
 
 async def test_failing_claim_log_still_starts_the_claimed_run(store, monkeypatch, caplog):
-    from omnigent.server.scheduled import dispatch_scheduler
+    from triune.server.scheduled import dispatch_scheduler
 
     caplog.set_level(logging.INFO, logger=_SCHEDULER_LOGGER)
     task = _task(store)

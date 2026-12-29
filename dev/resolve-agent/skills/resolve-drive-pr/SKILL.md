@@ -2,6 +2,7 @@
 name: resolve-drive-pr
 description: Drive an open PR through Polly/OCR, validation, and maintainer handoff.
 ---
+<!-- Modified for Triune. -->
 
 # Drive an open PR
 
@@ -11,7 +12,7 @@ Read each resource when reaching its substep, preserving the publication mode:
 | --- | --- |
 | 4.2, current CI and mergeability | `ci.md` in the shared `otto-drive-pr` skill (load it) |
 | 4.3, independent Polly and OCR reviews | the shared `otto-pr-review-loop` skill (load it) |
-| 4.1, preview after CI and both reviews are clean | `preview.md` in the shared `otto-drive-pr` skill (load it) |
+| 4.1, local validation environment | `preview.md` in the shared `otto-drive-pr` skill (load it) |
 | 4.4, live-validation instructions | [validation-prompt.md](validation-prompt.md) |
 | 4.5, final review and maintainer handoff | [final-review.md](final-review.md) |
 
@@ -25,26 +26,25 @@ A draft proposal with an unresolved design choice follows `resolve-publish`'s
 incomplete handoff exception. Do not enter this readiness loop or promote the
 draft just to satisfy `review_cycle.py`.
 
-When `.omnigent/pr-gate.json` exists, use the checked-publication commands in
+When `.triune/pr-gate.json` exists, use the checked-publication commands in
 `resolve-publish` for all PR writes, including replies to findings. CI's
 instructions govern reviewer outages and review budgets. Do not use the direct
 write, approval, fork takeover, or token-recovery recipes in this mode.
 
-## Step 4 — Land the PR: preview, green CI, clean review, hand it to the maintainer
+## Step 4 — Prepare the PR for maintainer review
 
 This step applies to **any PR you are driving toward landable** — the one you
 opened (author path, Step 2B/3) **and** the existing PR you reviewed and kept as
 the fix (review path, Step 2A, when its approach was sound). The goal is identical
-either way: a live preview, green CI, a clean automated review, a copy-paste
-live-validation command, and a maintainer tagged. `skip_push` runs (author path
+either way: green CI, a clean automated review, a command that validates the PR
+from a local checkout, and a maintainer tagged. `skip_push` runs (author path
 that only committed locally) have no PR to land, so skip Step 4 entirely.
 Workflow-owned author runs also have no PR during the agent session: perform only
 the deferred body/prompt preparation called out in Step 4.4 before the final
-handoff, and leave preview, CI, both reviews, GitHub comments, and maintainer
+handoff, and leave CI, both reviews, GitHub comments, and maintainer
 tagging to the post-publication workflow. Once a directly published or reviewed
 PR is up you **stay on it** until CI is green and the review is clean, then hand it to a
-human. The sub-steps overlap in time (kick off the preview and the first review,
-then poll), so don't serialize what can run concurrently.
+human. Start independent CI checks and reviews in parallel.
 
 Refresh the shared impact assessment after changes made in this loop, including
 CI/review fixes and conflict resolution. Earlier green checks do not cover a new
@@ -54,7 +54,7 @@ head automatically.
 fix commits freely. On the **review path** the PR is someone else's; whether you
 can land a fix depends on where its branch lives:
 
-- **In-repo PR branch** (the head branch is on `omnigent-ai/omnigent`, not a fork)
+- **In-repo PR branch** (the head branch is on `MrStrenggeheim/triune`, not a fork)
   → you have write access. Push fixes the same as the author path, then re-check.
   Say in your review comments that you pushed, so the author isn't surprised.
 - **Fork PR** (the head branch is on a contributor's fork, `head.repo.fork ==
@@ -63,11 +63,11 @@ can land a fix depends on where its branch lives:
   `maintainerCanModify`, `headRepositoryOwner`, `headRepository`, and
   `headRefName` from `gh pr view`.
   - If `maintainerCanModify` is true and
-    `git config --get omnigent.forkPushTokenFile` names a readable file, preserve
+    `git config --get triune.forkPushTokenFile` names a readable file, preserve
     the contributor's branch. Keep the App token exported as `GH_TOKEN` for all
     visible actions. For the push only, use CI's credential-isolating helper:
     ```bash
-    omnigent-push-fork --repo <owner>/<repo> --branch <head-branch>
+    triune-push-fork --repo <owner>/<repo> --branch <head-branch>
     ```
     The helper uses `GIT_ASKPASS`, clears the checkout's App-token extraheader
     only for that push, and keeps the maintainer token out of command arguments,

@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Unit tests for `identity.ts` — `resolveIdentity()` discovery and
 // `authenticatedFetch()` header injection.
 //
@@ -266,7 +267,7 @@ describe("resolveIdentity base-path login redirect", () => {
 
   afterEach(() => {
     Object.defineProperty(window, "location", { configurable: true, value: originalLocation });
-    delete window.__OMNIGENT_BASE_PATH__;
+    delete window.__TRIUNE_BASE_PATH__;
   });
 
   function mockLocation(pathname: string): void {
@@ -284,7 +285,7 @@ describe("resolveIdentity base-path login redirect", () => {
   }
 
   it("redirects to the base-prefixed login URL on 401", async () => {
-    window.__OMNIGENT_BASE_PATH__ = "/proxy/6767";
+    window.__TRIUNE_BASE_PATH__ = "/proxy/6767";
     mockLocation("/proxy/6767/c/abc");
     fetchMock.mockResolvedValueOnce(
       mockJsonResponse({ user_id: null, login_url: "/login" }, { ok: false, status: 401 }),
@@ -299,7 +300,7 @@ describe("resolveIdentity base-path login redirect", () => {
   });
 
   it("does not redirect when already on the base-prefixed login path", async () => {
-    window.__OMNIGENT_BASE_PATH__ = "/proxy/6767";
+    window.__TRIUNE_BASE_PATH__ = "/proxy/6767";
     mockLocation("/proxy/6767/login");
     fetchMock.mockResolvedValueOnce(
       mockJsonResponse({ user_id: null, login_url: "/login" }, { ok: false, status: 401 }),
@@ -420,7 +421,7 @@ describe("authenticatedFetch", () => {
         setSessionHost("other-b", "host_modal");
         if (mode === "known") setSessionHost("session-a", "host_target");
         vi.doMock("./host", () => ({
-          getOmnigentHostConfig: vi.fn(() => ({ fetcher: () => fetch })),
+          getTriuneHostConfig: vi.fn(() => ({ fetcher: () => fetch })),
           hostFetch: fetchMock,
           isDatabricksWorkspace: vi.fn(() => true),
           isHostRoutingEnabled: vi.fn(() => true),
@@ -431,9 +432,9 @@ describe("authenticatedFetch", () => {
         });
         setSessionHostResolver(resolve);
         fetchMock.mockResolvedValueOnce(mockJsonResponse({ skills: [] }));
-        await authenticatedFetch(`/api/2.0/omnigent/v1/skills?${query}`);
+        await authenticatedFetch(`/api/2.0/triune/v1/skills?${query}`);
         const headers = new Headers((fetchMock.mock.calls[0][1] as RequestInit).headers);
-        expect(headers.get("X-Databricks-Omnigent-Slice-Key")).toBe(expected);
+        expect(headers.get("X-Triune-Slice-Key")).toBe(expected);
         if (mode === "resolve" || mode === "unknown") {
           expect(resolve).toHaveBeenCalledExactlyOnceWith("session-a");
         } else {
@@ -442,7 +443,7 @@ describe("authenticatedFetch", () => {
       },
     );
 
-    it("stamps X-Databricks-Omnigent-Slice-Key on host-scoped URLs", async () => {
+    it("stamps X-Triune-Slice-Key on host-scoped URLs", async () => {
       // Mock sessionHost module before importing identity
       vi.doMock("./sessionHost", () => ({
         getSessionHost: vi.fn(() => "host_123"),
@@ -455,7 +456,7 @@ describe("authenticatedFetch", () => {
         isModalHostResolved: vi.fn(() => true),
       }));
       vi.doMock("./host", () => ({
-        getOmnigentHostConfig: vi.fn(() => ({ fetcher: () => fetch })),
+        getTriuneHostConfig: vi.fn(() => ({ fetcher: () => fetch })),
         hostFetch: fetchMock,
         isDatabricksWorkspace: vi.fn(() => true),
         isHostRoutingEnabled: vi.fn(() => true),
@@ -468,7 +469,7 @@ describe("authenticatedFetch", () => {
 
       const init = fetchMock.mock.calls[0][1] as RequestInit;
       const headers = new Headers(init.headers);
-      expect(headers.get("X-Databricks-Omnigent-Slice-Key")).toBe("host_123");
+      expect(headers.get("X-Triune-Slice-Key")).toBe("host_123");
     });
 
     it("stamps the slice-key header in standalone dev against a workspace", async () => {
@@ -488,7 +489,7 @@ describe("authenticatedFetch", () => {
         isModalHostResolved: vi.fn(() => true),
       }));
       vi.doMock("./host", () => ({
-        getOmnigentHostConfig: vi.fn(() => ({})),
+        getTriuneHostConfig: vi.fn(() => ({})),
         hostFetch: fetchMock,
         isDatabricksWorkspace: vi.fn(() => true),
         isHostRoutingEnabled: vi.fn(() => true),
@@ -500,7 +501,7 @@ describe("authenticatedFetch", () => {
       await authenticatedFetch("/v1/hosts/host_abc/runners", { method: "POST" });
 
       const headers = new Headers((fetchMock.mock.calls[0][1] as RequestInit).headers);
-      expect(headers.get("X-Databricks-Omnigent-Slice-Key")).toBe("host_abc");
+      expect(headers.get("X-Triune-Slice-Key")).toBe("host_abc");
     });
 
     it("retries keyless on wrong_replica 400 response", async () => {
@@ -515,7 +516,7 @@ describe("authenticatedFetch", () => {
         isModalHostResolved: vi.fn(() => true),
       }));
       vi.doMock("./host", () => ({
-        getOmnigentHostConfig: vi.fn(() => ({ fetcher: () => fetch })),
+        getTriuneHostConfig: vi.fn(() => ({ fetcher: () => fetch })),
         hostFetch: fetchMock,
         isDatabricksWorkspace: vi.fn(() => true),
         isHostRoutingEnabled: vi.fn(() => true),
@@ -542,11 +543,11 @@ describe("authenticatedFetch", () => {
       // First call should have the slice key
       const firstInit = fetchMock.mock.calls[0][1] as RequestInit;
       const firstHeaders = new Headers(firstInit.headers);
-      expect(firstHeaders.get("X-Databricks-Omnigent-Slice-Key")).toBe("host_789");
+      expect(firstHeaders.get("X-Triune-Slice-Key")).toBe("host_789");
       // Second call (retry) should NOT have the slice key
       const secondInit = fetchMock.mock.calls[1][1] as RequestInit;
       const secondHeaders = new Headers(secondInit.headers);
-      expect(secondHeaders.get("X-Databricks-Omnigent-Slice-Key")).toBeNull();
+      expect(secondHeaders.get("X-Triune-Slice-Key")).toBeNull();
       expect(response.status).toBe(200);
     });
 
@@ -558,7 +559,7 @@ describe("authenticatedFetch", () => {
         setSessionHost("parent", "host_parent");
         setSessionParent("child", "parent");
         vi.doMock("./host", () => ({
-          getOmnigentHostConfig: vi.fn(() => ({ fetcher: () => fetch })),
+          getTriuneHostConfig: vi.fn(() => ({ fetcher: () => fetch })),
           hostFetch: fetchMock,
           isDatabricksWorkspace: vi.fn(() => true),
           isHostRoutingEnabled: vi.fn(() => true),
@@ -597,7 +598,7 @@ describe("authenticatedFetch", () => {
         const subsequentKey = fallbackStatus === 200 ? null : "host_parent";
         expect(
           fetchMock.mock.calls.map(([, init]) =>
-            new Headers((init as RequestInit).headers).get("X-Databricks-Omnigent-Slice-Key"),
+            new Headers((init as RequestInit).headers).get("X-Triune-Slice-Key"),
           ),
         ).toEqual(["host_parent", null, subsequentKey, subsequentKey]);
       },
@@ -619,7 +620,7 @@ describe("authenticatedFetch", () => {
         isModalHostResolved: vi.fn(() => true),
       }));
       vi.doMock("./host", () => ({
-        getOmnigentHostConfig: vi.fn(() => ({ fetcher: () => fetch })),
+        getTriuneHostConfig: vi.fn(() => ({ fetcher: () => fetch })),
         hostFetch: fetchMock,
         isDatabricksWorkspace: vi.fn(() => true),
         isHostRoutingEnabled: vi.fn(() => true),
@@ -635,7 +636,7 @@ describe("authenticatedFetch", () => {
       });
 
       const headers = new Headers((fetchMock.mock.calls[0][1] as RequestInit).headers);
-      expect(headers.get("X-Databricks-Omnigent-Slice-Key")).toBe("host_target");
+      expect(headers.get("X-Triune-Slice-Key")).toBe("host_target");
     });
 
     it.each([
@@ -657,7 +658,7 @@ describe("authenticatedFetch", () => {
         isModalHostResolved: vi.fn(() => true),
       }));
       vi.doMock("./host", () => ({
-        getOmnigentHostConfig: vi.fn(() => ({ fetcher: () => fetch })),
+        getTriuneHostConfig: vi.fn(() => ({ fetcher: () => fetch })),
         hostFetch: fetchMock,
         isDatabricksWorkspace: vi.fn(() => true),
         isHostRoutingEnabled: vi.fn(() => true),
@@ -673,7 +674,7 @@ describe("authenticatedFetch", () => {
       });
 
       const headers = new Headers((fetchMock.mock.calls[0][1] as RequestInit).headers);
-      expect(headers.get("X-Databricks-Omnigent-Slice-Key")).toBe(key);
+      expect(headers.get("X-Triune-Slice-Key")).toBe(key);
     });
   });
 });
@@ -687,7 +688,7 @@ describe("guarded host resolution", () => {
     { name: "standalone child with an inherited host", knownHost: true, resolves: false },
     { name: "Databricks without an embedded fetcher", databricks: true, resolves: false },
   ])("resolves only eligible lookups for $name", async (scenario) => {
-    vi.stubEnv("VITE_OMNIGENT_HOST_ROUTING", "false");
+    vi.stubEnv("VITE_TRIUNE_HOST_ROUTING", "false");
     vi.stubEnv("VITE_DATABRICKS_WORKSPACE", scenario.databricks ? "true" : "false");
     const { getSessionHost, setSessionHost, setSessionParent } = await import("./sessionHost");
     const { resolveSessionHost, setSessionHostResolver } = await import("./identity");
@@ -715,7 +716,7 @@ describe("guarded host resolution", () => {
 
 describe("OSS host routing", () => {
   beforeEach(() => {
-    vi.stubEnv("VITE_OMNIGENT_HOST_ROUTING", "true");
+    vi.stubEnv("VITE_TRIUNE_HOST_ROUTING", "true");
   });
 
   it("resolves a cold session's host before sending a runner request", async () => {
@@ -733,7 +734,7 @@ describe("OSS host routing", () => {
 
     expect(fetchMock.mock.calls[0][0]).toBe("/v1/sessions/sess_oss");
     const headers = new Headers((fetchMock.mock.calls[1][1] as RequestInit).headers);
-    expect(headers.get("X-Databricks-Omnigent-Slice-Key")).toBe("host_oss");
+    expect(headers.get("X-Triune-Slice-Key")).toBe("host_oss");
   });
 
   it("retries a failed OSS host lookup on the next request", async () => {
@@ -745,7 +746,7 @@ describe("OSS host routing", () => {
       .mockImplementationOnce(async (id: string) => setSessionHost(id, "host_oss"));
     setSessionHostResolver(resolve);
     fetchMock.mockImplementation(async (_url, init: RequestInit) =>
-      new Headers(init.headers).get("X-Databricks-Omnigent-Slice-Key") === "host_oss"
+      new Headers(init.headers).get("X-Triune-Slice-Key") === "host_oss"
         ? Response.json({})
         : Response.json({ error: { code: "wrong_replica" } }, { status: 400 }),
     );
@@ -784,7 +785,7 @@ describe("OSS host routing", () => {
     expect(fetchMock).toHaveBeenCalledOnce();
     expect(isHostKeyless("host_oss")).toBe(false);
     const headers = new Headers((fetchMock.mock.calls[0][1] as RequestInit).headers);
-    expect(headers.get("X-Databricks-Omnigent-Slice-Key")).toBe("host_oss");
+    expect(headers.get("X-Triune-Slice-Key")).toBe("host_oss");
   });
 });
 

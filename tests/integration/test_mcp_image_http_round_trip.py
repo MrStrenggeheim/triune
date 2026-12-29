@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Offline image-tool transport through the live server, runner, and stdio MCP.
 
 These tests call the MCP HTTP endpoint directly; they do not start an agent
@@ -41,8 +42,8 @@ def isolated_http_client(
     """Start the existing live stack with disposable config and no keyring."""
     config_home = tmp_path_factory.mktemp("mcp-image-config")
     with pytest.MonkeyPatch.context() as patch:
-        patch.setenv("OMNIGENT_CONFIG_HOME", str(config_home))
-        patch.setenv("OMNIGENT_DISABLE_KEYRING", "1")
+        patch.setenv("TRIUNE_CONFIG_HOME", str(config_home))
+        patch.setenv("TRIUNE_DISABLE_KEYRING", "1")
         # The live runner is a sibling Python process; pytest's pythonpath
         # setting does not propagate to it or its MCP subprocess.
         repo_root = Path(__file__).resolve().parents[2]
@@ -88,7 +89,7 @@ def _image_session(
                 "type": "function",
                 "on": [f"tool_result:{_TOOL_NAME}"],
                 "function": {
-                    "path": "omnigent.policies.function.make_fixed_action_callable",
+                    "path": "triune.policies.function.make_fixed_action_callable",
                     "arguments": {
                         "action": "deny",
                         "reason": _DENY_REASON,
@@ -150,7 +151,7 @@ async def test_images_and_late_text_survive_production_http_and_adapters(
     adapter: str,
 ) -> None:
     """Distinct stdio images reach each adapter with required trailing text."""
-    from omnigent.inner.codex_executor import _dynamic_tool_result_payload
+    from triune.inner.codex_executor import _dynamic_tool_result_payload
 
     session_id = _image_session(
         isolated_http_client, runner_id=live_runner_id, mock_url=mock_llm_server_url
@@ -179,14 +180,14 @@ async def test_images_and_late_text_survive_production_http_and_adapters(
 
     if adapter != "codex":
         if adapter == "native":
-            from omnigent.harnesses.claude_native.bridge import _mcp_response_from_tool_result
+            from triune.harnesses.claude_native.bridge import _mcp_response_from_tool_result
 
             native = _mcp_response_from_tool_result(envelope)
         else:
             from claude_agent_sdk import create_sdk_mcp_server
             from mcp.types import CallToolRequest, CallToolRequestParams
 
-            from omnigent.inner.claude_sdk_executor import _build_mcp_tools
+            from triune.inner.claude_sdk_executor import _build_mcp_tools
 
             async def execute(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
                 assert name == _TOOL_NAME

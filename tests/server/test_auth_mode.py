@@ -1,6 +1,7 @@
-"""Tests for :func:`omnigent.server.auth.auth_mode` and the session cookie name.
+# Modified for Triune.
+"""Tests for :func:`triune.server.auth.auth_mode` and the session cookie name.
 
-Both feed the ``auth`` block of ``/.well-known/omnigent.json``, which native
+Both feed the ``auth`` block of ``/.well-known/triune.json``, which native
 clients read before loading anything to decide how to sign in.
 """
 
@@ -11,9 +12,9 @@ import os
 import pytest
 from starlette.requests import HTTPConnection
 
-from omnigent.server.accounts_config import AccountsConfig
-from omnigent.server.auth import AuthProvider, UnifiedAuthProvider, auth_mode
-from omnigent.server.oidc import OIDCConfig
+from triune.server.accounts_config import AccountsConfig
+from triune.server.auth import AuthProvider, UnifiedAuthProvider, auth_mode
+from triune.server.oidc import OIDCConfig
 
 
 def _oidc_config(redirect_uri: str) -> OIDCConfig:

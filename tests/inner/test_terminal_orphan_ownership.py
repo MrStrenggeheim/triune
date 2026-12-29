@@ -1,3 +1,4 @@
+# Modified for Triune.
 """An orphan sweep may act only on owner identities it can resolve."""
 
 from __future__ import annotations
@@ -11,15 +12,15 @@ from types import SimpleNamespace
 
 import pytest
 
-import omnigent.inner.terminal as terminal_mod
-from omnigent.native import owner_claim
+import triune.inner.terminal as terminal_mod
+from triune.native import owner_claim
 
 
 @pytest.mark.parametrize("failure", ["spawn", "timeout", "nonzero"])
 def test_failed_reap_preserves_control_socket_for_retry(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str
 ) -> None:
-    directory = tmp_path / "omnigent-terminal-retry"
+    directory = tmp_path / "triune-terminal-retry"
     directory.mkdir()
     socket = directory / "tmux.sock"
     socket.touch()
@@ -51,7 +52,7 @@ def test_failed_reap_preserves_control_socket_for_retry(
 def test_reap_removes_stale_socket_when_tmux_reports_server_gone(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    directory = tmp_path / "omnigent-terminal-stale"
+    directory = tmp_path / "triune-terminal-stale"
     directory.mkdir()
     socket = directory / "tmux.sock"
     socket.touch()
@@ -84,7 +85,7 @@ def test_reap_removes_stale_socket_when_tmux_reports_server_gone(
 def test_sweep_preserves_unresolvable_owner(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, record: bytes
 ) -> None:
-    directory = tmp_path / "omnigent-terminal-owned"
+    directory = tmp_path / "triune-terminal-owned"
     directory.mkdir()
     (directory / "owner.pid").write_bytes(record)
     monkeypatch.setattr(terminal_mod, "_terminals_tmp_root", lambda: tmp_path)
@@ -103,7 +104,7 @@ def test_sweep_only_kills_real_tmux_with_proven_dead_owner(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ownership: str
 ) -> None:
     """A live server survives even when its owner's PID is not locally visible."""
-    directory = tmp_path / "omnigent-terminal-live"
+    directory = tmp_path / "triune-terminal-live"
     directory.mkdir()
     record = "123456789\n"
     if ownership != "legacy":

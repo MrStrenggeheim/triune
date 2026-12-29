@@ -1,7 +1,8 @@
+# Modified for Triune.
 r"""UI journey: a codex-native session's Session cost stays cache-aware.
 
 Codex reports cumulative token usage (``tokenUsage.total``, cached portion in
-``cachedInputTokens``) that the forwarder mirrors to Omnigent for pricing. A
+``cachedInputTokens``) that the forwarder mirrors to Triune for pricing. A
 request served with no prompt-cache hits leaves the cumulative cached count
 unchanged; tokens cached earlier must still be billed at the cache-read rate.
 
@@ -10,9 +11,9 @@ mock ``/v1/responses``): send a cache-heavy turn (100K input, 90K cached), then
 a cache-miss turn (100K input, 0 cached), then open the agent-info popover and
 check the Session cost and the per-model Input / Cache read split.
 
-Pricing comes from the mock codex provider: ``temp_omnigent_mock_config`` writes
+Pricing comes from the mock codex provider: ``temp_triune_mock_config`` writes
 it for standalone runs and ``dev.repro_env`` for workflow-owned ones, both from
-``_CODEX_MOCK_PRICING_PER_MILLION``. ``OMNIGENT_E2E_CODEX_PRICING_PER_MILLION``
+``_CODEX_MOCK_PRICING_PER_MILLION``. ``TRIUNE_E2E_CODEX_PRICING_PER_MILLION``
 (``input,output,cache_read``) overrides the expected rates for another provider.
 """
 
@@ -74,12 +75,11 @@ def _pricing_per_million() -> tuple[float, float, float]:
     # Expected rates must match the mock codex provider's pricing; the env
     # override only changes test expectations, not the server's rates.
     default = ",".join(str(rate) for rate in _CODEX_MOCK_PRICING_PER_MILLION)
-    raw = os.environ.get("OMNIGENT_E2E_CODEX_PRICING_PER_MILLION", default)
+    raw = os.environ.get("TRIUNE_E2E_CODEX_PRICING_PER_MILLION", default)
     parts = raw.split(",")
     if len(parts) != 3:
         raise ValueError(
-            "OMNIGENT_E2E_CODEX_PRICING_PER_MILLION must be 'input,output,cache_read', "
-            f"got {raw!r}"
+            f"TRIUNE_E2E_CODEX_PRICING_PER_MILLION must be 'input,output,cache_read', got {raw!r}"
         )
     input_rate, output_rate, cache_read_rate = (float(part) for part in parts)
     return input_rate, output_rate, cache_read_rate

@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Tests for the TableAlignControls component in MarkdownEditorToolbar.
 //
 // Covers three behaviours:

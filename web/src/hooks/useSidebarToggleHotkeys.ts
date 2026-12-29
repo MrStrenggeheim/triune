@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { useShortcutHandlers } from "@/lib/shortcutDispatcher";
 // ⌘⌥[ / ⌘⌥] (Ctrl+Alt+[ / Ctrl+Alt+] on Win/Linux) toggle the left
 // (Conversations) and right (Workspace) sidebars. Siblings to the session-switch

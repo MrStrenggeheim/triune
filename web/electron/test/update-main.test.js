@@ -22,7 +22,7 @@ function loadMainHarness({
   developerMode = false,
   desktopVersionOverride,
 } = {}) {
-  const userData = fs.mkdtempSync(path.join(os.tmpdir(), "omnigent-update-test-"));
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), "triune-update-test-"));
   fs.writeFileSync(path.join(userData, "settings.json"), JSON.stringify(settings), "utf8");
 
   const ipcHandlers = new Map();
@@ -195,6 +195,7 @@ function loadMainHarness({
       },
     },
     "./databricks-oauth": {
+      hasOAuthClient: true,
       expireStoredAccessToken: (origin) => {
         calls.expiredAccess.push(origin);
         return true;
@@ -204,7 +205,7 @@ function loadMainHarness({
         return true;
       },
     },
-    "./omnigent_cli": {
+    "./triune_cli": {
       isExecutableFile: () => false,
       resolveCliPath: () => null,
       localHostId: () => "host_test",
@@ -248,8 +249,8 @@ function loadMainHarness({
       platform,
       env: {
         ...process.env,
-        OMNIGENT_DESKTOP_VERSION_OVERRIDE: desktopVersionOverride,
-        // No OMNIGENT_FORCE_DEV_UPDATE_CONFIG injection: main.js now derives
+        TRIUNE_DESKTOP_VERSION_OVERRIDE: desktopVersionOverride,
+        // No TRIUNE_FORCE_DEV_UPDATE_CONFIG injection: main.js now derives
         // forceDevUpdateConfig from !app.isPackaged (always true in this
         // harness), not an env var. The harness still controls the
         // autoUpdater.forceDevUpdateConfig property directly (above) for tests
@@ -332,7 +333,7 @@ describe("in-app navigation menu actions", () => {
     const newWindowItem = findMenuItem(menu, "new_window");
 
     settingsItem.click();
-    assert.deepEqual(harness.calls.sent, [{ channel: "omnigent:open-path", payload: "/settings" }]);
+    assert.deepEqual(harness.calls.sent, [{ channel: "triune:open-path", payload: "/settings" }]);
 
     assert.equal(newSessionItem.label, "New Session");
     assert.equal(newSessionItem.accelerator, "CmdOrCtrl+N");
@@ -341,7 +342,7 @@ describe("in-app navigation menu actions", () => {
     newSessionItem.click();
 
     assert.deepEqual(harness.calls.sent.at(-1), {
-      channel: "omnigent:open-path",
+      channel: "triune:open-path",
       payload: "/",
     });
   });
@@ -363,7 +364,7 @@ describe("diagnostics export menu wiring", () => {
     await flushPromises();
     assert.equal(harness.calls.showSaveDialog.length, 1);
     assert.deepEqual(harness.calls.exportedDiagnostics, ["/tmp/desktop-diagnostics.jsonl"]);
-    assert.equal(harness.ipcHandlers.has("omnigent:export-diagnostics"), false);
+    assert.equal(harness.ipcHandlers.has("triune:export-diagnostics"), false);
   });
 
   // TRIUNE-FULL-AUDIT-4b1db4135657f7
@@ -456,7 +457,7 @@ describe("developer-mode menu wiring", () => {
     const harness = loadMainHarness({
       isPackaged: false,
       platform: "linux",
-      serverUrl: `${origin}/omnigent`,
+      serverUrl: `${origin}/triune`,
       sessionCookies: [
         { name: "DBAUTH", domain: ".workspace.cloud.databricks.com", path: "/", secure: true },
       ],
@@ -476,7 +477,7 @@ describe("developer-mode menu wiring", () => {
     const harness = loadMainHarness({
       isPackaged: false,
       platform: "linux",
-      serverUrl: `${origin}/omnigent`,
+      serverUrl: `${origin}/triune`,
     });
     t.after(harness.cleanup);
     harness.api.buildMenu();
@@ -573,12 +574,12 @@ describe("auto-update main-process wiring", () => {
     harness.api.registerIpc();
 
     const cases = [
-      ["omnigent:get-update-config", []],
-      ["omnigent:get-update-status", []],
-      ["omnigent:update-check", []],
-      ["omnigent:update-download", []],
-      ["omnigent:update-install", []],
-      ["omnigent:set-update-config", [{ mode: "manual" }]],
+      ["triune:get-update-config", []],
+      ["triune:get-update-status", []],
+      ["triune:update-check", []],
+      ["triune:update-download", []],
+      ["triune:update-install", []],
+      ["triune:set-update-config", [{ mode: "manual" }]],
     ];
     await Promise.all(
       cases.map(([channel, args]) => {
@@ -594,7 +595,7 @@ describe("auto-update main-process wiring", () => {
   it("prompts for every privileged update channel before running it", async (t) => {
     const cases = [
       {
-        channel: "omnigent:update-download",
+        channel: "triune:update-download",
         args: [],
         message: "Download a Triune update?",
         prepare: () => {},
@@ -603,7 +604,7 @@ describe("auto-update main-process wiring", () => {
         },
       },
       {
-        channel: "omnigent:update-install",
+        channel: "triune:update-install",
         args: [],
         message: "Restart Triune to install an update?",
         prepare: (harness) => {
@@ -615,7 +616,7 @@ describe("auto-update main-process wiring", () => {
         },
       },
       {
-        channel: "omnigent:set-update-config",
+        channel: "triune:set-update-config",
         args: [{ mode: "manual" }],
         message: "Change Triune update settings?",
         prepare: () => {},
@@ -655,7 +656,7 @@ describe("auto-update main-process wiring", () => {
   it("does not let a cached hosting grant bypass update-control consent", async (t) => {
     const cases = [
       {
-        channel: "omnigent:update-download",
+        channel: "triune:update-download",
         args: [],
         prepare: () => {},
         assertBlocked: (harness) => {
@@ -663,7 +664,7 @@ describe("auto-update main-process wiring", () => {
         },
       },
       {
-        channel: "omnigent:update-install",
+        channel: "triune:update-install",
         args: [],
         prepare: (harness) => {
           harness.autoUpdater.emit("update-downloaded", { version: "0.4.0" });
@@ -674,7 +675,7 @@ describe("auto-update main-process wiring", () => {
         },
       },
       {
-        channel: "omnigent:set-update-config",
+        channel: "triune:set-update-config",
         args: [{ mode: "manual" }],
         prepare: () => {},
         assertBlocked: (harness) => {
@@ -720,7 +721,7 @@ describe("auto-update main-process wiring", () => {
     harness.autoUpdater.emit("update-downloaded", { version: "0.4.0" });
     harness.api.registerIpc();
 
-    await harness.ipcHandlers.get("omnigent:update-install")(harness.events.pinned);
+    await harness.ipcHandlers.get("triune:update-install")(harness.events.pinned);
 
     assert.equal(harness.calls.showMessageBox.length, 1);
     assert.equal(harness.api.updater.installPending, true);
@@ -754,7 +755,7 @@ describe("auto-update main-process wiring", () => {
     harness.api.updater.init();
     harness.autoUpdater.emit("update-downloaded", { version: "0.4.0" });
     harness.api.registerIpc();
-    await harness.ipcHandlers.get("omnigent:update-install")(harness.events.pinned);
+    await harness.ipcHandlers.get("triune:update-install")(harness.events.pinned);
     assert.equal(harness.api.updater.installPending, true);
     assert.equal(harness.calls.appQuit, 1); // installUpdateNow → app.quit()
 
@@ -791,7 +792,7 @@ describe("auto-update main-process wiring", () => {
     harness.api.updater.init();
     harness.autoUpdater.emit("update-downloaded", { version: "0.4.0" });
     harness.api.registerIpc();
-    await harness.ipcHandlers.get("omnigent:update-install")(harness.events.pinned);
+    await harness.ipcHandlers.get("triune:update-install")(harness.events.pinned);
 
     harness.api.setQuitTimeouts({ installFallback: 10, cleanup: 10 });
     harness.appEvents.get("before-quit")({ preventDefault: () => {} });
@@ -852,7 +853,7 @@ describe("auto-update main-process wiring", () => {
 
   // TRIUNE-FULL-AUDIT-ffd24764070fbc
   it.skip("force-exits if before-quit cleanup hangs past the safety cap", async (t) => {
-    // A stuck shutdown (e.g. a hung `omnigent server stop`, or the known
+    // A stuck shutdown (e.g. a hung `triune server stop`, or the known
     // Electron hazard where re-issuing app.quit() after before-quit's
     // preventDefault doesn't terminate) must not strand the quit. The hard cap
     // force-exits. Here shutdown never settles, so the re-issued app.quit() in
@@ -912,7 +913,7 @@ describe("auto-update main-process wiring", () => {
     harness.api.registerIpc();
 
     await assert.rejects(
-      harness.ipcHandlers.get("omnigent:update-install")(harness.events.pinned),
+      harness.ipcHandlers.get("triune:update-install")(harness.events.pinned),
       /No downloaded update/,
     );
     assert.equal(harness.calls.showMessageBox.length, 1);
@@ -945,7 +946,7 @@ describe("auto-update main-process wiring", () => {
     harness.api.registerIpc();
 
     await assert.rejects(
-      harness.ipcHandlers.get("omnigent:update-check")(harness.events.pinned),
+      harness.ipcHandlers.get("triune:update-check")(harness.events.pinned),
       /latest\.yml/,
     );
 
@@ -962,19 +963,19 @@ describe("auto-update main-process wiring", () => {
     harness.api.registerIpc();
 
     await assert.rejects(
-      harness.ipcHandlers.get("omnigent:update-check")(harness.events.pinned),
+      harness.ipcHandlers.get("triune:update-check")(harness.events.pinned),
       /unavailable in development/,
     );
     await assert.rejects(
-      harness.ipcHandlers.get("omnigent:update-download")(harness.events.pinned),
+      harness.ipcHandlers.get("triune:update-download")(harness.events.pinned),
       /unavailable in development/,
     );
     await assert.rejects(
-      harness.ipcHandlers.get("omnigent:update-install")(harness.events.pinned),
+      harness.ipcHandlers.get("triune:update-install")(harness.events.pinned),
       /unavailable in development/,
     );
     await assert.rejects(
-      harness.ipcHandlers.get("omnigent:set-update-config")(harness.events.pinned, {
+      harness.ipcHandlers.get("triune:set-update-config")(harness.events.pinned, {
         mode: "manual",
       }),
       /unavailable in development/,
@@ -1034,7 +1035,7 @@ describe("auto-update main-process wiring", () => {
     });
     assert.deepEqual(plain(harness.calls.sent), [
       {
-        channel: "omnigent:update-status",
+        channel: "triune:update-status",
         payload: {
           state: "available",
           currentVersion: "0.3.0",

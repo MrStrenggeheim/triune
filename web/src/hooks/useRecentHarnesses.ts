@@ -1,3 +1,4 @@
+// Modified for Triune.
 // localStorage-backed set of harnesses the user has actually launched. Lets the
 // picker promote a harness someone uses regularly (Pi, Cursor) into the primary
 // list alongside the fully supported ones, instead of leaving it behind "More"
@@ -5,7 +6,7 @@
 
 import { useCallback, useMemo, useState } from "react";
 
-const STORAGE_KEY = "omnigent:recent-harnesses";
+const STORAGE_KEY = "triune:recent-harnesses";
 const MAX_ENTRIES = 4;
 
 /** Most-recent-first canonical harness ids, e.g. ``["pi-native", …]``. */

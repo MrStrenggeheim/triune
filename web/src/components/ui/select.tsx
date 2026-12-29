@@ -9,7 +9,7 @@ import * as SelectPrimitive from "radix-ui/select";
 
 import { getEmbedRoot } from "@/lib/host";
 import { cn } from "@/lib/utils";
-import { useOmnigentAnalytics } from "@/lib/analytics";
+import { useTriuneAnalytics } from "@/lib/analytics";
 import { ChevronDownIcon, CheckIcon, ChevronUpIcon } from "lucide-react";
 import { CONTROL_FOCUS_CLASS } from "@/lib/designContract";
 import {
@@ -36,7 +36,7 @@ function Select({
 }) {
   const [internalOpen, setInternalOpen] = React.useState(props.defaultOpen ?? false);
   const open = props.open ?? internalOpen;
-  const { trackValueChange } = useOmnigentAnalytics();
+  const { trackValueChange } = useTriuneAnalytics();
   const handleValueChange = componentId
     ? (value: string) => {
         trackValueChange(componentId, "select", value, { valueHasNoPii });

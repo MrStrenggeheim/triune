@@ -14,15 +14,15 @@ from typing import Any
 import httpx
 import pytest
 
-import omnigent.harnesses.claude_native.forwarder as forwarder
-from omnigent.harnesses.claude_native.bridge import (
-    ClaudeHookRecord,
-    record_hook_event,
-)
+import triune.harnesses.claude_native.forwarder as forwarder
 from tests.harnesses.claude_native.forwarder._support import (
     _get_recorded_request,
     _seed_subagent_on_disk,
     _start_recording_server,
+)
+from triune.harnesses.claude_native.bridge import (
+    ClaudeHookRecord,
+    record_hook_event,
 )
 
 _FINISHED_RUN: list[dict[str, Any]] = [
@@ -189,7 +189,7 @@ async def test_production_loop_recovers_child_after_prolonged_transient_failures
         ) as client:
             yield client
 
-    monkeypatch.setattr("omnigent.cli_auth.open_server_client", open_mock_client)
+    monkeypatch.setattr("triune.cli_auth.open_server_client", open_mock_client)
 
     async def run_forwarder() -> asyncio.Task[None]:
         return asyncio.create_task(
@@ -906,7 +906,7 @@ async def test_subagent_client_gets_a_longer_post_timeout_than_the_live_client(
         ) as client:
             yield client
 
-    monkeypatch.setattr("omnigent.cli_auth.open_server_client", open_mock_client)
+    monkeypatch.setattr("triune.cli_auth.open_server_client", open_mock_client)
     task = asyncio.create_task(
         forwarder.forward_claude_transcript_to_session(
             base_url="http://ap",
@@ -1007,7 +1007,7 @@ async def test_parent_output_forwards_while_child_history_is_blocked(
         ) as client:
             yield client
 
-    monkeypatch.setattr("omnigent.cli_auth.open_server_client", open_mock_client)
+    monkeypatch.setattr("triune.cli_auth.open_server_client", open_mock_client)
     task = asyncio.create_task(
         forwarder.forward_claude_transcript_to_session(
             base_url="http://ap",

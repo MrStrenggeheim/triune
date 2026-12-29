@@ -1,3 +1,4 @@
+# Modified for Triune.
 from __future__ import annotations
 
 import asyncio
@@ -68,7 +69,7 @@ async def _drive(
                 )
                 body["labels"] = {
                     **body.get("labels", {}),
-                    "omnigent.wrapper": "claude-code-native-ui",
+                    "triune.wrapper": "claude-code-native-ui",
                 }
                 await route.fulfill(response=response, json=body)
 
@@ -89,7 +90,7 @@ async def _drive(
                 previous
             )
             await page.evaluate(
-                "localStorage.setItem('omnigent:recent-workspaces', "
+                "localStorage.setItem('triune:recent-workspaces', "
                 f"JSON.stringify({{{_HOST_ID}: ['/work/repo']}}))"
             )
             await page.get_by_test_id("new-chat-button").click()
@@ -201,7 +202,7 @@ async def _drive_failed_create(
             await page.route(re.compile(r"/v1/sessions(?:\?.*)?$"), fail_create)
             await page.goto(f"{base_url}/c/{previous_id}")
             await page.evaluate(
-                "localStorage.setItem('omnigent:recent-workspaces', "
+                "localStorage.setItem('triune:recent-workspaces', "
                 f"JSON.stringify({{{_HOST_ID}: ['/work/repo']}}))"
             )
             await page.get_by_test_id("new-chat-button").click()
@@ -222,7 +223,7 @@ async def _drive_failed_create(
             assert len(create_bodies) == 1, create_bodies
 
             stored_drafts = await page.evaluate(
-                "JSON.parse(sessionStorage.getItem('omnigent.sessionDrafts') || '{}')"
+                "JSON.parse(sessionStorage.getItem('triune.sessionDrafts') || '{}')"
             )
             temporary_id = temporary_path.rsplit("/", 1)[-1]
             assert temporary_id not in stored_drafts, stored_drafts

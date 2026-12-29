@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Accounts revocation through two real CLI servers sharing a database."""
 
 from __future__ import annotations
@@ -19,19 +20,19 @@ def test_delete_revokes_cookie_and_refresh_on_another_server(tmp_path: Path) -> 
     """Exercise CLI configuration, bootstrap, HTTP auth, and shared DB cleanup."""
     processes: list[subprocess.Popen] = []
     repo = Path(__file__).resolve().parents[3]
-    env = {k: v for k, v in os.environ.items() if not k.startswith("OMNIGENT_")}
+    env = {k: v for k, v in os.environ.items() if not k.startswith("TRIUNE_")}
     env.update(
         {
-            "OMNIGENT_DATA_DIR": str(tmp_path / "data"),
-            "OMNIGENT_CONFIG_HOME": str(tmp_path / "config"),
-            "OMNIGENT_SKIP_WEB_UI": "true",
-            "OMNIGENT_DISABLE_CATALOG_LOOKUP": "1",
-            "OMNIGENT_AUTH_PROVIDER": "accounts",
-            "OMNIGENT_ACCOUNTS_COOKIE_SECRET": "ab" * 32,
-            "OMNIGENT_ACCOUNTS_INIT_ADMIN_USERNAME": "admin",
-            "OMNIGENT_ACCOUNTS_INIT_ADMIN_PASSWORD": "admin-pw-12345",
-            "OMNIGENT_ACCOUNTS_AUTO_OPEN": "0",
-            "OMNIGENT_ADMIN_CREDENTIALS_PATH": str(tmp_path / "admin-creds"),
+            "TRIUNE_DATA_DIR": str(tmp_path / "data"),
+            "TRIUNE_CONFIG_HOME": str(tmp_path / "config"),
+            "TRIUNE_SKIP_WEB_UI": "true",
+            "TRIUNE_DISABLE_CATALOG_LOOKUP": "1",
+            "TRIUNE_AUTH_PROVIDER": "accounts",
+            "TRIUNE_ACCOUNTS_COOKIE_SECRET": "ab" * 32,
+            "TRIUNE_ACCOUNTS_INIT_ADMIN_USERNAME": "admin",
+            "TRIUNE_ACCOUNTS_INIT_ADMIN_PASSWORD": "admin-pw-12345",
+            "TRIUNE_ACCOUNTS_AUTO_OPEN": "0",
+            "TRIUNE_ADMIN_CREDENTIALS_PATH": str(tmp_path / "admin-creds"),
             "XDG_CONFIG_HOME": str(tmp_path / "xdg-config"),
             "XDG_DATA_HOME": str(tmp_path / "xdg-data"),
         }
@@ -46,14 +47,14 @@ def test_delete_revokes_cookie_and_refresh_on_another_server(tmp_path: Path) -> 
                     sock.bind(("127.0.0.1", 0))
                     port = sock.getsockname()[1]
                 base = f"http://127.0.0.1:{port}"
-                env["OMNIGENT_ACCOUNTS_BASE_URL"] = base
+                env["TRIUNE_ACCOUNTS_BASE_URL"] = base
                 log_path = tmp_path / f"server-{index}.log"
                 log = stack.enter_context(log_path.open("w"))
                 process = subprocess.Popen(
                     [
                         sys.executable,
                         "-m",
-                        "omnigent",
+                        "triune",
                         "server",
                         "--host",
                         "127.0.0.1",

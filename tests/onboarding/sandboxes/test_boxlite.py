@@ -1,4 +1,5 @@
-"""Tests for :mod:`omnigent.onboarding.sandboxes.boxlite`."""
+# Modified for Triune.
+"""Tests for :mod:`triune.onboarding.sandboxes.boxlite`."""
 
 from __future__ import annotations
 
@@ -12,12 +13,11 @@ from pathlib import Path
 import click
 import pytest
 
-from omnigent.onboarding.sandboxes import boxlite as blmod
-from omnigent.onboarding.sandboxes.base import (
-    DEFAULT_HOST_IMAGE,
+from triune.onboarding.sandboxes import boxlite as blmod
+from triune.onboarding.sandboxes.base import (
     SandboxCapabilityError,
 )
-from omnigent.onboarding.sandboxes.boxlite import (
+from triune.onboarding.sandboxes.boxlite import (
     HOST_IMAGE_ENV_VAR,
     SANDBOX_ENV_PASSTHROUGH_ENV_VAR,
     BoxliteSandboxLauncher,
@@ -311,7 +311,7 @@ def _install_fake_boxlite(monkeypatch: pytest.MonkeyPatch) -> _FakeBoxliteState:
 def fake_boxlite(monkeypatch: pytest.MonkeyPatch) -> _FakeBoxliteState:
     """Install the fake SDK and clear ambient provider config."""
     monkeypatch.delenv(SANDBOX_ENV_PASSTHROUGH_ENV_VAR, raising=False)
-    monkeypatch.delenv(HOST_IMAGE_ENV_VAR, raising=False)
+    monkeypatch.setenv(HOST_IMAGE_ENV_VAR, "registry.example.test/triune-host:v1")
     monkeypatch.delenv("BOXLITE_API_KEY", raising=False)
     return _install_fake_boxlite(monkeypatch)
 
@@ -338,7 +338,7 @@ def test_prepare_local_requires_kvm_on_linux(
     fake_boxlite: _FakeBoxliteState, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Local mode on Linux without /dev/kvm fails loud (no hypervisor)."""
-    monkeypatch.setattr("omnigent.onboarding.sandboxes.boxlite.platform.system", lambda: "Linux")
+    monkeypatch.setattr("triune.onboarding.sandboxes.boxlite.platform.system", lambda: "Linux")
     monkeypatch.setattr("os.path.exists", lambda path: False)
     with pytest.raises(click.ClickException, match="KVM"):
         BoxliteSandboxLauncher().prepare()
@@ -351,7 +351,7 @@ def test_prepare_local_passes_on_macos(
     fake_boxlite: _FakeBoxliteState, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """macOS always has Hypervisor.framework → no KVM probe, preflight passes."""
-    monkeypatch.setattr("omnigent.onboarding.sandboxes.boxlite.platform.system", lambda: "Darwin")
+    monkeypatch.setattr("triune.onboarding.sandboxes.boxlite.platform.system", lambda: "Darwin")
     BoxliteSandboxLauncher().prepare()
 
 
@@ -362,7 +362,7 @@ def test_prepare_cloud_skips_virtualization_check(
     fake_boxlite: _FakeBoxliteState, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Cloud mode delegates virtualization to the remote pool — no local KVM check."""
-    monkeypatch.setattr("omnigent.onboarding.sandboxes.boxlite.platform.system", lambda: "Linux")
+    monkeypatch.setattr("triune.onboarding.sandboxes.boxlite.platform.system", lambda: "Linux")
     monkeypatch.setattr("os.path.exists", lambda path: False)
     BoxliteSandboxLauncher(endpoint="https://boxlite.example.com:8100").prepare()
 
@@ -373,11 +373,11 @@ def test_prepare_cloud_skips_virtualization_check(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-08e1116d248b4c"
 )
-def test_provision_defaults_official_image_and_persists(
+def test_provision_uses_configured_image_and_persists(
     fake_boxlite: _FakeBoxliteState,
 ) -> None:
     """
-    A bare provision uses the official host image, stays alive after the SDK
+    Provisioning uses the configured host image, stays alive after the SDK
     handle is dropped, lets managed machinery own teardown, injects no env,
     sizes like Modal/Daytona, and runs LOCAL by default.
     """
@@ -385,7 +385,7 @@ def test_provision_defaults_official_image_and_persists(
 
     assert box_id == "bl-new-1"
     [create] = fake_boxlite.create_calls
-    assert create.options.image == DEFAULT_HOST_IMAGE
+    assert create.options.image == "registry.example.test/triune-host:v1"
     assert create.options.auto_remove is False
     assert create.options.detach is True
     assert create.options.cpus == 2
@@ -415,7 +415,7 @@ def test_provision_disk_size_gb_reaches_box_options(
 def test_provision_image_resolution_order(
     fake_boxlite: _FakeBoxliteState, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Explicit constructor image > env override > official default."""
+    """An explicit image takes precedence over the environment."""
     monkeypatch.setenv(HOST_IMAGE_ENV_VAR, "docker.io/env/override:1")
 
     BoxliteSandboxLauncher(image="docker.io/explicit/img:2").provision("a")
@@ -885,3 +885,14 @@ def test_run_tolerates_unavailable_streams(fake_boxlite: _FakeBoxliteState) -> N
     box.exec_queue.append((0, [], []))
     result = launcher.run(box_id, "true")
     assert result.returncode == 0
+
+
+def test_provision_requires_host_image(
+    fake_boxlite: _FakeBoxliteState, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv(HOST_IMAGE_ENV_VAR)
+    with pytest.raises(
+        click.ClickException, match="Configure the sandbox image or set TRIUNE_BOXLITE_HOST_IMAGE"
+    ):
+        BoxliteSandboxLauncher().provision("missing-image")
+    assert not fake_boxlite.create_calls

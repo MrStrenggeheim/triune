@@ -1,1 +1,2 @@
-"""Resilience lab: a real Omnigent topology with every network link proxied."""
+# Modified for Triune.
+"""Resilience lab: a real Triune topology with every network link proxied."""

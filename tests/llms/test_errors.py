@@ -1,10 +1,11 @@
+# Modified for Triune.
 """Unit tests for the byte-cap request-size overflow parser."""
 
 from __future__ import annotations
 
 import time
 
-from omnigent.llms.errors import detect_request_size_overflow
+from triune.llms.errors import detect_request_size_overflow
 
 # Enough repeated request fields that a backtracking parser takes many seconds;
 # the linear scanner needs milliseconds. The budget is deliberately generous so

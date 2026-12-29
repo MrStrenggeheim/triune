@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: the Files panel "Sort" control reorders the All (folder-tree) view.
 
 The Files panel exposes a Sort dropdown (Filename / Last edited / Size / Type)

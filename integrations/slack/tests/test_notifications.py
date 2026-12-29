@@ -1,12 +1,13 @@
+# Modified for Triune.
 import os
 
 import pytest
-from omnigent_slack.notifications import (
+from triune_slack.notifications import (
     format_output_file,
     format_policy_denied,
     format_todos,
 )
-from omnigent_slack.omnigent import OutputFile
+from triune_slack.triune import OutputFile
 
 
 @pytest.mark.skipif(
@@ -59,7 +60,7 @@ def test_session_web_link_plain_server() -> None:
     """A plain server URL links straight to its /c/<id> conversation route."""
     import logging
 
-    from omnigent_slack.notifications import SlackNotifier
+    from triune_slack.notifications import SlackNotifier
 
     notifier = SlackNotifier(server_url="http://localhost:6767/", logger=logging.getLogger("test"))
     assert notifier._session_web_link("conv_abc") == "http://localhost:6767/c/conv_abc"
@@ -69,22 +70,22 @@ def test_session_web_link_plain_server() -> None:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5b129b4511c174"
 )
 def test_session_web_link_maps_workspace_api_mount_to_ui() -> None:
-    """A workspace-hosted API mount links to the /omnigent web UI, keeping ?o=.
+    """A workspace-hosted API mount links to the /triune web UI, keeping ?o=.
 
     The bot is configured with the API proxy mount
-    (``https://<ws>/api/2.0/omnigent``), but that mount answers JSON — the
+    (``https://<ws>/api/2.0/triune``), but that mount answers JSON — the
     conversation page lives on the workspace SPA mount. The ``?o=<org>``
     selector must survive so multi-workspace hosts open the right workspace.
     """
     import logging
 
-    from omnigent_slack.notifications import SlackNotifier
+    from triune_slack.notifications import SlackNotifier
 
     notifier = SlackNotifier(
-        server_url="https://ws.databricks.com/api/2.0/omnigent?o=123",
+        server_url="https://ws.databricks.com/api/2.0/triune?o=123",
         logger=logging.getLogger("test"),
     )
     assert (
         notifier._session_web_link("conv_abc")
-        == "https://ws.databricks.com/omnigent/c/conv_abc?o=123"
+        == "https://ws.databricks.com/triune/c/conv_abc?o=123"
     )

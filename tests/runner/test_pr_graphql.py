@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Track a GraphQL-created PR by its returned identity, including native hooks."""
 
 from __future__ import annotations
@@ -9,8 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.runner.pr_observer import extract_prs, observe_hook
-from omnigent.runner.session_prs import SessionPrRegistry
+from triune.runner.pr_observer import extract_prs, observe_hook
+from triune.runner.session_prs import SessionPrRegistry
 
 URL = "https://github.com/example/project/pull/42"
 PR_PATH = ".data.createPullRequest.pullRequest"
@@ -324,7 +325,7 @@ def test_multiple_graphql_response_aliases_preserve_returned_identities() -> Non
 def test_native_graphql_creation_persists_explicit_repo_identity(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("OMNIGENT_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_DATA_DIR", str(tmp_path))
     payload = {
         "hook_event_name": "PostToolUse",
         "tool_use_id": "create-pr",

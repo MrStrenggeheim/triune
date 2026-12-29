@@ -1,8 +1,9 @@
+// Modified for Triune.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { useChatStore } from "@/store/chatStore";
-import { getOmnigentHostConfig, setOmnigentHostConfig, type OmnigentHostConfig } from "@/lib/host";
+import { getTriuneHostConfig, setTriuneHostConfig, type TriuneHostConfig } from "@/lib/host";
 
 type ChatStoreState = ReturnType<typeof useChatStore.getState>;
 
@@ -30,15 +31,15 @@ export function HostConfigSeed({
   config,
   children,
 }: {
-  config: OmnigentHostConfig;
+  config: TriuneHostConfig;
   children: ReactNode;
 }) {
   const [previous] = useState(() => {
-    const current = getOmnigentHostConfig();
-    setOmnigentHostConfig(config);
+    const current = getTriuneHostConfig();
+    setTriuneHostConfig(config);
     return current;
   });
-  useEffect(() => () => setOmnigentHostConfig(previous), [previous]);
+  useEffect(() => () => setTriuneHostConfig(previous), [previous]);
   return children;
 }
 

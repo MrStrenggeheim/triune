@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Fixtures for the per-harness journey suite.
 
 This suite runs a small set of real-server, real-LLM journeys once per
@@ -144,7 +145,7 @@ def model_name(request: pytest.FixtureRequest, harness_name: str) -> str:
     ``tests/inner/conftest.py``: explicit choices skip
     :mod:`tests._model_pools` spreading but still rotate on
     ``llm_flaky`` reruns. The workflow ``--model`` default is spread
-    when ``OMNIGENT_TEST_MODEL_SPREAD`` is on, except for Codex: that
+    when ``TRIUNE_TEST_MODEL_SPREAD`` is on, except for Codex: that
     leg is deliberately pinned to the higher-headroom gateway model.
 
     :param request: Pytest fixture request.

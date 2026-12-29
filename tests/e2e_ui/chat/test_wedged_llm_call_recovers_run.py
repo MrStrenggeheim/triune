@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Recover pre-output wedges without replaying side-effectful turns.
 
 A dedicated runner scales the idle window to ten seconds. A gated mock LLM
@@ -96,7 +97,7 @@ def short_idle_watchdog_runner(
 
     The harness scaffold reads ``HARNESS_TURN_TIMEOUT_S`` /
     ``HARNESS_TURN_ABSOLUTE_TIMEOUT_S`` from its process environment at import
-    (``omnigent/runtime/harnesses/_scaffold.py``), and the runner's
+    (``triune/runtime/harnesses/_scaffold.py``), and the runner's
     ``_build_harness_spawn_env`` passes the runner's own environment through
     to every spawned harness. A dedicated runner (same pattern as
     ``test_absolute_watchdog_spares_active_turn.py``) keeps the override out
@@ -104,7 +105,7 @@ def short_idle_watchdog_runner(
 
     Yields the runner id to bind sessions to.
     """
-    from omnigent.runner.identity import token_bound_runner_id
+    from triune.runner.identity import token_bound_runner_id
 
     runner_tmp = tmp_path_factory.mktemp("idle_watchdog_runner")
     log_path = runner_tmp / "runner.log"
@@ -114,9 +115,9 @@ def short_idle_watchdog_runner(
     env = {
         **os.environ,
         "PYTHONPATH": f"{_REPO_ROOT}{os.pathsep}{os.environ.get('PYTHONPATH', '')}",
-        "OMNIGENT_RUNNER_ID": runner_id,
-        "OMNIGENT_RUNNER_TUNNEL_BINDING_TOKEN": binding_token,
-        "OMNIGENT_RUNNER_PARENT_PID": str(os.getpid()),
+        "TRIUNE_RUNNER_ID": runner_id,
+        "TRIUNE_RUNNER_TUNNEL_BINDING_TOKEN": binding_token,
+        "TRIUNE_RUNNER_PARENT_PID": str(os.getpid()),
         "RUNNER_SERVER_URL": live_server,
         # Route the openai-agents harness at the mock LLM server.
         "OPENAI_BASE_URL": f"{mock_llm_server_url}/v1",
@@ -125,15 +126,15 @@ def short_idle_watchdog_runner(
         # Scale the idle window to 10 s and keep the absolute ceiling well above the journey.
         "HARNESS_TURN_TIMEOUT_S": str(_IDLE_TIMEOUT_S),
         "HARNESS_TURN_ABSOLUTE_TIMEOUT_S": str(_ABSOLUTE_TIMEOUT_S),
-        # A fresh, empty config home: an ambient OMNIGENT_CONFIG_HOME (e.g.
+        # A fresh, empty config home: an ambient TRIUNE_CONFIG_HOME (e.g.
         # a CI harness config with env-ref'd gateway credentials) would make
         # turn setup fail before the journey starts.
-        "OMNIGENT_CONFIG_HOME": str(runner_tmp / "config-home"),
+        "TRIUNE_CONFIG_HOME": str(runner_tmp / "config-home"),
     }
     (runner_tmp / "config-home").mkdir(exist_ok=True)
     log_handle = open(log_path, "w")  # noqa: SIM115 — fd dup'd into child; closed below
     proc = subprocess.Popen(
-        [sys.executable, "-m", "omnigent.runner._entry"],
+        [sys.executable, "-m", "triune.runner._entry"],
         env=env,
         stdout=log_handle,
         stderr=subprocess.STDOUT,
@@ -186,7 +187,7 @@ def wedged_turn_session(
     mock_llm_server_url: str,
 ) -> Iterator[tuple[str, str, str, Path]]:
     """Yield the session URL, id, model, and a counter file on its runner."""
-    ws = Path(tempfile.mkdtemp(prefix="omnigent-e2e-idle-watchdog-"))
+    ws = Path(tempfile.mkdtemp(prefix="triune-e2e-idle-watchdog-"))
     name = f"wedge_probe_{uuid.uuid4().hex[:8]}"
     model = f"wedge-probe-{uuid.uuid4().hex[:8]}"
 

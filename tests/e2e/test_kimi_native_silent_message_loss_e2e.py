@@ -1,3 +1,4 @@
+# Modified for Triune.
 """A message sent during slow Kimi TUI boot must not silently disappear.
 
 Drive the real executor, readiness polling and tmux transport with a stand-in
@@ -22,11 +23,11 @@ from typing import Any
 
 import pytest
 
-from omnigent.harnesses.kimi_native.bridge import _kimi_tui_ready, write_tmux_target
-from omnigent.inner import kimi_native_executor
-from omnigent.inner.executor import ExecutorError, TurnComplete
-from omnigent.inner.kimi_native_executor import KimiNativeExecutor
 from tests._helpers.polling import poll_until
+from triune.harnesses.kimi_native.bridge import _kimi_tui_ready, write_tmux_target
+from triune.inner import kimi_native_executor
+from triune.inner.executor import ExecutorError, TurnComplete
+from triune.inner.kimi_native_executor import KimiNativeExecutor
 
 _READY_TIMEOUT_S = 2.0
 # Mounting is released explicitly after the readiness gate returns.

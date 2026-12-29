@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Tests for ExecutionLogsPanel — the right-side raw-JSON viewer for a
 // conversation and its sub-agent sessions. The data hooks (useChildSessions,
 // useSessionItems) and the chat store are mocked so the panel's own logic is

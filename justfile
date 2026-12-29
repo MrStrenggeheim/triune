@@ -1,10 +1,11 @@
+# Modified for Triune.
 default:
     @just --list
 
 export FASTLANE_SKIP_UPDATE_CHECK := "1"
 
 # iOS simulator name override (default: an available iPhone, preferring a booted one)
-DEVICE := env("OMNIGENT_IOS_SIMULATOR", "")
+DEVICE := env("TRIUNE_IOS_SIMULATOR", "")
 
 # --- uv Python env ---
 
@@ -30,34 +31,34 @@ _check-ios:
 _ensure-ios:
     cd web/ios && (bundle check || bundle install)
 
-# --- omnidev Rust dev tool ---
+# --- triunedev Rust dev tool ---
 
-_install-omnidev:
-    cargo install --path dev/omnidev --locked --force
+_install-triunedev:
+    cargo install --path dev/triunedev --locked --force
 
-_check-omnidev:
-    command -v omnidev >/dev/null 2>&1
+_check-triunedev:
+    command -v triunedev >/dev/null 2>&1
 
-_ensure-omnidev:
-    command -v omnidev >/dev/null 2>&1 || just _install-omnidev
+_ensure-triunedev:
+    command -v triunedev >/dev/null 2>&1 || just _install-triunedev
 
 # --- Aggregate setup checks / installs ---
 
 [group('setup')]
-check: _check-uv _check-omnidev
+check: _check-uv _check-triunedev
 
 [group('setup')]
-ensure: _ensure-uv _ensure-hooks _ensure-omnidev
+ensure: _ensure-uv _ensure-hooks _ensure-triunedev
 
 # --- Local dev ---
 
 [group('dev')]
-dev: _ensure-omnidev
-    omnidev
+dev: _ensure-triunedev
+    triunedev
 
 [group('dev')]
-dev-mobile: _ensure-omnidev
-    omnidev --vite-host 0.0.0.0 --trust-lan-origins
+dev-mobile: _ensure-triunedev
+    triunedev --vite-host 0.0.0.0 --trust-lan-origins
 
 [group('dev')]
 crdb-up:
@@ -148,7 +149,7 @@ electron-run *flags:
         esac
     done
     if [ "$reset_state" = 1 ]; then
-        echo "--reset-state will UNINSTALL the omnigent CLI and remove the desktop"
+        echo "--reset-state will UNINSTALL the triune CLI and remove the desktop"
         echo "app's data (session cookies, recent servers) for a fresh-user test."
         read -r -p 'Type "yes" to proceed: ' reply
         [ "$reply" = "yes" ] || { echo "Aborted."; exit 1; }
@@ -181,8 +182,8 @@ electron-run *flags:
         # half-reset can't masquerade as a clean fresh-user state.
         sh scripts/uninstall_oss.sh cli --yes || true
         hash -r 2>/dev/null || true
-        if command -v omnigent >/dev/null 2>&1; then
-            echo "CLI uninstall did not remove 'omnigent' (still on PATH). Aborting" >&2
+        if command -v triune >/dev/null 2>&1; then
+            echo "CLI uninstall did not remove 'triune' (still on PATH). Aborting" >&2
             echo "before touching app data. Remove it manually, then retry." >&2
             exit 1
         fi
@@ -195,7 +196,7 @@ electron-run *flags:
     fi
     if [ "$v2" = 1 ]; then
         echo "Launching $app (v2 flow forced)"
-        open -n "$app" --env OMNIGENT_SERVER_SELECTOR_V2=1
+        open -n "$app" --env TRIUNE_SERVER_SELECTOR_V2=1
     else
         echo "Launching $app"
         open -n "$app"
@@ -205,15 +206,15 @@ electron-run *flags:
 #   import                              copy this Mac's MDM values for the release app
 #   show | clear
 # Relaunch to apply. Real MDM profiles and release builds are untouched.
-# Test managed preferences for local builds (ai.omnigent.desktop-dev).
+# Test managed preferences for local builds (io.github.mrstrenggeheim.triune.desktop-dev).
 [group('electron')]
 [positional-arguments]
 electron-mdm cmd="show" *args:
     #!/usr/bin/env bash
     set -euo pipefail
     [ "$(uname)" = "Darwin" ] || { echo "electron-mdm is macOS-only."; exit 1; }
-    domain=ai.omnigent.desktop-dev
-    managed="/Library/Managed Preferences/ai.omnigent.desktop.plist"
+    domain=io.github.mrstrenggeheim.triune.desktop-dev
+    managed="/Library/Managed Preferences/io.github.mrstrenggeheim.triune.desktop.plist"
     usage="usage: just electron-mdm [set <url>[,<url>...] [--internal] | import | show | clear]"
     unset_all() {
         defaults delete "$domain" serverUrls 2>/dev/null || true
@@ -238,7 +239,7 @@ electron-mdm cmd="show" *args:
             [ "$internal" = 0 ] || defaults write "$domain" databricksInternalFeaturesEnabled -bool true
             ;;
         import)
-            [ -r "$managed" ] || { echo "No managed preferences for ai.omnigent.desktop on this Mac."; exit 1; }
+            [ -r "$managed" ] || { echo "No managed preferences for io.github.mrstrenggeheim.triune.desktop on this Mac."; exit 1; }
             # import merges, so drop the old values first for an exact copy.
             unset_all
             defaults import "$domain" "$managed"
@@ -288,5 +289,5 @@ normalize-locks: _ensure-uv
 # Dependency groups resolve too, so a dev-only gap can fail it as well.
 # No `_ensure-uv`: inspect the committed lock before any environment setup.
 [group('lint')]
-check-internal-mirror index="https://pypi-proxy.cloud.databricks.com/simple":
-    uv lock --dry-run --default-index {{ index }}
+check-internal-mirror index:
+    uv lock --dry-run --default-index {{ quote(index) }}

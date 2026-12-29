@@ -1,5 +1,5 @@
 // Modified for Triune; inherited notices remain applicable.
-import { defineExtension, type Disposable, type ExtensionContext } from "@omnigent/extension-sdk";
+import { defineExtension, type Disposable, type ExtensionContext } from "@triune/extension-sdk";
 import "./style.css";
 
 let themeSubscription: Disposable | null = null;
@@ -28,7 +28,7 @@ function render(context: ExtensionContext, visits: number): void {
     });
   });
   root.querySelector<HTMLButtonElement>("#self")!.addEventListener("click", () => {
-    void context.navigation.openPage("omnigent.hello-page.home", { source: "button" });
+    void context.navigation.openPage("triune.hello-page.home", { source: "button" });
   });
 }
 

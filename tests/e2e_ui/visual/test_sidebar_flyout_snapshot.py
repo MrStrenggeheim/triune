@@ -1,20 +1,9 @@
-"""Visual-regression snapshot of the sidebar's pinned-project hover flyout.
+# Modified for Triune.
+"""Visual-regression snapshot of a pinned session's project submenu.
 
-The populated-sidebar baseline (``test_sidebar_snapshot.py``) captures every
-sidebar *row* type, but not the hover flyout that surfaces a pinned session's
-originating project — the card is portalled and only mounts on hover, so a
-restyle of it (surface, title clamp, folder + project-name line) sails through
-that gate. This baseline fills the gap: hover a pinned, project-owned row and
-capture the ``PinnedProjectFlyoutContent`` HoverCard.
-
-Same gate, renderer, and update flow as the other snapshots — see ``README.md``.
-
-Determinism strategy mirrors ``test_sidebar_snapshot.py``: the sidebar is a pure
-function of the committed bundle plus ``page.route`` stubs, with the clock pinned
-(relative-time pills), the updates socket silenced (no row churn), and the pin +
-expanded-folder prefs seeded in localStorage before boot. The flyout opens on a
-150 ms ``openDelay``; ``page.clock.set_fixed_time`` pins only ``Date.now`` (real
-timers still fire), so a plain ``hover`` opens it without advancing a fake clock.
+Hover reveals the end of a clipped session title in place.
+The desktop Move session flyout shows the current project and its folder icon.
+Keep the same fixed clock, data and silent updates socket as the populated sidebar.
 """
 
 from __future__ import annotations
@@ -35,7 +24,7 @@ _SESSIONS_RE = re.compile(r"/v1/sessions(\?(?!.*\b(?:project|pinned)=)[^/]*)?$")
 _PROJECT_SESSIONS_RE = re.compile(r"/v1/sessions\?[^/]*\bproject=")
 # Pinned list — `?pinned=true` drives the server-authoritative Pinned section.
 _PINNED_SESSIONS_RE = re.compile(r"/v1/sessions\?[^/]*\bpinned=")
-_PROJECTS_RE = re.compile(r"/v1/sessions/projects$")
+_PROJECTS_RE = re.compile(r"/v1/sessions/projects(?:\?.*)?$")
 _FILESYSTEM_RE = re.compile(r"/v1/hosts/[^/]+/filesystem")
 
 _AGENTS_BODY = {
@@ -62,7 +51,7 @@ _HOUR = 3_600
 
 _PINNED_ID = "conv_pinned"
 _PROJECT = "Moonshot"
-# Long enough to exercise the flyout's 3-line title clamp.
+# Long enough to overflow the row with its actions visible.
 _PINNED_TITLE = "Prototype the multi-model agent orchestration and routing layer end to end"
 
 
@@ -80,6 +69,7 @@ def _row(
         "labels": labels or {},
         "permission_level": None,
         "status": "idle",
+        "latest_error": "clear",
         "pending_elicitations_count": 0,
         "comments_count": 0,
         "archived": False,
@@ -89,18 +79,18 @@ def _row(
 
 # Canonical pin label the client reads (the server collapses each viewer's
 # per-user key back to this bare key on the wire); value is the epoch-ms pin time.
-_PINNED_LABEL_KEY = "omnigent.pinned"
+_PINNED_LABEL_KEY = "triune.pinned"
 _PINNED_AT_MS = str(_NOW_S * 1000)
 
 # One pinned, project-owned row: it carries the pin label (so it peels into the
 # always-expanded "Pinned" section and the `?pinned=true` query returns it) and
-# the project label (so hovering it opens the project flyout). It also appears
+# the project label (so Move session identifies the current project). It also appears
 # in its project's `?project=` list.
 _PINNED_ROW = _row(
     _PINNED_ID,
     _PINNED_TITLE,
     updated_at=_NOW_S - _HOUR,
-    labels={"omni_project": _PROJECT, _PINNED_LABEL_KEY: _PINNED_AT_MS},
+    labels={"triune_project": _PROJECT, _PINNED_LABEL_KEY: _PINNED_AT_MS},
 )
 _SESSIONS_BODY = {
     "object": "list",
@@ -134,12 +124,7 @@ def test_pinned_project_flyout_matches_baseline(
     settle_for_snapshot,
     assert_snapshot,
 ) -> None:
-    """Hovering a pinned, project-owned row opens a flyout that renders
-    pixel-identical to the committed baseline.
-
-    Covers ``PinnedProjectFlyoutContent`` — the compact HoverCard (clamped title
-    + folder icon + project name) that the populated-sidebar baseline can't reach
-    because it only mounts on hover.
+    """Reveal a long pinned title, then capture its current project in Move session.
 
     :param snapshot_page: page pinned to a fixed viewport + light palette.
     :param live_server: base URL of the spawned server serving the built SPA.
@@ -150,8 +135,7 @@ def test_pinned_project_flyout_matches_baseline(
     """
     page = snapshot_page
 
-    # Pin the clock so the row's relative-time pill renders a constant string;
-    # only Date.now is frozen, so the flyout's openDelay timer still fires.
+    # Freeze relative timestamps while allowing the title animation to run.
     page.clock.set_fixed_time(datetime.fromtimestamp(_NOW_S, tz=UTC))
 
     # Silence the session-updates socket so no live patch churns the row.
@@ -159,6 +143,15 @@ def test_pinned_project_flyout_matches_baseline(
 
     page.route("**/v1/agents", lambda r: fulfill_json(r, _AGENTS_BODY))
     page.route("**/v1/hosts", lambda r: fulfill_json(r, _HOSTS_BODY))
+    page.route("**/v1/skills?*", lambda r: fulfill_json(r, {"skills": []}))
+    page.route("**/v1/hosts/*/mcp-servers*", lambda r: fulfill_json(r, {"mcp_servers": []}))
+    page.route("**/v1/hosts/*/worktrees?*", lambda r: fulfill_json(r, _EMPTY_LIST_BODY))
+    page.route(
+        "**/v1/hosts/*/harnesses/*/model-options*", lambda r: fulfill_json(r, {"models": []})
+    )
+    page.route(
+        re.compile(rf"/v1/sessions/{_PINNED_ID}(?:\?.*)?$"), lambda r: fulfill_json(r, _PINNED_ROW)
+    )
     page.route(_FILESYSTEM_RE, lambda r: fulfill_json(r, _EMPTY_LIST_BODY))
     # Order matters: register the narrower project/pinned routes before the bare
     # list.
@@ -171,7 +164,7 @@ def test_pinned_project_flyout_matches_baseline(
     # localStorage pref — the Pinned section is driven by the `?pinned=true`
     # route stubbed above.
     page.add_init_script(
-        f'window.localStorage.setItem("omnigent:recent-workspaces",'
+        f'window.localStorage.setItem("triune:recent-workspaces",'
         f' JSON.stringify({{"{_HOST_ID}": ["/work/repo"]}}));'
     )
 
@@ -186,18 +179,41 @@ def test_pinned_project_flyout_matches_baseline(
     )
     expect(page.get_by_test_id("new-chat-landing-workspace-chip")).to_be_visible()
     expect(page.get_by_test_id("new-chat-landing-workspace-loading")).to_be_hidden(timeout=30_000)
-    # The pinned row must be painted before we can hover it.
-    row = page.get_by_role("link", name=_PINNED_TITLE)
-    expect(row).to_be_visible(timeout=30_000)
+    expect(page.get_by_role("button", name=_PROJECT, exact=True)).to_be_visible()
+    row = page.locator(f'[data-sidebar-session-id="{_PINNED_ID}"]')
+    link = row.get_by_role("link", name=_PINNED_TITLE, exact=True)
+    expect(link).to_be_visible(timeout=30_000)
+    expect(link).to_have_attribute("href", f"/c/{_PINNED_ID}")
 
-    # Hover the row to open the project flyout, then wait for the portalled card.
-    row.hover()
-    flyout = page.get_by_test_id("pinned-project-flyout")
-    expect(flyout).to_be_visible(timeout=30_000)
-    expect(flyout.get_by_text(_PROJECT, exact=True)).to_be_visible()
+    # The clipped title scrolls inside its row and holds the last word in view.
+    link.hover()
+    title = link.get_by_text(_PINNED_TITLE, exact=True)
+    page.wait_for_function(
+        """text => {
+            const track = text.getBoundingClientRect();
+            const clip = text.parentElement.getBoundingClientRect();
+            return track.left < clip.left && Math.abs(track.right - clip.right) < 1;
+        }""",
+        arg=title.element_handle(),
+    )
+    expect(page.get_by_test_id("pinned-project-flyout")).to_have_count(0)
+    actions = row.get_by_test_id("conversation-actions")
+    expect(actions).to_be_visible()
+    actions.click()
+    page.get_by_role("menuitem", name="Move session", exact=True).hover()
+    remove = page.get_by_role("menuitem", name=f"Remove from {_PROJECT}", exact=True)
+    flyout = page.get_by_role("menu").filter(has=remove)
+    expect(flyout.get_by_role("menuitem", name=_PROJECT, exact=True)).to_be_visible()
+    expect(remove).to_be_visible()
+    flyout.evaluate("el => Promise.all(el.getAnimations().map(animation => animation.finished))")
+    expect(flyout).to_be_in_viewport(ratio=1)
 
-    # Settle web fonts + kill the blinking caret (both time-dependent).
+    # Allow Chromium to composite the page again after the menu animation.
     settle_for_snapshot(page)
+    page.evaluate(
+        "() => new Promise((resolve) => "
+        "requestAnimationFrame(() => requestAnimationFrame(resolve)))"
+    )
 
-    # Full viewport: the sidebar with the open flyout over the hero.
+    # Full viewport with both the row actions and project flyout open.
     assert_snapshot(page)

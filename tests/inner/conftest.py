@@ -1,3 +1,4 @@
+# Modified for Triune.
 """
 Pytest fixtures shared across ``tests/inner/`` test files.
 """
@@ -37,9 +38,9 @@ def short_tmp_parent() -> Iterator[pathlib.Path]:
     before a socket filename is appended (issue #4279). Tests that bind a real
     Unix socket — the private tmux server, the egress proxy — must place it
     under a short parent. Production sockets already live under a short
-    ``$TMPDIR/omnigent-...`` path, so this is a test-path artifact only.
+    ``$TMPDIR/triune-...`` path, so this is a test-path artifact only.
     """
-    parent = pathlib.Path(tempfile.mkdtemp(prefix="omni-inner-", dir="/tmp"))
+    parent = pathlib.Path(tempfile.mkdtemp(prefix="triune-inner-", dir="/tmp"))
     try:
         yield parent
     finally:
@@ -50,7 +51,7 @@ def short_tmp_parent() -> Iterator[pathlib.Path]:
 def _stub_executor_catalog_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep executor unit tests deterministic without catalog auth or network access."""
 
-    from omnigent.models.model_catalog import ModelListing
+    from triune.models.model_catalog import ModelListing
 
     def _resolve(provider_name: str, *, family: str, **kwargs: object) -> SimpleNamespace:
         return SimpleNamespace(model_id=f"catalog-{provider_name}-{family}-default")
@@ -63,8 +64,8 @@ def _stub_executor_catalog_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
             note="stubbed for executor unit tests",
         )
 
-    monkeypatch.setattr("omnigent.models.model_catalog.resolve_catalog_model", _resolve)
-    monkeypatch.setattr("omnigent.models.model_catalog.listing_for_provider", _listing)
+    monkeypatch.setattr("triune.models.model_catalog.resolve_catalog_model", _resolve)
+    monkeypatch.setattr("triune.models.model_catalog.listing_for_provider", _listing)
 
 
 # Diagnostic: dump every thread's stack every 90s. The dispatcher's
@@ -109,7 +110,7 @@ def _dump_thread_stacks_forever(interval: float, out: TextIO) -> None:
 threading.Thread(
     target=_dump_thread_stacks_forever,
     args=(90.0, _stack_dump_file),
-    name="omnigent-test-stack-dump",
+    name="triune-test-stack-dump",
     daemon=True,
 ).start()
 
@@ -234,7 +235,7 @@ def advertise_router(
     :param extra: Extra advertisement keys to merge in.
     :returns: *router_dir*, for use as the hook's ``--bridge-dir``.
     """
-    from omnigent.inner.hook_scripts import subagent_router
+    from triune.inner.hook_scripts import subagent_router
 
     # A live ``pid`` by default: the hook rejects an advertisement without
     # one, since the runner always writes it.
@@ -258,11 +259,11 @@ def advertise_relay_tools(bridge_dir: pathlib.Path, *tool_names: str) -> pathlib
     constant so a rename fails these tests instead of silently reading nothing.
 
     :param bridge_dir: Bridge directory the hook is pointed at.
-    :param tool_names: Omnigent tool names to advertise; none writes an empty
+    :param tool_names: Triune tool names to advertise; none writes an empty
         list, which is how "the session holds no spawn tool" is expressed.
     :returns: *bridge_dir*, for use as the hook's ``--bridge-dir``.
     """
-    from omnigent.inner.hook_scripts import subagent_router
+    from triune.inner.hook_scripts import subagent_router
 
     payload = {
         "url": "http://127.0.0.1:2/",
@@ -288,7 +289,7 @@ def model_name(request: pytest.FixtureRequest) -> str:
 
     Explicit choices skip :mod:`tests._model_pools` spreading but still
     rotate on ``llm_flaky`` reruns; the ``--model`` default is also
-    spread when ``OMNIGENT_TEST_MODEL_SPREAD`` is on.
+    spread when ``TRIUNE_TEST_MODEL_SPREAD`` is on.
 
     :param request: Pytest fixture request for the consuming test.
     :returns: The model name to use, e.g. ``"databricks-claude-sonnet-4-6"``.
@@ -310,7 +311,7 @@ _OPENAI_CYBER_POLICY_HARNESSES = frozenset({"openai-agents", "codex"})
 @pytest.fixture(autouse=True)
 def _capture_codex_executor_diag(caplog: pytest.LogCaptureFixture) -> None:
     """Lower threshold so codex executor diag logs appear in junit failure reports."""
-    caplog.set_level(logging.INFO, logger="omnigent.inner.codex_executor")
+    caplog.set_level(logging.INFO, logger="triune.inner.codex_executor")
 
 
 @pytest.fixture(autouse=True)

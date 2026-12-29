@@ -1,8 +1,9 @@
+# Modified for Triune.
 """The Databricks deploy stamps a commit-identified version into the runtime.
 
 ``deploy.py`` derives ``<base>.post<epoch>+g<sha>`` for each deploy and writes
-it into the three pyprojects *and* ``omnigent/version.py`` — the constant the
-debug-log ``app_version`` column, the runner hello and ``omnigent --version``
+it into the three pyprojects *and* ``triune/version.py`` — the constant the
+debug-log ``app_version`` column, the runner hello and ``triune --version``
 read — then restores the files after the wheel build. A generated version must
 also pass the explicit ``--version`` validator so already-built wheels can be
 redeployed with ``--skip-build --version <generated>``.
@@ -86,18 +87,18 @@ def test_build_suffix_marks_untracked_and_modified_trees_dirty(
         )
 
     git("init", "-q")
-    (tmp_path / "omnigent").mkdir()
-    (tmp_path / "omnigent" / "version.py").write_text('VERSION = "0.16.0.dev0"\n')
+    (tmp_path / "triune").mkdir()
+    (tmp_path / "triune" / "version.py").write_text('VERSION = "0.16.0.dev0"\n')
     git("add", ".")
     git("commit", "-q", "-m", "baseline")
     monkeypatch.setattr(deploy_mod, "_repo_root", lambda: tmp_path)
 
     assert re.fullmatch(r"\+g[0-9a-f]{7,}", deploy_mod._git_build_suffix())
-    (tmp_path / "omnigent" / "extra.py").write_text("EXTRA = 1\n")
+    (tmp_path / "triune" / "extra.py").write_text("EXTRA = 1\n")
     assert deploy_mod._git_build_suffix().endswith(".dirty")
     git("add", ".")
     git("commit", "-q", "-m", "add extra")
-    (tmp_path / "omnigent" / "version.py").write_text('VERSION = "0.16.0.dev1"\n')
+    (tmp_path / "triune" / "version.py").write_text('VERSION = "0.16.0.dev1"\n')
     assert deploy_mod._git_build_suffix().endswith(".dirty")
 
 
@@ -113,11 +114,11 @@ def test_stamp_writes_runtime_constant_and_restore_reverts(
         path.parent.mkdir()
         path.write_text(
             '[project]\nname = "x"\nversion = "0.16.0.dev0"\n'
-            'dependencies = ["omnigent-client==0.16.0.dev0"]\n'
+            'dependencies = ["triune-client==0.16.0.dev0"]\n'
         )
         pyprojects.append(path)
     version_py = tmp_path / "version.py"
-    shutil.copy(_ROOT / "omnigent" / "version.py", version_py)
+    shutil.copy(_ROOT / "triune" / "version.py", version_py)
     monkeypatch.setattr(deploy_mod, "_pyproject_paths", lambda: pyprojects)
     monkeypatch.setattr(deploy_mod, "_version_py_path", lambda: version_py)
     originals = {path: path.read_text() for path in (*pyprojects, version_py)}
@@ -130,7 +131,7 @@ def test_stamp_writes_runtime_constant_and_restore_reverts(
     exec(version_py.read_text(), namespace)
     assert namespace["VERSION"] == "0.16.0.post1+gabc1234"
     assert all('version = "0.16.0.post1+gabc1234"' in path.read_text() for path in pyprojects)
-    assert all('"omnigent-client==0.16.0.post1+gabc1234"' in p.read_text() for p in pyprojects)
+    assert all('"triune-client==0.16.0.post1+gabc1234"' in p.read_text() for p in pyprojects)
     assert backups == originals
     deploy_mod._restore_versions(backups)
     assert {path: path.read_text() for path in (*pyprojects, version_py)} == originals

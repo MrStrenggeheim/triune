@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Full-stack guard: a session's saved rail state beats the Appearance default."""
 
 from __future__ import annotations

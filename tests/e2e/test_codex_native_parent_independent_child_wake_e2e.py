@@ -1,11 +1,12 @@
+# Modified for Triune.
 """A codex-native parent is woken when its independent child session finishes.
 
-A codex-native orchestrator dispatches an independent Omnigent sub-agent via
+A codex-native orchestrator dispatches an independent Triune sub-agent via
 ``sys_session_send`` (not a codex ``/side`` thread) and goes idle. When the
 child finishes and its result reaches the parent's inbox, the runner must post
 the ``[System: ... waiting in inbox]`` wake notice so the idle parent takes a
 continuation turn and surfaces the result -- the contract a claude-native
-parent already honors. Suppression is keyed on the child's ``omnigent.wrapper``
+parent already honors. Suppression is keyed on the child's ``triune.wrapper``
 label, not the parent's harness. Both agents are real Codex CLIs; only the
 model Responses API is scripted.
 
@@ -93,12 +94,12 @@ def codex_wake_rig(
     }
     env = {
         "CODEX_HOME": str(codex_home),
-        "OMNIGENT_CONFIG_HOME": str(config_dir),
-        "OMNIGENT_RUNNER_WORKSPACE": str(workspace),
-        "OMNIGENT_SKIP_ONBOARD": "1",
-        "OMNIGENT_NO_UPDATE_CHECK": "1",
-        "OMNIGENT_SKIP_WEB_UI": "true",
-        "OMNIGENT_CODEX_PATH": str(shutil.which("codex")),
+        "TRIUNE_CONFIG_HOME": str(config_dir),
+        "TRIUNE_RUNNER_WORKSPACE": str(workspace),
+        "TRIUNE_SKIP_ONBOARD": "1",
+        "TRIUNE_NO_UPDATE_CHECK": "1",
+        "TRIUNE_SKIP_WEB_UI": "true",
+        "TRIUNE_CODEX_PATH": str(shutil.which("codex")),
     }
     with (
         server_runner(
@@ -115,7 +116,7 @@ def codex_wake_rig(
             base_url=stack.base_url,
             timeout=15,
             trust_env=False,
-            headers={"x-omnigent-background-session-titles": "off"},
+            headers={"x-triune-background-session-titles": "off"},
         ) as client,
     ):
         assert stack.runner_home == native_home, "native configuration must match runner HOME"
@@ -153,7 +154,7 @@ def test_codex_native_parent_woken_by_independent_child(
     common = {
         "spec_version": 1,
         "executor": {
-            "type": "omnigent",
+            "type": "triune",
             "auth": {"type": "provider", "name": "wake-test"},
             "config": {"harness": "codex-native", "yolo": True},
         },
@@ -198,7 +199,7 @@ def test_codex_native_parent_woken_by_independent_child(
                         "type": "function_call",
                         "id": "fc-dispatch-worker",
                         "call_id": "dispatch-worker",
-                        "namespace": "mcp__omnigent",
+                        "namespace": "mcp__triune",
                         "name": "sys_session_send",
                         "arguments": json.dumps(
                             {

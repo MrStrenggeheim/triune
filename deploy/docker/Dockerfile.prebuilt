@@ -1,7 +1,6 @@
-# Pulls the CI-built server image instead of building from source — the web UI
-# bundle is gitignored, so a plain `docker build` would fail. For platforms that
-# only run `docker build` (Railway, HF Spaces). Override the tag via
-# --build-arg OMNIGENT_IMAGE=ghcr.io/omnigent-ai/omnigent-server:vX.Y.Z.
+# Modified for Triune.
+# Supply the complete server reference with --build-arg TRIUNE_IMAGE=...
+# To build from this checkout instead, use deploy/docker/Dockerfile.
 
-ARG OMNIGENT_IMAGE=ghcr.io/omnigent-ai/omnigent-server:latest
-FROM ${OMNIGENT_IMAGE}
+ARG TRIUNE_IMAGE
+FROM ${TRIUNE_IMAGE}

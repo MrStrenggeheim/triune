@@ -7,16 +7,6 @@ from uuid import uuid4
 
 import pytest
 
-from omnigent.runner.identity import ORCHESTRATION_SOURCE_HEADER, RUNNER_TUNNEL_TOKEN_HEADER
-from omnigent.runner.tool_dispatch import execute_tool
-from omnigent.server.auth import LEVEL_EDIT, LEVEL_OWNER, LEVEL_READ
-from omnigent.server.feature_flags import Feature, FeatureFlags
-from omnigent.stores.conversation_store import (
-    SCHEDULED_TASK_ORIGIN_LABEL_KEY,
-    SIDE_CHAT_SOURCE_LABEL_KEY,
-)
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
-from omnigent.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
 from tests.server.integration.test_managed_startup_inputs import auth_app as auth_app
 from tests.server.integration.test_managed_startup_inputs import (
     startup_permissions as startup_permissions,
@@ -27,6 +17,16 @@ from tests.server.integration.test_sessions_permissions import _create_session_a
 from tests.server.integration.test_sessions_subagent_context import (
     two_replica_stack as two_replica_stack,
 )
+from triune.runner.identity import ORCHESTRATION_SOURCE_HEADER, RUNNER_TUNNEL_TOKEN_HEADER
+from triune.runner.tool_dispatch import execute_tool
+from triune.server.auth import LEVEL_EDIT, LEVEL_OWNER, LEVEL_READ
+from triune.server.feature_flags import Feature, FeatureFlags
+from triune.stores.conversation_store import (
+    SCHEDULED_TASK_ORIGIN_LABEL_KEY,
+    SIDE_CHAT_SOURCE_LABEL_KEY,
+)
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
 
 pytestmark = pytest.mark.asyncio
 
@@ -58,7 +58,7 @@ async def test_registered_framework_input_is_idempotent_and_native_echo_keeps_or
     auth_app,
     peers,
 ):
-    from omnigent.runtime.framework_input import register_framework_input
+    from triune.runtime.framework_input import register_framework_input
 
     source, _target, _captured = peers
     auth_app.state.feature_flags = FeatureFlags()
@@ -107,7 +107,7 @@ async def test_registered_framework_input_is_idempotent_and_native_echo_keeps_or
 async def test_framework_input_identity_cannot_replace_another_control(auth_client, peers):
     import httpx
 
-    from omnigent.runtime.framework_input import register_framework_input
+    from triune.runtime.framework_input import register_framework_input
 
     source, _target, _captured = peers
     input_id = uuid4().hex
@@ -276,7 +276,7 @@ async def test_personal_preference_cannot_bypass_server_off(auth_client, auth_ap
 async def test_private_sender_can_message_shared_receiver(
     auth_client, peers, db_uri, monkeypatch, policy_denied
 ):
-    from omnigent.server.routes.sessions import routes_events
+    from triune.server.routes.sessions import routes_events
 
     source, target, captured = peers
     permissions = SqlAlchemyPermissionStore(db_uri)
@@ -332,8 +332,8 @@ async def test_runner_is_trusted_for_other_owned_sessions_it_hosts(auth_client, 
 
 @pytest.mark.parametrize("batch", [False, True])
 async def test_peer_message_tracks_runner_startup(auth_client, peers, monkeypatch, batch):
-    from omnigent.server.routes import sessions
-    from omnigent.server.routes._sessions import orchestration
+    from triune.server.routes import sessions
+    from triune.server.routes._sessions import orchestration
 
     source, target, _ = peers
     started = []
@@ -422,7 +422,7 @@ async def test_refusal_before_delivery(condition, auth_client, auth_app, peers, 
 async def test_sharing_during_receiver_startup_blocks_delivery(
     auth_client, peers, db_uri, monkeypatch
 ):
-    from omnigent.server.routes import sessions
+    from triune.server.routes import sessions
 
     source, target, captured = peers
     permissions = SqlAlchemyPermissionStore(db_uri)
@@ -549,9 +549,9 @@ async def test_side_chat_requires_resolvable_source(auth_client, peers, db_uri, 
 async def test_scheduled_origin_blocks_new_controls_but_preserves_children_and_reads(
     auth_client, auth_app, peers, db_uri, execution_target, full_fork
 ):
-    from omnigent.server.scheduled.fire import FireDeps, build_on_fire
-    from omnigent.stores.scheduled_task_store.sqlalchemy_store import SqlAlchemyScheduledTaskStore
     from tests._helpers.polling import poll_until_async
+    from triune.server.scheduled.fire import FireDeps, build_on_fire
+    from triune.stores.scheduled_task_store.sqlalchemy_store import SqlAlchemyScheduledTaskStore
 
     source, target, captured = peers
     conversations = SqlAlchemyConversationStore(db_uri)
@@ -750,10 +750,10 @@ async def test_same_host_creation_uses_current_source_and_stays_private(
     child_manager,
     policy_denied,
 ):
-    from omnigent.host.frames import HostLaunchRunnerFrame, HostStatFrame, decode_host_frame
-    from omnigent.server.routes.sessions import routes_core, routes_events
-    from omnigent.server.sharing_settings import DefaultPublicSessions
     from tests.server.integration.test_sessions_permissions import _register_online_host
+    from triune.host.frames import HostLaunchRunnerFrame, HostStatFrame, decode_host_frame
+    from triune.server.routes.sessions import routes_core, routes_events
+    from triune.server.sharing_settings import DefaultPublicSessions
 
     source, _, captured = peers
     hosts = [uuid4().hex for _ in range(3)]
@@ -849,13 +849,13 @@ async def test_same_host_creation_uses_current_source_and_stays_private(
 async def test_agent_started_chat_does_not_gain_the_owners_broad_default(
     auth_client, auth_app, peers, db_uri, monkeypatch, tmp_path
 ):
-    from omnigent.db.utils import builtin_agent_id
-    from omnigent.host.frames import HostLaunchRunnerFrame, HostStatFrame, decode_host_frame
-    from omnigent.native.native_coding_agents import CLAUDE_NATIVE_AGENT_NAME
-    from omnigent.runtime.agent_cache import AgentCache
-    from omnigent.server.app import _ensure_default_native_agents
-    from omnigent.stores.artifact_store.local import LocalArtifactStore
     from tests.server.integration.test_sessions_permissions import _register_online_host
+    from triune.db.utils import builtin_agent_id
+    from triune.host.frames import HostLaunchRunnerFrame, HostStatFrame, decode_host_frame
+    from triune.native.native_coding_agents import CLAUDE_NATIVE_AGENT_NAME
+    from triune.runtime.agent_cache import AgentCache
+    from triune.server.app import _ensure_default_native_agents
+    from triune.stores.artifact_store.local import LocalArtifactStore
 
     source, _, _ = peers
     artifacts = LocalArtifactStore(str(tmp_path / "artifacts"))
@@ -953,9 +953,9 @@ async def test_managed_creation_uses_default_provider_and_saves_private_first_ta
     import asyncio
     from dataclasses import replace
 
-    from omnigent.server.managed_hosts import parse_sandbox_config
-    from omnigent.server.routes.sessions import routes_core
-    from omnigent.server.sharing_settings import DefaultPublicSessions
+    from triune.server.managed_hosts import parse_sandbox_config
+    from triune.server.routes.sessions import routes_core
+    from triune.server.sharing_settings import DefaultPublicSessions
 
     source, _, _ = peers
     deployment = parse_sandbox_config(
@@ -1020,7 +1020,7 @@ async def test_managed_creation_requires_launchable_provider(
 ):
     from dataclasses import replace
 
-    from omnigent.server.routes.sessions import routes_core
+    from triune.server.routes.sessions import routes_core
 
     source, _, _ = peers
     deployment = auth_app.state.sandbox_config
@@ -1046,7 +1046,7 @@ async def test_managed_creation_requires_launchable_provider(
 
 
 async def test_orchestrated_endpoint_requires_source(auth_client, peers, monkeypatch):
-    from omnigent.server.routes.sessions import routes_core
+    from triune.server.routes.sessions import routes_core
 
     source, _, _ = peers
 
@@ -1064,7 +1064,7 @@ async def test_orchestrated_endpoint_requires_source(auth_client, peers, monkeyp
 async def test_startup_queue_admission_and_replay(
     auth_client, auth_app, peers, db_uri, monkeypatch, share_before_admission
 ):
-    from omnigent.server.startup_inputs import STARTUP_LABEL
+    from triune.server.startup_inputs import STARTUP_LABEL
 
     source, target, captured = peers
     store = SqlAlchemyConversationStore(db_uri)
@@ -1112,11 +1112,11 @@ async def test_peer_message_readdresses_across_replicas(
 ):
     import httpx
 
-    from omnigent.cli_auth import OMNIGENT_SLICE_KEY_HEADER, open_server_client
-    from omnigent.runner._entry import _RunnerDatabricksAuth
-    from omnigent.server.routes import sessions
-    from omnigent.server.routes._sessions.helpers import _get_runner_client_impl
     from tests.server.integration.test_sessions_permissions import _register_online_host
+    from triune.cli_auth import TRIUNE_SLICE_KEY_HEADER, open_server_client
+    from triune.runner._entry import _RunnerDatabricksAuth
+    from triune.server.routes import sessions
+    from triune.server.routes._sessions.helpers import _get_runner_client_impl
 
     stack = two_replica_stack
     flags = FeatureFlags(frozenset({Feature.SESSION_ORCHESTRATION}))
@@ -1150,19 +1150,19 @@ async def test_peer_message_readdresses_across_replicas(
         side = await _create_session_as(stack.tunnel_client, "", "alice")
         _bind_runner(db_uri, side["id"])
         stack.conv_store.set_labels(
-            side["id"], {"omnigent.side_chat": "1", "omnigent.side_chat.source_id": target["id"]}
+            side["id"], {"triune.side_chat": "1", "triune.side_chat.source_id": target["id"]}
         )
         target = side
     captured.clear()
-    monkeypatch.setenv("OMNIGENT_HOST_SLICE_KEY_ENABLED", "1")
-    monkeypatch.setenv("OMNIGENT_RUNNER_SLICE_KEY", "sender-host")
+    monkeypatch.setenv("TRIUNE_HOST_SLICE_KEY_ENABLED", "1")
+    monkeypatch.setenv("TRIUNE_RUNNER_SLICE_KEY", "sender-host")
     received = []
     transports = [
         httpx.ASGITransport(app=app) for app in (stack.keyless_replica, stack.tunnel_replica)
     ]
 
     async def ingress(request):
-        key = request.headers.get(OMNIGENT_SLICE_KEY_HEADER)
+        key = request.headers.get(TRIUNE_SLICE_KEY_HEADER)
         on_target = key is None if legacy_host else key == host_id
         response = await transports[int(on_target)].handle_async_request(request)
         await response.aread()
@@ -1176,7 +1176,7 @@ async def test_peer_message_readdresses_across_replicas(
         transport=httpx.MockTransport(ingress),
     ) as client:
         result = await _send(client, source, target)
-        assert client.headers[OMNIGENT_SLICE_KEY_HEADER] == "sender-host"
+        assert client.headers[TRIUNE_SLICE_KEY_HEADER] == "sender-host"
     assert result.get("queued") is True, result
     posts = [(key, status) for method, path, key, status in received if method == "POST"]
     assert posts == (
@@ -1197,9 +1197,9 @@ async def test_managed_create_is_addressed_before_provisioning(
 
     import httpx
 
-    from omnigent.cli_auth import OMNIGENT_SLICE_KEY_HEADER, open_server_client
-    from omnigent.runner._entry import _RunnerDatabricksAuth
-    from omnigent.server.routes.sessions import routes_core
+    from triune.cli_auth import TRIUNE_SLICE_KEY_HEADER, open_server_client
+    from triune.runner._entry import _RunnerDatabricksAuth
+    from triune.server.routes.sessions import routes_core
 
     stack = two_replica_stack
     flags = FeatureFlags(frozenset({Feature.SESSION_ORCHESTRATION}))
@@ -1207,8 +1207,8 @@ async def test_managed_create_is_addressed_before_provisioning(
         app.state.feature_flags = flags
     source = await _create_session_as(stack.keyless_client, "", "alice")
     headers = {"X-Forwarded-Email": "alice", **_bind_runner(db_uri, source["id"])}
-    monkeypatch.setenv("OMNIGENT_HOST_SLICE_KEY_ENABLED", "1")
-    monkeypatch.setenv("OMNIGENT_RUNNER_SLICE_KEY", "sender-host")
+    monkeypatch.setenv("TRIUNE_HOST_SLICE_KEY_ENABLED", "1")
+    monkeypatch.setenv("TRIUNE_RUNNER_SLICE_KEY", "sender-host")
     launched = asyncio.Event()
     captured = {}
 
@@ -1223,7 +1223,7 @@ async def test_managed_create_is_addressed_before_provisioning(
     reserved = []
 
     async def ingress(request):
-        key = request.headers.get(OMNIGENT_SLICE_KEY_HEADER)
+        key = request.headers.get(TRIUNE_SLICE_KEY_HEADER)
         if request.method == "POST":
             body = json.loads(request.content)
             assert key == body["host_id"] and key != "sender-host"
@@ -1257,7 +1257,7 @@ async def test_managed_create_is_addressed_before_provisioning(
     assert reserved == [captured["host_id"]]
     assert captured["host_registry"] is stack.tunnel_replica.state.host_registry
     worker = stack.conv_store.get_conversation(result["conversation_id"])
-    assert worker.labels["omnigent.sandbox.requested_host_id"] == reserved[0]
+    assert worker.labels["triune.sandbox.requested_host_id"] == reserved[0]
     pending = stack.conv_store.list_pending_inputs(worker.id)
     assert len(pending) == 1
     assert (
@@ -1274,11 +1274,11 @@ async def test_same_host_creation_across_replicas(
 ):
     import httpx
 
-    from omnigent.cli_auth import OMNIGENT_SLICE_KEY_HEADER, open_server_client
-    from omnigent.host.frames import HostLaunchRunnerFrame, HostStatFrame, decode_host_frame
-    from omnigent.runner._entry import _RunnerDatabricksAuth
-    from omnigent.server.routes import _host_launch
     from tests.server.integration.test_sessions_permissions import _register_online_host
+    from triune.cli_auth import TRIUNE_SLICE_KEY_HEADER, open_server_client
+    from triune.host.frames import HostLaunchRunnerFrame, HostStatFrame, decode_host_frame
+    from triune.runner._entry import _RunnerDatabricksAuth
+    from triune.server.routes import _host_launch
 
     stack = two_replica_stack
     for app in (stack.keyless_replica, stack.tunnel_replica):
@@ -1320,15 +1320,15 @@ async def test_same_host_creation_across_replicas(
 
     monkeypatch.setattr(stack.tunnel_replica.state.host_registry, "send_text", answer_host)
     monkeypatch.setattr(_host_launch, "_host_sharded", routing != "offline")
-    monkeypatch.setenv("OMNIGENT_HOST_SLICE_KEY_ENABLED", "0" if routing == "keyless" else "1")
-    monkeypatch.setenv("OMNIGENT_RUNNER_SLICE_KEY", host_id)
+    monkeypatch.setenv("TRIUNE_HOST_SLICE_KEY_ENABLED", "0" if routing == "keyless" else "1")
+    monkeypatch.setenv("TRIUNE_RUNNER_SLICE_KEY", host_id)
     transports = [
         httpx.ASGITransport(app=app) for app in (stack.keyless_replica, stack.tunnel_replica)
     ]
     posts = []
 
     async def ingress(request):
-        key = request.headers.get(OMNIGENT_SLICE_KEY_HEADER)
+        key = request.headers.get(TRIUNE_SLICE_KEY_HEADER)
         on_target = key is None if routing in {"keyless", "wrong_replica"} else key == host_id
         response = await transports[int(on_target)].handle_async_request(request)
         await response.aread()
@@ -1424,8 +1424,8 @@ async def test_peer_retry_is_durable_and_conflicting_payload_is_refused(
 
 
 async def test_stop_blocks_peer_wakeup_and_saved_replay(auth_client, auth_app, peers, db_uri):
-    from omnigent.server.session_orchestration import PEER_STOP_LABEL
-    from omnigent.server.startup_inputs import STARTUP_LABEL
+    from triune.server.session_orchestration import PEER_STOP_LABEL
+    from triune.server.startup_inputs import STARTUP_LABEL
 
     source, target, captured = peers
     store = SqlAlchemyConversationStore(db_uri)
@@ -1456,11 +1456,12 @@ async def test_retained_peer_failure_replay_and_retry_respect_atomic_capacity(
 ):
     import asyncio
 
-    from omnigent.entities.conversation import MessageData, NewConversationItem
-    from omnigent.native.communication import peer_model_content
-    from omnigent.server.routes import sessions
-    from omnigent.server.session_orchestration import peer_outgoing_item_id
-    from omnigent.stores.conversation_store import (
+    from tests.server.integration.test_sessions_web_send_stable_id import _stub_runner
+    from triune.entities.conversation import MessageData, NewConversationItem
+    from triune.native.communication import peer_model_content
+    from triune.server.routes import sessions
+    from triune.server.session_orchestration import peer_outgoing_item_id
+    from triune.stores.conversation_store import (
         MAX_ACTIVE_PEER_INPUTS,
         MAX_PENDING_INPUTS,
         PEER_FAILURES_RETAINED_LABEL,
@@ -1469,7 +1470,6 @@ async def test_retained_peer_failure_replay_and_retry_respect_atomic_capacity(
         STARTUP_INPUTS_RETAINED_LABEL,
         STARTUP_LABEL,
     )
-    from tests.server.integration.test_sessions_web_send_stable_id import _stub_runner
 
     source, target, captured = peers
     target_id = target["id"]
@@ -1686,10 +1686,10 @@ async def test_later_peer_refusals_preserve_completed_codex_child(
 
     import httpx
 
-    from omnigent.entities.conversation import MessageData, NewConversationItem
-    from omnigent.runtime import session_stream
-    from omnigent.server.startup_inputs import STARTUP_LABEL
     from tests.server.integration.test_sessions_harness_override import _CaptureClient
+    from triune.entities.conversation import MessageData, NewConversationItem
+    from triune.runtime import session_stream
+    from triune.server.startup_inputs import STARTUP_LABEL
 
     monkeypatch.setattr(_CaptureClient, "get", AsyncMock(return_value=httpx.Response(404)))
 
@@ -1700,8 +1700,8 @@ async def test_later_peer_refusals_preserve_completed_codex_child(
         parent_conversation_id=parent["id"],
         agent_id=parent["agent_id"],
         labels={
-            "omnigent.wrapper": "codex-native-ui-subagent",
-            "omnigent.codex_native.subagent_thread_id": "child-thread",
+            "triune.wrapper": "codex-native-ui-subagent",
+            "triune.codex_native.subagent_thread_id": "child-thread",
             STARTUP_LABEL: "pending",
         },
     )
@@ -1849,7 +1849,7 @@ async def test_later_peer_refusals_preserve_completed_codex_child(
         for row in outbox
     } == {item.id: "failed" for item in saved}
 
-    from omnigent.native.communication import peer_model_content
+    from triune.native.communication import peer_model_content
 
     # Drive the scheduled retry in this test so its claim and echo can be inspected.
     with monkeypatch.context() as patch:
@@ -1918,9 +1918,9 @@ async def test_peer_timeout_after_native_submission_waits_for_exact_receipt(
 ):
     import httpx
 
-    from omnigent.native.communication import peer_model_content
-    from omnigent.runtime import session_stream
     from tests.server.integration.test_sessions_web_send_stable_id import _stub_runner
+    from triune.native.communication import peer_model_content
+    from triune.runtime import session_stream
 
     source, target, _ = peers
     store = SqlAlchemyConversationStore(db_uri)
@@ -2068,8 +2068,8 @@ async def test_peer_reply_correlation_and_recipient_check(auth_client, peers, db
 
 
 async def test_peer_activity_receipts_and_stream_metadata(auth_client, peers, db_uri, monkeypatch):
-    from omnigent.server.routes import sessions
-    from omnigent.server.startup_inputs import STARTUP_LABEL
+    from triune.server.routes import sessions
+    from triune.server.startup_inputs import STARTUP_LABEL
 
     source, target, _ = peers
     published = []
@@ -2114,8 +2114,8 @@ async def test_peer_activity_receipts_and_stream_metadata(auth_client, peers, db
 async def test_native_provenance_requires_runner_and_survives_sse(
     auth_client, peers, db_uri, monkeypatch
 ):
-    from omnigent.native.communication import native_peer_metadata
-    from omnigent.server.routes import sessions
+    from triune.native.communication import native_peer_metadata
+    from triune.server.routes import sessions
 
     _, target, _ = peers
     origin = native_peer_metadata(
@@ -2165,11 +2165,11 @@ async def test_native_provenance_requires_runner_and_survives_sse(
 
 @pytest.fixture
 async def submitted_peer(auth_client, peers, db_uri):
-    from omnigent.harnesses.codex_native.forwarder import _post_user_message
-    from omnigent.native.communication import peer_model_content
-    from omnigent.runtime import pending_inputs
-    from omnigent.server.startup_inputs import STARTUP_LABEL, restore_pending_inputs
     from tests.harnesses.codex_native.forwarder._support import _RecordingClient
+    from triune.harnesses.codex_native.forwarder import _post_user_message
+    from triune.native.communication import peer_model_content
+    from triune.runtime import pending_inputs
+    from triune.server.startup_inputs import STARTUP_LABEL, restore_pending_inputs
 
     source, target, _ = peers
     store = SqlAlchemyConversationStore(db_uri)
@@ -2191,7 +2191,7 @@ async def submitted_peer(auth_client, peers, db_uri):
         {
             "type": "userMessage",
             "id": "native-peer",
-            "clientId": "omnigent-input:" + saved.id,
+            "clientId": "triune-input:" + saved.id,
             "content": [
                 {"type": "text", "text": block["text"]}
                 for block in peer_model_content(saved.data.content, saved.data.communication)
@@ -2210,9 +2210,9 @@ async def submitted_peer(auth_client, peers, db_uri):
 async def test_native_peer_identity_folds_exact_saved_input(
     auth_client, submitted_peer, db_uri, monkeypatch, restart, separator
 ):
-    from omnigent.runtime import pending_inputs
-    from omnigent.server.routes import sessions
-    from omnigent.stores.conversation_store import PENDING_INPUT_RESPONSE_ID
+    from triune.runtime import pending_inputs
+    from triune.server.routes import sessions
+    from triune.stores.conversation_store import PENDING_INPUT_RESPONSE_ID
 
     source, target, store, saved, event = submitted_peer
     event["data"]["item_data"]["content"][0]["text"] = event["data"]["item_data"]["content"][0][
@@ -2281,9 +2281,9 @@ async def test_native_peer_identity_requires_bound_runner(auth_client, submitted
 async def test_native_peer_identity_append_failure_keeps_receipt_pending(
     auth_client, submitted_peer, monkeypatch
 ):
-    from omnigent.runtime import pending_inputs
-    from omnigent.server.routes.sessions import _persist_external_conversation_item
-    from omnigent.server.schemas import SessionEventInput
+    from triune.runtime import pending_inputs
+    from triune.server.routes.sessions import _persist_external_conversation_item
+    from triune.server.schemas import SessionEventInput
 
     _, target, store, saved, event = submitted_peer
     queued = pending_inputs.pending_ids(target["id"])
@@ -2357,10 +2357,10 @@ async def test_creation_cannot_forge_peer_provenance(auth_client, peers, field):
 
 
 async def test_import_cannot_assert_live_peer_provenance():
-    from omnigent.errors import OmnigentError
-    from omnigent.server.routes.imports import ImportItemInput
+    from triune.errors import TriuneError
+    from triune.server.routes.imports import ImportItemInput
 
-    with pytest.raises(OmnigentError, match="cannot assert trusted"):
+    with pytest.raises(TriuneError, match="cannot assert trusted"):
         ImportItemInput(
             type="message",
             response_id="import",
@@ -2449,7 +2449,7 @@ async def test_runtime_quota_reuse_requires_live_owners_and_bound_provider_ident
     import time
     from contextlib import aclosing
 
-    from omnigent.runtime import session_stream
+    from triune.runtime import session_stream
 
     source, target, _ = peers
     store = SqlAlchemyConversationStore(db_uri)
@@ -2535,7 +2535,7 @@ async def test_runtime_quota_native_single_user_sparse_buckets(auth_client, db_u
     import time
     from unittest.mock import AsyncMock
 
-    from omnigent.harnesses.codex_native.runtime_notices import CodexRuntimeNotices
+    from triune.harnesses.codex_native.runtime_notices import CodexRuntimeNotices
 
     reset = int(time.time()) + 600
     observers = []
@@ -2637,7 +2637,7 @@ async def test_framework_dispatch_accepts_one_system_queue_and_sdk_receipt(
 ):
     import asyncio
 
-    from omnigent.server.session_orchestration import confirm_framework_sdk_receipts
+    from triune.server.session_orchestration import confirm_framework_sdk_receipts
 
     source, _, _ = peers
     store = SqlAlchemyConversationStore(db_uri)
@@ -2693,8 +2693,8 @@ async def test_framework_dispatch_accepts_one_system_queue_and_sdk_receipt(
 async def test_claude_provider_final_boundary_survives_forwarding_reload_and_final_search(
     auth_client, peers, tmp_path
 ):
-    from omnigent.harnesses.claude_native.bridge import read_transcript_items_since
-    from omnigent.harnesses.claude_native.forwarder import _post_external_conversation_item
+    from triune.harnesses.claude_native.bridge import read_transcript_items_since
+    from triune.harnesses.claude_native.forwarder import _post_external_conversation_item
 
     source, _, _ = peers
     transcript = tmp_path / "claude-root.jsonl"
@@ -2751,8 +2751,8 @@ async def test_native_child_completion_coalesces_replays_and_yields_to_new_user_
     import asyncio
     import hashlib
 
-    from omnigent.server.routes._sessions.common import _session_status_cache
     from tests._helpers.polling import poll_until_async
+    from triune.server.routes._sessions.common import _session_status_cache
 
     source, _, _ = peers
     store = SqlAlchemyConversationStore(db_uri)
@@ -2782,7 +2782,7 @@ async def test_native_child_completion_coalesces_replays_and_yields_to_new_user_
                     "response_id": f"codex_{turn}",
                     "native_child_completion_replay": replay,
                     "native_child_completion": {
-                        "thread_id": child.labels["omnigent.codex_native.subagent_thread_id"],
+                        "thread_id": child.labels["triune.codex_native.subagent_thread_id"],
                         "turn_id": turn,
                         "parent_was_active": active,
                         "parent_turn_id": parent_turn,
@@ -2800,9 +2800,9 @@ async def test_native_child_completion_coalesces_replays_and_yields_to_new_user_
             agent_id=parent.agent_id,
             runner_id=parent.runner_id,
             labels={
-                "omnigent.wrapper": "codex-native-ui-subagent",
-                "omnigent.codex_native.subagent_thread_id": uuid4().hex,
-                "omnigent.codex_native.agent_nickname": nickname,
+                "triune.wrapper": "codex-native-ui-subagent",
+                "triune.codex_native.subagent_thread_id": uuid4().hex,
+                "triune.codex_native.agent_nickname": nickname,
             },
         )
         for nickname in ("Einstein", "Curie")
@@ -2813,7 +2813,7 @@ async def test_native_child_completion_coalesces_replays_and_yields_to_new_user_
     assert (await finish(children[0], "already-active", True)).status_code == 202
     assert (await finish(children[0], "already-active")).status_code == 202
     assert store.list_pending_inputs(parent.id) == []
-    from omnigent.entities import MessageData, NewConversationItem
+    from triune.entities import MessageData, NewConversationItem
 
     def commit_result(child, turn):
         token = uuid4().hex
@@ -2854,15 +2854,13 @@ async def test_native_child_completion_coalesces_replays_and_yields_to_new_user_
         ref, text = results[child.id]
         assert (
             ref.turn_id == turn
-            and ref.thread_id == child.labels["omnigent.codex_native.subagent_thread_id"]
+            and ref.thread_id == child.labels["triune.codex_native.subagent_thread_id"]
         )
         assert (
             ref.outcome == "completed"
             and ref.result_sha256 == hashlib.sha256(token.encode()).hexdigest()
         )
-        assert (
-            text == f"{child.labels['omnigent.codex_native.agent_nickname']} completed.\n{token}"
-        )
+        assert text == f"{child.labels['triune.codex_native.agent_nickname']} completed.\n{token}"
     assert not entered.is_set()
     idle = await auth_client.post(
         f"/v1/sessions/{parent.id}/events",
@@ -2882,7 +2880,7 @@ async def test_native_child_completion_coalesces_replays_and_yields_to_new_user_
     await poll_until_async(lambda: not startup._deliveries, timeout_s=2)
     assert not submitted and store.get_item(parent.id, pending.id).status == "in_progress"
     _session_status_cache[parent.id] = "idle"
-    from omnigent.runtime import pending_inputs
+    from triune.runtime import pending_inputs
 
     user_input = pending_inputs.record(
         parent.id, [{"type": "input_text", "text": "human"}], stable_id=uuid4().hex
@@ -3008,8 +3006,8 @@ async def test_native_child_wake_keeps_failure_and_requests_only_missing_detail(
 ):
     import hashlib
 
-    from omnigent.server.routes._sessions.common import _session_status_cache
-    from omnigent.server.session_orchestration import admit_codex_child_turn
+    from triune.server.routes._sessions.common import _session_status_cache
+    from triune.server.session_orchestration import admit_codex_child_turn
 
     source, _, _ = peers
     store = SqlAlchemyConversationStore(db_uri)
@@ -3017,7 +3015,7 @@ async def test_native_child_wake_keeps_failure_and_requests_only_missing_detail(
     child = store.create_conversation(
         kind="sub_agent",
         parent_conversation_id=parent.id,
-        labels={"omnigent.codex_native.agent_nickname": "Einstein"},
+        labels={"triune.codex_native.agent_nickname": "Einstein"},
     )
     _session_status_cache[parent.id] = "running"
     await admit_codex_child_turn(
@@ -3069,7 +3067,7 @@ async def child_summary_parent(auth_app, db_uri, monkeypatch):
 
 
 async def test_native_child_summary_tracks_later_turns_under_same_dispatch(child_summary_parent):
-    from omnigent.server.routes._sessions.common import _session_status_cache
+    from triune.server.routes._sessions.common import _session_status_cache
 
     auth_client, store, parent = child_summary_parent
     child = store.create_conversation(
@@ -3078,9 +3076,9 @@ async def test_native_child_summary_tracks_later_turns_under_same_dispatch(child
         agent_id=parent.agent_id,
         runner_id=parent.runner_id,
         labels={
-            "omnigent.wrapper": "codex-native-ui-subagent",
-            "omnigent.codex_native.subagent_thread_id": "native-thread",
-            "omnigent.subagent.dispatch_id": "same-dispatch",
+            "triune.wrapper": "codex-native-ui-subagent",
+            "triune.codex_native.subagent_thread_id": "native-thread",
+            "triune.subagent.dispatch_id": "same-dispatch",
         },
     )
     _session_status_cache[parent.id] = "running"
@@ -3146,7 +3144,7 @@ async def test_native_child_summary_tracks_later_turns_under_same_dispatch(child
 
 
 async def test_codex_turn_end_settles_its_own_run_however_it_arrives(child_summary_parent):
-    from omnigent.server.routes._sessions import common
+    from triune.server.routes._sessions import common
 
     auth_client, store, parent = child_summary_parent
     child = store.create_conversation(
@@ -3155,9 +3153,9 @@ async def test_codex_turn_end_settles_its_own_run_however_it_arrives(child_summa
         agent_id=parent.agent_id,
         runner_id=parent.runner_id,
         labels={
-            "omnigent.wrapper": "codex-native-ui-subagent",
-            "omnigent.codex_native.subagent_thread_id": "native-thread",
-            "omnigent.subagent.dispatch_id": "same-dispatch",
+            "triune.wrapper": "codex-native-ui-subagent",
+            "triune.codex_native.subagent_thread_id": "native-thread",
+            "triune.subagent.dispatch_id": "same-dispatch",
         },
     )
 
@@ -3205,10 +3203,10 @@ async def test_codex_turn_end_settles_its_own_run_however_it_arrives(child_summa
 async def test_independent_child_failure_requires_bound_parent_drain_receipt(child_summary_parent):
     import asyncio
 
-    from omnigent.runner.tool_dispatch import _drain_inbox
-    from omnigent.server.routes._sessions.helpers import _persist_session_status_error_labels
-    from omnigent.server.schemas import ErrorDetail
-    from omnigent.server.subagent_activity import record_subagent_activity
+    from triune.runner.tool_dispatch import _drain_inbox
+    from triune.server.routes._sessions.helpers import _persist_session_status_error_labels
+    from triune.server.schemas import ErrorDetail
+    from triune.server.subagent_activity import record_subagent_activity
 
     auth_client, store, parent = child_summary_parent
     dispatch_id = "subagent_a123456789ab"
@@ -3216,8 +3214,8 @@ async def test_independent_child_failure_requires_bound_parent_drain_receipt(chi
         kind="sub_agent",
         parent_conversation_id=parent.id,
         labels={
-            "omnigent.subagent.dispatch_id": dispatch_id,
-            "omnigent.subagent.delivered_id": dispatch_id,
+            "triune.subagent.dispatch_id": dispatch_id,
+            "triune.subagent.delivered_id": dispatch_id,
         },
     )
     parent_url = f"/v1/sessions/{parent.id}"
@@ -3285,12 +3283,12 @@ async def test_claude_child_summary_requires_native_failure_notification(child_s
         kind="sub_agent",
         parent_conversation_id=parent.id,
         labels={
-            "omnigent.wrapper": "claude-code-native-ui-subagent",
-            "omnigent.claude_native.tool_use_id": "tool-1",
-            "omnigent.claude_native.subagent_id": "claude-task",
-            "omnigent.subagent.dispatch_id": "tool-1",
-            "omnigent.last_task_error_code": "native_turn_error",
-            "omnigent.last_task_error_message": "Child failed",
+            "triune.wrapper": "claude-code-native-ui-subagent",
+            "triune.claude_native.tool_use_id": "tool-1",
+            "triune.claude_native.subagent_id": "claude-task",
+            "triune.subagent.dispatch_id": "tool-1",
+            "triune.last_task_error_code": "native_turn_error",
+            "triune.last_task_error_message": "Child failed",
         },
     )
     parent_url = f"/v1/sessions/{parent.id}"
@@ -3354,11 +3352,11 @@ async def test_claimed_native_wake_requeues_only_for_proven_pre_rpc_deferral(
 ):
     import httpx
 
-    from omnigent.runtime import pending_inputs
-    from omnigent.server.routes._sessions import orchestration
-    from omnigent.server.routes._sessions.common import _session_status_cache
-    from omnigent.server.session_orchestration import admit_codex_child_turn
     from tests._helpers.polling import poll_until_async
+    from triune.runtime import pending_inputs
+    from triune.server.routes._sessions import orchestration
+    from triune.server.routes._sessions.common import _session_status_cache
+    from triune.server.session_orchestration import admit_codex_child_turn
 
     source, _, _ = peers
     store = SqlAlchemyConversationStore(db_uri)
@@ -3369,8 +3367,8 @@ async def test_claimed_native_wake_requeues_only_for_proven_pre_rpc_deferral(
         agent_id=parent.agent_id,
         runner_id=parent.runner_id,
         labels={
-            "omnigent.wrapper": "codex-native-ui-subagent",
-            "omnigent.codex_native.subagent_thread_id": "child-thread",
+            "triune.wrapper": "codex-native-ui-subagent",
+            "triune.codex_native.subagent_thread_id": "child-thread",
         },
     )
     startup = auth_app.state.startup_inputs
@@ -3500,8 +3498,8 @@ async def test_framework_system_replay_uses_real_dispatch_without_peer_ownership
 async def test_capture_provenance_sdk_egress_uses_committed_item_not_client_fields(peers, db_uri):
     import httpx
 
-    from omnigent.server.routes._sessions import orchestration
-    from omnigent.server.schemas import SessionEventInput
+    from triune.server.routes._sessions import orchestration
+    from triune.server.schemas import SessionEventInput
 
     source, _, _ = peers
     store = SqlAlchemyConversationStore(db_uri)
@@ -3554,10 +3552,10 @@ async def test_capture_provenance_native_egress_and_structured_echo(
 ):
     import httpx
 
-    from omnigent.harnesses.codex_native.forwarder import _post_user_message
-    from omnigent.runtime import pending_inputs
-    from omnigent.server.routes._sessions import orchestration
-    from omnigent.server.schemas import SessionEventInput
+    from triune.harnesses.codex_native.forwarder import _post_user_message
+    from triune.runtime import pending_inputs
+    from triune.server.routes._sessions import orchestration
+    from triune.server.schemas import SessionEventInput
 
     source, _, _ = peers
     store = SqlAlchemyConversationStore(db_uri)
@@ -3609,7 +3607,7 @@ async def test_capture_provenance_native_egress_and_structured_echo(
         {
             "type": "userMessage",
             "id": "native-capture",
-            "clientId": "omnigent-input:" + stable_id,
+            "clientId": "triune-input:" + stable_id,
             "content": [{"type": "text", "text": "Change the file"}],
         },
     )

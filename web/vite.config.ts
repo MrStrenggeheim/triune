@@ -1,4 +1,6 @@
+// Modified for Triune.
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { validateHeaderName, validateHeaderValue } from "node:http";
 import path from "node:path";
 import tailwindcss from "@tailwindcss/vite";
@@ -8,20 +10,20 @@ import { defineConfig } from "vitest/config";
 import { shikiManualChunk } from "./vite.shiki";
 import { streamdownManualChunk } from "./vite.streamdown";
 
-// Databricks workspace-hosted omnigent is mounted behind the api-proxy at this
+// Databricks workspace-hosted triune is mounted behind the api-proxy at this
 // path; a local / self-hosted server mounts at the root. Mirrors the Python
-// WORKSPACE_API_PATH (omnigent/cli_auth.py) so both sides agree on the shape of
+// WORKSPACE_API_PATH (triune/cli_auth.py) so both sides agree on the shape of
 // a workspace URL.
-const WORKSPACE_API_PATH = "/api/2.0/omnigent";
+const WORKSPACE_API_PATH = "/api/2.0/triune";
 
 function isWorkspaceHost(hostname: string): boolean {
   return hostname.endsWith(".databricks.com") || hostname.endsWith(".azuredatabricks.net");
 }
 
-// Resolve the proxy target. Point OMNIGENT_URL at a bare workspace origin
+// Resolve the proxy target. Point TRIUNE_URL at a bare workspace origin
 // (https://<ws>.databricks.com) and the api-proxy mount is filled in
 // automatically, so the browser's relative /v1/... paths reach the
-// workspace-hosted server without hand-typing the /api/2.0/omnigent prefix. An
+// workspace-hosted server without hand-typing the /api/2.0/triune prefix. An
 // explicit non-root path is respected (a custom mount, or a local server).
 function resolveTarget(raw: string): string {
   const url = new URL(raw);
@@ -31,15 +33,15 @@ function resolveTarget(raw: string): string {
   return url.toString().replace(/\/$/, "");
 }
 
-const OMNIGENT_URL = resolveTarget(process.env.OMNIGENT_URL ?? "http://localhost:6767");
+const TRIUNE_URL = resolveTarget(process.env.TRIUNE_URL ?? "http://localhost:6767");
 
 let cachedToken: string | null | undefined;
 
 function resolveToken(host: string): string | null {
   if (cachedToken !== undefined) return cachedToken;
 
-  if (process.env.OMNIGENT_AUTH_TOKEN) {
-    cachedToken = process.env.OMNIGENT_AUTH_TOKEN;
+  if (process.env.TRIUNE_AUTH_TOKEN) {
+    cachedToken = process.env.TRIUNE_AUTH_TOKEN;
     return cachedToken;
   }
 
@@ -65,8 +67,8 @@ function configureProxy(target: string, useAuth: boolean): NonNullable<ProxyOpti
   const parsed = new URL(target);
   const host = parsed.origin;
   // The URL pathname becomes a prefix prepended to every proxied request.
-  // e.g. OMNIGENT_URL=https://host.com/api/2.0/omnigent means the browser's
-  // /v1/sessions is rewritten to /api/2.0/omnigent/v1/sessions before forwarding.
+  // e.g. TRIUNE_URL=https://host.com/api/2.0/triune means the browser's
+  // /v1/sessions is rewritten to /api/2.0/triune/v1/sessions before forwarding.
   const basePath = parsed.pathname.replace(/\/$/, "");
 
   return (proxy) => {
@@ -100,18 +102,18 @@ function configureProxy(target: string, useAuth: boolean): NonNullable<ProxyOpti
 function createProxyConfig(target: string, useAuth: boolean): Record<string, ProxyOptions> {
   const origin = new URL(target).origin;
   const configure = configureProxy(target, useAuth);
-  const byOrigin = JSON.parse(process.env.OMNIGENT_PROXY_HEADERS || "{}");
+  const byOrigin = JSON.parse(process.env.TRIUNE_PROXY_HEADERS || "{}");
   if (!byOrigin || typeof byOrigin !== "object" || Array.isArray(byOrigin)) {
-    throw new Error("OMNIGENT_PROXY_HEADERS must be a JSON object keyed by server origin");
+    throw new Error("TRIUNE_PROXY_HEADERS must be a JSON object keyed by server origin");
   }
   const headers = byOrigin[origin] === undefined ? {} : byOrigin[origin];
   if (!headers || typeof headers !== "object" || Array.isArray(headers)) {
-    throw new Error("OMNIGENT_PROXY_HEADERS entries must be header objects");
+    throw new Error("TRIUNE_PROXY_HEADERS entries must be header objects");
   }
   for (const [name, value] of Object.entries(headers)) {
     validateHeaderName(name);
     if (typeof value !== "string") {
-      throw new Error("OMNIGENT_PROXY_HEADERS header values must be strings");
+      throw new Error("TRIUNE_PROXY_HEADERS header values must be strings");
     }
     validateHeaderValue(name, value);
   }
@@ -142,7 +144,7 @@ function createProxyConfig(target: string, useAuth: boolean): Record<string, Pro
       changeOrigin: true,
       configure,
     },
-    // The server's version manifest (/.well-known/omnigent.json), which the
+    // The server's version manifest (/.well-known/triune.json), which the
     // desktop shell reads to learn what it's talking to. Without this the dev
     // server answers with the SPA's index.html, and the shell — which rightly
     // refuses to parse HTML as a manifest — sees every dev server as
@@ -156,8 +158,8 @@ function createProxyConfig(target: string, useAuth: boolean): Record<string, Pro
   };
 }
 
-const parsed = new URL(OMNIGENT_URL);
-const useAuth = !!process.env.OMNIGENT_AUTH_TOKEN || isWorkspaceHost(parsed.hostname);
+const parsed = new URL(TRIUNE_URL);
+const useAuth = !!process.env.TRIUNE_AUTH_TOKEN || isWorkspaceHost(parsed.hostname);
 
 // A Databricks workspace-hosted server sits behind the multi-replica sharding
 // layer, so the dev bundle must emit the host_id slice key on host-scoped
@@ -174,17 +176,17 @@ if (useAuth) {
   const token = resolveToken(parsed.origin);
   if (token) {
     console.log(
-      `[dev-proxy] target=${OMNIGENT_URL} (authenticated${isDatabricksWorkspaceEnv ? ", databricks-workspace" : ""})`,
+      `[dev-proxy] target=${TRIUNE_URL} (authenticated${isDatabricksWorkspaceEnv ? ", databricks-workspace" : ""})`,
     );
   } else {
     console.error(
       `\n[dev-proxy] ERROR: No auth token for ${parsed.origin}.\n` +
-        `  Set OMNIGENT_AUTH_TOKEN or run:  databricks auth login --host ${parsed.origin}\n`,
+        `  Set TRIUNE_AUTH_TOKEN or run:  databricks auth login --host ${parsed.origin}\n`,
     );
     process.exit(1);
   }
 } else {
-  console.log(`[dev-proxy] target=${OMNIGENT_URL}`);
+  console.log(`[dev-proxy] target=${TRIUNE_URL}`);
 }
 
 // Safari < 16.4 cannot parse regex lookbehind; these dependency regexes would
@@ -239,14 +241,40 @@ function safariLookbehindWorkarounds(): Plugin {
 export default defineConfig(({ command }) => ({
   // Relative asset base for production builds so the SPA can be served under
   // any path prefix (e.g. code-server's `/proxy/6767/`), decided purely at
-  // server runtime via OMNIGENT_WEB_BASE_PATH — no separate build needed per
+  // server runtime via TRIUNE_WEB_BASE_PATH — no separate build needed per
   // deployment. Dynamic code-split chunks and the Monaco worker then resolve
   // relative to `import.meta.url` instead of a hardcoded `/assets/...`. The
   // server rewrites the entry/asset refs in `index.html` to absolute
   // `{base}/assets/...` at serve time (see `_rewrite_web_ui_index` in
-  // omnigent/server/app.py). Dev (`vite serve`) stays at root.
+  // triune/server/app.py). Dev (`vite serve`) stays at root.
   base: command === "build" ? "./" : "/",
-  plugins: [safariLookbehindWorkarounds(), react(), tailwindcss()],
+  plugins: [
+    safariLookbehindWorkarounds(),
+    react(),
+    tailwindcss(),
+    {
+      name: "triune-distribution-notices",
+      apply: "build",
+      generateBundle() {
+        for (const file of [
+          "LICENSE",
+          "NOTICE",
+          "LICENSING.md",
+          "MODIFICATIONS.md",
+          "LICENSES/Apache-2.0.txt",
+          "LICENSES/PolyForm-Noncommercial-1.0.0.txt",
+          "LICENSES/Bundled-notices.txt",
+          "LICENSES/Triune-changes.txt",
+        ]) {
+          this.emitFile({
+            type: "asset",
+            fileName: `legal/${file}`,
+            source: readFileSync(path.resolve(__dirname, "..", file)),
+          });
+        }
+      },
+    },
+  ],
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),
@@ -264,7 +292,7 @@ export default defineConfig(({ command }) => ({
       provider: "v8",
       // With `include` set, vitest counts every matching source file (untested
       // ones as 0%), so the total reflects the whole frontend — parity with the
-      // backend's --cov=omnigent, not just files a test happened to import.
+      // backend's --cov=triune, not just files a test happened to import.
       include: ["src/**/*.{ts,tsx}"],
       exclude: [
         "src/**/*.test.{ts,tsx}",
@@ -282,7 +310,7 @@ export default defineConfig(({ command }) => ({
         // entry (createRoot against the preload bridge). The flow's real logic
         // (steps, URL normalization) stays counted and is unit-tested.
         "src/components/onboarding/PixelBlast.tsx",
-        "src/components/onboarding/AnimatedOmnigentPanel.tsx",
+        "src/components/onboarding/AnimatedTriunePanel.tsx",
         "src/server-selector-v2.tsx",
       ],
       reportsDirectory: "./coverage",
@@ -292,12 +320,13 @@ export default defineConfig(({ command }) => ({
     },
   },
   server: {
-    proxy: createProxyConfig(OMNIGENT_URL, useAuth),
+    proxy: createProxyConfig(TRIUNE_URL, useAuth),
   },
   build: {
+    license: { fileName: "legal/Web-dependencies.md" },
     // default baseline is Safari 16.4+; iPadOS 15 can't parse dep regex lookbehinds (#1978)
     target: ["chrome111", "edge111", "firefox114", "safari15", "ios15"],
-    outDir: path.resolve(__dirname, "../omnigent/server/static/web-ui"),
+    outDir: path.resolve(__dirname, "../triune/server/static/web-ui"),
     emptyOutDir: true,
     rollupOptions: {
       output: {

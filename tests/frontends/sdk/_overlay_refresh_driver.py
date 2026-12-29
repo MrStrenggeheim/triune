@@ -1,3 +1,4 @@
+# Modified for Triune.
 """
 Minimal TerminalHost driver for the overlay auto-refresh
 regression test (:mod:`tests.frontends.sdk.test_overlay_refresh`).
@@ -24,7 +25,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from omnigent_ui_sdk import Overlay, OverlayTarget, TerminalHost
+from triune_ui_sdk import Overlay, OverlayTarget, TerminalHost
 
 # Shared counter — incremented on every builder call. The test
 # opens the overlay and waits for a sentinel carrying ``tick >= 2``

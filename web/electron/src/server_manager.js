@@ -1,28 +1,29 @@
-// Process lifecycle for desktop-managed Omnigent servers and host connections.
+// Modified for Triune.
+// Process lifecycle for desktop-managed Triune servers and host connections.
 //
 // This is the only place the desktop spawns long-lived processes. It owns:
-//   - hostChildren: the foreground `omnigent host --server <url>` processes this
+//   - hostChildren: the foreground `triune host --server <url>` processes this
 //     app started. They are torn down when the app quits (the confirmed
 //     lifecycle: the desktop owns what it starts).
-//   - ownedLocalServer: a local `omnigent server` we started ourselves (and so
+//   - ownedLocalServer: a local `triune server` we started ourselves (and so
 //     are responsible for stopping). If a server was already running when we
 //     looked, we do NOT claim ownership and leave it alone.
 //
 // Status is never cached here — every query re-reads it from the CLI
-// (omnigent_cli.js), which is the single source of truth. This module only
+// (triune_cli.js), which is the single source of truth. This module only
 // tracks *ownership* (did we start it?), which the CLI can't tell us.
 
 "use strict";
 
 const { spawn } = require("child_process");
 
-const cli = require("./omnigent_cli");
+const cli = require("./triune_cli");
 
 /** Max seconds to wait for `host` to print its connected marker before giving up. */
 const CONNECT_TIMEOUT_MS = 30000;
 /** Grace period after SIGTERM before escalating to SIGKILL on shutdown. */
 const KILL_GRACE_MS = 4000;
-/** The line `omnigent host` prints once the websocket tunnel is up. */
+/** The line `triune host` prints once the websocket tunnel is up. */
 const CONNECTED_MARKER = "✓ Connected";
 /** Cap the in-memory per-host log so a chatty daemon can't grow unbounded. */
 const MAX_LOG_CHARS = 8000;
@@ -34,7 +35,7 @@ const hostChildren = new Map();
 const connectingHosts = new Map();
 
 /**
- * Every `omnigent host` child we have spawned and not yet seen exit — including
+ * Every `triune host` child we have spawned and not yet seen exit — including
  * one still mid-connect, before it lands in `hostChildren` (the connect await
  * can take up to CONNECT_TIMEOUT_MS). `shutdown` SIGTERMs this set so a quit
  * during a connect can't orphan the child. Entries self-remove on exit.
@@ -60,21 +61,21 @@ function onChange(cb) {
 
 /**
  * Heuristically classify a host-connect error as an authentication failure,
- * from `omnigent host`'s own messages (HostConnectError: "Authentication
- * failed", "HTTP 401", login-page redirect, or the `omnigent login` hint). Lets
+ * from `triune host`'s own messages (HostConnectError: "Authentication
+ * failed", "HTTP 401", login-page redirect, or the `triune login` hint). Lets
  * the UI show a friendly "sign in" prompt instead of a scary raw error.
  *
  * @param {string | undefined} text
  * @returns {boolean}
  */
 function isAuthError(text) {
-  return /authentication failed|http 401|unauthor|login page|omnigent login/i.test(
+  return /authentication failed|http 401|unauthor|login page|triune login/i.test(
     String(text || ""),
   );
 }
 
 /**
- * True when `omnigent host` refused to start because a daemon already serves
+ * True when `triune host` refused to start because a daemon already serves
  * this target — which means a host is in fact already connected, so we can
  * adopt it instead of treating the conflict as a failure.
  *
@@ -118,7 +119,7 @@ function ownsLiveHost(key) {
 }
 
 /**
- * Spawn `omnigent host --server <url>` and resolve once it reports connected
+ * Spawn `triune host --server <url>` and resolve once it reports connected
  * (or fails / times out). On success the child keeps running; the caller
  * registers it. Never rejects.
  *
@@ -133,10 +134,10 @@ function spawnHostChild(cliCommand, serverUrl) {
     try {
       const { executable, prefixArgs } = cli.cliCommandParts(cliCommand);
       // `--non-interactive`: the desktop owns the sign-in step (ensureServerAuth
-      // runs `omnigent login` first), so the host daemon must never try its own
+      // runs `triune login` first), so the host daemon must never try its own
       // interactive login. Without the flag, an unauthed connect relies on the
       // spawned child's stdin not being a TTY to bail — with it, the CLI raises a
-      // deterministic "run `omnigent login`" error that `isAuthError` classifies,
+      // deterministic "run `triune login`" error that `isAuthError` classifies,
       // so any residual auth gap becomes a fast, surfaced authError, not a hang.
       child = spawn(
         executable,
@@ -192,7 +193,7 @@ function spawnHostChild(cliCommand, serverUrl) {
  * Ensure this machine is connected as a host to `serverUrl`.
  *
  * If a live daemon already serves it (e.g. one the user started by hand), we
- * *adopt* it without spawning a duplicate — `omnigent host` would otherwise
+ * *adopt* it without spawning a duplicate — `triune host` would otherwise
  * error on the conflict, and we must not kill a daemon we didn't start. Adopted
  * connections report ownedByDesktop:false.
  *
@@ -206,7 +207,7 @@ async function ensureHostConnected(cliCommand, serverUrl) {
   if (ownsLiveHost(key)) return { ok: true, ownedByDesktop: true };
   // Dedupe concurrent connects for the same server (the restore-on-load path
   // racing the connect-time path, or a double-clicked Start) so we never spawn
-  // two `omnigent host` processes for one target.
+  // two `triune host` processes for one target.
   const inflight = connectingHosts.get(key);
   if (inflight) return inflight;
   const op = connectHost(cliCommand, serverUrl, key);
@@ -233,7 +234,7 @@ async function ensureHostConnected(cliCommand, serverUrl) {
  */
 async function connectHost(cliCommand, serverUrl, key) {
   // Adopt only a daemon we can VERIFY is connected (live process + an online
-  // tunnel, via the fast disk-read + single HTTP probe — not the slow `omnigent
+  // tunnel, via the fast disk-read + single HTTP probe — not the slow `triune
   // host status` subprocess). PID-liveness alone is not enough: a stale registry
   // record whose pid was recycled by an unrelated process would otherwise make
   // us "adopt" a daemon that isn't there. If a genuine daemon exists but its
@@ -307,13 +308,13 @@ async function disconnectHost(cliCommand, serverUrl) {
 /**
  * Ensure the CLI is authenticated for a server before connecting a host to it.
  * Local (loopback) servers need no auth. For a remote server, this asks the
- * server itself (a `GET /v1/me` probe via {@link module:omnigent_cli.probeServerAuth})
+ * server itself (a `GET /v1/me` probe via {@link module:triune_cli.probeServerAuth})
  * rather than trusting the on-disk token file — a Databricks pointer record has
  * no readable expiry, so a stale file would otherwise falsely report "authed"
  * and skip the login that should open the browser. When not authed it runs
- * `omnigent login <url>` (browser/OIDC/Databricks), which is idempotent: a
+ * `triune login <url>` (browser/OIDC/Databricks), which is idempotent: a
  * live-but-expired Databricks access token refreshes silently with no browser,
- * and only a dead grant opens the sign-in browser. Managed `isaac omni` hosts
+ * and only a dead grant opens the sign-in browser. Managed `isaac triune` hosts
  * always prepare their app-specific grant: a legacy token can pass the probe.
  *
  * Returns ok for an already-authed unmanaged CLI, when the server is unreachable (so the connect
@@ -330,14 +331,14 @@ async function disconnectHost(cliCommand, serverUrl) {
 async function ensureServerAuth(cliCommand, serverUrl, { onLogin } = {}) {
   if (cli.isLoopbackServer(serverUrl)) return { ok: true };
   const probe = await cli.probeServerAuth(serverUrl);
-  const managedOmni = cli.cliCommandParts(cliCommand).prefixArgs[0] === "omni";
+  const managedTriune = cli.cliCommandParts(cliCommand).prefixArgs[0] === "triune";
   // A legacy token can pass /v1/me but cannot supply the managed host's OAuth grant.
   // Skip unreachable servers so the connect attempt reports the connectivity error.
-  if ((!managedOmni && probe.authed) || !probe.reachable) return { ok: true };
+  if ((!managedTriune && probe.authed) || !probe.reachable) return { ok: true };
   onLogin?.();
   const res = await cli.loginServer(cliCommand, serverUrl);
   if (res.ok) return { ok: true };
-  // Deliberately a fixed, generic message — NOT `res.output`. `omnigent login`
+  // Deliberately a fixed, generic message — NOT `res.output`. `triune login`
   // stdout on the OIDC path contains the login-ticket URL
   // (`…/auth/login?ticket=…`), which is auth material; threading it to the
   // renderer would leak it. The server URL alone is safe (the renderer already
@@ -406,7 +407,7 @@ async function startLocalServer(cliPath, onLine) {
   // pid + /health), not just pid-liveness, since we're about to navigate the
   // window to this URL: a stale pidfile (dead/reused pid, hung server) must NOT
   // be reused or we'd send the window to a dead URL. Still far faster than
-  // `omnigent server status` (a Python cold start). We didn't start it, so no
+  // `triune server status` (a Python cold start). We didn't start it, so no
   // ownership claim.
   const existing = await cli.localServerHealthy();
   if (existing) {
@@ -414,7 +415,7 @@ async function startLocalServer(cliPath, onLine) {
     return { ok: true, url: existing.url, alreadyRunning: true };
   }
   // Tail the daemon's boot logfile alongside the start so lines stream live as
-  // it boots. `omnigent server --background` blocks until the server is healthy
+  // it boots. `triune server --background` blocks until the server is healthy
   // or fails, so it IS the authoritative "boot finished" signal: abort the tail
   // the moment it resolves rather than letting the tail poll on its own. This
   // keeps a failed start from waiting on the tail (no ~60s stall), and the
@@ -463,7 +464,7 @@ async function stopOwnedLocalServer(cliPath) {
 async function shutdown(cliPath) {
   // Iterate the spawned-children set, not hostChildren: it also covers a child
   // still mid-connect (spawned but not yet tracked in hostChildren), so a quit
-  // during a connect can't leave an orphaned `omnigent host` process.
+  // during a connect can't leave an orphaned `triune host` process.
   const exits = [];
   for (const child of spawnedHostChildren) {
     exits.push(stopChild(child));

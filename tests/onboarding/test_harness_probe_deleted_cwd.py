@@ -1,3 +1,4 @@
+# Modified for Triune.
 """A removed host-daemon cwd must not make a present harness CLI read as
 "not configured".
 
@@ -19,9 +20,9 @@ from pathlib import Path
 
 import pytest
 
-import omnigent._platform as _platform
-from omnigent.onboarding import harness_install as hi
-from omnigent.onboarding.provider_config import ANTHROPIC_FAMILY
+import triune._platform as _platform
+from triune.onboarding import harness_install as hi
+from triune.onboarding.provider_config import ANTHROPIC_FAMILY
 
 # Fake ``claude`` body run via a short ``/bin/sh`` launcher (see
 # ``_install_fake_claude``): aborts from a deleted cwd like the real binary,

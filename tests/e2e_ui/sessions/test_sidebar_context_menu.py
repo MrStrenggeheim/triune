@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Browser e2e for the sidebar row right-click context menu.
 
 Right-clicking a session row opens the same actions as the row kebab
@@ -61,7 +62,7 @@ def test_right_click_opens_session_actions_menu(
     # proving it renders from the shared ConversationMenuItems body. (The kebab
     # DropdownMenu is closed, so these are the context menu's own items.)
     # Share is the exception: the shared e2e server is single-user
-    # (OMNIGENT_LOCAL_SINGLE_USER=1), which has no other users to share with,
+    # (TRIUNE_LOCAL_SINGLE_USER=1), which has no other users to share with,
     # so the Share item is omitted here (asserted absent below).
     expect(page.get_by_test_id("rename-conversation")).to_be_visible()
     expect(page.get_by_test_id("move-to-project")).to_be_visible()

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Capture debug rows synchronously, before ambient logging context unwinds."""
 
 from __future__ import annotations
@@ -6,7 +7,7 @@ import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
 
-from omnigent.debug_logging import record_to_row
+from triune.debug_logging import record_to_row
 
 
 @contextmanager
@@ -17,7 +18,7 @@ def capture_debug_rows(source: str) -> Iterator[list[dict[str, object]]]:
         def emit(self, record: logging.LogRecord) -> None:
             rows.append(record_to_row(record, source))
 
-    logger = logging.getLogger("omnigent")
+    logger = logging.getLogger("triune")
     previous_level = logger.level
     handler = Capture()
     logger.addHandler(handler)

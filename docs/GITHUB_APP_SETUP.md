@@ -1,15 +1,11 @@
 # GitHub App setup (per-user GitHub connect)
+<!-- Modified for Triune. -->
 
-How to register and wire the **GitHub App** that powers Triune's per-user
-GitHub connect. Once configured, a signed-in user can **Settings → Sandbox
-Integrations → Connect GitHub**, and their managed sandboxes then authenticate
-`git` / `gh` as them (clone private repos, push branches, open PRs) using a
-short-lived token minted from that user's authorization — never a shared PAT.
+Register a **GitHub App** so each user can connect their GitHub account to Triune.
+New managed sandboxes use that user’s short-lived token for `git` and `gh`.
 
-> **Screenshots** are from GitHub's **Settings → Developer settings → GitHub
-> Apps** flow, walked with the example values below. The App ID / Client ID
-> shown are non-secret identifiers from a throwaway example app; the client
-> secret and private key are never captured.
+Use [GitHub’s registration guide](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app) alongside the settings below.
+Replace `triune.example.com` with your own server’s public hostname.
 
 ---
 
@@ -31,10 +27,8 @@ short-lived token minted from that user's authorization — never a shared PAT.
   the account/org that owns the repo — so access is auditable and revocable per
   install, and there is no long-lived personal secret to leak.
 
-> **The one gotcha:** user OAuth alone lets Triune *list* the repos a user can
-> see, but **reading a private repo's contents/branches requires the App to be
-> installed on that repo's owner** (see [Step 6](#step-6--install-the-app)). A
-> connected-but-not-installed App returns `404` on private repo content.
+> [Authorization and installation](https://docs.github.com/en/apps/using-github-apps/authorizing-github-apps) are separate.
+> To access a private repository, the user must have access and the App installation must include that repository (see [Step 7](#step-7--install-the-app)).
 
 ---
 
@@ -43,9 +37,9 @@ short-lived token minted from that user's authorization — never a shared PAT.
 - Admin on the GitHub account or org that will **own** the App (personal
   account is fine for a dev instance; use the org for a shared deploy).
 - Your Triune server's public origin, e.g.
-  `https://omnigent.example.com`. The OAuth callback must be
+  `https://triune.example.com`. The OAuth callback must be
   reachable from a browser at `…/v1/connections/github/callback`.
-- The credential store configured (`OMNIGENT_CREDENTIAL_*` / KMS) so tokens can
+- The credential store configured (`TRIUNE_CREDENTIAL_*` / KMS) so tokens can
   be encrypted at rest — the connect store is only wired when it is present.
 
 ---
@@ -60,35 +54,29 @@ Fill in:
 
 | Field | Value |
 | --- | --- |
-| **GitHub App name** | Anything unique, e.g. `omnigent-connect` (the resolved slug becomes the install URL). |
-| **Homepage URL** | Your Triune origin, e.g. `https://omnigent.example.com`. |
+| **GitHub App name** | Anything unique, e.g. `triune-connect` (the resolved slug becomes the install URL). |
+| **Homepage URL** | Your Triune origin, e.g. `https://triune.example.com`. |
 | **Description** | Optional — shown on the authorize screen. |
-
-![Register the GitHub App: name, description, homepage](images/github-app/01-register.png)
 
 ## Step 2 — Identifying and authorizing users (OAuth)
 
 This is the part Triune's connect flow depends on.
 
-- **Callback URL / Redirect URI**: `https://<your-omnigent-origin>/v1/connections/github/callback`
-  (for example: `https://omnigent.example.com/v1/connections/github/callback`).
-  This **must** equal `OMNIGENT_GITHUB_APP_REDIRECT_URI` (or the value Triune
-  derives from `OMNIGENT_DOMAIN`, which is exactly this shape).
+- **Callback URL / Redirect URI**: `https://<your-triune-origin>/v1/connections/github/callback`
+  (for example: `https://triune.example.com/v1/connections/github/callback`).
+  This **must** equal `TRIUNE_GITHUB_APP_REDIRECT_URI` (or the value Triune
+  derives from `TRIUNE_DOMAIN`, which is exactly this shape).
 - **Expire user authorization tokens**: **checked** — Triune uses the
   `refresh_token` to keep long sessions alive.
 - **Request user authorization (OAuth) during installation**: leave **unchecked** —
   Triune runs connect as a separate, explicit step.
 - **Enable Device Flow**: leave **unchecked**.
 
-![Identifying and authorizing users: callback URL + expire tokens](images/github-app/02-oauth.png)
-
 ## Step 3 — Webhook
 
 Triune's connect flow does **not** consume webhooks. **Uncheck "Active"** under
 Webhook (leaving the URL blank). This avoids GitHub retrying deliveries to a
 non-existent endpoint.
-
-![Webhook: Active unchecked](images/github-app/03-webhook.png)
 
 ## Step 4 — Permissions
 
@@ -98,13 +86,10 @@ Under **Repository permissions**, set only what sandboxes need:
 | --- | --- | --- |
 | **Contents** | **Read and write** | Clone repos, and push branches for PRs. Use **Read-only** if sandboxes should only clone. |
 | **Metadata** | **Read-only** (mandatory) | Auto-selected; required by GitHub. |
-| **Pull requests** | **Read and write** | Open PRs from the sandbox and surface "PRs opened this session". **Read-only** if you never create PRs. |
+| **Pull requests** | **Read and write** | Open pull requests from a sandbox. |
 
-Leave everything else **No access**. No **Account** or **Organization**
-permissions are needed. The user-to-server token inherits exactly these scopes,
-so this list is the ceiling on what a connected sandbox can do as the user.
-
-![Repository permissions: Contents, Metadata, Pull requests](images/github-app/04-permissions.png)
+Leave other permissions at **No access**.
+The sandbox can only perform actions that both the user and the App can perform.
 
 ## Step 5 — Where can this App be installed, then Create
 
@@ -114,30 +99,23 @@ so this list is the ceiling on what a connected sandbox can do as the user.
 
 You land on the new App's **General** settings page.
 
-![Created App: General settings with App ID and Client ID](images/github-app/05-created.png)
-
 ## Step 6 — Collect credentials
 
 On the App's **General** page:
 
-- **App ID** — the numeric id near the top (maps to `OMNIGENT_GITHUB_APP_ID`,
-  optional; only needed for app-level JWT calls, not for the user connect flow).
-- **Client ID** — under *"Client secrets"* (non-secret; maps to
-  `OMNIGENT_GITHUB_APP_CLIENT_ID`).
+- **App ID** is the numeric identifier for app-level JWT calls (`TRIUNE_GITHUB_APP_ID`).
+- **Client ID** identifies the App in the user authorization flow (`TRIUNE_GITHUB_APP_CLIENT_ID`).
 - **Client secret** — click **Generate a new client secret**, copy it **once**
   (GitHub only shows it once), store it in your secret manager. Maps to
-  `OMNIGENT_GITHUB_APP_CLIENT_SECRET`.
+  `TRIUNE_GITHUB_APP_CLIENT_SECRET`.
 - **Private key** *(optional)* — under *"Private keys" → Generate a private key*
   downloads a `.pem`. Only needed for app-level (installation-token) calls; the
   per-user connect flow does not require it. Maps to
-  `OMNIGENT_GITHUB_APP_PRIVATE_KEY` (PEM contents) or
-  `OMNIGENT_GITHUB_APP_PRIVATE_KEY_PATH` (a file path).
+  `TRIUNE_GITHUB_APP_PRIVATE_KEY` (PEM contents) or
+  `TRIUNE_GITHUB_APP_PRIVATE_KEY_PATH` (a file path).
 
-> Treat the client secret and private key like passwords — never commit them.
-> Put them in the same secret store Triune already reads (e.g. the
-> `omnigent-github-app` ExternalSecret on the Kubernetes deploys).
-
-![Generate client secret and private key](images/github-app/06-secrets.png)
+> Store the client secret and any private key in your deployment’s secret manager.
+> Never commit them.
 
 ## Step 7 — Install the App
 
@@ -145,58 +123,45 @@ Open the **Install App** tab (or `https://github.com/apps/<slug>/installations/n
 and install it on the account/org whose repositories users will access. Choose
 **All repositories** or a selected set.
 
-**This step is required for private-repo content**: without an installation on
-the repo's owner, cloning or listing branches of a private repo returns `404`
-even for a correctly *connected* user.
-
-Set `OMNIGENT_GITHUB_APP_SLUG` to the App's slug (from its URL,
-`github.com/apps/<slug>`) so Triune can render the in-product "Install" link
-(`https://github.com/apps/<slug>/installations/new`).
-
-![Install the App on an org, all repositories](images/github-app/07-install.png)
+Set `TRIUNE_GITHUB_APP_SLUG` to the slug from `github.com/apps/<slug>` to show **Manage installation** in Triune.
 
 ---
 
 ## Wire it into Triune
 
-Set these on the **server** (the feature enables itself once client id + secret +
-a resolvable redirect URI are present):
+Configure the **server** and its credential store using your deployment’s settings.
+Replace the example values below.
 
 ```bash
 # Required — from Steps 2 and 6.
-OMNIGENT_GITHUB_APP_CLIENT_ID=Iv23li...           # App "Client ID"
-OMNIGENT_GITHUB_APP_CLIENT_SECRET=<generated>     # from "Generate a new client secret"
+TRIUNE_GITHUB_APP_CLIENT_ID="<client-id>"
+TRIUNE_GITHUB_APP_CLIENT_SECRET="<from-secret-manager>"
 
-# Redirect URI — set explicitly, OR let Triune derive it from OMNIGENT_DOMAIN
-# as https://$OMNIGENT_DOMAIN/v1/connections/github/callback (same shape).
-OMNIGENT_GITHUB_APP_REDIRECT_URI=https://<your-origin>/v1/connections/github/callback
+# Redirect URI — set explicitly, OR let Triune derive it from TRIUNE_DOMAIN
+# as https://$TRIUNE_DOMAIN/v1/connections/github/callback (same shape).
+TRIUNE_GITHUB_APP_REDIRECT_URI=https://triune.example.com/v1/connections/github/callback
 
 # Optional.
-OMNIGENT_GITHUB_APP_SLUG=omnigent-connect          # for the in-product Install link
-OMNIGENT_GITHUB_APP_ID=1234567                      # only for app-level JWT calls
-OMNIGENT_GITHUB_APP_PRIVATE_KEY_PATH=/etc/omnigent/github-app.pem   # or _PRIVATE_KEY=<PEM>
+TRIUNE_GITHUB_APP_SLUG=triune-connect          # for Manage installation
+TRIUNE_GITHUB_APP_ID="<app-id>"                # only for app-level JWT calls
+TRIUNE_GITHUB_APP_PRIVATE_KEY_PATH=/etc/triune/github-app.pem   # or _PRIVATE_KEY=<PEM>
 ```
 
-Restart the server. If `OMNIGENT_GITHUB_APP_CLIENT_ID`/`_CLIENT_SECRET` are set
-but no redirect URI can be resolved (neither `OMNIGENT_GITHUB_APP_REDIRECT_URI`
-nor `OMNIGENT_DOMAIN`), the feature logs a warning and **stays disabled**.
+Restart the server. If `TRIUNE_GITHUB_APP_CLIENT_ID`/`_CLIENT_SECRET` are set
+but no redirect URI can be resolved (neither `TRIUNE_GITHUB_APP_REDIRECT_URI`
+nor `TRIUNE_DOMAIN`), the feature logs a warning and **stays disabled**.
 
 > The at-rest encryption of stored tokens is the credential store's concern
-> (`OMNIGENT_CREDENTIAL_*` / KMS), not GitHub's — see
+> (`TRIUNE_CREDENTIAL_*` / KMS), not GitHub's — see
 > [`designs/CREDENTIAL_STORE.md`](../designs/CREDENTIAL_STORE.md).
 
 ---
 
 ## Verify
 
-1. Sign in to Triune as a real user, open **Settings → Sandbox Integrations**.
-   The **Connect GitHub** control appears (the nav link only shows when the App
-   is configured — driven by `github_app_enabled` in `/v1/info`).
-2. Click **Connect GitHub** → GitHub's authorize screen → back to Triune with
-   `?github=connected`. The panel now shows **Connected as `<login>`**.
-3. Start a sandbox session on a **private** repo owned by an account where the
-   App is **installed**; confirm the sandbox can `git clone`, push a branch, and
-   (if enabled) open a PR.
+1. Check that `enabled_connections` in `/v1/info` includes `github`.
+2. Sign in to Triune and open **Settings → Sandbox Integrations → Connect GitHub**.
+   After authorization, check for **Connected as `<login>`**.
+3. Start a new managed sandbox and check that it can clone a private test repository included in the installation.
 
-If Step 3 returns `404` on a private repo while Steps 1–2 succeeded, the App is
-connected but **not installed** on that repo's owner — revisit [Step 7](#step-7--install-the-app).
+If the repository returns `404`, check the URL, the user’s permissions and the repositories selected in [Step 7](#step-7--install-the-app).

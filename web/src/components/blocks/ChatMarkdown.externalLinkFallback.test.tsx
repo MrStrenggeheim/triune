@@ -1,3 +1,4 @@
+// Modified for Triune.
 // A chat link rendered with target="_blank" is unusable where the embedding
 // host withholds popup creation (e.g. a workspace browser pane): the click is
 // silently swallowed — no new tab, no navigation. The link renderer must keep

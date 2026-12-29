@@ -1,4 +1,5 @@
 # Reusable user agents: install once, keep in the picker
+<!-- Modified for Triune. -->
 
 > **PROPOSED.** Implemented by a stack of PRs: this schema change, then switch-agent retirement,
 > shared agent rows on fork, user-agent install/list/remove, and the UI import.
@@ -6,14 +7,14 @@
 ## 1. Summary
 
 Users can already create a custom agent (the composer's "Create custom agent" dialog, or
-`omnigent run ./my-agent`), but it only stays in the new-session picker while one of their 30 most
+`triune run ./my-agent`), but it only stays in the new-session picker while one of their 30 most
 recent sessions uses it. There is no way to install an agent once and keep it, and no way to remove
 one.
 
 This work makes user agents first-class and reusable:
 
-- `omnigent agent add <dir | yaml | tar.gz>` and a UI "Import bundle" button install an agent owned
-  by the caller. `omnigent agent list` and `omnigent agent remove` manage them.
+- `triune agent add <dir | yaml | tar.gz>` and a UI "Import bundle" button install an agent owned
+  by the caller. `triune agent list` and `triune agent remove` manage them.
 - The picker gains one new source: the caller's own user agents, appended after everything it shows
   today, so existing ordering does not change.
 - One agent row is shared by every session that uses it. Forking your own session reuses your row;
@@ -31,7 +32,7 @@ This work makes user agents first-class and reusable:
    is only because a recent session uses it, and it disappears once those sessions age out of the
    30-session window.
 2. The only ways to register an agent that always shows are server-operator paths
-   (`omnigent server --agent <dir>` or the `OMNIGENT_BUILTIN_AGENT_DIRS` environment variable), both
+   (`triune server --agent <dir>` or the `TRIUNE_BUILTIN_AGENT_DIRS` environment variable), both
    of which need a server restart and make the agent visible to every user.
 3. Agents created through ad-hoc entry points can collide with or hide each other, and per-run
    uploads (one upload per automated run) produce many near-identical picker entries.
@@ -86,9 +87,9 @@ the user's 30 most recent sessions.
 
 ## 4. Terminology
 
-- **Server agent**: `agents.kind = 1`. Seeded built-ins, `server --agent`, `OMNIGENT_BUILTIN_AGENT_DIRS`.
+- **Server agent**: `agents.kind = 1`. Seeded built-ins, `server --agent`, `TRIUNE_BUILTIN_AGENT_DIRS`.
   Visible to everyone. `created_by` is always NULL.
-- **User agent**: `agents.kind = 2`. Uploaded by a user (Create custom agent, `omnigent run`, install),
+- **User agent**: `agents.kind = 2`. Uploaded by a user (Create custom agent, `triune run`, install),
   plus legacy fork and switch copies. `created_by` = owner (NULL on rows created before ownership was
   recorded).
 - **Owner**: `agents.created_by`, the authenticated user id that created the row (`"local"` on a
@@ -125,8 +126,8 @@ the user's 30 most recent sessions.
 | 19 | No reviewers requested on the stack except the schema PR (code owners of migrations). | Requested. |
 | 20 | Starting a new session (not a fork) from another user's kind-2 agent, when allowed by the existing READ rule, copies the agent for the caller exactly as a fork does. A child session stays on its tree's agent only when it names its parent's agent; a scheduled task takes its copy when created or switched to the agent (a task saved earlier moves to its owner's copy at its next run). | Another user can never change code that runs in your sessions, on any creation path. |
 | 21 | The runner's existing missing-agent text is unified to the new guidance ("This agent no longer exists. Fork this session into another agent to continue."). Text-only change; tests updated. | One message for one condition. |
-| 22 | The picker follows the "my agents" cursor until it has 50 agent names, at most 5 pages, so neither a page of skipped copies nor many rows of one name (one per run, from servers before decision 23) hides an older agent; `omnigent agent list` pages through all of them. | Bounded picker load. |
-| 23 | A top-level session upload binds the uploader's row that holds the same files under the same name, creating it on first use. Its id is derived: `sha256("uploaded:" + (owner or "") + "\0" + name + "\0" + files + "\0" + attempt)[:32]`, where `files` hashes each entry's path, type, executable bit, and bytes, not archive timestamps, owners, or order. A row an MCP edit has changed is passed over for the next `attempt` (at most 3, then a fresh row), so a session always starts on the uploaded files. A sub-agent child upload keeps a row of its own: binding an existing row would add the per-parent title check that child creates never had. Installs name their blob by the same hash. | Agents outlive sessions (decision 9), so a row per `omnigent run` would pile up in "my agents" and the picker; rerunning the same files is one agent. |
+| 22 | The picker follows the "my agents" cursor until it has 50 agent names, at most 5 pages, so neither a page of skipped copies nor many rows of one name (one per run, from servers before decision 23) hides an older agent; `triune agent list` pages through all of them. | Bounded picker load. |
+| 23 | A top-level session upload binds the uploader's row that holds the same files under the same name, creating it on first use. Its id is derived: `sha256("uploaded:" + (owner or "") + "\0" + name + "\0" + files + "\0" + attempt)[:32]`, where `files` hashes each entry's path, type, executable bit, and bytes, not archive timestamps, owners, or order. A row an MCP edit has changed is passed over for the next `attempt` (at most 3, then a fresh row), so a session always starts on the uploaded files. A sub-agent child upload keeps a row of its own: binding an existing row would add the per-parent title check that child creates never had. Installs name their blob by the same hash. | Agents outlive sessions (decision 9), so a row per `triune run` would pile up in "my agents" and the picker; rerunning the same files is one agent. |
 
 ## 6. Design
 
@@ -265,7 +266,7 @@ whose sessions were all deleted stays a user agent.
 ### 6.6 Install semantics
 
 1. Client builds a `.tar.gz`: a directory is bundled with `${VAR}` references resolved from the
-   caller's shell (same as `omnigent run`); a single YAML is materialized into a bundle; a `.tar.gz`
+   caller's shell (same as `triune run`); a single YAML is materialized into a bundle; a `.tar.gz`
    is uploaded as is (`${VAR}` left literal).
 2. Server validation (6.4) never imports or runs bundle code.
 3. Id = derived id (decision 3); the blob key is `"<id>/<files hash>"` (decision 23). Existing row
@@ -380,7 +381,7 @@ agents stay read-only. Tests lock this in.
 - Merged by root name with the same newest-wins rule as recent-session uploads, ranked by last change
   (`max(updated_at, created_at)`), so the entry shown for a name is the agent the user installed,
   imported, or edited last, and its id is always selectable. Built-in names keep the built-in. Other
-  same-named agents stay reachable from their sessions and through `omnigent agent list`.
+  same-named agents stay reachable from their sessions and through `triune agent list`.
   A user agent the session scan also finds is ranked only by these agent timestamps, so starting or
   forking a session never changes which same-named agent is shown.
 - Sorting and grouping (`sortAgentsForDisplay`, `partitionAgentsByKind`) unchanged; user agents land
@@ -393,13 +394,13 @@ agents stay read-only. Tests lock this in.
 ### 6.16 CLI
 
 ```
-omnigent agent add <dir | file.yaml | bundle.tar.gz> [--server URL]
-omnigent agent list [--server URL]
-omnigent agent remove <name | id> [--yes] [--server URL]
+triune agent add <dir | file.yaml | bundle.tar.gz> [--server URL]
+triune agent list [--server URL]
+triune agent remove <name | id> [--yes] [--server URL]
 ```
 
 - Every command first checks `/v1/info`; a server without `agent_install` gets
-  "<server> does not support installing agents; upgrade the server to use `omnigent agent`."
+  "<server> does not support installing agents; upgrade the server to use `triune agent`."
 - `list` pages `scope=user` to completion and prints a table of name, version, harness, and id.
 - `remove` resolves an id or a name in `scope=user`; a name several agents share is refused with
   their ids, so the user removes one by id. It sends `DELETE`; on 409 shows the session count and
@@ -435,7 +436,7 @@ must notice:
   bundle bytes, so an agent removed and added again (its version restarts at 1) never reuses the old
   directory.
 
-A native terminal session (a TUI) keeps the configuration it launched with until it relaunches. `omnigent agent add` says so when it
+A native terminal session (a TUI) keeps the configuration it launched with until it relaunches. `triune agent add` says so when it
 updates an agent.
 
 ## 7. Security considerations
@@ -566,7 +567,7 @@ long as the deploy.
 - Dropping `ix_agents_created_at` (D5) once no older server uses it.
 - The 50-row read ceiling in 6.7. The picker reads up to 5 pages (decision 22), so an agent behind
   more than 250 newer rows, or older than your 50 newest agents, is missing from it until it is used
-  in a recent session; `omnigent agent list` shows all. Ordering the listing by last change would
+  in a recent session; `triune agent list` shows all. Ordering the listing by last change would
   lift that.
 - Uploads whose files differ on every run (a generated timestamp, say) still get a row each, as do
   sub-agent uploads. Rows older servers created per run stay until removed. If users pile up many,
@@ -598,7 +599,7 @@ or from a global catalog shared across servers.
 ### 15.1 What this design already provides
 
 - **Install is the consumer side of a marketplace.** Installing from a listing is the same operation
-  as `omnigent agent add`: fetch a bundle, validate it as tenant input, and create a user agent owned
+  as `triune agent add`: fetch a bundle, validate it as tenant input, and create a user agent owned
   by the installer. The git-URL install follow-up builds the same "fetch, then `POST /v1/agents`" path.
 - **Installed copies are isolated.** Decisions 7 and 20 already establish that using someone else's
   agent gives you your own copy with its own blob. A marketplace install follows the same rule, so a

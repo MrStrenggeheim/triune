@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: creating a shell from the tab strip's "+" menu and typing into it.
 
 The right rail's tab strip carries a "+" ("Open new") menu whenever the
@@ -175,7 +176,7 @@ def test_empty_terminal_view_remains_selectable_and_resumable(
 
     terminal_first = httpx.patch(
         f"{base_url}/v1/sessions/{session_id}",
-        json={"labels": {"omnigent.ui": "terminal"}},
+        json={"labels": {"triune.ui": "terminal"}},
         timeout=10.0,
     )
     terminal_first.raise_for_status()
@@ -319,7 +320,7 @@ def test_starting_terminal_view_shows_loading_without_resume(
 
     terminal_first = httpx.patch(
         f"{base_url}/v1/sessions/{session_id}",
-        json={"labels": {"omnigent.ui": "terminal"}},
+        json={"labels": {"triune.ui": "terminal"}},
         timeout=10.0,
     )
     terminal_first.raise_for_status()
@@ -401,7 +402,7 @@ def test_stopped_terminal_view_keeps_resume(page: Page, terminal_session: tuple[
 
     terminal_first = httpx.patch(
         f"{base_url}/v1/sessions/{session_id}",
-        json={"labels": {"omnigent.ui": "terminal"}},
+        json={"labels": {"triune.ui": "terminal"}},
         timeout=10.0,
     )
     terminal_first.raise_for_status()
@@ -442,7 +443,7 @@ def test_failed_terminal_view_surfaces_runner_failure_cause(
         "code": "runner_failed_to_start",
         "message": (
             "runner process exited before connecting; "
-            "host authentication failed (run `omnigent login`)"
+            "host authentication failed (run `triune login`)"
         ),
     }
 
@@ -495,7 +496,7 @@ def test_failed_terminal_view_surfaces_runner_failure_cause(
 
     terminal_first = httpx.patch(
         f"{base_url}/v1/sessions/{session_id}",
-        json={"labels": {"omnigent.ui": "terminal"}},
+        json={"labels": {"triune.ui": "terminal"}},
         timeout=10.0,
     )
     terminal_first.raise_for_status()

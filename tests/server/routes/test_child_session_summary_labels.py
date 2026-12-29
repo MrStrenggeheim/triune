@@ -5,18 +5,18 @@
 ``_child_session_summary_from_conversation`` builds a ``ChildSessionSummary``
 for a sub-agent row. Every other serialization path collapses per-user pin keys
 via ``_labels_for_viewer``; this one must at least strip them so a shared
-child's summary can never expose another viewer's ``omnigent.pinned.<user>``
+child's summary can never expose another viewer's ``triune.pinned.<user>``
 key. Child sessions aren't pinnable, so there's nothing to surface — just the
 strip.
 """
 
 from __future__ import annotations
 
-from omnigent.entities import Conversation
-from omnigent.server.routes._sessions.helpers import (
+from triune.entities import Conversation
+from triune.server.routes._sessions.helpers import (
     _child_session_summary_from_conversation,
 )
-from omnigent.stores.conversation_store import pinned_label_key
+from triune.stores.conversation_store import pinned_label_key
 
 
 def _child(labels: dict[str, str]) -> Conversation:
@@ -38,24 +38,24 @@ def test_child_summary_strips_per_user_pin_keys() -> None:
         {
             pinned_label_key("alice@example.com"): "1721760000000",
             pinned_label_key("bob@example.com"): "1721760001000",
-            "omni_project": "Moonshot",
+            "triune_project": "Moonshot",
         }
     )
     summary = _child_session_summary_from_conversation(conv, "conv_parent", None)
     # No pin key of any kind survives — not the canonical one, not a per-user one.
-    assert not any(k.startswith("omnigent.pinned") for k in summary.labels)
+    assert not any(k.startswith("triune.pinned") for k in summary.labels)
     # Unrelated labels are preserved.
-    assert summary.labels.get("omni_project") == "Moonshot"
+    assert summary.labels.get("triune_project") == "Moonshot"
 
 
 def test_native_child_summary_separates_name_from_task_and_dispatch() -> None:
     conv = _child(
         {
-            "omnigent.wrapper": "codex-native-ui-subagent",
-            "omnigent.codex_native.agent_nickname": "Curie",
-            "omnigent.codex_native.agent_role": "worker",
-            "omnigent.codex_native.prompt": "Inspect the original task",
-            "omnigent.codex_native.collab_tool_call_id": "dispatch-1",
+            "triune.wrapper": "codex-native-ui-subagent",
+            "triune.codex_native.agent_nickname": "Curie",
+            "triune.codex_native.agent_role": "worker",
+            "triune.codex_native.prompt": "Inspect the original task",
+            "triune.codex_native.collab_tool_call_id": "dispatch-1",
         }
     )
     conv.kind = "sub_agent"
@@ -64,9 +64,9 @@ def test_native_child_summary_separates_name_from_task_and_dispatch() -> None:
     assert summary.task_summary is None
     assert summary.last_message_preview == "Instruction: Inspect the original task"
     assert summary.current_task_id == "dispatch-1"
-    assert summary.labels["omnigent.codex_native.prompt"] == "Inspect the original task"
+    assert summary.labels["triune.codex_native.prompt"] == "Inspect the original task"
 
-    conv.labels["omnigent.codex_native.prompt"] = "Task inspection\n\nInspect the original task"
+    conv.labels["triune.codex_native.prompt"] = "Task inspection\n\nInspect the original task"
     titled = _child_session_summary_from_conversation(conv, "conv_parent", None)
     assert titled.task_summary == "Task inspection"
     assert titled.agent_name == "Curie"
@@ -76,12 +76,12 @@ def test_native_child_summary_separates_name_from_task_and_dispatch() -> None:
 def test_child_summary_prefers_captured_identity_over_latest_task_labels() -> None:
     conv = _child(
         {
-            "omnigent.wrapper": "codex-native-ui-subagent",
-            "omnigent.codex_native.task_name": "follow_up",
-            "omnigent.codex_native.collab_tool_call_id": "steering-call",
-            "omnigent.subagent.dispatch_id": "original-dispatch",
-            "omnigent.subagent.task_summary": "Dispatch title",
-            "omnigent.subagent.card_summary": "Original task title",
+            "triune.wrapper": "codex-native-ui-subagent",
+            "triune.codex_native.task_name": "follow_up",
+            "triune.codex_native.collab_tool_call_id": "steering-call",
+            "triune.subagent.dispatch_id": "original-dispatch",
+            "triune.subagent.task_summary": "Dispatch title",
+            "triune.subagent.card_summary": "Original task title",
         }
     )
     conv.kind = "sub_agent"
@@ -90,7 +90,7 @@ def test_child_summary_prefers_captured_identity_over_latest_task_labels() -> No
     assert summary.task_summary == "Original task title"
     assert summary.current_task_id == "original-dispatch"
 
-    del conv.labels["omnigent.subagent.card_summary"]
+    del conv.labels["triune.subagent.card_summary"]
     fallback = _child_session_summary_from_conversation(conv, "conv_parent", None)
     assert fallback.task_summary == "Follow-up instruction"
     assert fallback.current_task_id == "original-dispatch"

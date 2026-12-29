@@ -173,6 +173,66 @@ describe("resolveServerInfo sandbox_providers", () => {
   });
 });
 
+describe("mobile companion disclosure", () => {
+  const profile = {
+    version: 1,
+    revision: "a0".repeat(32),
+    operator: "Example server",
+    recipients: ["Provider A", "Provider B"],
+    privacy_url: "https://example.org/privacy/",
+  };
+
+  it("preserves the complete disclosure", async () => {
+    expect((await probe({ mobile_companion: profile })).mobile_companion).toEqual(profile);
+  });
+
+  const demo = { ...profile, demo: true, revision: undefined, privacy_url: "/privacy/" };
+
+  it("accepts the local notice for an explicit demo without a disclosure revision", async () => {
+    expect((await probe({ mobile_companion: demo })).mobile_companion).toEqual(demo);
+  });
+
+  it.each([
+    { privacy_url: "https://example.org/privacy/" },
+    { privacy_url: "//example.org/privacy/" },
+    { privacy_url: "privacy/" },
+    { privacy_url: "/privacy" },
+    { privacy_url: "/privacy/?sample=1" },
+    { privacy_url: "/privacy/#sample" },
+    { revision: profile.revision },
+  ])("rejects the demo profile for %j", async (change) => {
+    const parsed = await probe({ mobile_companion: { ...demo, ...change } });
+    expect(parsed.mobile_companion).toBeUndefined();
+  });
+
+  it.each([
+    { version: 2 },
+    { demo: "true" },
+    { demo: false, privacy_url: "/privacy/" },
+    { revision: undefined },
+    { revision: "A".repeat(64) },
+    { revision: "z".repeat(64) },
+    { revision: "a".repeat(63) },
+    { revision: "a".repeat(65) },
+    { operator: " " },
+    { recipients: [] },
+    { recipients: ["Provider A", 1] },
+    { recipients: ["Provider A", "\u202eB"] },
+    { privacy_url: "/privacy/" },
+    { privacy_url: "http://example.org/" },
+    { privacy_url: "https://user@example.org/" },
+    { privacy_url: "https://127.0.0.1/" },
+    { privacy_url: "https://server.local/" },
+    { privacy_url: "https://example.org/?user=1" },
+    { privacy_url: "https://example.org/#sample" },
+    { privacy_url: "https://example.org/?" },
+    { privacy_url: "https://example.org/#" },
+  ])("rejects the entire profile for %j", async (change) => {
+    const parsed = await probe({ mobile_companion: { ...profile, ...change } });
+    expect(parsed.mobile_companion).toBeUndefined();
+  });
+});
+
 describe("resolveServerInfo release features", () => {
   // TRIUNE-FULL-AUDIT-0db8022b6f6665
   it.skip("keeps boolean feature values and drops malformed entries", async () => {

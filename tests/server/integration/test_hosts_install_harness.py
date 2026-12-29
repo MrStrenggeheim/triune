@@ -11,7 +11,7 @@ owner-scoped, host-forwarded design.
 These are the executable acceptance criteria for Milestone 1 of the
 "Setup From the UI" project: turning the dead-end "binary missing"
 warning into a working Install action. The route is gated by
-``harness_install`` in ``OMNIGENT_FEATURES``; the fixture enables it so the
+``harness_install`` in ``TRIUNE_FEATURES``; the fixture enables it so the
 happy-path and validation cases can run, and one test asserts the route is 404
 (invisible) when the flag is off.
 """
@@ -30,8 +30,9 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from httpx import ASGITransport, AsyncClient
 
-from omnigent.errors import OmnigentError
-from omnigent.host.frames import (
+from tests.server.helpers import websocket_scope as _websocket_scope
+from triune.errors import TriuneError
+from triune.host.frames import (
     CAP_REFRESH_HARNESSES,
     HostHelloFrame,
     HostInstallHarnessFrame,
@@ -41,16 +42,15 @@ from omnigent.host.frames import (
     decode_host_frame,
     encode_host_frame,
 )
-from omnigent.server.feature_flags import FeatureFlags
-from omnigent.server.host_registry import HostRegistry
-from omnigent.server.routes import hosts as hosts_module
-from omnigent.server.routes.host_tunnel import create_host_tunnel_router
-from omnigent.server.routes.hosts import create_hosts_router
-from omnigent.stores.conversation_store.sqlalchemy_store import (
+from triune.server.feature_flags import FeatureFlags
+from triune.server.host_registry import HostRegistry
+from triune.server.routes import hosts as hosts_module
+from triune.server.routes.host_tunnel import create_host_tunnel_router
+from triune.server.routes.hosts import create_hosts_router
+from triune.stores.conversation_store.sqlalchemy_store import (
     SqlAlchemyConversationStore,
 )
-from omnigent.stores.host_store import HostStore
-from tests.server.helpers import websocket_scope as _websocket_scope
+from triune.stores.host_store import HostStore
 
 # Same liveness-race flake guard as test_hosts_create_directory.py: the
 # mock WS host can be starved + deregistered under parallel CI load.
@@ -70,7 +70,7 @@ def _enable_install_flag(monkeypatch: pytest.MonkeyPatch) -> None:
     The route is invisible (404) unless ``harness_install`` is in the enabled
     feature set; the happy-path and validation tests need it on.
     """
-    monkeypatch.setenv("OMNIGENT_FEATURES", "harness_install")
+    monkeypatch.setenv("TRIUNE_FEATURES", "harness_install")
 
 
 def _hello_text(name: str = _HOST_NAME) -> str:
@@ -129,10 +129,10 @@ def install_app(
         prefix="/v1",
     )
 
-    @app.exception_handler(OmnigentError)
-    async def _handle_omnigent_error(
+    @app.exception_handler(TriuneError)
+    async def _handle_triune_error(
         request: Request,
-        exc: OmnigentError,
+        exc: TriuneError,
     ) -> JSONResponse:
         """Convert application errors to structured JSON responses."""
         return JSONResponse(
@@ -250,7 +250,7 @@ async def install_setup(
 
 
 async def test_harness_accounts_use_owner_host_terminal_channel(install_app):
-    from omnigent.host.frames import (
+    from triune.host.frames import (
         CAP_HARNESS_ACCOUNTS,
         HostTerminalRequestFrame,
         HostTerminalResultFrame,
@@ -439,7 +439,7 @@ async def test_install_harness_returns_refreshed_readiness(
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         url = f"/v1/hosts/{_HOST_ID}/harnesses/claude/install"
         if update:
-            from omnigent.host.frames import CAP_HARNESS_UPDATE
+            from triune.host.frames import CAP_HARNESS_UPDATE
 
             assert (await client.post(url, params={"update": "true"})).status_code == 409
             registry.get(_HOST_ID).hello.capabilities.append(CAP_HARNESS_UPDATE)
@@ -485,7 +485,7 @@ async def test_install_harness_tolerates_a_garbled_gateway_inference(
         }
 
     monkeypatch.setattr(
-        "omnigent.server.routes.hosts._proxy_install_harness",
+        "triune.server.routes.hosts._proxy_install_harness",
         _garbled_reply,
     )
 
@@ -764,7 +764,7 @@ async def test_refresh_harnesses_offline_host_returns_409(
 async def test_refresh_harnesses_non_owner_returns_403(
     install_app: tuple[FastAPI, HostRegistry, HostStore, SqlAlchemyConversationStore],
 ) -> None:
-    from omnigent.server.auth import AuthProvider
+    from triune.server.auth import AuthProvider
 
     _app, _registry, host_store, conv_store = install_app
 
@@ -848,7 +848,7 @@ async def test_install_harness_rejects_non_allowlisted(
 
 
 async def test_host_setup_actions_follow_live_capabilities(install_setup):
-    from omnigent.host.frames import (
+    from triune.host.frames import (
         CAP_CLAUDE_LOGIN_TERMINAL,
         CAP_GUIDED_CLI_LOGIN,
         CAP_HARNESS_LOGIN_TERMINAL,
@@ -906,7 +906,7 @@ async def test_host_setup_actions_follow_live_capabilities(install_setup):
     ],
 )
 async def test_managed_install_requires_matching_host_binary(install_setup, binary, harnesses):
-    from omnigent.host.frames import CAP_HARNESS_UPDATE, CAP_MANAGED_CLI_PREFIX
+    from triune.host.frames import CAP_HARNESS_UPDATE, CAP_MANAGED_CLI_PREFIX
 
     app, registry, _, _, _ = install_setup
     conn = registry.get(_HOST_ID)
@@ -930,7 +930,7 @@ async def test_managed_install_requires_matching_host_binary(install_setup, bina
 
 @pytest.mark.parametrize("harness", ["hermes-native", "devin-native", "kimi-native"])
 async def test_vendor_install_requires_new_owner_host_capability(install_setup, harness):
-    from omnigent.host.frames import CAP_HARNESS_UPDATE, CAP_VENDOR_INSTALLERS
+    from triune.host.frames import CAP_HARNESS_UPDATE, CAP_VENDOR_INSTALLERS
 
     app, registry, _, _, _ = install_setup
     conn = registry.get(_HOST_ID)
@@ -1049,7 +1049,7 @@ async def test_install_harness_non_owner_returns_403(
     comparison is skipped): a host owned by alice, hit with bob's identity, must
     403. Guards the ``host.user_id`` owner check against a field rename.
     """
-    from omnigent.server.auth import AuthProvider
+    from triune.server.auth import AuthProvider
 
     _app, _reg, host_store, conv_store = install_app
 

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Hermetic browser coverage for the in-session model catalog."""
 
 from __future__ import annotations
@@ -210,7 +211,7 @@ def _serve_launching_sandbox(chat: ChatSessionContract, *, harness: str, wrapper
         host_id=None,
         workspace=None,
         llm_model=None,
-        labels={"omnigent.wrapper": wrapper},
+        labels={"triune.wrapper": wrapper},
         sandbox_status={"stage": "provisioning", "provider": "agent_sandbox"},
     )
 

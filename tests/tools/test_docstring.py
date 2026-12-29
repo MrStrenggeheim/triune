@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the Google-style docstring parser used by ``@tool``."""
 
 from __future__ import annotations
@@ -5,7 +6,7 @@ from __future__ import annotations
 import os
 
 import pytest
-from omnigent_client.tools._docstring import ParsedDocstring, parse_google_docstring
+from triune_client.tools._docstring import ParsedDocstring, parse_google_docstring
 
 
 @pytest.mark.skipif(

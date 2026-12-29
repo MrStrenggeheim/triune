@@ -1,11 +1,12 @@
+# Modified for Triune. Match the SDKs' wheel metadata version.
 [build-system]
-requires = ["hatchling>=1.27"]
+requires = ["hatchling>=1.27,<1.32.0"]
 build-backend = "hatchling.build"
 
 [project]
-name = "omnigent-slack"
-version = "0.1.11"
-description = "Slack Socket Mode bot that drives Omnigent sessions."
+name = "triune-slack"
+version = "0.2.0"
+description = "Slack Socket Mode bot that drives Triune sessions."
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.12"
@@ -20,4 +21,4 @@ dependencies = [
 ]
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/omnigent_slack"]
+packages = ["src/triune_slack"]

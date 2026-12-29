@@ -5,7 +5,7 @@ import { ImageIcon } from "lucide-react";
 import { useMediaBatch, mediaPreviewSize } from "./MediaBatch";
 import { cn } from "@/lib/utils";
 import { withBasePath } from "@/lib/basePath";
-import { getOmnigentHostConfig } from "@/lib/host";
+import { getTriuneHostConfig } from "@/lib/host";
 import { cachedSessionImage, loadSessionImageSource } from "./galleryMedia";
 import { useImagePreviewSize, ZoomableImage } from "@/components/ImageLightbox";
 
@@ -119,7 +119,7 @@ export function SessionImage({
 }: SessionImageProps) {
   // Host config is installed once at embed startup and never changes, so it's
   // safe to branch on it before any hooks. Hooks live in the embedded child.
-  if (!getOmnigentHostConfig().fetcher) {
+  if (!getTriuneHostConfig().fetcher) {
     // Share sizing and error handling with transcript-carried images.
     return (
       <InlineImage

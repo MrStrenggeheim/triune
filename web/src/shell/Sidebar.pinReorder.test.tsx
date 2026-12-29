@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { renderSidebar } from "@/test/sidebarTestHelpers";
 import { conversation as conv, conversationPage } from "@/test/sidebarMockHelpers";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -81,8 +82,8 @@ async function dropOnto(sourceId: string, targetId: string, { expectTarget = tru
 beforeEach(() => {
   mocks.filterHonored = true;
   mocks.pinned = [
-    conv("conv_a", { labels: { "omnigent.pinned": "1000" } }),
-    conv("conv_b", { labels: { "omnigent.pinned": "1000" } }),
+    conv("conv_a", { labels: { "triune.pinned": "1000" } }),
+    conv("conv_b", { labels: { "triune.pinned": "1000" } }),
   ];
   vi.mocked(useConversations).mockImplementation(() =>
     conversationPage([conv("conv_c"), conv("conv_d")]),

@@ -1,3 +1,4 @@
+# Modified for Triune; inherited notices remain applicable.
 """Unit tests for the cursor-native (terminal-injection) harness.
 
 Covers the executor's text extraction + capability flags, the tmux bridge's pure
@@ -15,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.harnesses.cursor_native.bridge import (
+from triune.harnesses.cursor_native.bridge import (
     BRIDGE_DIR_ENV_VAR,
     FORK_HISTORY_CLOSE_TAG,
     FORK_HISTORY_OPEN_TAG,
@@ -36,14 +37,14 @@ from omnigent.harnesses.cursor_native.bridge import (
     write_mcp_config,
     write_tmux_target,
 )
-from omnigent.inner import cursor_native_executor as cne
-from omnigent.inner.cursor_native_executor import (
+from triune.inner import cursor_native_executor as cne
+from triune.inner.cursor_native_executor import (
     CursorNativeExecutor,
     _content_to_text,
     _latest_user_text,
 )
-from omnigent.inner.executor import ExecutorError
-from omnigent.inner.native_attachments import attachment_cache_dir
+from triune.inner.executor import ExecutorError
+from triune.inner.native_attachments import attachment_cache_dir
 
 
 class TestContentExtraction:
@@ -154,7 +155,7 @@ class TestForkPreamble:
         assert wrapped.count(FORK_HISTORY_CLOSE_TAG) == 1
         assert wrapped.count(FORK_HISTORY_OPEN_TAG) == 1
         # The defanged form stays readable.
-        assert "[/omnigent_fork_history]" in wrapped
+        assert "[/triune_fork_history]" in wrapped
 
 
 class TestRunTurnPreambleInjection:
@@ -264,8 +265,8 @@ class TestBridge:
         ``_ensure_secure_dir``, which only accepts dirs below a known bridge root,
         so mirror the real ``<uid-scoped temp>/cursor-native/<digest>`` layout.
         """
-        root = tmp_path / "omnigent-test" / "cursor-native"
-        monkeypatch.setattr("omnigent.harnesses.cursor_native.bridge._BRIDGE_ROOT", root)
+        root = tmp_path / "triune-test" / "cursor-native"
+        monkeypatch.setattr("triune.harnesses.cursor_native.bridge._BRIDGE_ROOT", root)
         return root / "sess"
 
     @pytest.mark.skipif(
@@ -304,14 +305,14 @@ class TestBridge:
     def test_read_tmux_info_missing(self, tmp_path: Path) -> None:
         assert read_tmux_info(tmp_path) is None
 
-    def test_build_mcp_config_registers_omnigent_relay(self, tmp_path: Path) -> None:
+    def test_build_mcp_config_registers_triune_relay(self, tmp_path: Path) -> None:
         config = build_mcp_config(tmp_path, python_executable="python-test")
-        server = config["mcpServers"]["omnigent"]
+        server = config["mcpServers"]["triune"]
         assert server["command"] == "python-test"
         assert server["args"] == [
             "-I",
             "-m",
-            "omnigent.harnesses.claude_native.bridge",
+            "triune.harnesses.claude_native.bridge",
             "serve-mcp",
             "--bridge-dir",
             str(tmp_path),
@@ -326,14 +327,14 @@ class TestBridge:
     ) -> None:
         workspace = tmp_path / "workspace"
         monkeypatch.setattr(
-            "omnigent.harnesses.cursor_native.bridge.approve_mcp_server_for_workspace",
+            "triune.harnesses.cursor_native.bridge.approve_mcp_server_for_workspace",
             lambda _workspace: pytest.fail("approval must happen after tool relay starts"),
         )
         path = write_mcp_config(workspace, bridge_dir, python_executable="python-test")
 
         assert path == workspace / ".cursor" / "mcp.json"
         payload = json.loads(path.read_text(encoding="utf-8"))
-        assert payload["mcpServers"]["omnigent"]["command"] == "python-test"
+        assert payload["mcpServers"]["triune"]["command"] == "python-test"
         assert json.loads((bridge_dir / "bridge.json").read_text(encoding="utf-8"))["token"]
 
     @pytest.mark.skipif(
@@ -359,7 +360,7 @@ class TestBridge:
 
         payload = json.loads(path.read_text(encoding="utf-8"))
         assert payload["mcpServers"]["atlassian"] == {"command": "atlassian-mcp"}
-        assert payload["mcpServers"]["omnigent"]["command"] == "python-test"
+        assert payload["mcpServers"]["triune"]["command"] == "python-test"
         assert payload["someOtherKey"] == {"keep": True}
 
     @pytest.mark.parametrize("body", ["[]", "null", '"text"', '{"mcpServers": null}', "not json"])
@@ -377,7 +378,7 @@ class TestBridge:
         path = write_mcp_config(workspace, bridge_dir, python_executable="python-test")
 
         payload = json.loads(path.read_text(encoding="utf-8"))
-        assert payload["mcpServers"]["omnigent"]["command"] == "python-test"
+        assert payload["mcpServers"]["triune"]["command"] == "python-test"
 
     @pytest.mark.skipif(
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-eaf1aa8f2bad55"
@@ -392,19 +393,19 @@ class TestBridge:
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-763fa54f3057bb"
     )
     def test_cursor_project_key_matches_cursor_workspace_state(self) -> None:
-        assert cursor_project_key(Path("/Users/corey.zumar")) == "Users-corey.zumar"
+        assert cursor_project_key(Path("/Users/example.invalid")) == "Users-example.invalid"
 
     def test_enable_mcp_for_workspace_removes_disabled_entry(
         self, tmp_path: Path, monkeypatch
     ) -> None:
         monkeypatch.setattr(Path, "home", lambda: tmp_path)
         disabled_path = (
-            tmp_path / ".cursor" / "projects" / "Users-corey.zumar" / "mcp-disabled.json"
+            tmp_path / ".cursor" / "projects" / "Users-example.invalid" / "mcp-disabled.json"
         )
         disabled_path.parent.mkdir(parents=True)
-        disabled_path.write_text('["omnigent", "other"]\n', encoding="utf-8")
+        disabled_path.write_text('["triune", "other"]\n', encoding="utf-8")
 
-        enable_mcp_for_workspace(Path("/Users/corey.zumar"))
+        enable_mcp_for_workspace(Path("/Users/example.invalid"))
 
         assert json.loads(disabled_path.read_text(encoding="utf-8")) == ["other"]
 
@@ -415,7 +416,7 @@ class TestBridge:
         config_path = tmp_path / ".cursor" / "cli-config.json"
         config_path.parent.mkdir(parents=True)
         config_path.write_text(
-            '{"permissions": {"allow": ["Shell(ls)", "Mcp(omnigent:sys_os_read)"]}}\n',
+            '{"permissions": {"allow": ["Shell(ls)", "Mcp(triune:sys_os_read)"]}}\n',
             encoding="utf-8",
         )
 
@@ -423,8 +424,8 @@ class TestBridge:
 
         allow = json.loads(config_path.read_text(encoding="utf-8"))["permissions"]["allow"]
         assert "Shell(ls)" in allow
-        assert allow.count("Mcp(omnigent:sys_os_read)") == 1
-        assert "Mcp(omnigent:sys_session_send)" in allow
+        assert allow.count("Mcp(triune:sys_os_read)") == 1
+        assert "Mcp(triune:sys_session_send)" in allow
 
     def test_approve_mcp_server_for_workspace_uses_cursor_cli(
         self, tmp_path: Path, monkeypatch
@@ -432,7 +433,7 @@ class TestBridge:
         calls: list[dict[str, object]] = []
 
         monkeypatch.setattr(
-            "omnigent.harnesses.cursor_native.main.resolve_cursor_executable",
+            "triune.harnesses.cursor_native.main.resolve_cursor_executable",
             lambda: "/bin/cursor-agent-test",
         )
 
@@ -446,7 +447,7 @@ class TestBridge:
 
         assert calls == [
             {
-                "args": (["/bin/cursor-agent-test", "mcp", "enable", "omnigent"],),
+                "args": (["/bin/cursor-agent-test", "mcp", "enable", "triune"],),
                 "kwargs": {
                     "cwd": tmp_path,
                     "stdin": subprocess.DEVNULL,
@@ -464,26 +465,26 @@ class TestRegistration:
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-016cd08fde44c5"
     )
     def test_harness_is_registered(self) -> None:
-        from omnigent.runtime.harnesses import _HARNESS_MODULES
+        from triune.runtime.harnesses import _HARNESS_MODULES
 
-        assert _HARNESS_MODULES["cursor-native"] == "omnigent.inner.cursor_native_harness"
+        assert _HARNESS_MODULES["cursor-native"] == "triune.inner.cursor_native_harness"
 
     @pytest.mark.skipif(
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-85a0e5fa09d870"
     )
     def test_harness_is_allowlisted(self) -> None:
-        from omnigent.spec._omnigent_compat import OMNIGENT_HARNESSES
+        from triune.spec._triune_compat import TRIUNE_HARNESSES
 
-        assert "cursor-native" in OMNIGENT_HARNESSES
+        assert "cursor-native" in TRIUNE_HARNESSES
 
     @pytest.mark.skipif(
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-83b4970154ada3"
     )
     def test_cursor_native_is_terminal_native(self) -> None:
-        # cursor-native launches the cursor-agent TUI in an omnigent terminal
+        # cursor-native launches the cursor-agent TUI in a triune terminal
         # (like claude/codex/pi-native), so the runner must treat it as a native
         # terminal harness.
-        from omnigent.harness_aliases import is_native_harness
+        from triune.harness_aliases import is_native_harness
 
         assert is_native_harness("cursor-native") is True
         assert is_native_harness("native-cursor") is True
@@ -492,7 +493,7 @@ class TestRegistration:
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2b1bbf9f41b0f6"
     )
     def test_native_coding_agent_record(self) -> None:
-        from omnigent.native.native_coding_agents import native_coding_agent_for_harness
+        from triune.native.native_coding_agents import native_coding_agent_for_harness
 
         agent = native_coding_agent_for_harness("cursor-native")
         assert agent is not None

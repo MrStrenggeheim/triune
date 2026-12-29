@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the process-wide server-shutdown signal."""
 
 from __future__ import annotations
@@ -7,7 +8,7 @@ from collections.abc import Iterator
 
 import pytest
 
-from omnigent.server import shutdown_state
+from triune.server import shutdown_state
 
 
 @pytest.fixture(autouse=True)
@@ -30,7 +31,7 @@ def test_explicit_mark_is_fresh_within_the_window_then_expires() -> None:
 
 def test_mark_outlasts_the_runner_disconnect_grace() -> None:
     """The relay and the per-runner timer consult the mark only once the grace ends."""
-    from omnigent.server.routes.sessions import RUNNER_DISCONNECT_GRACE_S
+    from triune.server.routes.sessions import RUNNER_DISCONNECT_GRACE_S
 
     shutdown_state.mark_server_shutting_down()
     decided_at = time.monotonic() + RUNNER_DISCONNECT_GRACE_S + 10.0

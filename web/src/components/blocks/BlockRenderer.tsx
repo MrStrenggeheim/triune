@@ -853,8 +853,8 @@ function renderToolRunFragment(
   return renderItem(fragment.tool, runStart + fragment.index, false, false);
 }
 
-const ADVISE_MODELS_NAMES = new Set(["sys_advise_models", "mcp__omnigent__sys_advise_models"]);
-const SESSION_SEND_NAMES = new Set(["sys_session_send", "mcp__omnigent__sys_session_send"]);
+const ADVISE_MODELS_NAMES = new Set(["sys_advise_models", "mcp__triune__sys_advise_models"]);
+const SESSION_SEND_NAMES = new Set(["sys_session_send", "mcp__triune__sys_session_send"]);
 
 function isPersistentToolCard(item: RenderItem): boolean {
   return (
@@ -989,7 +989,7 @@ function renderItem(
           nativeToolType={item.toolType}
           arguments={Object.fromEntries(
             Object.entries(item.data).filter(
-              ([field]) => !["result", "omnigent_attachments"].includes(field),
+              ([field]) => !["result", "triune_attachments"].includes(field),
             ),
           )}
           output={null}

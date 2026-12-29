@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the remote dictation engine and the standalone worker.
 
 Spins a real ``dictation_worker`` app (uvicorn on an ephemeral loopback
@@ -17,7 +18,7 @@ from collections.abc import Iterator
 import pytest
 import uvicorn
 
-from omnigent.server import dictation
+from triune.server import dictation
 
 
 @pytest.fixture(autouse=True)
@@ -31,7 +32,7 @@ def _fake_engine_env(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture
 def worker_url() -> Iterator[str]:
     """Run the real worker app on an ephemeral port; yield its stream URL."""
-    from omnigent.server.dictation_worker import create_worker_app
+    from triune.server.dictation_worker import create_worker_app
 
     config = uvicorn.Config(create_worker_app(), host="127.0.0.1", port=0, log_level="warning")
     server = uvicorn.Server(config)
@@ -149,7 +150,7 @@ def test_remote_unavailable_without_url(monkeypatch: pytest.MonkeyPatch) -> None
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-aeeca2562d5d91"
 )
 def test_remote_engine_selected_by_name(monkeypatch: pytest.MonkeyPatch) -> None:
-    """OMNIGENT_DICTATION_ENGINE=remote + a URL selects the relay engine."""
+    """TRIUNE_DICTATION_ENGINE=remote + a URL selects the relay engine."""
     monkeypatch.setenv(dictation.ENGINE_ENV, dictation.ENGINE_REMOTE)
     monkeypatch.setenv(dictation.REMOTE_URL_ENV, "ws://example:8100/v1/dictation/stream")
     monkeypatch.setattr(dictation, "_engine", None)

@@ -1,4 +1,5 @@
-"""CLI-level tests for ``omnigent diagnose`` (command wiring + output shape)."""
+# Modified for Triune.
+"""CLI-level tests for ``triune diagnose`` (command wiring + output shape)."""
 
 from __future__ import annotations
 
@@ -10,12 +11,12 @@ import httpx
 import respx
 from click.testing import CliRunner
 
-from omnigent.cli import cli
-from omnigent.version import VERSION
+from triune.cli import cli
+from triune.version import VERSION
 
 _BASE = "http://localhost:6767"
 
-# Shape mirrors the real GET /v1/info (omnigent/server/app.py): a local
+# Shape mirrors the real GET /v1/info (triune/server/app.py): a local
 # single-user server reports accounts_enabled=false, single_user=true.
 _INFO = {
     "accounts_enabled": False,
@@ -27,7 +28,7 @@ _INFO = {
 
 def _patch_server(base_url: str | None) -> Any:
     """Patch server resolution so the CLI targets *base_url* without spawning one."""
-    return patch("omnigent.cli._resolve_attach_server", return_value=base_url)
+    return patch("triune.cli._resolve_attach_server", return_value=base_url)
 
 
 @respx.mock

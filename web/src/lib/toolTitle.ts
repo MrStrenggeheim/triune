@@ -224,8 +224,8 @@ export function formatToolTitle(
 ): ToolTitle {
   const attachment = attachedFilename(name, args);
   if (attachment !== null) return { verb: "Attach", body: attachment, category: "attachment" };
-  // Prefixed omnigent shell tools get the same `$ command` row as their panel.
-  const formatter = FORMATTERS[stripOmnigentPrefix(name)];
+  // Prefixed triune shell tools get the same `$ command` row as their panel.
+  const formatter = FORMATTERS[stripTriunePrefix(name)];
   if (formatter !== undefined) {
     const title = formatter(args);
     if (title !== null && (title.verb !== null || title.body.length > 0)) {
@@ -239,7 +239,7 @@ export function formatToolTitle(
 
 /**
  * Action categories for the collapsed tool-run summary line. Names cover
- * the omnigent sys_* tools plus the native harness CLIs (Claude Code's
+ * the triune sys_* tools plus the native harness CLIs (Claude Code's
  * Bash/Read/Edit..., Codex's shell/apply_patch). Shell calls whose
  * command is a bare `ls` re-categorize as directory listings, matching
  * the Claude Code TUI's step summaries.
@@ -317,8 +317,8 @@ function runPhrase(category: RunCategory, n: number): string {
   }
 }
 
-export function stripOmnigentPrefix(name: string): string {
-  return name.startsWith("mcp__omnigent__") ? name.slice("mcp__omnigent__".length) : name;
+export function stripTriunePrefix(name: string): string {
+  return name.startsWith("mcp__triune__") ? name.slice("mcp__triune__".length) : name;
 }
 
 // Login-shell wrapper Codex puts around every command, e.g.
@@ -357,7 +357,7 @@ function decodeShellWord(text: string): string | null {
 
 /** Whether `name` is a shell-command tool in any harness (Bash, shell, sys_os_shell...). */
 export function isShellTool(name: string): boolean {
-  return TOOL_CATEGORIES[stripOmnigentPrefix(name)] === "shell";
+  return TOOL_CATEGORIES[stripTriunePrefix(name)] === "shell";
 }
 
 /** A shell tool call: the command line it ran and how its output is shaped. */
@@ -380,7 +380,7 @@ export function shellToolCall(name: string, args: Record<string, unknown>): Shel
   if (!isShellTool(name)) return null;
   const command = asString(args.command);
   if (command === null) return null;
-  const bareName = stripOmnigentPrefix(name);
+  const bareName = stripTriunePrefix(name);
   return {
     command: bareName === "shell" ? unwrapShellCommand(command) : command,
     outputFormat: SHELL_OUTPUT_FORMATS[bareName] ?? "plain",
@@ -429,11 +429,11 @@ const ATTACH_COMMAND =
 
 function attachedFilename(name: string, args?: Record<string, unknown>): string | null {
   if (!args) return null;
-  if (stripOmnigentPrefix(name) === "upload_file")
+  if (stripTriunePrefix(name) === "upload_file")
     return asString(args.path)?.split("/").pop() || null;
   if (!isShellTool(name)) return null;
   const raw =
-    stripOmnigentPrefix(name) === "exec_command" ? (args.cmd ?? args.command) : args.command;
+    stripTriunePrefix(name) === "exec_command" ? (args.cmd ?? args.command) : args.command;
   if (typeof raw !== "string" || !raw.includes("attach-file")) return null;
   const match = ATTACH_COMMAND.exec(unwrapShellCommand(raw));
   const path = match?.[1] ?? match?.[2] ?? match?.[3];
@@ -443,7 +443,7 @@ function attachedFilename(name: string, args?: Record<string, unknown>): string 
 
 function categorizeCall(call: ToolRunCall): RunCategory | "other" {
   if (attachedFilename(call.name, call.args) !== null) return "attachment";
-  const name = stripOmnigentPrefix(call.name);
+  const name = stripTriunePrefix(call.name);
   const category = TOOL_CATEGORIES[name] ?? "other";
   if (category === "shell") {
     const raw = typeof call.args?.command === "string" ? call.args.command : "";

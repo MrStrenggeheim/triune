@@ -1,3 +1,4 @@
+# Modified for Triune.
 from __future__ import annotations
 
 import asyncio
@@ -5,14 +6,14 @@ import asyncio
 import httpx
 import pytest
 import respx
-from omnigent_slack.omnigent import (
+from triune_slack.triune import (
     AuthRequiredError,
     ClientAuth,
-    OmnigentClient,
-    OmnigentClientPool,
+    TriuneClient,
+    TriuneClientPool,
 )
 
-_BASE = "http://omnigent.test"
+_BASE = "http://triune.test"
 
 
 @respx.mock
@@ -21,7 +22,7 @@ async def test_bearer_attached_to_requests() -> None:
         return_value=httpx.Response(200, json={"data": []})
     )
     auth = ClientAuth("tok-1", _no_refresh)
-    client = OmnigentClient(_BASE, auth=auth)
+    client = TriuneClient(_BASE, auth=auth)
     try:
         await client.list_agents()
     finally:
@@ -46,7 +47,7 @@ async def test_refresh_on_401_then_retry() -> None:
         return "tok-2"
 
     auth = ClientAuth("tok-1", _refresh)
-    client = OmnigentClient(_BASE, auth=auth)
+    client = TriuneClient(_BASE, auth=auth)
     try:
         await client.list_agents()
     finally:
@@ -76,7 +77,7 @@ async def test_refresh_on_proxy_redirect_then_retry() -> None:
         return "tok-2"
 
     auth = ClientAuth("tok-1", _refresh)
-    client = OmnigentClient(_BASE, auth=auth)
+    client = TriuneClient(_BASE, auth=auth)
     try:
         await client.check_health()
     finally:
@@ -96,7 +97,7 @@ async def test_benign_redirect_does_not_trigger_refresh() -> None:
 
     def _record(request: httpx.Request) -> httpx.Response:
         calls.append(request.headers.get("Authorization"))
-        return httpx.Response(307, headers={"location": "https://omnigent.test/v1/agents/"})
+        return httpx.Response(307, headers={"location": "https://triune.test/v1/agents/"})
 
     respx.get(_BASE + "/health").mock(side_effect=_record)
 
@@ -106,7 +107,7 @@ async def test_benign_redirect_does_not_trigger_refresh() -> None:
         return "tok-2"
 
     auth = ClientAuth("tok-1", _refresh)
-    client = OmnigentClient(_BASE, auth=auth)
+    client = TriuneClient(_BASE, auth=auth)
     try:
         resp = await client._request("GET", "/health")
     finally:
@@ -146,7 +147,7 @@ async def test_pool_keys_by_server_and_user() -> None:
     async def resolver(server_url: str, user_id: str) -> ClientAuth | None:
         return ClientAuth(f"tok-{user_id}", _no_refresh)
 
-    pool = OmnigentClientPool(auth_resolver=resolver)
+    pool = TriuneClientPool(auth_resolver=resolver)
     try:
         c1 = await pool.get(_BASE, "U1")
         c1_again = await pool.get(_BASE, "U1")
@@ -170,7 +171,7 @@ async def test_invalidate_rebuilds_client_with_new_token() -> None:
     async def resolver(server_url: str, user_id: str) -> ClientAuth | None:
         return ClientAuth(token, _no_refresh) if token else None
 
-    pool = OmnigentClientPool(auth_resolver=resolver)
+    pool = TriuneClientPool(auth_resolver=resolver)
     try:
         # Pre-login probe: no token yet → unauthenticated client, cached.
         before = await pool.get(_BASE, "U1")
@@ -202,7 +203,7 @@ async def test_pool_requires_user_token_even_when_server_accepts_anonymous(
         assert resolved_user_id == user_id
         return
 
-    pool = OmnigentClientPool(auth_resolver=tokenless_user if user_id else None)
+    pool = TriuneClientPool(auth_resolver=tokenless_user if user_id else None)
     try:
         client = await pool.get(_BASE, user_id)
         with pytest.raises(AuthRequiredError):
@@ -225,7 +226,7 @@ async def test_cached_pool_client_fails_closed_after_token_is_cleared(
         return auth
 
     route = respx_mock.get(_BASE + "/v1/agents").respond(200, json={"data": []})
-    pool = OmnigentClientPool(auth_resolver=resolver)
+    pool = TriuneClientPool(auth_resolver=resolver)
     try:
         client = await pool.get(_BASE, "U1")
         await client.list_agents()

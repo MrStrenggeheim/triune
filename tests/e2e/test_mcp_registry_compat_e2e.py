@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Native inline registry references survive servers that ignore the new transport."""
 
 from __future__ import annotations
@@ -11,15 +12,15 @@ import httpx
 import pytest
 import yaml
 
-from omnigent.runner.identity import OMNIGENT_INTERNAL_WS_ORIGIN
-from omnigent.spec import load
 from tests._helpers.compat import server_supports_mcp_registry
+from triune.runner.identity import TRIUNE_INTERNAL_WS_ORIGIN
+from triune.spec import load
 
 
 def _registry_bundle() -> bytes:
     """Build root and child references with distinct authored tool restrictions."""
     executor = {
-        "type": "omnigent",
+        "type": "triune",
         "model": "registry-compat-test",
         "config": {"harness": "claude-sdk"},
     }
@@ -71,7 +72,7 @@ def test_native_inline_registry_bundle_survives_old_servers(
     old_server = not server_supports_mcp_registry(server_version)
     with httpx.Client(
         base_url=live_server,
-        headers={"Origin": OMNIGENT_INTERNAL_WS_ORIGIN},
+        headers={"Origin": TRIUNE_INTERNAL_WS_ORIGIN},
         timeout=30,
     ) as client:
         created = client.post(
@@ -94,14 +95,14 @@ def test_native_inline_registry_bundle_survives_old_servers(
         for negotiated in (False, True):
             response = client.get(
                 f"{agent_url}/contents",
-                headers={"X-Omnigent-MCP-Selection": "1"} if negotiated else {},
+                headers={"X-Triune-MCP-Selection": "1"} if negotiated else {},
             )
             assert response.status_code == 200, response.text
             assert response.content == bundle
             if negotiated and not old_server:
-                assert json.loads(response.headers["X-Omnigent-MCP-Selection"]) == {}
+                assert json.loads(response.headers["X-Triune-MCP-Selection"]) == {}
             else:
-                assert "X-Omnigent-MCP-Selection" not in response.headers
+                assert "X-Triune-MCP-Selection" not in response.headers
 
             # The current reader recovers restrictions even after an old server stores them.
             spec = load(response.content, dest=tmp_path / str(negotiated), expand_env=False)

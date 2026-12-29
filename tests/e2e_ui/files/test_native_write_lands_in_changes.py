@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: a native Claude Code write in a non-git workspace must reach Changes.
 
 A claude-native ("Claude Code") session whose workspace is a plain non-git
@@ -9,7 +10,7 @@ never reaches that registry: the file lands on disk, but
 Changes tab shows "No workspace changes yet".
 
 This drives the reported user journey end to end with no interception: a
-runner-bound claude-native session (the same terminal-first spec ``omnigent
+runner-bound claude-native session (the same terminal-first spec ``triune
 claude`` ships) pinned to a fresh non-git workspace, a web-composer message
 asking Claude to create a file, the real ``claude`` CLI executing its native
 Write tool (proven by the file appearing on disk), and the Workspace rail's
@@ -46,7 +47,7 @@ from tests._helpers.session import bind_session_runner
 from tests.e2e_ui.conftest import (
     _ensure_runner_online,
     _server_state,
-    _temp_omnigent_mock_config,
+    _temp_triune_mock_config,
     configure_mock_llm,
     open_right_rail,
     reset_mock_llm,
@@ -65,7 +66,7 @@ _WRITE_TIMEOUT_S = 240.0
 def _create_claude_session_in_workspace(base_url: str, runner_id: str, workspace: Path) -> str:
     """Register a claude-native wrapper session launched in *workspace*.
 
-    Mirrors conftest's ``_create_native_claude_session`` (the spec ``omnigent
+    Mirrors conftest's ``_create_native_claude_session`` (the spec ``triune
     claude`` materialises plus the wrapper/terminal labels it stamps), with
     two session-level additions: ``metadata.workspace`` pins the non-git
     launch dir the per-session filesystem registry resolves against, and
@@ -118,7 +119,7 @@ def native_claude_nongit_session(
     respawned = _ensure_runner_online(live_server, tmp_path_factory)
     runner_id = str(_server_state["runner_id"])
     ctx: Any = (
-        _temp_omnigent_mock_config(mock_llm_server_url, "claude")
+        _temp_triune_mock_config(mock_llm_server_url, "claude")
         if use_mock
         else contextlib.nullcontext()
     )

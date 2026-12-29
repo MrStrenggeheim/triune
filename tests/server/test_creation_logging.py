@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Creation cohorts include rejected requests and retain post-persistence failures."""
 
 from __future__ import annotations
@@ -7,10 +8,10 @@ import os
 import httpx
 import pytest
 
-from omnigent import debug_logging
-from omnigent.server import creation_logging
 from tests.debug_log_helpers import capture_debug_rows
 from tests.server.helpers import create_test_agent
+from triune import debug_logging
+from triune.server import creation_logging
 
 
 def test_creation_stage_accumulates_repeated_measurements(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -133,7 +134,7 @@ async def test_session_created_logs_parent_session_id_for_child(
     child_agent = await create_test_agent(
         client,
         name="child-other-harness",
-        executor={"type": "omnigent", "config": {"harness": "codex"}},
+        executor={"type": "triune", "config": {"harness": "codex"}},
     )
 
     with capture_debug_rows("server") as rows:
@@ -169,7 +170,7 @@ async def test_publish_session_created_logs_parent_link_for_native_subagent() ->
     """
     from unittest.mock import MagicMock
 
-    from omnigent.server.routes._sessions.helpers import _publish_session_created
+    from triune.server.routes._sessions.helpers import _publish_session_created
 
     # The log fires before the subagent-activity write; a store whose lookup
     # returns None makes that write a clean no-op so the test stays focused.
@@ -208,7 +209,7 @@ async def test_acp_child_creation_does_not_infer_harness_from_transport(
     agent = await create_test_agent(
         client,
         name="acp-child-logging",
-        executor={"type": "omnigent", "config": {"harness": "devin"}},
+        executor={"type": "triune", "config": {"harness": "devin"}},
     )
     parent = await client.post("/v1/sessions", json={"agent_id": agent["id"]})
     assert parent.status_code == 201

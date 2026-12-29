@@ -1,7 +1,8 @@
 ---
 name: polly-e2e-dev
-description: End-to-end test the polly multi-agent coding orchestrator's critical user journeys (CUJs). Two halves — a deterministic mock-LLM driver (polly_cuj.py) that boots a throwaway local server + mock LLM and asserts the substrate (boot, bridged sys_* tool dispatch, the blast_radius / spawn_bounds / headless_subagent_purpose_guard guardrails, fan-out delegation), and a live real-CLI recipe (real claude/codex/pi, real worktrees/PRs) for polly's actual judgment. Load when developing, testing, or debugging examples/polly — its config.yaml, the claude_code/codex/pi sub-agents, the investigate/fanout/cross-review skills, or the omnigent.inner.nessie.policies guardrails — or reproducing a polly orchestration bug.
+description: End-to-end test the polly multi-agent coding orchestrator's critical user journeys (CUJs). Two halves — a deterministic mock-LLM driver (polly_cuj.py) that boots a throwaway local server + mock LLM and asserts the substrate (boot, bridged sys_* tool dispatch, the blast_radius / spawn_bounds / headless_subagent_purpose_guard guardrails, fan-out delegation), and a live real-CLI recipe (real claude/codex/pi, real worktrees/PRs) for polly's actual judgment. Load when developing, testing, or debugging examples/polly — its config.yaml, the claude_code/codex/pi sub-agents, the investigate/fanout/cross-review skills, or the triune.inner.nessie.policies guardrails — or reproducing a polly orchestration bug.
 ---
+<!-- Modified for Triune. -->
 
 # polly orchestrator: end-to-end CUJ dev & testing
 
@@ -21,7 +22,7 @@ behaviors, not single-turn answers:
   sub-agent (diff + contract only); blocking issues become fix-tasks.
 - **plan gate / inbox** — pull the human in at the plan gate; supervise via the
   inbox + autowake, never busy-poll.
-- **guardrails** (`omnigent.inner.nessie.policies`) — `blast_radius` (deny
+- **guardrails** (`triune.inner.nessie.policies`) — `blast_radius` (deny
   force-push / `rm -rf /`), `spawn_bounds` (cap dispatches per turn),
   `headless_subagent_purpose_guard` (every dispatch needs `args.purpose`).
 
@@ -33,7 +34,7 @@ This skill tests those CUJs two ways. Use **both** — they cover different thin
 | **Live recipe** | polly's **judgment** — does the real brain preflight, decompose, delegate, cross-review, and pull in the human correctly | real `claude`/`codex`/`pi` + model creds + network |
 
 > Like the sibling harness skills, turns run from your **current checkout**
-> (`omni run <bundle> --server <url>` = local runner + remote server), so testing
+> (`triune run <bundle> --server <url>` = local runner + remote server), so testing
 > exercises exactly the code you're on.
 
 ## Interpreter
@@ -42,19 +43,19 @@ The driver and CLI need the repo's Python ≥3.12 env. If `.venv/` is missing,
 create it once from the checkout:
 
 ```bash
-uv run --frozen python -c "import omnigent; print('ok')"   # builds .venv
+uv run --frozen python -c "import triune; print('ok')"   # builds .venv
 ```
 
-Then use `.venv/bin/python` / `.venv/bin/omni` below.
+Then use `.venv/bin/python` / `.venv/bin/triune` below.
 
 ---
 
 ## Part A — the deterministic mock loop (`polly_cuj.py`)
 
-The driver boots a throwaway local Omnigent server (which carries
-`omnigent.inner.nessie.policies` — the module polly's guardrails resolve) plus
+The driver boots a throwaway local Triune server (which carries
+`triune.inner.nessie.policies` — the module polly's guardrails resolve) plus
 the repo's mock-LLM server, rewrites the polly bundle to the `openai-agents`
-harness wired to the mock, then runs `omnigent run` turns where the brain is
+harness wired to the mock, then runs `triune run` turns where the brain is
 *scripted* (text or tool calls). It prints one `SUMMARY {json}` per scenario and
 exits non-zero if any check failed.
 
@@ -105,7 +106,7 @@ right vendor, cross-reviews). That is the live recipe.
 ### Prereqs (check first)
 
 1. **You're on the branch you want to test.**
-2. **A Claude provider for the brain** (`omni setup`, or `ANTHROPIC_API_KEY`, or
+2. **A Claude provider for the brain** (`triune setup`, or `ANTHROPIC_API_KEY`, or
    a Databricks default). Verify booleans only — never print keys.
 3. **Worker CLIs on PATH** — this *is* the roster preflight:
    ```bash
@@ -118,9 +119,9 @@ right vendor, cross-reviews). That is the live recipe.
 ### Run a live turn
 
 ```bash
-.venv/bin/omni server --background && .venv/bin/omni server status   # prints $SERVER, e.g. http://127.0.0.1:6767
+.venv/bin/triune server --background && .venv/bin/triune server status   # prints $SERVER, e.g. http://127.0.0.1:6767
 SERVER=http://127.0.0.1:6767
-timeout 280 .venv/bin/omni run examples/polly \
+timeout 280 .venv/bin/triune run examples/polly \
   -p "Investigate how the runner enforces tool-call policies and report file:line evidence." \
   --server "$SERVER" 2>&1
 ```
@@ -188,9 +189,9 @@ side effects.
 - **Bundle / prompt / guardrails:** `examples/polly/config.yaml`
 - **Sub-agents:** `examples/polly/agents/{claude_code,codex,pi}/config.yaml`
 - **Orchestration skills:** `examples/polly/skills/{investigate,fanout,cross-review}/SKILL.md`
-- **Guardrail policies:** `omnigent/inner/nessie/policies.py`
-- **Runner-side gate:** `omnigent/runner/policy.py`; server-side tool-call
-  enforcement: `omnigent/server/routes/sessions.py`
+- **Guardrail policies:** `triune/inner/nessie/policies.py`
+- **Runner-side gate:** `triune/runner/policy.py`; server-side tool-call
+  enforcement: `triune/server/routes/sessions.py`
 - **Mock LLM server:** `tests/server/integration/mock_llm_server.py`
 
 ```bash
@@ -204,14 +205,14 @@ uv run --frozen --group test python -m pytest \
 ## Teardown — non-negotiable
 
 The driver reaps everything it starts, including the per-conversation
-`omnigent.host._daemon_entry` / `runner._entry` / `harnesses._runner`
-subprocesses an `omni run` turn spawns (a plain server SIGTERM leaves these
+`triune.host._daemon_entry` / `runner._entry` / `harnesses._runner`
+subprocesses a `triune run` turn spawns (a plain server SIGTERM leaves these
 orphaned). The sweep is scoped to this interpreter, so it never touches another
 worktree. After a **live** session, sweep manually:
 
 ```bash
-.venv/bin/omni server stop
-pgrep -af "$(pwd)/.venv/bin/python -m omnigent" | grep -E "_entry|_runner|_daemon" || echo clean
+.venv/bin/triune server stop
+pgrep -af "$(pwd)/.venv/bin/python -m triune" | grep -E "_entry|_runner|_daemon" || echo clean
 ```
 
 ## Honesty

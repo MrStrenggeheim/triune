@@ -514,7 +514,7 @@ export function CommandPalette({
           // A tooltip can consume Radix's document Escape before this dialog sees it.
           dismissOnEscape(event);
         }}
-        // Mobile: a top-anchored full-screen sheet sized to --omnigent-viewport-height,
+        // Mobile: a top-anchored full-screen sheet sized to --triune-viewport-height,
         // so the input and results sit above the soft keyboard. sm:max-w-full
         // overrides DialogContent's sm:max-w-sm between 640px and md.
         className={cn(
@@ -532,18 +532,18 @@ export function CommandPalette({
                 left: anchor?.left ?? 8,
                 width: anchor?.width ?? "calc(100vw - 1rem)",
                 maxWidth: "calc(100vw - 1rem)",
-                maxHeight: `calc(var(--omnigent-viewport-height, 100dvh) - ${anchor?.top ?? 56}px - 8px)`,
+                maxHeight: `calc(var(--triune-viewport-height, 100dvh) - ${anchor?.top ?? 56}px - 8px)`,
               }
             : isMobile
               ? {
                   top: 0,
-                  height: "var(--omnigent-viewport-height, 100dvh)",
-                  maxHeight: "var(--omnigent-viewport-height, 100dvh)",
+                  height: "var(--triune-viewport-height, 100dvh)",
+                  maxHeight: "var(--triune-viewport-height, 100dvh)",
                   // Pad both insets: the macOS title bar or safe-top clears the window
                   // controls or notch; safe-bottom keeps the last row above the home
                   // indicator when the keyboard is closed (the viewport then spans it).
-                  paddingTop: "var(--mac-titlebar-height, var(--omnigent-safe-top, 0px))",
-                  paddingBottom: "var(--omnigent-safe-bottom, 0px)",
+                  paddingTop: "var(--mac-titlebar-height, var(--triune-safe-top, 0px))",
+                  paddingBottom: "var(--triune-safe-bottom, 0px)",
                 }
               : undefined
         }

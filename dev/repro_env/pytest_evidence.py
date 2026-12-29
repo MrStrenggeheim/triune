@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Opt-in observations for existing synchronous pytest/Playwright drivers."""
 
 from __future__ import annotations
@@ -568,7 +569,7 @@ class Evidence:
 
 
 def pytest_configure(config):
-    path = os.environ.get("OMNIGENT_REPRO_ATTEMPT_DIR")
+    path = os.environ.get("TRIUNE_REPRO_ATTEMPT_DIR")
     if not path:
         return
     collector = Evidence(Path(path))

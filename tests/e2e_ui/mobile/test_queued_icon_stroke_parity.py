@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: queued-row action icons match surrounding composer icon geometry.
 
 Drives the real SPA at an iPhone-class viewport (390x844, touch, mobile), queues
@@ -76,7 +77,7 @@ def test_queued_row_action_icon_geometry_matches_composer(
         viewport=_MOBILE_VIEWPORT,
         has_touch=True,
         is_mobile=True,
-        record_video_dir=os.environ.get("OMNIGENT_E2E_RECORD_DIR"),
+        record_video_dir=os.environ.get("TRIUNE_E2E_RECORD_DIR"),
     )
     page = context.new_page()
 

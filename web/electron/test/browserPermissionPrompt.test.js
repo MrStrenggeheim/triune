@@ -1,3 +1,4 @@
+// Modified for Triune.
 "use strict";
 
 const { describe, it } = require("node:test");
@@ -99,9 +100,8 @@ function harness() {
     abort,
     show,
     event,
-    info: (ev = event()) => handlers.get("omnigent:browser-permission-info")(ev),
-    choose: (choice, ev = event()) =>
-      handlers.get("omnigent:browser-permission-choose")(ev, choice),
+    info: (ev = event()) => handlers.get("triune:browser-permission-info")(ev),
+    choose: (choice, ev = event()) => handlers.get("triune:browser-permission-choose")(ev, choice),
   };
 }
 
@@ -116,7 +116,7 @@ describe("browser permission popover", () => {
     assert.equal(popup.options.modal, undefined, "not a blocking system dialog");
     assert.deepEqual(popup.options.webPreferences, {
       preload: "/app/src/browser_permission_preload.js",
-      partition: "omnigent-browser-permission-ui",
+      partition: "triune-browser-permission-ui",
       nodeIntegration: false,
       contextIsolation: true,
       sandbox: true,
@@ -274,7 +274,7 @@ function pageHarness(info = { origin: ORIGIN, reload: true }) {
     {
       document,
       window: {
-        omnigentBrowserPermission: {
+        triuneBrowserPermission: {
           getInfo: async () => info,
           choose: async (choice) => {
             choices.push(choice);

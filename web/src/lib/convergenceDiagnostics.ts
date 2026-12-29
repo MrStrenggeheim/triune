@@ -2,7 +2,7 @@
 export { configureConvergenceExport } from "./convergenceExport";
 import { enqueueConvergenceReceipt } from "./convergenceExport";
 import { getCurrentUserId } from "./identity";
-import { getOmnigentServerIdentity } from "./host";
+import { getTriuneServerIdentity } from "./host";
 import { resourceViewStorageScope } from "./resourceViewStorage";
 import type { AnyBlock } from "./blocks";
 
@@ -140,7 +140,7 @@ function current(): Journal {
   const value = { scope: "", dropped: 0, records: [] } as Journal;
   journal = value;
   hydration = (async () => {
-    if (!getCurrentUserId() || !getOmnigentServerIdentity()) return;
+    if (!getCurrentUserId() || !getTriuneServerIdentity()) return;
     try {
       const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(scope));
       if (journal !== value || resourceViewStorageScope() !== scope) return;

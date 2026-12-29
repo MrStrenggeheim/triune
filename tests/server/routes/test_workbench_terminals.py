@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Owner ACL, offline evidence and the canonical manual terminal WS relay."""
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from omnigent.host.frames import (
+from triune.host.frames import (
     CAP_CLAUDE_LOGIN_TERMINAL,
     CAP_GUIDED_CLI_LOGIN,
     CAP_HARNESS_LOGIN_TERMINAL,
@@ -23,13 +24,13 @@ from omnigent.host.frames import (
     HostTerminalStreamFrame,
     decode_host_frame,
 )
-from omnigent.server.accounts_config import AccountsConfig
-from omnigent.server.auth import UnifiedAuthProvider
-from omnigent.server.feature_flags import Feature, FeatureFlags
-from omnigent.server.oidc import mint_session_token
-from omnigent.server.routes.hosts import create_hosts_router
-from omnigent.server.routes.workbench_terminals import create_workbench_terminals_router
-from omnigent.server.workbench_workspace_service import WorkbenchWorkspaceService
+from triune.server.accounts_config import AccountsConfig
+from triune.server.auth import UnifiedAuthProvider
+from triune.server.feature_flags import Feature, FeatureFlags
+from triune.server.oidc import mint_session_token
+from triune.server.routes.hosts import create_hosts_router
+from triune.server.routes.workbench_terminals import create_workbench_terminals_router
+from triune.server.workbench_workspace_service import WorkbenchWorkspaceService
 
 
 @pytest.fixture
@@ -271,7 +272,7 @@ def test_host_disconnect_wakes_attached_viewer(terminal_api):
         headers={"X-Forwarded-Email": "owner@example.test"},
     ) as ws:
         assert ws.receive_bytes() == b"attached output"
-        from omnigent.server.host_registry import _fail_pending_terminals
+        from triune.server.host_registry import _fail_pending_terminals
 
         client.portal.call(_fail_pending_terminals, conn)
         with pytest.raises(WebSocketDisconnect) as exc:

@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Bridge between the host app and the sandboxed HTML-preview iframe so users
 // can comment on *rendered* HTML the same way they comment on Markdown/code.
 //
@@ -31,24 +32,24 @@ import { prepareHtmlPreviewDoc } from "./codeViewerHelpers";
 export const BRIDGE_VERSION = 1;
 
 /** Tag stamped on every message so we ignore unrelated postMessage traffic. */
-export const BRIDGE_SOURCE = "omni-html-comment";
+export const BRIDGE_SOURCE = "triune-html-comment";
 
 /** Message type strings shared by parent and the injected script. */
 export const BRIDGE_MSG = {
   /** parent → iframe: hands over the MessagePort (transferred). */
-  init: "omni:init",
+  init: "triune:init",
   /** iframe → parent: port adopted, ready to receive state. */
-  ready: "omni:ready",
+  ready: "triune:ready",
   /** parent → iframe: full set of comments to highlight. */
-  setComments: "omni:setComments",
+  setComments: "triune:setComments",
   /** parent → iframe: the currently-active comment/selection (or null). */
-  setActive: "omni:setActive",
+  setActive: "triune:setActive",
   /** iframe → parent: the user made a non-empty text selection. */
-  selection: "omni:selection",
+  selection: "triune:selection",
   /** iframe → parent: the user clicked inside an existing comment range. */
-  commentClick: "omni:commentClick",
+  commentClick: "triune:commentClick",
   /** iframe → parent: the selection collapsed without hitting a comment. */
-  selectionCleared: "omni:selectionCleared",
+  selectionCleared: "triune:selectionCleared",
 } as const;
 
 /** Rect of a selection in the iframe's own viewport coordinates. */
@@ -272,8 +273,8 @@ export const HTML_COMMENT_BRIDGE_RUNTIME = bridgeRuntime;
 /** A `<style>` block that colors the Custom Highlight ranges painted by the bridge. */
 const BRIDGE_HIGHLIGHT_STYLE =
   "<style>" +
-  "::highlight(omni-comment){background-color:rgba(250,204,21,0.25);}" +
-  "::highlight(omni-comment-active){background-color:rgba(250,204,21,0.5);}" +
+  "::highlight(triune-comment){background-color:rgba(250,204,21,0.25);}" +
+  "::highlight(triune-comment-active){background-color:rgba(250,204,21,0.5);}" +
   "</style>";
 
 /**
@@ -297,7 +298,7 @@ export function injectCommentBridge(html: string, nonce: string, runtimeUrl?: st
   const protocol = escapeHtmlAttr(JSON.stringify({ source: BRIDGE_SOURCE, types: BRIDGE_MSG }));
   const inject =
     BRIDGE_HIGHLIGHT_STYLE +
-    `<script${src} data-omni-nonce="${escapeHtmlAttr(nonce)}" data-omni-protocol="${protocol}">${body}</script>`;
+    `<script${src} data-triune-nonce="${escapeHtmlAttr(nonce)}" data-triune-protocol="${protocol}">${body}</script>`;
 
   const bodyClose = prepared.search(/<\/body\s*>/i);
   if (bodyClose !== -1) {

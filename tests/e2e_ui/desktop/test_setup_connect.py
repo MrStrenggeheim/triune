@@ -1,18 +1,19 @@
+# Modified for Triune.
 """Desktop setup-page connect flow (Electron shell).
 
 The desktop shell's setup page (``web/electron/setup/index.html``) is the
 user-facing "connect to a server" screen. This exercises it in a real browser:
-the scheme-defaulting this change added means a bare (or ``/omnigent``)
+the scheme-defaulting this change added means a bare (or ``/triune``)
 Databricks workspace URL now connects over https on the first click instead of
 tripping the unencrypted-http warning that the old http:// default produced.
 
 The setup page and the Electron main process share one module
-(``web/electron/src/url.js``), loaded here as ``window.omnigentUrl``, so the
+(``web/electron/src/url.js``), loaded here as ``window.triuneUrl``, so the
 same ``normalizeUrl`` the main process navigates with is also verified in the
 browser — coverage the web-only harness cannot otherwise reach.
 
 These tests drive only the static page plus that shared module; they do not need
-the ``live_server`` omnigent backend.
+the ``live_server`` triune backend.
 """
 
 from __future__ import annotations
@@ -26,17 +27,17 @@ from playwright.sync_api import Page, expect
 
 # Repo-root-relative path to the Electron setup page. Loading it via file://
 # resolves the page's relative ``<script src="../src/url.js">`` against
-# web/electron/src/url.js, so window.omnigentUrl is the real shared module.
+# web/electron/src/url.js, so window.triuneUrl is the real shared module.
 _SETUP_PAGE = Path(__file__).resolve().parents[3] / "web" / "electron" / "setup" / "index.html"
 
-# The setup page expects the Electron preload bridge (window.omnigentSetup),
+# The setup page expects the Electron preload bridge (window.triuneSetup),
 # which is absent in a plain browser. Stub it: reads feed page load, while
 # setServerUrl/copyText record native actions without navigating or touching
 # the system clipboard.
 _PRELOAD_STUB = """
   window.__connectCalls = [];
   window.__copiedTexts = [];
-  window.omnigentSetup = {
+  window.triuneSetup = {
     getServerUrl: () => Promise.resolve(""),
     getManagedServers: () => Promise.resolve(__MANAGED_SERVERS__),
     getRecentServers: () => Promise.resolve(__RECENT_SERVERS__),
@@ -70,7 +71,7 @@ def _open_setup_page(
 
 
 def test_bare_workspace_url_connects_without_http_warning(page: Page) -> None:
-    """A schemeless ``<ws>/omnigent`` connects on the first click, no warning.
+    """A schemeless ``<ws>/triune`` connects on the first click, no warning.
 
     Before the scheme default, a schemeless remote host was treated as
     ``http://`` and tripped the unencrypted-remote warning, forcing a second
@@ -78,11 +79,11 @@ def test_bare_workspace_url_connects_without_http_warning(page: Page) -> None:
     """
     _open_setup_page(page)
 
-    page.fill("#url", "dbc-x.cloud.databricks.com/omnigent")
+    page.fill("#url", "dbc-x.cloud.databricks.com/triune")
     page.click("#connect")
 
     page.wait_for_function("() => window.__connectCalls.length === 1")
-    assert page.evaluate("() => window.__connectCalls") == ["dbc-x.cloud.databricks.com/omnigent"]
+    assert page.evaluate("() => window.__connectCalls") == ["dbc-x.cloud.databricks.com/triune"]
     expect(page.locator("#err")).to_have_text("")
 
 
@@ -108,7 +109,7 @@ def test_explicit_http_remote_still_warns_then_proceeds(page: Page, url: str) ->
 def test_http_workspace_upgrades_without_warning(page: Page, port: str) -> None:
     """Standard HTTP workspace URLs connect once with HTTPS and retain the organization."""
     _open_setup_page(page)
-    url = f"http://example.databricks.com{port}/omnigent?o=123"
+    url = f"http://example.databricks.com{port}/triune?o=123"
 
     page.fill("#url", url)
     page.click("#connect")
@@ -117,7 +118,7 @@ def test_http_workspace_upgrades_without_warning(page: Page, port: str) -> None:
     assert page.evaluate("() => window.__connectCalls") == [url]
     expect(page.locator("#err")).to_have_text("")
     assert (
-        page.evaluate("url => window.omnigentUrl.normalizeUrl(url)", url)
+        page.evaluate("url => window.triuneUrl.normalizeUrl(url)", url)
         == "https://example.databricks.com/?o=123"
     )
 
@@ -140,7 +141,7 @@ def test_loopback_connects_over_http_without_warning(page: Page) -> None:
 
 def test_managed_server_is_offered_without_auto_connecting(page: Page) -> None:
     """An MDM server is separate from recents and connects with its exact path."""
-    managed_url = "https://mdm.example.com/ml/omnigents"
+    managed_url = "https://mdm.example.com/ml/triune"
     recent_url = "https://recent.example.com/"
     _open_setup_page(page, [recent_url], [managed_url])
 
@@ -164,7 +165,7 @@ def test_managed_server_is_offered_without_auto_connecting(page: Page) -> None:
 
 def test_recent_server_connect_and_copy_actions_are_independent(page: Page) -> None:
     """The URL connects immediately, while its clipboard icon only copies."""
-    recent_url = "https://dbc-x.cloud.databricks.com/omnigent?o=12345678901234567890"
+    recent_url = "https://dbc-x.cloud.databricks.com/triune?o=12345678901234567890"
     _open_setup_page(page, [recent_url])
 
     recent = page.locator(".recent-btn")
@@ -188,24 +189,24 @@ def test_shared_url_module_defaults_scheme_in_browser(page: Page) -> None:
     """The shared url.js (also used by the main process) defaults the scheme.
 
     The setup page loads ``web/electron/src/url.js`` as
-    ``window.omnigentUrl`` — the exact module the Electron main process uses to
+    ``window.triuneUrl`` — the exact module the Electron main process uses to
     normalize the URL it navigates to. Exercising it here covers the
     main-process scheme logic the web-only e2e harness cannot otherwise reach.
     """
     _open_setup_page(page)
 
     # Remote host → https root while retaining the Databricks organization;
-    # the main process then probes and appends the canonical /omnigent mount.
+    # the main process then probes and appends the canonical /triune mount.
     assert (
         page.evaluate(
-            """() => window.omnigentUrl.normalizeUrl(
-              'dbc-x.cloud.databricks.com/omnigent?ignored=yes&o=1965859176160743#page'
+            """() => window.triuneUrl.normalizeUrl(
+              'dbc-x.cloud.databricks.com/triune?ignored=yes&o=3000000000000003#page'
             )"""
         )
-        == "https://dbc-x.cloud.databricks.com/?o=1965859176160743"
+        == "https://dbc-x.cloud.databricks.com/?o=3000000000000003"
     )
     # Loopback stays http for local dev.
     assert (
-        page.evaluate("() => window.omnigentUrl.normalizeUrl('localhost:6767')")
+        page.evaluate("() => window.triuneUrl.normalizeUrl('localhost:6767')")
         == "http://localhost:6767/"
     )

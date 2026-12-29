@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E coverage for the iOS system-browser OIDC session handoff.
 
 The iOS shell and Safari have isolated cookie stores. The native shell mints a
@@ -32,12 +33,12 @@ from fastapi import FastAPI, Request
 from playwright.sync_api import Browser, Playwright, expect
 from starlette.responses import HTMLResponse
 
-from omnigent.server.admin_list import AdminList
-from omnigent.server.auth import UnifiedAuthProvider
-from omnigent.server.oidc import OIDCConfig
-from omnigent.server.routes import auth as auth_routes
-from omnigent.server.routes.auth import create_auth_router
 from tests.e2e_ui.conftest import _find_free_port
+from triune.server.admin_list import AdminList
+from triune.server.auth import UnifiedAuthProvider
+from triune.server.oidc import OIDCConfig
+from triune.server.routes import auth as auth_routes
+from triune.server.routes.auth import create_auth_router
 
 _COOKIE_SECRET = b"i" * 32
 _IDP_TOKEN_URL = "https://idp.example.test/token"
@@ -213,7 +214,7 @@ def test_system_browser_session_is_bridged_to_isolated_webview(
         pending_response = native_request_context.get(
             "/auth/cli-poll",
             params={"ticket": ticket},
-            headers={"X-Omnigent-Code-Verifier": code_verifier},
+            headers={"X-Triune-Code-Verifier": code_verifier},
         )
         assert pending_response.status == 202
         assert pending_response.json() == {"status": "pending"}
@@ -250,7 +251,7 @@ def test_system_browser_session_is_bridged_to_isolated_webview(
         still_pending = native_request_context.get(
             "/auth/cli-poll",
             params={"ticket": ticket},
-            headers={"X-Omnigent-Code-Verifier": code_verifier},
+            headers={"X-Triune-Code-Verifier": code_verifier},
         )
         assert still_pending.status == 202
 
@@ -261,7 +262,7 @@ def test_system_browser_session_is_bridged_to_isolated_webview(
         poll_response = native_request_context.get(
             "/auth/cli-poll",
             params={"ticket": ticket},
-            headers={"X-Omnigent-Code-Verifier": code_verifier},
+            headers={"X-Triune-Code-Verifier": code_verifier},
         )
         assert poll_response.ok, poll_response.text()
         session_token = poll_response.json()["token"]
@@ -282,7 +283,7 @@ def test_system_browser_session_is_bridged_to_isolated_webview(
         consumed_response = native_request_context.get(
             "/auth/cli-poll",
             params={"ticket": ticket},
-            headers={"X-Omnigent-Code-Verifier": code_verifier},
+            headers={"X-Triune-Code-Verifier": code_verifier},
         )
         assert consumed_response.status == 410
     finally:

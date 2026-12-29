@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Server wiring for Databricks Sandboxes that run as their owner.
 
 ``create_app`` turns the Databricks account connection store into a blocking per-user
@@ -17,20 +18,20 @@ from unittest.mock import AsyncMock
 
 from fastapi import FastAPI
 
-from omnigent.connections.databricks import DatabricksConnectionStore
-from omnigent.db.utils import now_epoch
-from omnigent.onboarding.sandboxes.databricks_sandbox import DatabricksSandboxLauncher
-from omnigent.runtime.agent_cache import AgentCache
-from omnigent.server.app import create_app
-from omnigent.server.connections_registry import blocking_owner_resolver, connection_providers
-from omnigent.server.databricks_app import DatabricksConfig, DatabricksTokenSet
-from omnigent.server.managed_hosts import build_owner_launcher, parse_sandbox_config
-from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
-from omnigent.stores.artifact_store.local import LocalArtifactStore
-from omnigent.stores.comment_store.sqlalchemy_store import SqlAlchemyCommentStore
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
-from omnigent.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
-from omnigent.stores.host_store import HostStore
+from triune.connections.databricks import DatabricksConnectionStore
+from triune.db.utils import now_epoch
+from triune.onboarding.sandboxes.databricks_sandbox import DatabricksSandboxLauncher
+from triune.runtime.agent_cache import AgentCache
+from triune.server.app import create_app
+from triune.server.connections_registry import blocking_owner_resolver, connection_providers
+from triune.server.databricks_app import DatabricksConfig, DatabricksTokenSet
+from triune.server.managed_hosts import build_owner_launcher, parse_sandbox_config
+from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
+from triune.stores.artifact_store.local import LocalArtifactStore
+from triune.stores.comment_store.sqlalchemy_store import SqlAlchemyCommentStore
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
+from triune.stores.host_store import HostStore
 
 _WS = "https://ws.cloud.databricks.com"
 
@@ -147,7 +148,7 @@ async def test_create_app_without_databricks_connect_binds_nothing(
 
 
 async def test_owner_resolver_keeps_the_callers_workspace_scope() -> None:
-    from omnigent.db.db_models import current_workspace_id, workspace_scope
+    from triune.db.db_models import current_workspace_id, workspace_scope
 
     seen: list[int] = []
 

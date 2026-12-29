@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Fail-closed containment tests for the stdio Codex worker."""
 
 from __future__ import annotations
@@ -14,15 +15,15 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from omnigent.inner.codex_executor import _CodexAppServerSession
-from omnigent.inner.codex_worker import (
+from triune.inner.codex_executor import _CodexAppServerSession
+from triune.inner.codex_worker import (
     _BROKERED_AUTH_SECRET_ENV,
     prepare_codex_catalog_probe,
     prepare_codex_worker,
 )
-from omnigent.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
-from omnigent.inner.model_signer import SignerReadiness
-from omnigent.inner.sandbox import SandboxPolicy, with_additional_write_roots
+from triune.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
+from triune.inner.model_signer import SignerReadiness
+from triune.inner.sandbox import SandboxPolicy, with_additional_write_roots
 
 
 class _Pipe:
@@ -61,11 +62,11 @@ def test_active_sandbox_wrap_failure_is_not_downgraded(
     codex_home.mkdir()
 
     monkeypatch.setattr(
-        "omnigent.inner.codex_worker.resolve_sandbox",
+        "triune.inner.codex_worker.resolve_sandbox",
         Mock(return_value=_active_policy(tmp_path)),
     )
     monkeypatch.setattr(
-        "omnigent.inner.codex_worker.get_backend",
+        "triune.inner.codex_worker.get_backend",
         Mock(side_effect=OSError("seatbelt unavailable")),
     )
 
@@ -93,11 +94,11 @@ def test_active_sandbox_preflights_before_creating_launcher(
     create_launcher = Mock()
 
     monkeypatch.setattr(
-        "omnigent.inner.codex_worker.resolve_sandbox",
+        "triune.inner.codex_worker.resolve_sandbox",
         Mock(return_value=_active_policy(tmp_path)),
     )
-    monkeypatch.setattr("omnigent.inner.codex_worker.get_backend", Mock(return_value=backend))
-    monkeypatch.setattr("omnigent.inner.codex_worker.create_exec_launcher", create_launcher)
+    monkeypatch.setattr("triune.inner.codex_worker.get_backend", Mock(return_value=backend))
+    monkeypatch.setattr("triune.inner.codex_worker.create_exec_launcher", create_launcher)
 
     with pytest.raises(OSError, match="cannot wrap"):
         prepare_codex_worker(
@@ -132,11 +133,11 @@ def test_successful_active_sandbox_returns_owned_launcher(
         return str(launcher)
 
     monkeypatch.setattr(
-        "omnigent.inner.codex_worker.resolve_sandbox",
+        "triune.inner.codex_worker.resolve_sandbox",
         Mock(return_value=_active_policy(tmp_path)),
     )
-    monkeypatch.setattr("omnigent.inner.codex_worker.get_backend", Mock(return_value=backend))
-    monkeypatch.setattr("omnigent.inner.codex_worker.create_exec_launcher", _create_launcher)
+    monkeypatch.setattr("triune.inner.codex_worker.get_backend", Mock(return_value=backend))
+    monkeypatch.setattr("triune.inner.codex_worker.create_exec_launcher", _create_launcher)
 
     worker = prepare_codex_worker(
         codex_path=str(codex),
@@ -182,11 +183,11 @@ def test_worker_grants_only_selected_skills_directory_read_only(
     backend.wrap_launcher_argv.return_value = ["/usr/bin/sandbox-exec", str(codex)]
     create_launcher = Mock(return_value=str(launcher))
     monkeypatch.setattr(
-        "omnigent.inner.codex_worker.resolve_sandbox",
+        "triune.inner.codex_worker.resolve_sandbox",
         Mock(return_value=_active_policy(workspace)),
     )
-    monkeypatch.setattr("omnigent.inner.codex_worker.get_backend", Mock(return_value=backend))
-    monkeypatch.setattr("omnigent.inner.codex_worker.create_exec_launcher", create_launcher)
+    monkeypatch.setattr("triune.inner.codex_worker.get_backend", Mock(return_value=backend))
+    monkeypatch.setattr("triune.inner.codex_worker.create_exec_launcher", create_launcher)
 
     worker = prepare_codex_worker(
         codex_path=str(codex),
@@ -242,11 +243,11 @@ def test_brokered_catalog_probe_is_network_denied(
         return str(launcher)
 
     monkeypatch.setattr(
-        "omnigent.inner.codex_worker.resolve_sandbox",
+        "triune.inner.codex_worker.resolve_sandbox",
         Mock(return_value=_active_policy(tmp_path)),
     )
-    monkeypatch.setattr("omnigent.inner.codex_worker.get_backend", Mock(return_value=backend))
-    monkeypatch.setattr("omnigent.inner.codex_worker.create_exec_launcher", _create_launcher)
+    monkeypatch.setattr("triune.inner.codex_worker.get_backend", Mock(return_value=backend))
+    monkeypatch.setattr("triune.inner.codex_worker.create_exec_launcher", _create_launcher)
 
     probe = prepare_codex_catalog_probe(
         codex_path=str(codex),
@@ -298,13 +299,13 @@ def test_non_signer_egress_rules_route_only_through_owned_proxy(
 
     start_proxy = Mock(return_value=handle)
     monkeypatch.setattr(
-        "omnigent.inner.codex_worker.resolve_sandbox",
+        "triune.inner.codex_worker.resolve_sandbox",
         Mock(return_value=_active_policy(tmp_path)),
     )
-    monkeypatch.setattr("omnigent.inner.codex_worker.get_backend", Mock(return_value=backend))
-    monkeypatch.setattr("omnigent.inner.codex_worker.create_exec_launcher", _create_launcher)
-    monkeypatch.setattr("omnigent.inner.codex_worker.create_private_tmpdir", _create_tmpdir)
-    monkeypatch.setattr("omnigent.inner.codex_worker.start_egress_proxy", start_proxy)
+    monkeypatch.setattr("triune.inner.codex_worker.get_backend", Mock(return_value=backend))
+    monkeypatch.setattr("triune.inner.codex_worker.create_exec_launcher", _create_launcher)
+    monkeypatch.setattr("triune.inner.codex_worker.create_private_tmpdir", _create_tmpdir)
+    monkeypatch.setattr("triune.inner.codex_worker.start_egress_proxy", start_proxy)
     worker_env = {"PATH": os.environ["PATH"], "CODEX_HOME": str(codex_home)}
 
     worker = prepare_codex_worker(
@@ -366,17 +367,17 @@ def test_non_signer_egress_setup_rolls_back_before_return(
         return egress_tmpdir
 
     monkeypatch.setattr(
-        "omnigent.inner.codex_worker.resolve_sandbox",
+        "triune.inner.codex_worker.resolve_sandbox",
         Mock(return_value=_active_policy(tmp_path)),
     )
-    monkeypatch.setattr("omnigent.inner.codex_worker.get_backend", Mock(return_value=backend))
+    monkeypatch.setattr("triune.inner.codex_worker.get_backend", Mock(return_value=backend))
     monkeypatch.setattr(
-        "omnigent.inner.codex_worker.create_exec_launcher",
+        "triune.inner.codex_worker.create_exec_launcher",
         Mock(side_effect=OSError("launcher failed")),
     )
-    monkeypatch.setattr("omnigent.inner.codex_worker.create_private_tmpdir", _create_tmpdir)
+    monkeypatch.setattr("triune.inner.codex_worker.create_private_tmpdir", _create_tmpdir)
     monkeypatch.setattr(
-        "omnigent.inner.codex_worker.start_egress_proxy",
+        "triune.inner.codex_worker.start_egress_proxy",
         Mock(return_value=handle),
     )
 
@@ -431,11 +432,11 @@ def test_signer_readiness_adds_only_relay_and_public_ca(
         return str(launcher)
 
     monkeypatch.setattr(
-        "omnigent.inner.codex_worker.resolve_sandbox",
+        "triune.inner.codex_worker.resolve_sandbox",
         Mock(return_value=_active_policy(tmp_path)),
     )
-    monkeypatch.setattr("omnigent.inner.codex_worker.get_backend", Mock(return_value=backend))
-    monkeypatch.setattr("omnigent.inner.codex_worker.create_exec_launcher", _create_launcher)
+    monkeypatch.setattr("triune.inner.codex_worker.get_backend", Mock(return_value=backend))
+    monkeypatch.setattr("triune.inner.codex_worker.create_exec_launcher", _create_launcher)
     secret_env = {
         name: f"host-secret-{index}" for index, name in enumerate(_BROKERED_AUTH_SECRET_ENV)
     }
@@ -555,11 +556,11 @@ async def test_session_containment_failure_prevents_worker_spawn(
 ) -> None:
     spawn = AsyncMock()
     monkeypatch.setattr(
-        "omnigent.inner.codex_executor.prepare_codex_worker",
+        "triune.inner.codex_executor.prepare_codex_worker",
         Mock(side_effect=OSError("containment failed")),
     )
-    monkeypatch.setattr("omnigent.inner.codex_executor._create_subprocess_exec", spawn)
-    monkeypatch.setattr("omnigent.inner.codex_executor._populate_codex_home_config", Mock())
+    monkeypatch.setattr("triune.inner.codex_executor._create_subprocess_exec", spawn)
+    monkeypatch.setattr("triune.inner.codex_executor._populate_codex_home_config", Mock())
 
     session = _CodexAppServerSession(
         codex_path="/bin/echo",
@@ -591,11 +592,11 @@ async def test_session_spawns_owned_launcher_and_releases_it(
     process.wait = AsyncMock(return_value=0)
     spawn = AsyncMock(return_value=process)
     monkeypatch.setattr(
-        "omnigent.inner.codex_executor.prepare_codex_worker",
+        "triune.inner.codex_executor.prepare_codex_worker",
         Mock(return_value=worker),
     )
-    monkeypatch.setattr("omnigent.inner.codex_executor._create_subprocess_exec", spawn)
-    monkeypatch.setattr("omnigent.inner.codex_executor._populate_codex_home_config", Mock())
+    monkeypatch.setattr("triune.inner.codex_executor._create_subprocess_exec", spawn)
+    monkeypatch.setattr("triune.inner.codex_executor._populate_codex_home_config", Mock())
 
     session = _CodexAppServerSession(
         codex_path="/bin/echo",
@@ -623,14 +624,14 @@ async def test_spawn_failure_releases_launcher_and_private_home(
 ) -> None:
     worker = Mock(launch_path="/private/sandbox-launcher", sandboxed=True)
     monkeypatch.setattr(
-        "omnigent.inner.codex_executor.prepare_codex_worker",
+        "triune.inner.codex_executor.prepare_codex_worker",
         Mock(return_value=worker),
     )
     monkeypatch.setattr(
-        "omnigent.inner.codex_executor._create_subprocess_exec",
+        "triune.inner.codex_executor._create_subprocess_exec",
         AsyncMock(side_effect=OSError("spawn failed")),
     )
-    monkeypatch.setattr("omnigent.inner.codex_executor._populate_codex_home_config", Mock())
+    monkeypatch.setattr("triune.inner.codex_executor._populate_codex_home_config", Mock())
     session = _CodexAppServerSession(
         codex_path="/bin/echo",
         cwd=str(tmp_path),
@@ -694,7 +695,7 @@ async def test_nested_codex_sandbox_is_disabled_only_after_confirmation() -> Non
 @pytest.mark.skipif(sys.platform != "darwin", reason="requires macOS Seatbelt")
 def test_real_seatbelt_worker_cannot_write_outside_grants(tmp_path: Path) -> None:
     codex = tmp_path / "codex"
-    probe_name = f".omnigent-codex-worker-probe-{uuid.uuid4().hex}"
+    probe_name = f".triune-codex-worker-probe-{uuid.uuid4().hex}"
     forbidden = Path.home() / probe_name
     codex.write_text(
         f'#!/bin/sh\nif touch "$HOME/{probe_name}" 2>/dev/null; then exit 91; fi\nexit 0\n',
@@ -750,7 +751,7 @@ def test_real_seatbelt_worker_reads_only_public_signer_state_and_relay_network(
     ca_bundle.write_text("PUBLIC CA", encoding="utf-8")
     private_marker = signer_private / "bearer-token"
     private_marker.write_text("PRIVATE SIGNER TOKEN", encoding="utf-8")
-    host_marker = Path.home() / f".omnigent-host-credential-{unique}"
+    host_marker = Path.home() / f".triune-host-credential-{unique}"
     host_marker.write_text("HOST CREDENTIAL", encoding="utf-8")
 
     unix_listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Integration tests for the session-scoped ``harness_override`` column.
 
 Mirrors ``test_sessions_model_override.py``: create-time persistence,
@@ -55,7 +56,7 @@ def _stub_runner_client(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         contains ``path`` and ``body`` for the last POST plus a ``posts``
         list of every ``(path, body)`` pair, once the route fires.
     """
-    from omnigent.server.routes import sessions as sessions_mod
+    from triune.server.routes import sessions as sessions_mod
 
     captured: dict[str, Any] = {}
 
@@ -72,7 +73,7 @@ def _stub_late_runner_bind(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     :param monkeypatch: Pytest monkeypatch fixture.
     :returns: The :func:`_stub_runner_client` capture dict.
     """
-    from omnigent.server.routes import sessions as sessions_mod
+    from triune.server.routes import sessions as sessions_mod
 
     async def _skip_relay_readiness(*_: Any, **__: Any) -> None:
         return None
@@ -144,8 +145,8 @@ async def test_create_without_harness_override_reports_spec_default(
         json={"agent_id": agent["id"], "initial_items": [], "harness_override": "pi"},
     )
     assert override.status_code == 201, override.text
-    from omnigent.runtime.agent_cache import AgentCache
-    from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
+    from triune.runtime.agent_cache import AgentCache
+    from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
 
     def reject_single_agent_read(*args: object, **kwargs: object) -> None:
         raise AssertionError("The session list must batch its agent metadata reads")
@@ -204,11 +205,11 @@ async def test_create_rejects_unknown_harness_override(
 
 
 @pytest.mark.parametrize("override", ["pi", "acp:goose"])
-async def test_create_rejects_harness_override_for_non_omnigent_agent(
+async def test_create_rejects_harness_override_for_non_triune_agent(
     client: httpx.AsyncClient,
     override: str,
 ) -> None:
-    """Non-omnigent executor types reject the override instead of no-opping.
+    """Non-triune executor types reject the override instead of no-opping.
 
     Mirrors the CLI's ``--harness`` rule: those executors have no
     ``config.harness``, so accepting the value would silently launch the
@@ -217,7 +218,7 @@ async def test_create_rejects_harness_override_for_non_omnigent_agent(
     agent = await create_test_agent(
         client,
         name="sdk-typed-agent",
-        # A non-omnigent executor type (claude_sdk rejects the helper's
+        # A non-triune executor type (claude_sdk rejects the helper's
         # executor.connection, so agents_sdk is the representative here);
         # the helper still injects config.harness, which this executor
         # type simply ignores.
@@ -294,7 +295,7 @@ async def test_create_session_init_carries_harness_override(
     leaves the runner resolving the harness from the spec, so init evicts the
     override harness the kickoff turn is already streaming through.
     """
-    from omnigent.server.routes import sessions as sessions_mod
+    from triune.server.routes import sessions as sessions_mod
 
     captured = _stub_runner_client(monkeypatch)
 
@@ -469,7 +470,7 @@ async def test_runner_body_omits_harness_override_when_unset(
 async def test_acp_selection_does_not_require_server_configuration(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
     (tmp_path / "config.yaml").write_text("{}\n")
     agent = await create_test_agent(client)
     response = await client.post(
@@ -500,10 +501,10 @@ async def test_override_storage_limit_is_checked_before_create(
 ) -> None:
     import json
 
-    from omnigent.db.db_models import SqlConversation
-    from omnigent.runtime import get_conversation_store
+    from triune.db.db_models import SqlConversation
+    from triune.runtime import get_conversation_store
 
-    executor = {"type": "omnigent", "config": {"harness": "claude-sdk"}}
+    executor = {"type": "triune", "config": {"harness": "claude-sdk"}}
     if seed_effort:
         executor["reasoning_effort"] = "high"
     agent = await create_test_agent(client, executor=executor)
@@ -542,8 +543,8 @@ async def test_override_storage_limit_is_checked_before_create(
 async def test_override_growth_rejects_patch_without_mutation(client: httpx.AsyncClient) -> None:
     import json
 
-    from omnigent.db.db_models import SqlConversation
-    from omnigent.runtime import get_conversation_store
+    from triune.db.db_models import SqlConversation
+    from triune.runtime import get_conversation_store
 
     agent = await create_test_agent(client)
     limit = SqlConversation.__table__.c.session_overrides.type.length

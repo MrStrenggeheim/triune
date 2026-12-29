@@ -21,7 +21,7 @@ export function RunnerStep({
   onBack,
   onInstall,
 }: {
-  /** Returning user (CLI installed) → "Open Omnigent"; new → "Install Omnigent". */
+  /** Returning user (CLI installed) → "Open Triune"; new → "Install Triune". */
   installed?: boolean;
   /** A connect error to show above the actions. */
   error?: string;

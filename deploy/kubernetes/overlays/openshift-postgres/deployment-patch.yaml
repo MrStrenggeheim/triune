@@ -1,14 +1,15 @@
+# Modified for Triune.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: omnigent
+  name: triune
 spec:
   template:
     spec:
       securityContext:
         runAsNonRoot: true
       containers:
-        - name: omnigent
+        - name: triune
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:

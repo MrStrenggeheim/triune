@@ -1,4 +1,5 @@
 # UI timing artifacts
+<!-- Modified for Triune. -->
 
 Every UI CI shard uploads `e2e-ui-timings-<run>-<attempt>-shard<N>` with a
 `ui-timings.jsonl` file, retained for 14 days. This only records measurements;
@@ -25,7 +26,7 @@ The initial `plan` record supplies the schema version for the whole file. Its
 Download all shard files for a specific run and attempt into a fresh directory:
 
 ```sh
-gh run download RUN_ID --repo omnigent-ai/omnigent \
+gh run download RUN_ID --repo MrStrenggeheim/triune \
   --pattern 'e2e-ui-timings-RUN_ID-ATTEMPT-shard*' --dir /tmp/ui-timings
 ```
 

@@ -4,10 +4,10 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from omnigent.db.db_models import workspace_scope
-from omnigent.errors import OmnigentError
-from omnigent.server.approval_delivery_store import ApprovalDeliveryStore
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.db.db_models import workspace_scope
+from triune.errors import TriuneError
+from triune.server.approval_delivery_store import ApprovalDeliveryStore
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 
 
 def reservation(session_id, *, attempt="a" * 64):
@@ -61,14 +61,14 @@ def test_binding_change_and_raw_result_field_fail_before_reservation(db_uri):
     conversations = SqlAlchemyConversationStore(db_uri)
     session = conversations.create_conversation()
     store = ApprovalDeliveryStore(db_uri)
-    with pytest.raises(OmnigentError):
+    with pytest.raises(TriuneError):
         store.reserve(
             session.id,
             "exact-question",
             reservation(session.id),
             expected_runner_binding="foreign-runner",
         )
-    with pytest.raises(OmnigentError):
+    with pytest.raises(TriuneError):
         store.reserve(
             session.id,
             "exact-question",

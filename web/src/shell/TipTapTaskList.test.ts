@@ -1,3 +1,4 @@
+// Modified for Triune.
 /**
  * Unit tests for GitHub-style task lists (`- [ ]` / `- [x]`) in the markdown
  * editor.

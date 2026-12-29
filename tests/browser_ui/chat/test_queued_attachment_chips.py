@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Real-layout coverage for queued attachment chips at responsive widths."""
 
 from __future__ import annotations

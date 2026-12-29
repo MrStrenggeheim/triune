@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Mock-LLM e2e regression: a dispatchable cursor-native worker must not list as dead.
 
 Bug: ``sys_list_models`` reports a fully dispatchable ``cursor-native``
@@ -104,7 +105,7 @@ def _write_cursor_agent_stub(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def local_polly_server(tmp_path: Path) -> Iterator[str]:
-    """Start a throwaway local ``omnigent server`` from this working tree.
+    """Start a throwaway local ``triune server`` from this working tree.
 
     Mirrors ``test_polly_subagent_model_e2e.local_polly_server`` (own sqlite
     DB + artifact dir under ``tmp_path``); duplicated as a fixture because
@@ -120,14 +121,14 @@ def local_polly_server(tmp_path: Path) -> Iterator[str]:
 
     env = {
         **os.environ,
-        "OMNIGENT_SKIP_ONBOARD": "1",
-        "OMNIGENT_NO_UPDATE_CHECK": "1",
+        "TRIUNE_SKIP_ONBOARD": "1",
+        "TRIUNE_NO_UPDATE_CHECK": "1",
     }
     proc = subprocess.Popen(
         [
             sys.executable,
             "-m",
-            "omnigent",
+            "triune",
             "server",
             "--host",
             "127.0.0.1",
@@ -225,7 +226,7 @@ def test_cursor_native_worker_not_reported_source_none(
 
     # The runner resolves cursor-agent from its own environment, and the
     # CLI->runner env strip only forwards allowlisted vars (PATH is one;
-    # OMNIGENT_CURSOR_PATH is not). Prepend the stub's dir to PATH so the
+    # TRIUNE_CURSOR_PATH is not). Prepend the stub's dir to PATH so the
     # runner sees an "installed" cursor-agent whose listing probe fails,
     # regardless of whether the host has a real cursor-agent.
     env["PATH"] = f"{stub.parent}{os.pathsep}{env.get('PATH', '')}"
@@ -238,7 +239,7 @@ def test_cursor_native_worker_not_reported_source_none(
         [
             sys.executable,
             "-m",
-            "omnigent",
+            "triune",
             "run",
             str(polly_dir),
             "--server",

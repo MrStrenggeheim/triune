@@ -8,7 +8,6 @@ from uuid import uuid4
 import pytest
 from playwright.sync_api import Page, expect
 
-from omnigent.stores.scheduled_task_store.sqlalchemy_store import SqlAlchemyScheduledTaskStore
 from tests.e2e.conftest import (
     configure_mock_llm,
     get_mock_requests,
@@ -20,6 +19,7 @@ from tests.e2e.test_codex_rotated_bridge_relaunch_e2e import _get, _wait
 from tests.e2e.test_custom_agent_execution_defaults import _DEFAULTS
 from tests.e2e.test_custom_agent_execution_defaults import custom_agent as custom_agent
 from tests.e2e.test_host_codex_native_e2e import _poll_for_assistant_marker
+from triune.stores.scheduled_task_store.sqlalchemy_store import SqlAlchemyScheduledTaskStore
 
 
 @pytest.mark.posix_only

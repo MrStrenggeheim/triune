@@ -169,12 +169,12 @@ it("retains legacy and current fork provenance independently of subchat placemen
   const fork = { ...branch("fork", root.id), labels: { [SUBCHAT_PARENT_LABEL]: root.id } };
   const legacy = {
     ...branch("legacy", root.id),
-    labels: { "omnigent.side_chat.source_id": root.id },
+    labels: { "triune.side_chat.source_id": root.id },
   };
   const native = {
     ...branch("native", root.id),
     parent_session_id: root.id,
-    labels: { "omnigent.codex_native.agent_nickname": "Side chat" },
+    labels: { "triune.codex_native.agent_nickname": "Side chat" },
   };
   const oldQuote = {
     ...branch("old-quote", root.id),

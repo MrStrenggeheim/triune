@@ -1,4 +1,4 @@
-"""Tests for the top-level ``omnigent import`` command."""
+"""Tests for the top-level ``triune import`` command."""
 
 # Modified for Triune.
 
@@ -13,8 +13,8 @@ import httpx
 import respx
 from click.testing import CliRunner
 
-from omnigent.cli import _CLICK_SUBCOMMANDS, cli
-from omnigent.session_import.models import SessionImportNotFoundError
+from triune.cli import _CLICK_SUBCOMMANDS, cli
+from triune.session_import.models import SessionImportNotFoundError
 
 _BASE = "http://localhost:6767"
 
@@ -49,7 +49,7 @@ def _write_claude_transcript(
 
 @respx.mock
 def test_import_command_loads_local_session_and_posts_normalized_items(tmp_path: Path) -> None:
-    """The CLI reads local history and submits only Omnigent item shapes."""
+    """The CLI reads local history and submits only Triune item shapes."""
     session_id = "a1b2c3d4-1234-5678-9abc-def012345678"
     _write_claude_transcript(tmp_path, session_id, text="inspect TODO.md")
     route = respx.post(f"{_BASE}/v1/imports").mock(
@@ -59,7 +59,7 @@ def test_import_command_loads_local_session_and_posts_normalized_items(tmp_path:
         )
     )
 
-    with patch("omnigent.cli._resolve_attach_server", return_value=_BASE):
+    with patch("triune.cli._resolve_attach_server", return_value=_BASE):
         result = CliRunner().invoke(
             cli,
             ["import", "--harness", "claude", "--session", session_id],
@@ -104,7 +104,7 @@ def test_import_command_sends_force_override(tmp_path: Path) -> None:
         )
     )
 
-    with patch("omnigent.cli._resolve_attach_server", return_value=_BASE):
+    with patch("triune.cli._resolve_attach_server", return_value=_BASE):
         result = CliRunner().invoke(
             cli,
             ["import", "--harness", "claude", "--session", session_id, "--force"],
@@ -119,7 +119,7 @@ def test_import_command_sends_force_override(tmp_path: Path) -> None:
 @respx.mock
 def test_import_command_binds_local_host_when_configured(tmp_path: Path) -> None:
     """A machine that is itself a host binds the imported session to it."""
-    from omnigent.host.identity import HostIdentity
+    from triune.host.identity import HostIdentity
 
     session_id = "a1b2c3d4-1234-5678-9abc-def01234567a"
     _write_claude_transcript(tmp_path, session_id, text="bind me")
@@ -132,11 +132,11 @@ def test_import_command_binds_local_host_when_configured(tmp_path: Path) -> None
 
     identity = HostIdentity(host_id="a1b2c3d4e5f67890abcdef1234567890", name="my-box")
     with (
-        patch("omnigent.cli._resolve_attach_server", return_value=_BASE),
+        patch("triune.cli._resolve_attach_server", return_value=_BASE),
         # The autouse _no_ambient_host fixture stubs this to None; re-patch so
         # this machine looks like a configured host.
         patch(
-            "omnigent.host.identity.load_host_identity_if_present",
+            "triune.host.identity.load_host_identity_if_present",
             return_value=identity,
         ),
     ):
@@ -164,7 +164,7 @@ def test_import_command_omits_host_id_when_not_a_host(tmp_path: Path) -> None:
         )
     )
 
-    with patch("omnigent.cli._resolve_attach_server", return_value=_BASE):
+    with patch("triune.cli._resolve_attach_server", return_value=_BASE):
         result = CliRunner().invoke(
             cli,
             ["import", "--harness", "claude", "--session", session_id],
@@ -212,7 +212,7 @@ def test_import_command_accepts_qwen_session(tmp_path: Path) -> None:
         )
     )
 
-    with patch("omnigent.cli._resolve_attach_server", return_value=_BASE):
+    with patch("triune.cli._resolve_attach_server", return_value=_BASE):
         result = CliRunner().invoke(
             cli,
             ["import", "--harness", "qwen", "--session", session_id],
@@ -246,8 +246,8 @@ def test_import_command_accepts_opencode_export() -> None:
     }
 
     with (
-        patch("omnigent.cli._resolve_attach_server", return_value=_BASE),
-        patch("omnigent.session_import.local._run_opencode_json", return_value=export),
+        patch("triune.cli._resolve_attach_server", return_value=_BASE),
+        patch("triune.session_import.local._run_opencode_json", return_value=export),
     ):
         result = CliRunner().invoke(
             cli,
@@ -265,7 +265,7 @@ def test_import_command_accepts_opencode_export() -> None:
 def test_import_command_reports_opencode_discovery_failure() -> None:
     """Batch discovery surfaces a missing or broken OpenCode CLI cleanly."""
     with patch(
-        "omnigent.session_import.local._run_opencode_json",
+        "triune.session_import.local._run_opencode_json",
         side_effect=SessionImportNotFoundError("opencode CLI not found on PATH"),
     ):
         result = CliRunner().invoke(
@@ -307,7 +307,7 @@ def test_import_command_imports_last_sessions_oldest_first_and_skips_duplicates(
 
     route = respx.post(f"{_BASE}/v1/imports").mock(side_effect=_respond)
 
-    with patch("omnigent.cli._resolve_attach_server", return_value=_BASE):
+    with patch("triune.cli._resolve_attach_server", return_value=_BASE):
         result = CliRunner().invoke(
             cli,
             ["import", "--harness", "claude", "--last", "2"],
@@ -356,7 +356,7 @@ def test_import_command_batch_reports_oldest_first_despite_completion_order(
 
     respx.post(f"{_BASE}/v1/imports").mock(side_effect=_respond)
 
-    with patch("omnigent.cli._resolve_attach_server", return_value=_BASE):
+    with patch("triune.cli._resolve_attach_server", return_value=_BASE):
         result = CliRunner().invoke(
             cli,
             ["import", "--harness", "claude", "--last", "3"],
@@ -393,7 +393,7 @@ def test_import_command_continues_batch_after_session_failure(tmp_path: Path) ->
         ]
     )
 
-    with patch("omnigent.cli._resolve_attach_server", return_value=_BASE):
+    with patch("triune.cli._resolve_attach_server", return_value=_BASE):
         result = CliRunner().invoke(
             cli,
             ["import", "--harness", "claude", "--last", "2"],
@@ -434,7 +434,7 @@ def test_import_command_continues_batch_after_network_failure(tmp_path: Path) ->
 
     respx.post(f"{_BASE}/v1/imports").mock(side_effect=_respond)
 
-    with patch("omnigent.cli._resolve_attach_server", return_value=_BASE):
+    with patch("triune.cli._resolve_attach_server", return_value=_BASE):
         result = CliRunner().invoke(
             cli,
             ["import", "--harness", "claude", "--last", "2"],
@@ -488,8 +488,8 @@ def test_import_command_all_harnesses_requires_last() -> None:
 @respx.mock
 def test_import_command_all_harnesses_spans_sources() -> None:
     """``--harness all --last`` imports the globally-recent targets across harnesses."""
-    from omnigent.entities import NewConversationItem, parse_item_data
-    from omnigent.session_import.models import LocalSessionImport
+    from triune.entities import NewConversationItem, parse_item_data
+    from triune.session_import.models import LocalSessionImport
 
     # The cross-harness selector already merged/ranked; the CLI just loads these.
     def fake_across(*, limit: int) -> list[tuple[str, str]]:
@@ -518,9 +518,9 @@ def test_import_command_all_harnesses_spans_sources() -> None:
     )
 
     with (
-        patch("omnigent.cli._resolve_attach_server", return_value=_BASE),
-        patch("omnigent.session_import.local.list_recent_sessions_across_harnesses", fake_across),
-        patch("omnigent.session_import.local.load_local_session", fake_load),
+        patch("triune.cli._resolve_attach_server", return_value=_BASE),
+        patch("triune.session_import.local.list_recent_sessions_across_harnesses", fake_across),
+        patch("triune.session_import.local.load_local_session", fake_load),
     ):
         result = CliRunner().invoke(cli, ["import", "--harness", "all", "--last", "5"])
 

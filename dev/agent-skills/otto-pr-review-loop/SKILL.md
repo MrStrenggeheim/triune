@@ -2,6 +2,7 @@
 name: otto-pr-review-loop
 description: Run Polly and OCR on a PR until all findings settle.
 ---
+<!-- Modified for Triune. -->
 
 # Iterate Polly and Open Code Review until all findings are settled
 
@@ -61,7 +62,7 @@ recoverable failure; if it stalls, inspect its status and logs before retrying.
 
 Completion requires these independent proofs, not just green checks:
 
-- **Polly:** a trusted bot comment starting with exact `<!-- polly-review-bot -->`,
+- **Polly:** a `github-actions[bot]` comment starting with exact `<!-- polly-review-bot -->`,
   `<!-- polly-reviewed-sha: <full current head SHA> -->`, and matching
   `polly-review-run` lines, plus an unexpired `polly-completed-<pr>-<head SHA>`
   artifact from a completed, successful `polly-review.yml` run via trusted

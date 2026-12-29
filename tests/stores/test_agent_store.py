@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for SqlAlchemyAgentStore."""
 
 from __future__ import annotations
@@ -13,16 +14,16 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.exc import IntegrityError
 
-from omnigent.db.db_models import workspace_scope
-from omnigent.db.utils import get_or_create_engine
-from omnigent.entities import Agent, PagedList
-from omnigent.errors import StaleCursorError
-from omnigent.stores.agent_store import AgentStore
-from omnigent.stores.agent_store.sqlalchemy_store import (
+from triune.db.db_models import workspace_scope
+from triune.db.utils import get_or_create_engine
+from triune.entities import Agent, PagedList
+from triune.errors import StaleCursorError
+from triune.stores.agent_store import AgentStore
+from triune.stores.agent_store.sqlalchemy_store import (
     _USER_AGENT_READ_CAP,
     SqlAlchemyAgentStore,
 )
-from omnigent.stores.conversation_store.sqlalchemy_store import (
+from triune.stores.conversation_store.sqlalchemy_store import (
     SqlAlchemyConversationStore,
 )
 
@@ -94,7 +95,7 @@ def test_get_by_name_and_list_hide_session_scoped_agents(
     """Public agent lookup APIs return only template agents."""
     engine = get_or_create_engine(db_uri)
     with engine.begin() as conn:
-        # kind moved to omnigent_conversation_metadata; conversations no longer has it.
+        # kind moved to triune_conversation_metadata; conversations no longer has it.
         conn.execute(
             sa.text(
                 "INSERT INTO conversations "
@@ -620,11 +621,11 @@ def test_session_scoped_agent_resolves_to_root_split_db(tmp_path: Path) -> None:
     """Split-DB: the lookup resolves the root when conversations live in the AP DB.
 
     ``conversations`` (agent_id + root_conversation_id) is on the AP DB while the
-    agent row is on the Omnigent DB; the reverse lookup must target the AP engine.
+    agent row is on the Triune DB; the reverse lookup must target the AP engine.
     """
-    omnigent_uri = f"sqlite:///{tmp_path}/omnigent.db"
+    triune_uri = f"sqlite:///{tmp_path}/triune.db"
     conv_uri = f"sqlite:///{tmp_path}/conversations.db"
-    conversation_store = SqlAlchemyConversationStore(omnigent_uri, conv_uri)
+    conversation_store = SqlAlchemyConversationStore(triune_uri, conv_uri)
 
     created = conversation_store.create_session_with_agent(
         agent_id="a0000000000000000000000000000004",
@@ -647,7 +648,7 @@ def test_session_scoped_agent_resolves_to_root_split_db(tmp_path: Path) -> None:
         sub_agent_name="worker_b",
     )
 
-    agent_store = SqlAlchemyAgentStore(omnigent_uri, conv_uri)
+    agent_store = SqlAlchemyAgentStore(triune_uri, conv_uri)
     fetched = agent_store.get(created.agent.id)
     assert fetched is not None
     assert fetched.session_id == mint_id
@@ -664,7 +665,7 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> None:
     """Give each new row its own created_at so "newest first" is deterministic."""
     ticks = iter(range(1_000, 100_000))
     monkeypatch.setattr(
-        "omnigent.stores.agent_store.sqlalchemy_store.now_epoch", lambda: next(ticks)
+        "triune.stores.agent_store.sqlalchemy_store.now_epoch", lambda: next(ticks)
     )
 
 

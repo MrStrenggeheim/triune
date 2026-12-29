@@ -1,3 +1,4 @@
+# Modified for Triune.
 from __future__ import annotations
 
 import json
@@ -5,9 +6,9 @@ from typing import Any
 
 import pytest
 
-from omnigent import gateway_inference
-from omnigent.databricks_ai_gateway import is_databricks_ai_gateway_url
-from omnigent.gateway_inference import (
+from triune import gateway_inference
+from triune.databricks_ai_gateway import is_databricks_ai_gateway_url
+from triune.gateway_inference import (
     CLAUDE_GATEWAY_HARNESSES,
     CODEX_GATEWAY_HARNESSES,
     claude_gateway_inference_backed,
@@ -16,14 +17,14 @@ from omnigent.gateway_inference import (
     gateway_inference_state,
     not_gateway_backed,
 )
-from omnigent.harnesses.claude_native import main as claude_native
-from omnigent.harnesses.claude_native.main import ClaudeNativeUcodeConfig
-from omnigent.harnesses.codex_native import app_server as codex_native_app_server
-from omnigent.harnesses.codex_native.app_server import (
+from triune.harnesses.claude_native import main as claude_native
+from triune.harnesses.claude_native.main import ClaudeNativeUcodeConfig
+from triune.harnesses.codex_native import app_server as codex_native_app_server
+from triune.harnesses.codex_native.app_server import (
     NativeCodexLaunch,
     native_codex_launch_base_url,
 )
-from omnigent.inner import codex_executor
+from triune.inner import codex_executor
 
 _GATEWAY_CODEX_URL = "https://example.cloud.databricks.com/ai-gateway/codex/v1"
 _GATEWAY_ANTHROPIC_URL = "https://example.cloud.databricks.com/ai-gateway/anthropic"
@@ -194,7 +195,7 @@ def test_codex_gateway_backed_for_databricks_profile(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Any
 ) -> None:
     # A profile launch's base URL is read from ucode state first; keep it empty here.
-    monkeypatch.setattr("omnigent.onboarding.ucode_state._STATE_PATH", tmp_path / "state.json")
+    monkeypatch.setattr("triune.onboarding.ucode_state._STATE_PATH", tmp_path / "state.json")
     monkeypatch.setattr(
         codex_native_app_server,
         "_databricks_gateway_host",
@@ -313,7 +314,7 @@ def test_codex_not_gateway_backed_for_cli_config_missing_provider_table(
 
 
 def _stub_codex_dismissed(monkeypatch: pytest.MonkeyPatch, dismissed: bool) -> None:
-    from omnigent.onboarding import detected
+    from triune.onboarding import detected
 
     monkeypatch.setattr(detected, "codex_config_provider_dismissed", lambda _config: dismissed)
 
@@ -433,7 +434,7 @@ def test_launch_base_url_follows_ucode_state_for_a_profile_launch(
     cfg_path.write_text(f"[oss]\nhost = {host}\nauth_type = databricks-cli\n", encoding="utf-8")
     monkeypatch.setenv("DATABRICKS_CONFIG_FILE", str(cfg_path))
     state_path = tmp_path / "ucode-state.json"
-    monkeypatch.setattr("omnigent.onboarding.ucode_state._STATE_PATH", state_path)
+    monkeypatch.setattr("triune.onboarding.ucode_state._STATE_PATH", state_path)
     launch = NativeCodexLaunch(config_overrides=[], model=None, profile="oss")
 
     assert native_codex_launch_base_url(launch) == f"{host}/ai-gateway/codex/v1"

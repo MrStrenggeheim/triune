@@ -1,10 +1,11 @@
+# Modified for Triune.
 """
 Ambient-discovery isolation for the runtime spawn-env tests.
 
 The spawn-env builders merge ambient provider detection
-(``omnigent/onboarding/ambient.py``) into the effective config, and several
+(``triune/onboarding/ambient.py``) into the effective config, and several
 of those probes read real host state that no amount of ``$HOME`` isolation
-can reach: vendor API keys in the environment (bare and ``OMNIGENT_``-
+can reach: vendor API keys in the environment (bare and ``TRIUNE_``-
 prefixed, plus the Claude-on-Vertex GCP triple), a TCP connect to a local
 Ollama server, and (on macOS) a ``claude auth status`` subprocess that reads
 the Keychain. Any one synthesizes an ambient provider that shadows the
@@ -25,8 +26,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from omnigent.onboarding import ambient, harness_install
-from omnigent.onboarding.providers import PROVIDER_ENV_VARS
+from triune.onboarding import ambient, harness_install
+from triune.onboarding.providers import PROVIDER_ENV_VARS
 
 # Claude Code's Vertex AI routing is detected from these three GCP env vars,
 # which PROVIDER_ENV_VARS does not cover.
@@ -48,7 +49,7 @@ def _isolate_ambient_discovery(monkeypatch: pytest.MonkeyPatch) -> Iterator[None
     Keep host state out of ambient provider detection.
 
     Four channels are closed. Vendor API keys in the developer's environment
-    (bare, ``OMNIGENT_``-prefixed, and the Vertex triple) are cleared, since
+    (bare, ``TRIUNE_``-prefixed, and the Vertex triple) are cleared, since
     detection reads each of them. A live Ollama accepting TCP on the probe
     port would be detected as a provider that shadows the configured one, so
     the reachability probe is pinned to ``False``. The Claude login detector
@@ -64,7 +65,7 @@ def _isolate_ambient_discovery(monkeypatch: pytest.MonkeyPatch) -> Iterator[None
     """
     for env_var in (*PROVIDER_ENV_VARS.values(), *_VERTEX_ENV_VARS):
         monkeypatch.delenv(env_var, raising=False)
-        monkeypatch.delenv(f"OMNIGENT_{env_var}", raising=False)
+        monkeypatch.delenv(f"TRIUNE_{env_var}", raising=False)
     monkeypatch.setattr(ambient, "_ollama_reachable", lambda: False)
     monkeypatch.setattr(
         ambient,

@@ -1,18 +1,19 @@
 # Extension manifest
+<!-- Modified for Triune. -->
 
 An extension registers a lightweight factory under the
-`omnigent.extensions` Python entry-point group:
+`triune.extensions` Python entry-point group:
 
 ```toml
-[project.entry-points."omnigent.extensions"]
+[project.entry-points."triune.extensions"]
 review = "acme_review.plugin:get_manifest"
 ```
 
-The factory returns immutable values from `omnigent.extensions` and should not
+The factory returns immutable values from `triune.extensions` and should not
 import runtime or UI implementation modules.
 
 ```python
-from omnigent.extensions import (
+from triune.extensions import (
     EXTENSION_API_VERSION,
     ExtensionEntrypoints,
     ExtensionManifest,
@@ -26,9 +27,9 @@ def get_manifest() -> ExtensionManifest:
     return ExtensionManifest(
         id="acme.review",
         display_name="Acme Review",
-        distribution="omnigent-acme-review",
+        distribution="triune-acme-review",
         version="1.0.0",
-        requires_omnigent=">=0.11,<1",
+        requires_triune=">=0.11,<1",
         extension_api=EXTENSION_API_VERSION,
         entrypoints=ExtensionEntrypoints(
             browser="dist/extension.js",
@@ -61,7 +62,7 @@ def get_manifest() -> ExtensionManifest:
   checked. Contribution IDs begin with the owning extension ID.
 - Page routes contain exactly one safe segment and are always namespaced.
 - The manifest distribution/version must match installed package metadata.
-- `requires_omnigent` is a PEP 440 release-line range.
+- `requires_triune` is a PEP 440 release-line range.
 - Browser paths are fixed to `dist/extension.js` and optional
   `dist/extension.css` inside the entry point's verified import package.
 - Built-ins are reserved. All community extensions participating in a collision
@@ -82,7 +83,7 @@ focused tests without starting a server:
 
 ```python
 from pathlib import Path
-from omnigent.extensions import check_extension_package
+from triune.extensions import check_extension_package
 
 check_extension_package(
     get_manifest(),

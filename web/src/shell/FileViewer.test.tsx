@@ -1,5 +1,6 @@
 // Modified for Triune; inherited notices remain applicable.
 import { useFileContentReader } from "./FileContentReader";
+import { CompanionContext } from "@/mobile/CompanionContext";
 // Tests for FileViewer's comments-panel open/close semantics and URL sync:
 //
 //   1. Panel stays closed on fresh open regardless of whether the file has comments.
@@ -540,7 +541,10 @@ it("loads CodeViewer only after opening and retains the dirty editor through A/B
   fireEvent.change(draft, { target: { value: "Unsaved A draft" } });
   fireEvent.click(screen.getByRole("button", { name: "Select comment range" }));
   view.rerender(viewerTree({ ...props, open: true, active: false }));
-  expect(useFileContent).toHaveBeenLastCalledWith("conv_1", "notes.md", { enabled: false });
+  expect(useFileContent).toHaveBeenLastCalledWith("conv_1", "notes.md", {
+    enabled: false,
+    pdfPreview: false,
+  });
   expect(useWorkspaceGitChanges).toHaveBeenLastCalledWith(
     "conv_1",
     expect.objectContaining({ enabled: false }),
@@ -1144,7 +1148,7 @@ function installCollapsedToolbar(): void {
  * visibleHeight === layoutHeight to model a closed keyboard (inset 0).
  */
 function setIOSViewport(layoutHeight: number, visibleHeight: number): void {
-  (window as unknown as Record<string, unknown>).omnigentNative = { kind: "ios" };
+  (window as unknown as Record<string, unknown>).triuneNative = { kind: "ios" };
   vi.stubGlobal("innerHeight", layoutHeight);
   vi.stubGlobal("visualViewport", {
     offsetTop: 0,
@@ -1155,7 +1159,7 @@ function setIOSViewport(layoutHeight: number, visibleHeight: number): void {
 }
 
 function clearIOSViewport(): void {
-  delete (window as unknown as Record<string, unknown>).omnigentNative;
+  delete (window as unknown as Record<string, unknown>).triuneNative;
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
@@ -2606,7 +2610,7 @@ describe("FileViewer view-settings menu", () => {
   // TRIUNE-FULL-AUDIT-de2b9a8b340ce8
   it.skip("offers the file manager reveal for a file on this machine", async () => {
     const revealFile = vi.fn(() => Promise.resolve(true));
-    vi.stubGlobal("omnigentDesktop", {
+    vi.stubGlobal("triuneDesktop", {
       kind: "electron",
       revealFile,
       getHostIdentity: () => Promise.resolve({ cliInstalled: true, hostId: "this-mac" }),
@@ -3100,7 +3104,10 @@ describe("FileViewer video files", () => {
       },
     } as ReturnType<typeof useWorkspaceGitChanges>);
     renderViewer({ open: true, path: "demo.webm" });
-    expect(useFileContent).toHaveBeenCalledWith("conv_1", null, { enabled: true });
+    expect(useFileContent).toHaveBeenCalledWith("conv_1", null, {
+      enabled: true,
+      pdfPreview: false,
+    });
     expect(useGitFileDiff).toHaveBeenCalledWith("conv_1", null, {
       enabled: false,
       base: "HEAD",
@@ -3489,7 +3496,7 @@ it("copies a link to the clicked source line using the file's workspace", async 
 });
 
 it("keeps a copied workspace file comment tied to its source chat behind a base path", async () => {
-  vi.stubGlobal("__OMNIGENT_BASE_PATH__", "/triune");
+  vi.stubGlobal("__TRIUNE_BASE_PATH__", "/triune");
   try {
     const user = userEvent.setup();
     useCommentsMock.mockReturnValue(makeCommentsQuery([makeComment("note")]));
@@ -3686,6 +3693,33 @@ function capturedFile(filename: string, mime: string): FileViewerAttachment {
   };
 }
 
+const companion = {
+  profile: {
+    version: 1 as const,
+    operator: "Example",
+    recipients: ["Example AI"],
+    privacy_url: "https://example.org/privacy/",
+  },
+  report: vi.fn(),
+  withdraw: vi.fn(),
+  show: vi.fn(),
+  hidden: new Set<string>(),
+};
+
+it("offers HTML source without an executable preview or pop-out in the mobile companion", async () => {
+  useCommentsMock.mockReturnValue(makeCommentsQuery([]));
+  const attachment = capturedFile("dashboard.html", "text/html");
+  render(
+    <CompanionContext.Provider value={companion}>
+      {viewerTree({ open: true, path: attachment.fileQuery.data!.path, attachment })}
+    </CompanionContext.Provider>,
+  );
+  expect(await screen.findByTestId("code-viewer")).toHaveAttribute("data-view-mode", "source");
+  expect(screen.queryByRole("button", { name: /view mode|view preview/i })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "View settings" }));
+  expect(screen.queryByRole("menuitem", { name: "Open in new tab" })).toBeNull();
+});
+
 it.each([
   ["notes.md", "text/markdown"],
   ["diagram.svg", "image/svg+xml"],
@@ -3712,7 +3746,10 @@ it.each([
   expect(screen.getByText("Project review")).toBeVisible();
   expect(screen.getByText(filename)).toBeVisible();
   expect(useComments).toHaveBeenLastCalledWith("conv_1", path);
-  expect(useFileContent).toHaveBeenLastCalledWith(undefined, null, { enabled: false });
+  expect(useFileContent).toHaveBeenLastCalledWith(undefined, null, {
+    enabled: false,
+    pdfPreview: false,
+  });
   expect(useWorkspaceGitChanges).toHaveBeenLastCalledWith(
     undefined,
     expect.objectContaining({ enabled: false }),

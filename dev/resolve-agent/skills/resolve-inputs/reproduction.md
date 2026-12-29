@@ -1,3 +1,4 @@
+<!-- Modified for Triune. -->
 ### Recovering the handoff
 
 For `session` and `ci_link`, you need four things before you can do anything: the
@@ -34,11 +35,11 @@ The repro worktree is gone, so recover from the run's artifacts and logs with th
 and fall back rather than assuming a fixed structure:
 
 1. Download this run's `repro-bundle-<run-id>` artifact first, staging it
-   **inside your worktree** at `.omnigent/repro-bundle/` (e.g. `gh run download
-   <run-id> --name repro-bundle-<run-id> --dir .omnigent/repro-bundle`). Your
+   **inside your worktree** at `.triune/repro-bundle/` (e.g. `gh run download
+   <run-id> --name repro-bundle-<run-id> --dir .triune/repro-bundle`). Your
    file tools are worktree-scoped: a bundle staged under `/tmp` or
    `$RUNNER_TEMP` sits outside the environment root, so every file-tool read of
-   it errors and only shell fallbacks work. `.omnigent/` is gitignored and
+   it errors and only shell fallbacks work. `.triune/` is gitignored and
    excluded by the commit rules, so nothing staged there can leak into your
    diff. If the bundle contains top-level `repro-handoff.json`, parse and
    validate that checkpoint before reading the full job log: it is the

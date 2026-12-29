@@ -3,7 +3,7 @@ import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useViewerId } from "@/hooks/useViewerId";
 import { authenticatedFetch } from "@/lib/identity";
-import { getOmnigentServerIdentity } from "@/lib/host";
+import { getTriuneServerIdentity } from "@/lib/host";
 import { ApiError, apiErrorFromResponse, fetchSessionItemsPage } from "@/lib/sessionsApi";
 import { isTempConvId } from "@/lib/tempConversationId";
 import { readMessageCommunication, type MessageCommunication } from "@/lib/messageCommunication";
@@ -155,7 +155,7 @@ export function usePeerMessages(
   options: { enabled?: boolean } = {},
 ) {
   const accountId = useViewerId();
-  const serverId = getOmnigentServerIdentity();
+  const serverId = getTriuneServerIdentity();
   const sessionId = conversationId && !isTempConvId(conversationId) ? conversationId : null;
   const authorizedScope = !!sessionId && !!accountId && !!serverId;
   const state = useActivityConversationState(authorizedScope ? sessionId : null);

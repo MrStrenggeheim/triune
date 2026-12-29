@@ -1,3 +1,4 @@
+# Modified for Triune.
 """pi-native: web-UI "Send now" leaves a follow-up queued instead of steering.
 
 The bug
@@ -26,7 +27,7 @@ The web "Send now" (steer) POST reaches the runner's
 ``enqueue_user_message`` -- the *same* payload a normal turn writes, carrying
 no "steer" intent. The resident Pi extension's inbox poller then delivers it
 with a hard-coded ``pi.sendUserMessage(content, { deliverAs: "followUp" })``
-(``omnigent/resources/pi_native/omnigent_pi_native_extension.js``). In Pi
+(``triune/resources/pi_native/triune_pi_native_extension.js``). In Pi
 0.84.2, ``deliverAs: "followUp"`` while a turn is streaming enqueues the
 message onto the follow-up queue (delivered only *after* the turn finishes),
 whereas ``deliverAs: "steer"`` injects it into the active turn. So a "Send
@@ -72,13 +73,13 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.harnesses.pi_native.bridge import enqueue_user_message
 from tests.e2e._harness_probes import cli_unavailable_reason
+from triune.harnesses.pi_native.bridge import enqueue_user_message
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
 _EXTENSION_PATH = (
-    _REPO_ROOT / "omnigent" / "resources" / "pi_native" / "omnigent_pi_native_extension.js"
+    _REPO_ROOT / "triune" / "resources" / "pi_native" / "triune_pi_native_extension.js"
 )
 
 # The distinctive "Send now" message content, asserted through the queues.
@@ -95,7 +96,7 @@ const extensionPath = process.argv[2];
 const piIndexPath = process.argv[3];
 const configPath = process.argv[4];
 
-process.env.OMNIGENT_PI_NATIVE_CONFIG = configPath;
+process.env.TRIUNE_PI_NATIVE_CONFIG = configPath;
 
 // The extension posts transcript/status events via fetch; stub it so
 // session_start's bookkeeping POSTs succeed without a real server.
@@ -185,14 +186,14 @@ global.clearInterval = () => {};
 def _resolve_pi_index() -> Path | None:
     """Locate the installed pi-coding-agent package's ``dist/index.js``.
 
-    Walks up from the ``pi`` executable's realpath (``OMNIGENT_PI_PATH`` or
+    Walks up from the ``pi`` executable's realpath (``TRIUNE_PI_PATH`` or
     ``PATH``) to the ``@earendil-works/pi-coding-agent`` package root.
 
     :returns: Path to ``dist/index.js``, or ``None`` when it can't be found.
     """
     import os
 
-    pi_bin = os.environ.get("OMNIGENT_PI_PATH", "").strip() or shutil.which("pi")
+    pi_bin = os.environ.get("TRIUNE_PI_PATH", "").strip() or shutil.which("pi")
     if not pi_bin:
         return None
     real = Path(pi_bin).resolve()
@@ -245,7 +246,7 @@ def test_pi_native_send_now_steers_into_active_turn(tmp_path: Path) -> None:
     config_path.write_text(
         json.dumps(
             {
-                "serverUrl": "http://omnigent.test",
+                "serverUrl": "http://triune.test",
                 "sessionId": "conv_send_now_steer",
                 "inboxDir": str(inbox_dir),
                 "authHeaders": {"authorization": "Bearer test"},

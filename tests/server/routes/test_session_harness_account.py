@@ -13,8 +13,8 @@ import pytest
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 
-from omnigent.errors import OmnigentError
-from omnigent.host.frames import (
+from triune.errors import TriuneError
+from triune.host.frames import (
     CAP_HARNESS_ACCOUNTS,
     CAP_REFRESH_HARNESSES,
     HostLaunchRunnerFrame,
@@ -22,17 +22,17 @@ from omnigent.host.frames import (
     HostStopRunnerFrame,
     decode_host_frame,
 )
-from omnigent.runtime import session_stream
-from omnigent.server.auth import LEVEL_EDIT, LEVEL_OWNER, UnifiedAuthProvider
-from omnigent.server.host_registry import HostRegistry
-from omnigent.server.routes._sessions.helpers import _launch_runner_on_host_impl
-from omnigent.server.routes._sessions.orchestration import _mark_dispatch_in_flight
-from omnigent.server.routes.sessions import create_sessions_router
-from omnigent.server.session_harness_accounts import HARNESS_ACCOUNT_LABEL
-from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
-from omnigent.stores.host_store import HostStore
-from omnigent.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
+from triune.runtime import session_stream
+from triune.server.auth import LEVEL_EDIT, LEVEL_OWNER, UnifiedAuthProvider
+from triune.server.host_registry import HostRegistry
+from triune.server.routes._sessions.helpers import _launch_runner_on_host_impl
+from triune.server.routes._sessions.orchestration import _mark_dispatch_in_flight
+from triune.server.routes.sessions import create_sessions_router
+from triune.server.session_harness_accounts import HARNESS_ACCOUNT_LABEL
+from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.stores.host_store import HostStore
+from triune.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
 
 _OWNER = {"X-Forwarded-Email": "owner@example.test"}
 _EDITOR = {"X-Forwarded-Email": "editor@example.test"}
@@ -78,7 +78,7 @@ def account_app(
     app.state.host_store = hosts
     app.state.host_registry = registry
     monkeypatch.setattr(
-        "omnigent.server.routes.hosts._proxy_refresh_harnesses",
+        "triune.server.routes.hosts._proxy_refresh_harnesses",
         AsyncMock(return_value={"status": "ok", "configured_harnesses": {"codex-native": True}}),
     )
     app.include_router(
@@ -91,8 +91,8 @@ def account_app(
         prefix="/v1",
     )
 
-    @app.exception_handler(OmnigentError)
-    async def app_error(request: Request, exc: OmnigentError) -> JSONResponse:
+    @app.exception_handler(TriuneError)
+    async def app_error(request: Request, exc: TriuneError) -> JSONResponse:
         return JSONResponse({"error": exc.message}, status_code=exc.http_status)
 
     return app, conversations, session.id, host_id
@@ -103,7 +103,7 @@ async def test_codex_speed_is_owner_only_and_clears_on_account_change(
     account_app: tuple[FastAPI, SqlAlchemyConversationStore, str, str],
     explicit_fast: bool,
 ) -> None:
-    from omnigent.server.routes._sessions.common import _model_options_cache
+    from triune.server.routes._sessions.common import _model_options_cache
 
     app, store, session_id, _ = account_app
     path = f"/v1/sessions/{session_id}"
@@ -162,7 +162,7 @@ async def test_switch_retires_runner_and_keeps_chat_private(
     store.set_runner_id(session_id, old_runner)
     stop = AsyncMock(return_value=True)
     monkeypatch.setattr(
-        "omnigent.server.routes._sessions.orchestration._stop_host_runner_intentionally", stop
+        "triune.server.routes._sessions.orchestration._stop_host_runner_intentionally", stop
     )
     notices: list[str | None] = []
 
@@ -257,7 +257,7 @@ async def test_unsigned_profile_preserves_current_account_and_runner(
     registry.request_harness_accounts.side_effect = HTTPException(400, "Not signed in")
     stop = AsyncMock()
     monkeypatch.setattr(
-        "omnigent.server.routes._sessions.orchestration._stop_host_runner_intentionally", stop
+        "triune.server.routes._sessions.orchestration._stop_host_runner_intentionally", stop
     )
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
@@ -289,12 +289,12 @@ async def test_unsigned_default_preserves_named_runner(
     store.set_labels(session_id, {HARNESS_ACCOUNT_LABEL: _ACCOUNT_ID})
     store.set_runner_id(session_id, previous_runner_id)
     monkeypatch.setattr(
-        "omnigent.server.routes.hosts._proxy_refresh_harnesses",
+        "triune.server.routes.hosts._proxy_refresh_harnesses",
         AsyncMock(return_value={"status": "ok", "configured_harnesses": {"codex-native": reason}}),
     )
     stop = AsyncMock()
     monkeypatch.setattr(
-        "omnigent.server.routes._sessions.orchestration._stop_host_runner_intentionally", stop
+        "triune.server.routes._sessions.orchestration._stop_host_runner_intentionally", stop
     )
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
@@ -327,7 +327,7 @@ async def test_racing_send_cannot_reach_runner_during_account_switch(
     app.state.host_registry.request_harness_accounts.side_effect = check_account
     stop = AsyncMock(return_value=True)
     monkeypatch.setattr(
-        "omnigent.server.routes._sessions.orchestration._stop_host_runner_intentionally", stop
+        "triune.server.routes._sessions.orchestration._stop_host_runner_intentionally", stop
     )
     runner_id = uuid4().hex
     store.set_runner_id(session_id, runner_id)
@@ -372,7 +372,7 @@ async def test_relaunch_rejects_signed_out_profile_before_rebinding(
     registry.request_harness_accounts.side_effect = HTTPException(409, "Not signed in")
     conv = store.get_conversation(session_id)
     assert conv is not None
-    with pytest.raises(OmnigentError, match="Sign in to the selected harness account"):
+    with pytest.raises(TriuneError, match="Sign in to the selected harness account"):
         await _launch_runner_on_host_impl(conv, store, registry, registry.get(host_id))
     registry.send_text.assert_not_called()
     registry.admit_launch.assert_not_awaited()

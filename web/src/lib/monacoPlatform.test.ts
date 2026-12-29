@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { createRequire } from "node:module";
 import { runInNewContext } from "node:vm";
 import { build } from "vite";

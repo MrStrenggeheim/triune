@@ -1,10 +1,11 @@
+# Modified for Triune.
 """Real Codex turns honor model capabilities through the server and runner.
 
 Only Responses replies are mocked. The installed Codex binary supplies the
 catalog, runs its app-server and TUI, and sends the recorded HTTP requests.
-Set ``OMNIGENT_TEST_CODEX_STANDARD_MODEL`` to change the low..xhigh model,
-``OMNIGENT_TEST_CODEX_EXTENDED_MODEL`` for max/ultra, and
-``OMNIGENT_TEST_CODEX_SWITCH_MODEL`` for a different default effort.
+Set ``TRIUNE_TEST_CODEX_STANDARD_MODEL`` to change the low..xhigh model,
+``TRIUNE_TEST_CODEX_EXTENDED_MODEL`` for max/ultra, and
+``TRIUNE_TEST_CODEX_SWITCH_MODEL`` for a different default effort.
 All replies stay on the local mock server, including with these overrides.
 Run with ``uv run --no-sync pytest tests/e2e/test_codex_native_supported_efforts_e2e.py -v -s``.
 """
@@ -29,16 +30,16 @@ from typing import Any
 import httpx
 import pytest
 
-from omnigent.harnesses.codex_native.app_server import client_for_transport
-from omnigent.harnesses.codex_native.bridge import read_bridge_state
 from tests._helpers.live_server import terminate_process
 from tests._helpers.native_session import create_native_session
 from tests._helpers.server_runner import ServerRunner, server_runner
+from triune.harnesses.codex_native.app_server import client_for_transport
+from triune.harnesses.codex_native.bridge import read_bridge_state
 
 # Keep capability roles explicit: substituting a model must preserve the assertions.
-_STANDARD_MODEL = os.environ.get("OMNIGENT_TEST_CODEX_STANDARD_MODEL", "gpt-5.5")
-_EXTENDED_MODEL = os.environ.get("OMNIGENT_TEST_CODEX_EXTENDED_MODEL", "gpt-6-sol")
-_SWITCH_MODEL = os.environ.get("OMNIGENT_TEST_CODEX_SWITCH_MODEL", "gpt-5.6-sol")
+_STANDARD_MODEL = os.environ.get("TRIUNE_TEST_CODEX_STANDARD_MODEL", "gpt-5.5")
+_EXTENDED_MODEL = os.environ.get("TRIUNE_TEST_CODEX_EXTENDED_MODEL", "gpt-6-sol")
+_SWITCH_MODEL = os.environ.get("TRIUNE_TEST_CODEX_SWITCH_MODEL", "gpt-5.6-sol")
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 pytestmark = [
@@ -71,9 +72,9 @@ class _Rig:
             if any(
                 os.environ.get(name) == model
                 for name in (
-                    "OMNIGENT_TEST_CODEX_STANDARD_MODEL",
-                    "OMNIGENT_TEST_CODEX_EXTENDED_MODEL",
-                    "OMNIGENT_TEST_CODEX_SWITCH_MODEL",
+                    "TRIUNE_TEST_CODEX_STANDARD_MODEL",
+                    "TRIUNE_TEST_CODEX_EXTENDED_MODEL",
+                    "TRIUNE_TEST_CODEX_SWITCH_MODEL",
                 )
             ):
                 pytest.fail(
@@ -118,7 +119,7 @@ def codex_effort_rig(
         if key in {"PATH", "LANG", "LC_ALL", "TMPDIR", "SSL_CERT_FILE", "SSL_CERT_DIR"}
     }
     env = {
-        "OMNIGENT_CONFIG_HOME": str(config),
+        "TRIUNE_CONFIG_HOME": str(config),
         "CODEX_HOME": str(source),
         "TERM": "xterm-256color",
     }
@@ -216,7 +217,7 @@ def _session(rig: _Rig, model: str, effort: str, *, inherited: bool = False) -> 
     )
     session_id = created["session_id"]
     bridge_id = hashlib.sha256(session_id.encode()).hexdigest()[:32]
-    bridge = rig.stack.runner_home / ".omnigent" / "codex-native" / bridge_id
+    bridge = rig.stack.runner_home / ".triune" / "codex-native" / bridge_id
     try:
         _json(rig.api.patch(f"/v1/sessions/{session_id}", json={"runner_id": rig.stack.runner_id}))
         session = _Session(session_id, bridge, {})

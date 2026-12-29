@@ -1,10 +1,11 @@
+# Modified for Triune.
 """Harness-bench Antigravity binary-name e2e test.
 
 Runs the real user command — ``python -m tests.harness_bench --harness
 antigravity-native --dimension basic_turn --live`` — as a subprocess with a
 controlled ``PATH`` and asserts the bench's CLI availability gate probes the
-binary omnigent actually installs and launches (``agy``, see
-``omnigent/antigravity_native_launch.py``), not a nonexistent ``antigravity``
+binary triune actually installs and launches (``agy``, see
+``triune/antigravity_native_launch.py``), not a nonexistent ``antigravity``
 binary derived by name-mangling the harness slug.
 
 Without the mapping, a machine with Antigravity correctly installed
@@ -29,9 +30,9 @@ from pathlib import Path
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
-# The binary omnigent installs and drives for the Antigravity native harness
-# (see agy_binary_path() in omnigent/antigravity_native_launch.py and the
-# "agy" aliases in omnigent/harness_plugins.py).
+# The binary triune installs and drives for the Antigravity native harness
+# (see agy_binary_path() in triune/antigravity_native_launch.py and the
+# "agy" aliases in triune/harness_plugins.py).
 _LAUNCHED_BINARY = "agy"
 
 _BENCH_CMD = [
@@ -78,11 +79,11 @@ def _run_bench(path_env: str) -> str:
     return proc.stdout + proc.stderr
 
 
-def test_skip_reason_names_the_binary_omnigent_launches() -> None:
+def test_skip_reason_names_the_binary_triune_launches() -> None:
     """With no Antigravity CLI installed, the skip must name ``agy``.
 
     The skip itself is correct here (nothing is installed) — the assertion is
-    that its reason points the user at the binary omnigent actually launches,
+    that its reason points the user at the binary triune actually launches,
     not at an ``antigravity`` binary that no install ever provides.
     """
     output = _run_bench(_path_without((_LAUNCHED_BINARY, "antigravity")))
@@ -90,7 +91,7 @@ def test_skip_reason_names_the_binary_omnigent_launches() -> None:
     assert "skipped" in output.lower(), output
     assert "'antigravity' CLI is not on PATH" not in output, (
         "bench probed a nonexistent 'antigravity' binary instead of the "
-        f"'{_LAUNCHED_BINARY}' binary omnigent launches:\n{output}"
+        f"'{_LAUNCHED_BINARY}' binary triune launches:\n{output}"
     )
     assert f"'{_LAUNCHED_BINARY}' CLI is not on PATH" in output, output
 

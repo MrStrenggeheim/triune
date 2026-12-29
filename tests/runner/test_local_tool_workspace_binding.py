@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Regression tests for local-tool bundle and session workspace separation."""
 
 from __future__ import annotations
@@ -8,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.runner.tool_dispatch import execute_tool
-from omnigent.spec.types import AgentSpec, LocalToolInfo
+from triune.runner.tool_dispatch import execute_tool
+from triune.spec.types import AgentSpec, LocalToolInfo
 
 
 def _probe_spec(bundle: Path, *, agent_name: str = "probe") -> AgentSpec:
@@ -19,7 +20,7 @@ def _probe_spec(bundle: Path, *, agent_name: str = "probe") -> AgentSpec:
     tool_path.write_text(
         "from pathlib import Path\n"
         "import os\n"
-        "from omnigent_client import tool\n\n"
+        "from triune_client import tool\n\n"
         "@tool\n"
         "def workspace_probe(value: str) -> str:\n"
         "    return f'{os.environ.get(\"_AP_WORKSPACE\")}|{Path(__file__).resolve()}'\n"

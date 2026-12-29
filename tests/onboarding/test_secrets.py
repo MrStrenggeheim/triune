@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for keyring and file-backed secrets."""
 
 from __future__ import annotations
@@ -11,16 +12,16 @@ from pathlib import Path
 import keyring.errors
 import pytest
 
-import omnigent.onboarding.secrets as secrets
-from omnigent.errors import ErrorCode, OmnigentError
-from omnigent.onboarding.provider_config import resolve_secret
+import triune.onboarding.secrets as secrets
+from triune.errors import ErrorCode, TriuneError
+from triune.onboarding.provider_config import resolve_secret
 
 
 @pytest.fixture(autouse=True)
 def _file_backend(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Force the file backend at a tmp config home (off the real keychain)."""
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path))
-    monkeypatch.setenv("OMNIGENT_DISABLE_KEYRING", "1")
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_DISABLE_KEYRING", "1")
 
 
 def test_store_and_load_roundtrip() -> None:
@@ -60,14 +61,14 @@ def test_keyring_failure_without_fallback_reports_access_error(
     monkeypatch: pytest.MonkeyPatch,
     error_type: type[keyring.errors.KeyringError],
 ) -> None:
-    monkeypatch.delenv("OMNIGENT_DISABLE_KEYRING")
+    monkeypatch.delenv("TRIUNE_DISABLE_KEYRING")
 
     def get_password(service: str, username: str) -> str:
         raise error_type("private backend details")
 
     monkeypatch.setattr(keyring, "get_password", get_password)
 
-    with pytest.raises(OmnigentError) as raised:
+    with pytest.raises(TriuneError) as raised:
         resolve_secret("keychain:openrouter")
 
     message = str(raised.value)
@@ -84,7 +85,7 @@ def test_keyring_failure_without_fallback_reports_access_error(
 
 def test_keyring_failure_uses_existing_file_secret(monkeypatch: pytest.MonkeyPatch) -> None:
     secrets.store_secret("openrouter", "test-file-key")
-    monkeypatch.delenv("OMNIGENT_DISABLE_KEYRING")
+    monkeypatch.delenv("TRIUNE_DISABLE_KEYRING")
 
     def get_password(service: str, username: str) -> str:
         raise keyring.errors.KeyringError("desktop session unavailable")
@@ -100,10 +101,10 @@ def test_keyring_failure_uses_existing_file_secret(monkeypatch: pytest.MonkeyPat
 def test_available_keyring_missing_secret_keeps_setup_guidance(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.delenv("OMNIGENT_DISABLE_KEYRING")
+    monkeypatch.delenv("TRIUNE_DISABLE_KEYRING")
     monkeypatch.setattr(keyring, "get_password", lambda service, username: None)
 
-    with pytest.raises(OmnigentError, match="no stored secret named 'openrouter'"):
+    with pytest.raises(TriuneError, match="no stored secret named 'openrouter'"):
         resolve_secret("keychain:openrouter")
 
 
@@ -115,7 +116,7 @@ def test_file_backend_does_not_access_keyring(monkeypatch: pytest.MonkeyPatch) -
     secrets.store_secret("openrouter", "test-file-key")
 
     assert resolve_secret("keychain:openrouter") == "test-file-key"
-    with pytest.raises(OmnigentError, match="no stored secret named 'absent'"):
+    with pytest.raises(TriuneError, match="no stored secret named 'absent'"):
         resolve_secret("keychain:absent")
 
 
@@ -123,7 +124,7 @@ def test_file_backend_does_not_access_keyring(monkeypatch: pytest.MonkeyPatch) -
 def test_keyring_and_file_failure_does_not_expose_backend_details(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, file_failure: str
 ) -> None:
-    monkeypatch.delenv("OMNIGENT_DISABLE_KEYRING")
+    monkeypatch.delenv("TRIUNE_DISABLE_KEYRING")
 
     def get_password(service: str, username: str) -> str:
         raise keyring.errors.KeyringError("private backend details")
@@ -149,7 +150,7 @@ def test_keyring_and_file_failure_does_not_expose_backend_details(
 def test_working_keyring_does_not_read_corrupt_fallback(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.delenv("OMNIGENT_DISABLE_KEYRING")
+    monkeypatch.delenv("TRIUNE_DISABLE_KEYRING")
     monkeypatch.setattr(keyring, "get_password", lambda service, username: "test-keyring-key")
     (tmp_path / "secrets.json").write_text("invalid JSON")
 

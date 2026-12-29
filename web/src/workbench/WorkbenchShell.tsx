@@ -63,7 +63,7 @@ import {
 } from "lucide-react";
 import { Outlet, useLocation, useNavigate, useParams, useRebasePath } from "@/lib/routing";
 import { CANVAS_QUERY_PARAM, isCanvasPathname } from "@/canvas/canvasNavigation";
-import { getOmnigentServerIdentity } from "@/lib/host";
+import { getTriuneServerIdentity } from "@/lib/host";
 import { useViewerId, useIdentityReady } from "@/hooks/useViewerId";
 import { useContextSearchController } from "@/hooks/useContextSearchController";
 import { usePanelEscapeClose } from "@/hooks/usePanelEscapeClose";
@@ -386,7 +386,7 @@ export function WorkbenchShell({
   return (
     <SidebarDockDragContext.Provider value={sidebarDock}>
       <WorkbenchShellBody
-        key={`${getOmnigentServerIdentity()}:${viewer}`}
+        key={`${getTriuneServerIdentity()}:${viewer}`}
         accountId={viewer ?? "anonymous"}
         active={active}
         conversationId={
@@ -430,8 +430,10 @@ function WorkbenchShellBody({
   const queryClient = useQueryClient();
   const home = useRebasePath()("/");
   const workbenchRoute = new URLSearchParams(linkSearch).get("view") === "workbench";
+  const openSidebar = new URLSearchParams(location.search).get("sidebar") === "open";
   const landingRoute =
     active &&
+    !openSidebar &&
     !inSettings &&
     !workbenchRoute &&
     location.pathname.replace(/\/$/, "") === home.replace(/\/$/, "");
@@ -448,6 +450,16 @@ function WorkbenchShellBody({
   }, []);
   const mobileViewport = useIsMobileViewport();
   const [sidebarOpen, setSidebarOpen] = useState(() => !isMobileViewport());
+  useEffect(() => {
+    if (!active || !openSidebar) return;
+    setSidebarOpen(true);
+    const params = new URLSearchParams(location.search);
+    params.delete("sidebar");
+    navigate(
+      { pathname: location.pathname, search: params.toString(), hash: location.hash },
+      { replace: true, state: location.state, preventScrollReset: true },
+    );
+  }, [active, openSidebar, location, navigate]);
   const [sidebarDragProgress, setSidebarDragProgress] = useState<number | null>(null);
   const handleSidebarDrag = useCallback<Parameters<typeof onNativeSidebarDrag>[0]>(
     (phase, progress) => {
@@ -532,7 +544,7 @@ function WorkbenchShellBody({
   }, []);
   const scope = {
     accountId,
-    serverId: getOmnigentServerIdentity() || window.location.origin,
+    serverId: getTriuneServerIdentity() || window.location.origin,
     clientId: "browser",
   };
   const [migrationSource] = useState(() => {
@@ -2586,7 +2598,7 @@ function WorkbenchShellBody({
             )}
             <NotificationLayoutProvider
               width={320}
-              bottom="calc(1rem + var(--omnigent-inset-bottom, 0px))"
+              bottom="calc(1rem + var(--triune-inset-bottom, 0px))"
             >
               <div
                 className="app-shell unified-workbench flex h-dvh min-h-0 flex-col bg-background text-foreground"

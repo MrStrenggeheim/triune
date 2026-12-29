@@ -111,8 +111,8 @@ describe("Composer structural read-only reasons", () => {
   it("uses the closed-session reason when the live snapshot is closed", () => {
     expect(
       readOnlyReasonForSessionLabels(
-        { labels: { "omnigent.closed": "true" } },
-        { labels: { "omnigent.wrapper": "claude-code-native-ui-subagent" } },
+        { labels: { "triune.closed": "true" } },
+        { labels: { "triune.wrapper": "claude-code-native-ui-subagent" } },
       ),
     ).toBe("This sub-agent session is closed");
   });
@@ -120,21 +120,21 @@ describe("Composer structural read-only reasons", () => {
   it("falls back to the sidebar wrapper label for native read-only children", () => {
     expect(
       readOnlyReasonForSessionLabels(null, {
-        labels: { "omnigent.wrapper": "claude-code-native-ui-subagent" },
+        labels: { "triune.wrapper": "claude-code-native-ui-subagent" },
       }),
     ).toBe("Checking whether this sub-agent can receive messages…");
   });
 
   it("gives a sealed codex /side child its own reason, not the generic one", () => {
-    // Server seals a dead side chat with omnigent.closed; the "Side chat"
+    // Server seals a dead side chat with triune.closed; the "Side chat"
     // nickname distinguishes it from an ordinary closed codex sub-agent.
     expect(
       readOnlyReasonForSessionLabels(
         {
           labels: {
-            "omnigent.closed": "true",
-            "omnigent.wrapper": "codex-native-ui-subagent",
-            "omnigent.codex_native.agent_nickname": "Side chat",
+            "triune.closed": "true",
+            "triune.wrapper": "codex-native-ui-subagent",
+            "triune.codex_native.agent_nickname": "Side chat",
           },
         },
         null,
@@ -147,9 +147,9 @@ describe("Composer structural read-only reasons", () => {
       readOnlyReasonForSessionLabels(
         {
           labels: {
-            "omnigent.closed": "true",
-            "omnigent.wrapper": "codex-native-ui-subagent",
-            "omnigent.codex_native.agent_nickname": "reviewer",
+            "triune.closed": "true",
+            "triune.wrapper": "codex-native-ui-subagent",
+            "triune.codex_native.agent_nickname": "reviewer",
           },
         },
         null,
@@ -164,7 +164,7 @@ describe("Composer structural read-only reasons", () => {
   it.each(["codex-native-ui-subagent", "claude-code-native-ui-subagent"])(
     "gates %s replies and steering by current runtime capabilities",
     (wrapper) => {
-      const session = { labels: { "omnigent.wrapper": wrapper } };
+      const session = { labels: { "triune.wrapper": wrapper } };
       expect(readOnlyReasonForSessionLabels(session, null)).not.toBeNull();
       const capabilities = {
         version: 1 as const,
@@ -1311,8 +1311,8 @@ describe("subAgentComposerLabel", () => {
           title: "codex-native-ui-subagent:01a0a211-5fa2-7922-8b5b-503d8c3dc1a1",
           subAgentName: "Codex",
           labels: {
-            "omnigent.wrapper": "codex-native-ui-subagent",
-            "omnigent.codex_native.agent_nickname": "Side chat",
+            "triune.wrapper": "codex-native-ui-subagent",
+            "triune.codex_native.agent_nickname": "Side chat",
           },
         }),
       ),
@@ -1354,8 +1354,8 @@ describe("subAgentComposerLabel", () => {
           title: "general-purpose:a09d1dd1d8dbc0151",
           subAgentName: "general-purpose",
           labels: {
-            "omnigent.wrapper": "claude-code-native-ui-subagent",
-            "omnigent.claude_native.description": "wave-worker-696",
+            "triune.wrapper": "claude-code-native-ui-subagent",
+            "triune.claude_native.description": "wave-worker-696",
           },
         }),
       ),
@@ -1371,7 +1371,7 @@ describe("subAgentComposerLabel", () => {
         mkSession({
           title: "rpw-published:debug-lead:a361e6a6aa05689cb",
           subAgentName: "rpw-published:debug-lead",
-          labels: { "omnigent.wrapper": "claude-code-native-ui-subagent" },
+          labels: { "triune.wrapper": "claude-code-native-ui-subagent" },
         }),
       ),
     ).toBe("debug-lead");
@@ -2089,7 +2089,7 @@ describe("routing eligibility gates", () => {
     agentName: "coder",
     parentSessionId: null,
     harness: "claude-native",
-    labels: { "omnigent.wrapper": "claude-code" },
+    labels: { "triune.wrapper": "claude-code" },
     // Routed: a native session's spawn-routing apparatus is installed at
     // launch, so only a Smart Routing one carries the switch.
     costControlModeOverride: "on",
@@ -2191,12 +2191,12 @@ describe("routing eligibility gates", () => {
     const codex = {
       ...nativeSession,
       harness: "codex-native",
-      labels: { "omnigent.wrapper": "codex-cli" },
+      labels: { "triune.wrapper": "codex-cli" },
     } as unknown as Session;
     expect(isSubagentRoutingEligible(info(true), codex)).toBe(true);
     const autoCodex = {
       ...codex,
-      labels: { ...codex.labels, "omnigent.routing.auto_harness": "1" },
+      labels: { ...codex.labels, "triune.routing.auto_harness": "1" },
     } as unknown as Session;
     expect(isSubagentRoutingEligible(info(true), autoCodex)).toBe(true);
     // Plain codex is the one class that never reads the switch.

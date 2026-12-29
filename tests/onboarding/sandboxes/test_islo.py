@@ -1,4 +1,5 @@
-"""Tests for :mod:`omnigent.onboarding.sandboxes.islo`."""
+# Modified for Triune.
+"""Tests for :mod:`triune.onboarding.sandboxes.islo`."""
 
 from __future__ import annotations
 
@@ -11,13 +12,12 @@ from typing import Any
 import click
 import pytest
 
-import omnigent.onboarding.sandboxes.islo as islo_mod
-from omnigent.onboarding.sandboxes.base import (
-    DEFAULT_HOST_IMAGE,
+import triune.onboarding.sandboxes.islo as islo_mod
+from triune.onboarding.sandboxes.base import (
     SandboxGoneError,
     render_host_config_write_command,
 )
-from omnigent.onboarding.sandboxes.islo import (
+from triune.onboarding.sandboxes.islo import (
     API_KEY_ENV_VAR,
     HOST_IMAGE_ENV_VAR,
     SANDBOX_ENV_PASSTHROUGH_ENV_VAR,
@@ -416,15 +416,15 @@ def test_prepare_requires_islo_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f6747cb10d001f"
 )
 def test_prepare_reports_missing_optional_sdk(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Selecting Islo without ``omnigent[islo]`` gives a clear install hint."""
+    """Selecting Islo without ``triune[islo]`` gives a clear install hint."""
     monkeypatch.setenv(API_KEY_ENV_VAR, "ak-test")
     monkeypatch.setattr(
         islo_mod,
         "_load_islo_sdk",
-        lambda: (_ for _ in ()).throw(click.ClickException("install omnigent[islo]")),
+        lambda: (_ for _ in ()).throw(click.ClickException("install triune[islo]")),
     )
 
-    with pytest.raises(click.ClickException, match=r"omnigent\[islo\]"):
+    with pytest.raises(click.ClickException, match=r"triune\[islo\]"):
         IsloSandboxLauncher().prepare()
 
 
@@ -433,15 +433,15 @@ def test_prepare_reports_missing_optional_sdk(monkeypatch: pytest.MonkeyPatch) -
 )
 def test_provision_builds_islo_create_payload(monkeypatch: pytest.MonkeyPatch) -> None:
     """
-    Provisioning sends the official host image defaults plus configured
+    Provisioning sends the configured host image plus configured
     env passthrough and Islo-specific resource/profile fields.
     """
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
     monkeypatch.setenv("GIT_TOKEN", "ghp-test")
-    monkeypatch.setattr(islo_mod, "_new_sandbox_name", lambda label: "omnigent-fixed")
+    monkeypatch.setattr(islo_mod, "_new_sandbox_name", lambda label: "triune-fixed")
     fake = _FakeIsloAPI()
     launcher = IsloSandboxLauncher(
-        image="docker.io/me/omnigent-host:latest",
+        image="docker.io/me/triune-host:latest",
         env=["OPENAI_API_KEY", "GIT_TOKEN"],
         gateway_profile="default",
         snapshot_name="warm-host",
@@ -455,11 +455,11 @@ def test_provision_builds_islo_create_payload(monkeypatch: pytest.MonkeyPatch) -
 
     sandbox_id = launcher.provision("Managed Host")
 
-    assert sandbox_id == "omnigent-fixed"
+    assert sandbox_id == "triune-fixed"
     assert fake.create_payloads == [
         {
-            "name": "omnigent-fixed",
-            "image": "docker.io/me/omnigent-host:latest",
+            "name": "triune-fixed",
+            "image": "docker.io/me/triune-host:latest",
             "vcpus": 4,
             "memory_mb": 8192,
             "init": {"type": "minimal"},
@@ -476,15 +476,24 @@ def test_provision_builds_islo_create_payload(monkeypatch: pytest.MonkeyPatch) -
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b8543f9f492265"
 )
+def test_provision_requires_host_image(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(HOST_IMAGE_ENV_VAR, raising=False)
+    fake = _FakeIsloAPI()
+    launcher = IsloSandboxLauncher()
+    monkeypatch.setattr(launcher, "_islo", lambda: fake)
+    with pytest.raises(
+        click.ClickException, match="Configure the sandbox image or set TRIUNE_ISLO_HOST_IMAGE"
+    ):
+        launcher.provision("missing-image")
+    assert not fake.create_payloads
+
+
 def test_provision_uses_image_and_env_var_fallbacks(monkeypatch: pytest.MonkeyPatch) -> None:
-    """
-    Without constructor fields, host image and sandbox env names resolve
-    from process env vars; otherwise the official image and empty env apply.
-    """
+    """Image and sandbox environment can be configured independently."""
     monkeypatch.setenv(HOST_IMAGE_ENV_VAR, "docker.io/env/host:1")
     monkeypatch.setenv(SANDBOX_ENV_PASSTHROUGH_ENV_VAR, "OPENAI_API_KEY")
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
-    monkeypatch.setattr(islo_mod, "_new_sandbox_name", lambda label: "omnigent-env")
+    monkeypatch.setattr(islo_mod, "_new_sandbox_name", lambda label: "triune-env")
     fake = _FakeIsloAPI()
     launcher = IsloSandboxLauncher()
     monkeypatch.setattr(launcher, "_islo", lambda: fake)
@@ -498,13 +507,13 @@ def test_provision_uses_image_and_env_var_fallbacks(monkeypatch: pytest.MonkeyPa
     monkeypatch.delenv(HOST_IMAGE_ENV_VAR)
     monkeypatch.delenv(SANDBOX_ENV_PASSTHROUGH_ENV_VAR)
     fake2 = _FakeIsloAPI()
-    launcher2 = IsloSandboxLauncher()
+    launcher2 = IsloSandboxLauncher(image="custom-image:v1")
     monkeypatch.setattr(launcher2, "_islo", lambda: fake2)
 
     launcher2.provision("b")
 
     [payload2] = fake2.create_payloads
-    assert payload2["image"] == DEFAULT_HOST_IMAGE
+    assert payload2["image"] == "custom-image:v1"
     assert payload2["lifecycle"] == {"pause_after_idle": 900, "auto_resume": "never"}
     assert "env" not in payload2
 
@@ -514,9 +523,9 @@ def test_provision_uses_image_and_env_var_fallbacks(monkeypatch: pytest.MonkeyPa
 )
 def test_provision_can_disable_idle_pause_lifecycle(monkeypatch: pytest.MonkeyPatch) -> None:
     """``None`` leaves lifecycle policy to the operator."""
-    monkeypatch.setattr(islo_mod, "_new_sandbox_name", lambda label: "omnigent-manual")
+    monkeypatch.setattr(islo_mod, "_new_sandbox_name", lambda label: "triune-manual")
     fake = _FakeIsloAPI()
-    launcher = IsloSandboxLauncher(idle_pause_after_s=None)
+    launcher = IsloSandboxLauncher(image="custom-image:v1", idle_pause_after_s=None)
     monkeypatch.setattr(launcher, "_islo", lambda: fake)
 
     launcher.provision("manual")
@@ -534,7 +543,7 @@ def test_provision_env_passthrough_missing_var_fails_loud(
     """A configured but unset env name aborts before creating a sandbox."""
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     fake = _FakeIsloAPI()
-    launcher = IsloSandboxLauncher(env=["OPENAI_API_KEY"])
+    launcher = IsloSandboxLauncher(image="custom-image:v1", env=["OPENAI_API_KEY"])
     monkeypatch.setattr(launcher, "_islo", lambda: fake)
 
     with pytest.raises(click.ClickException, match="OPENAI_API_KEY"):
@@ -552,16 +561,16 @@ def test_provision_clears_seeded_helper_when_user_injects_claude_cred(
     which share ``provision``).
     """
     monkeypatch.setenv(cred_var, "secret-value")
-    monkeypatch.setattr(islo_mod, "_new_sandbox_name", lambda label: "omnigent-byo")
+    monkeypatch.setattr(islo_mod, "_new_sandbox_name", lambda label: "triune-byo")
     fake = _FakeIsloAPI()
-    launcher = IsloSandboxLauncher(env=[cred_var])
+    launcher = IsloSandboxLauncher(image="custom-image:v1", env=[cred_var])
     monkeypatch.setattr(launcher, "_islo", lambda: fake)
 
     launcher.provision("host")
 
     strip_calls = [call for call in fake.exec_calls if "apiKeyHelper" in call.command[-1]]
     assert len(strip_calls) == 1
-    assert strip_calls[0].sandbox_id == "omnigent-byo"
+    assert strip_calls[0].sandbox_id == "triune-byo"
     assert strip_calls[0].command[:2] == ["bash", "-lc"]
 
 
@@ -573,9 +582,9 @@ def test_provision_keeps_seeded_helper_without_user_claude_cred(
 ) -> None:
     """Gateway users (Option A) inject no Claude credential, so the seeded helper stays."""
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
-    monkeypatch.setattr(islo_mod, "_new_sandbox_name", lambda label: "omnigent-gw")
+    monkeypatch.setattr(islo_mod, "_new_sandbox_name", lambda label: "triune-gw")
     fake = _FakeIsloAPI()
-    launcher = IsloSandboxLauncher(env=["OPENAI_API_KEY"])
+    launcher = IsloSandboxLauncher(image="custom-image:v1", env=["OPENAI_API_KEY"])
     monkeypatch.setattr(launcher, "_islo", lambda: fake)
 
     launcher.provision("host")
@@ -706,15 +715,15 @@ def test_start_host_stops_preserved_daemon_before_launch(monkeypatch: pytest.Mon
         token="tok-new",
         host_id="host_1",
         host_name="managed-1",
-        server_url="https://omnigent.example.com",
+        server_url="https://triune.example.com",
         host_config=host_config,
     )
 
     assert workspace == "/root/workspace"
     commands = [call.command[-1] for call in fake.exec_calls]
     assert render_host_config_write_command(host_config) in commands
-    cleanup_index = next(i for i, cmd in enumerate(commands) if "preserved omnigent host" in cmd)
-    launch_index = next(i for i, cmd in enumerate(commands) if "OMNIGENT_HOST_TOKEN" in cmd)
+    cleanup_index = next(i for i, cmd in enumerate(commands) if "preserved triune host" in cmd)
+    launch_index = next(i for i, cmd in enumerate(commands) if "TRIUNE_HOST_TOKEN" in cmd)
     assert cleanup_index < launch_index
     assert "tok-new" in commands[launch_index]
 
@@ -903,7 +912,7 @@ def test_provision_sdk_failure_maps_to_click_exception(monkeypatch: pytest.Monke
         raise islo_mod._IsloAPIError("sdk create failed")
 
     fake.create_sandbox = _fail_create  # type: ignore[method-assign]
-    launcher = IsloSandboxLauncher()
+    launcher = IsloSandboxLauncher(image="custom-image:v1")
     monkeypatch.setattr(launcher, "_islo", lambda: fake)
 
     with pytest.raises(click.ClickException, match="Islo sandbox creation failed"):

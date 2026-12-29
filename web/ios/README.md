@@ -1,60 +1,108 @@
-# Omnigent iOS
+# Triune iOS
 
-Thin SwiftUI/WKWebView shell for Omnigent on iPhone and iPad. Like the Electron
-app, this target loads the server-served web UI instead of shipping a duplicate
-copy of the SPA.
+<!-- Modified for Triune. -->
+
+Triune is a free SwiftUI and WKWebView companion for iPhone and iPad.
+Sign in with an existing account on your own Triune server.
+Agents run on the connected host.
 
 ## Development
 
-Open `Omnigent.xcodeproj` in Xcode 26 or newer and run the `Omnigent` scheme on
+Open `Triune.xcodeproj` in Xcode 26 or newer and run the `Triune` scheme on
 an iOS 26 iPhone or iPad simulator.
 
-Debug builds allow `http://` web content for local development by enabling
-`NSAllowsArbitraryLoadsInWebContent`. Release builds keep App Transport
-Security defaults and require remote servers to use `https://`.
+Debug permits local HTTP development and older servers without the mobile companion manifest.
+See [Release](RELEASE.md) for signing, App Store metadata, test commands and device checks.
 
-## Scope
+## Store connections
 
-The first version provides native setup chrome, recent servers, WKWebView
-loading, foreground local notifications, app badge updates, and notification
-tap routing back into the SPA. OIDC sign-in happens outside the web view (see
-[OIDC sign-in](#oidc-sign-in)), so providers such as Google that reject embedded
-user agents work. It does not implement APNs, background polling, or localhost
-proxy/CORS behavior.
+Release requires HTTPS for all server connections, including saved addresses, deep links and managed servers.
+Enter a host and optional mount path without credentials, queries or fragments.
+Before loading the web app or opening the sign-in sheet, the client requests `/.well-known/triune.json` at that origin without following redirects.
+Release requires a successful `application/json` response with a positive integer `manifest_version` and the following fields.
+
+- `auth.mode` must be `accounts` or `oidc`.
+  OIDC requires the [iOS redirect and a recognized session cookie](#oidc-sign-in).
+- `mobile_companion.version` must be the number 1.
+  Supply a nonblank operator and 1–24 recipients, each at most 100 Unicode code points.
+  Control and format characters, private or unassigned characters and line or paragraph separators invalidate the disclosure.
+- `privacy_url` must identify a public HTTPS page without credentials, query or fragment.
+  `revision` must contain 64 lowercase hexadecimal characters.
+  Release rejects demo profiles.
+
+An invalid manifest returns the user to setup before sign-in or page loading.
+These checks validate [server configuration](../../docs/mobile-distribution.md#qualify-a-server) without verifying the operator’s identity or claims.
+
+Release sets `window.triuneNative.storeRelease` to true.
+Only the Debug simulator screenshot lane accepts an anonymous, revision-free demo in the store interface.
+That demo must set `privacy_url` to the literal path `/privacy/`.
+It requires `-FASTLANE_SNAPSHOT` and the exact `http://127.0.0.1:<port>` in `TRIUNE_SCREENSHOT_APP_URL`, excluding port 6767.
+It captures the demo permission prompt and scripted conversation under `build/preview-screenshots`.
+Only Release captures belong in the listing directory.
+The server web app owns the sign-in-only interface, consent, privacy and reporting controls.
+Only the active main frame on the pinned origin may call the native bridge or request camera and microphone permission.
+Release also restricts main-frame pages to the selected mount.
+Links to other HTTPS pages open externally when tapped.
+Badge updates never ask for permission.
+The first notification request can trigger the system prompt.
+
+Use the native server menu to switch servers or return to setup.
+The bridge cannot enumerate managed or recent URLs or select a different server by address.
+Each origin has a separate persistent WebKit data store.
+An alert tap routes only to its originating server.
+The app uses local notifications and does not implement APNs or background polling.
+
+## Reverse proxy
+
+For a server at `https://server.example.test/triune/`, configure `TRIUNE_WEB_BASE_PATH=/triune` and enter the full HTTPS URL.
+Use one trusted Triune deployment per origin because discovery, credentials and WebKit storage are scoped by origin.
+
+| Public route                                     | Proxy requirement                                                                         |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------------- |
+| `/.well-known/triune.json`                       | Forward to the same Triune server at the origin root without authentication or redirects. |
+| `/triune/` and `/triune/c/<id>`                  | Serve the mounted app and conversation routes.                                            |
+| `/triune/assets/`, `/triune/v1/`, `/triune/api/` | Forward assets, API calls, streaming responses and WebSocket upgrades.                    |
+| `/triune/auth/` and `/triune/oauth/`             | Preserve sign-in, session exchange, renewal and revocation routes.                        |
+
+Preserve the public HTTPS scheme and host.
+The [server middleware](../../triune/server/app.py) accepts a forwarded prefix or a prefix stripped once at the proxy.
+A manifest served only under `/triune/.well-known/` cannot satisfy the native check.
+For OIDC, advertise the exact iOS redirect and cookie in the root manifest.
+Connect to the full address once before using `triune://server.example.test/c/demo`.
+The link identifies the host alone, so the app needs the saved mount to open `/triune/c/demo`.
 
 ## Databricks OAuth
 
-Workspace connections use native OAuth, isolated persistent WebKit stores, bounded
-session recovery, and local sign-out. Build-configurable client ID and HTTPS callback
-setup are documented in [Databricks OAuth](docs/databricks-oauth.md). Databricks Apps
-retain inline platform sign-in. Other servers follow [OIDC sign-in](#oidc-sign-in).
+The store app supports self-hosted Triune servers.
+Workspace OAuth has no default client or associated domain.
+See [Databricks OAuth](docs/databricks-oauth.md) for explicitly configured development builds.
 
 ## OIDC sign-in
 
-Omnigent servers that sign in with OIDC (`OMNIGENT_AUTH_PROVIDER=oidc`) open
+Triune servers that sign in with OIDC (`TRIUNE_AUTH_PROVIDER=oidc`) open
 their identity provider in Apple's sign-in sheet (`ASWebAuthenticationSession`),
 never inside the web view. The sheet shares Safari's cookies, so an existing IdP
 session, passkeys, and saved passwords work there.
 
-Before loading a server that isn't a Databricks host, the app reads its
-unauthenticated `/.well-known/omnigent.json` manifest. Native sign-in applies
+Before loading a self-hosted server, the app reads its
+unauthenticated `/.well-known/triune.json` manifest. Native sign-in applies
 only when `auth.mode` is `"oidc"`, `auth.native_redirect_uris` lists
-`ai.omnigent.ios:/oauth/callback`, and `auth.session_cookie` is set:
+`io.github.mrstrenggeheim.triune.ios:/oauth/callback`, and `auth.session_cookie` is `ap_session` or `__Host-ap_session` (HTTPS only for the latter).
 
-| Server                                                     | Sign-in                                                 |
-| ---------------------------------------------------------- | ------------------------------------------------------- |
-| OIDC that lists the app's redirect                         | Sign-in sheet (below)                                   |
-| OIDC without the app's redirect (older servers)            | Unchanged: ticket sign-in in Safari (deprecated, 0.5.0) |
-| Accounts (username + password)                             | Unchanged: the server's own form, in the web view       |
-| Header mode, custom providers, no auth                     | Unchanged                                               |
-| No `auth` in the manifest (older servers, subpath proxies) | Unchanged                                               |
-| Databricks workspaces and Apps                             | Unchanged: detected by URL, manifest not read           |
+| Server                        | Release after discovery | Debug                                |
+| ----------------------------- | ----------------------- | ------------------------------------ |
+| OIDC with redirect and cookie | Sign-in sheet           | Sign-in sheet                        |
+| OIDC without either field     | Rejected                | Legacy ticket sign-in in Safari      |
+| Accounts                      | Server form in web view | Server form in web view              |
+| Header, custom or no auth     | Rejected                | Existing server flow                 |
+| Missing auth information      | Rejected                | Existing server flow                 |
+| Databricks workspaces or Apps | Rejected                | Configured development sign-in flows |
 
 - **Connect, server switches, relaunch, deep links, and notification taps**
   reuse the session cookie if `GET <mount>/v1/me` accepts it, else renew it
   silently from the stored refresh grant (`POST <mount>/oauth/token`). Only when
   neither works does the sheet open at `<mount>/auth/login` with a PKCE challenge.
-  The server redirects the sheet to `ai.omnigent.ios:/oauth/callback` with a
+  The server redirects the sheet to `io.github.mrstrenggeheim.triune.ios:/oauth/callback` with a
   one-time code, the sheet closes itself, and the app exchanges the code and its
   verifier at `POST <mount>/auth/native-token`. The callback scheme is not in
   `Info.plist`: only the sheet receives it.
@@ -77,14 +125,14 @@ only when `auth.mode` is `"oidc"`, `auth.native_redirect_uris` lists
   sign-in required) and only **Sign In** opens the sheet. An unreachable server
   shows the connection error instead.
 - **Sign out** (the web app's `<mount>/auth/logout`, **Sign Out** in the native
-  server menu, or **Sign out of <server>** in the sidebar picker) forgets the
+  server menu) forgets the
   grant, clears the session cookie, stops reopening that server on launch, and
   shows "You're signed out of <host>." The grant is revoked at
   `POST <mount>/oauth/revoke` as a best effort. Safari stays signed in to the
   IdP, so the next sign-in may finish without a prompt.
 
 The refresh grant is stored per server origin in the Keychain (service
-`ai.omnigent.ios.oidc`, this device only, never synced). Debug builds add a
+`io.github.mrstrenggeheim.triune.ios.oidc`, this device only, never synced). Debug builds add a
 floating **Debug** menu on these connections with **Clear Session Cookie** and
 **Clear Refresh Token**.
 
@@ -109,10 +157,10 @@ allow `http://` servers.
    the cookie's expiry): the session renews silently.
 6. **Debug → Clear Refresh Token**, then **Clear Session Cookie**, then reload:
    **Sign in again?** says "Sign in to <host> to continue."
-7. Sign out from the web app's settings, the sidebar picker, or the native menu:
+7. Sign out from the web app’s settings or the native menu and check for
    "You're signed out of <host>.", and relaunch doesn't reconnect.
 8. An accounts-mode server, `http://localhost:6767` (header mode), an older OIDC
-   server (ticket sign-in), and a Databricks workspace behave as before.
+   server (ticket sign-in) and a configured workspace remain available in Debug.
 
 ## Managed app configuration
 
@@ -126,18 +174,19 @@ what administrators read, so keep it in sync with `ManagedConfiguration.swift`.
 Two delivery channels are supported: a `com.apple.configuration.app.managed`
 declaration (preferred — validated, with errors reported back to the admin) and
 the classic `com.apple.configuration.managed` defaults key (any MDM, no error
-reporting). The declarative one wins when both are present.
+reporting).
+A nonempty declarative list takes precedence over the classic list.
 
-Preset servers are offered, not enforced: nothing connects automatically, the
-user can still type any URL, and preset entries are never persisted into recent
-servers, so withdrawing the configuration withdraws them from the app.
+Preset servers appear alongside manual entry.
+Selecting one can save it as the last server and add it to recents.
+Withdrawing a preset leaves previously selected addresses intact.
 
 The real payload arrives over declarative device management, which the Simulator
 cannot do at all — it has no MDM enrollment and `simctl` has no profile-install
 command. To exercise the UI, pass the DEBUG-only launch argument:
 
 ```
---omnigent-managed-servers https://one.example.com,https://two.example.com
+--triune-managed-servers https://one.example.com,https://two.example.com
 ```
 
 Set it in the scheme's arguments (Product › Scheme › Edit Scheme › Run ›
@@ -146,17 +195,17 @@ it from the command line, ask `xcodebuild` where the app is rather than guessing
 a DerivedData path — there are usually several, and installing a stale one looks
 exactly like the feature not working:
 
-````sh
+```sh
 cd web/ios
-DEVICE='platform=iOS Simulator,name=iPhone 17,OS=26.5'
-xcodebuild build -project Omnigent.xcodeproj -scheme Omnigent -destination "$DEVICE" -quiet
-APP="$(xcodebuild -project Omnigent.xcodeproj -scheme Omnigent -destination "$DEVICE" \
-  -showBuildSettings | awk -F' = ' '/ BUILT_PRODUCTS_DIR/{print $2; exit}')/Omnigent.app"
+DEVICE='platform=iOS Simulator,name=iPhone 17'
+xcodebuild build -project Triune.xcodeproj -scheme Triune -destination "$DEVICE" -quiet
+APP="$(xcodebuild -project Triune.xcodeproj -scheme Triune -destination "$DEVICE" \
+  -showBuildSettings | awk -F' = ' '/ BUILT_PRODUCTS_DIR/{print $2; exit}')/Triune.app"
 
 xcrun simctl boot 'iPhone 17' 2>/dev/null
 xcrun simctl install booted "$APP"
-xcrun simctl launch booted ai.omnigent.ios --omnigent-reset-state \
-  --omnigent-managed-servers 'https://omnigent.corp.example.com,https://my-workspace.cloud.databricks.com/ml/omnigents'
+xcrun simctl launch booted io.github.mrstrenggeheim.triune.ios --triune-reset-state \
+  --triune-managed-servers 'https://triune.corp.example.com,https://second.example.test/triune'
 ```
 
 To exercise the real configuration plumbing instead of a test seam, push a classic
@@ -164,15 +213,15 @@ configuration into the app's own defaults — this is the same key an MDM writes
 nothing about the app's code path is faked:
 
 ```sh
-xcrun simctl spawn booted defaults write ai.omnigent.ios com.apple.configuration.managed \
-  '{ serverUrls = ("https://omnigent.corp.example.com", "https://my-workspace.cloud.databricks.com/ml/omnigents"); }'
-xcrun simctl terminate booted ai.omnigent.ios
-xcrun simctl launch booted ai.omnigent.ios
+xcrun simctl spawn booted defaults write io.github.mrstrenggeheim.triune.ios com.apple.configuration.managed \
+  '{ serverUrls = ("https://triune.corp.example.com", "https://second.example.test/triune"); }'
+xcrun simctl terminate booted io.github.mrstrenggeheim.triune.ios
+xcrun simctl launch booted io.github.mrstrenggeheim.triune.ios
 
 # Simulate an administrator changing it later: rewrite the key, then leave and
 # re-enter the app. Out-of-process writes don't notify the app, so the list is
 # re-read when it next becomes active.
-xcrun simctl spawn booted defaults delete ai.omnigent.ios com.apple.configuration.managed
+xcrun simctl spawn booted defaults delete io.github.mrstrenggeheim.triune.ios com.apple.configuration.managed
 ```
 
 The declarative channel cannot be exercised this way; only a real enrolled device
@@ -183,23 +232,14 @@ device enrolled in an MDM that supports declarative app configuration.
 
 ## Deep links
 
-An `omnigent://<hostname>/c/<session_id>` URL opens that session on that server
-in the app, mirroring the Electron desktop shell (see
-`designs/desktop-deep-link.md` for the shared design):
+A `triune://<hostname>/c/<session_id>` link opens a conversation on the named server.
 
-````
+`triune://server.example.test/c/conv_abc` opens `https://server.example.test/c/conv_abc`.
 
-omnigent://localhost:8000/c/conv_abc → http://localhost:8000/c/conv_abc
-omnigent://my-workspace.cloud.databricks.com/c/x → https://…/ml/omnigents/c/x
-
-```
-
-The link names a server by **host** (with port if non-default) and carries no
-`http`/`https`; the scheme is inferred with the same rule as the setup page
-(`http` for loopback, `https` for a remote host), so a deep link and a pasted
-URL never disagree. The Databricks workspace mount (`/ml/omnigents`) is **not**
-in the link; it is discovered by `WorkspaceURLExpander`. v1 accepts only
-`/c/<session_id>`.
+Only Debug infers HTTP for loopback.
+The link carries the host, optional port and `/c/<session_id>`.
+A known server supplies its saved mount.
+Release opens unknown hosts at the origin root after consent.
 
 **Handling** (single window, unlike the desktop's multi-window):
 
@@ -217,7 +257,6 @@ in the link; it is discovered by `WorkspaceURLExpander`. v1 accepts only
 The conversation path never enters the saved server URL or recents (only the
 load URL carries it), so a later deep link resolves against a clean server
 identity. The scheme is registered via `CFBundleURLSchemes` in both Info plists;
-test from the simulator with `xcrun simctl openurl booted 'omnigent://...'`.
+test from the simulator with `xcrun simctl openurl booted 'triune://...'`.
 The web UI must be rebuilt (`pnpm --filter web run build`) for the SPA's `onOpenPath`
 subscriber to be present in the served bundle.
-```

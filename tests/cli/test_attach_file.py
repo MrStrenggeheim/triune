@@ -8,7 +8,7 @@ import httpx
 import pytest
 from click.testing import CliRunner
 
-from omnigent.cli import cli
+from triune.cli import cli
 
 
 def test_attach_file_offline(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -16,15 +16,13 @@ def test_attach_file_offline(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) ->
     path.write_bytes(b"hello")
     base_url = "http://127.0.0.1:6767"
     client = Mock(side_effect=httpx.ConnectError("offline"))
-    monkeypatch.delenv("OMNIGENT_SERVER_URL", raising=False)
-    monkeypatch.setattr("omnigent.cli._load_effective_config", dict)
+    monkeypatch.delenv("TRIUNE_SERVER_URL", raising=False)
+    monkeypatch.setattr("triune.cli._load_effective_config", dict)
+    monkeypatch.setattr("triune.cli.ensure_local_triune_server", Mock(side_effect=AssertionError))
     monkeypatch.setattr(
-        "omnigent.cli.ensure_local_omnigent_server", Mock(side_effect=AssertionError)
+        "triune.native.attachment_upload.native_attachment_response_id", lambda _: None
     )
-    monkeypatch.setattr(
-        "omnigent.native.attachment_upload.native_attachment_response_id", lambda _: None
-    )
-    monkeypatch.setattr("omnigent.chat._remote_headers", lambda **kwargs: {})
+    monkeypatch.setattr("triune.chat._remote_headers", lambda **kwargs: {})
     monkeypatch.setattr(httpx, "Client", client)
 
     result = CliRunner().invoke(cli, ["attach-file", str(path), "--session", "conv_test"])

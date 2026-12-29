@@ -1,3 +1,4 @@
+# Modified for Triune.
 """A managed-sandbox automation saves its prompt before the sandbox exists.
 
 Real product replicas sharing one database, the real host launcher and runner,
@@ -145,5 +146,5 @@ async def _drive_failed_launch(rig: ManagedReplicas) -> None:
                 for item in body["items"]
             ),
         )
-        assert snapshot["labels"]["omnigent.startup"] == "failed"
+        assert snapshot["labels"]["triune.startup"] == "failed"
         assert snapshot["pending_inputs"] == []

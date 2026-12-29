@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { authenticatedFetch } from "@/lib/identity";
 import { resourceBase, type WorkspaceResourceTarget } from "./workbenchWorkspace";
 import { triggerBrowserDownload } from "@/hooks/useFileContent";
@@ -50,9 +51,9 @@ export function isExplorerInternalPath(path: string): boolean {
     .split("/")
     .some(
       (part) =>
-        part === ".omnigent-trash" ||
-        part === ".omnigent-transfers" ||
-        part.startsWith(".omnigent-upload-"),
+        part === ".triune-trash" ||
+        part === ".triune-transfers" ||
+        part.startsWith(".triune-upload-"),
     );
 }
 

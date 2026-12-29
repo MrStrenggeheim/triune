@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for server-side policy evaluation (steps 5.5 and 5.6).
 
 Verifies that ``POST /v1/sessions/{id}/events`` evaluates tool
@@ -15,23 +16,23 @@ from unittest.mock import patch
 
 import pytest
 
-from omnigent.entities import Conversation, ConversationItem
-from omnigent.entities.agent import Agent, LoadedAgent
-from omnigent.entities.conversation import FunctionCallData
-from omnigent.policies.types import EvaluationContext, PolicyAction, PolicyResult
-from omnigent.server.routes._sessions.orchestration import (
+from triune.entities import Conversation, ConversationItem
+from triune.entities.agent import Agent, LoadedAgent
+from triune.entities.conversation import FunctionCallData
+from triune.policies.types import EvaluationContext, PolicyAction, PolicyResult
+from triune.server.routes._sessions.orchestration import (
     _evaluate_policy_with_fresh_engine,
 )
-from omnigent.server.routes.sessions import (
+from triune.server.routes.sessions import (
     _build_evaluation_context,
     _build_skill_slash_command_policy_body,
     _evaluate_input_policy,
     _evaluate_tool_call_policy,
     _persist_policy_deny_sentinel,
 )
-from omnigent.server.schemas import SessionEventInput
-from omnigent.spec import AgentSpec
-from omnigent.spec.types import Phase, PolicySpec
+from triune.server.schemas import SessionEventInput
+from triune.spec import AgentSpec
+from triune.spec.types import Phase, PolicySpec
 
 # ── Stub stores ──────────────────────────────────────────────
 
@@ -210,10 +211,10 @@ def _make_spec_no_guardrails() -> AgentSpec:
 # ── Tests ────────────────────────────────────────────────────
 
 
-_CACHE_PATCH = "omnigent.server.routes.sessions.get_agent_cache"
-_ENGINE_PATCH = "omnigent.server.routes.sessions.build_policy_engine"
-_HOLD_GATE_PATCH = "omnigent.server.routes.sessions._hold_native_ask_gate"
-_STREAM_PATCH = "omnigent.server.routes.sessions.session_stream"
+_CACHE_PATCH = "triune.server.routes.sessions.get_agent_cache"
+_ENGINE_PATCH = "triune.server.routes.sessions.build_policy_engine"
+_HOLD_GATE_PATCH = "triune.server.routes.sessions._hold_native_ask_gate"
+_STREAM_PATCH = "triune.server.routes.sessions.session_stream"
 
 
 @pytest.mark.asyncio
@@ -234,7 +235,7 @@ async def test_fresh_policy_engines_are_serialized_per_session(
             return PolicyResult(action=PolicyAction.ALLOW)
 
     monkeypatch.setattr(
-        "omnigent.server.routes.sessions._build_policy_engine_from_spec",
+        "triune.server.routes.sessions._build_policy_engine_from_spec",
         lambda *_args: _Engine(),
     )
     conversation_store = _FakeConversationStore()
@@ -500,7 +501,7 @@ def _make_spec_with_guardrails() -> AgentSpec:
 
     :returns: AgentSpec with guardrails enabled.
     """
-    from omnigent.spec.types import GuardrailsSpec
+    from triune.spec.types import GuardrailsSpec
 
     return AgentSpec(
         spec_version=1,
@@ -919,7 +920,7 @@ def _make_assistant_message_body(
 @pytest.mark.parametrize("text", ["This is a safe response.", ""])
 async def test_output_allow_verdict(text: str, turn_final: bool | None) -> None:
     """Nonempty responses forward finality; empty responses skip evaluation."""
-    from omnigent.server.routes.sessions import _evaluate_output_policy
+    from triune.server.routes.sessions import _evaluate_output_policy
 
     conv_store = _FakeConversationStore()
     agent_store = _FakeAgentStore(agent=_make_agent())
@@ -970,7 +971,7 @@ async def test_output_deny_replaces_text():
     """OUTPUT policy DENY replaces the assistant text with the
     deny sentinel in the persisted message.
     """
-    from omnigent.server.routes.sessions import _evaluate_output_policy
+    from triune.server.routes.sessions import _evaluate_output_policy
 
     conv_store = _FakeConversationStore()
     agent_store = _FakeAgentStore(agent=_make_agent())

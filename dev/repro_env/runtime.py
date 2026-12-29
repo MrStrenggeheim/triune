@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Own the lifetime of an isolated local reproduction server, runner and model.
 
 Runs independently of pytest. The supervisor has a fixed lease, stops all its
@@ -39,7 +40,7 @@ def isolated_env(environ: dict[str, str], output: Path) -> dict[str, str]:
     """Keep proxy/tool plumbing while removing parent session and model state."""
     remove = {
         "RUNNER_SERVER_URL",
-        "OMNIGENT_REMOTE_AUTH_TOKEN",
+        "TRIUNE_REMOTE_AUTH_TOKEN",
         "LLM_API_KEY",
         "ANTHROPIC_API_KEY",
         "ANTHROPIC_AUTH_TOKEN",
@@ -50,28 +51,28 @@ def isolated_env(environ: dict[str, str], output: Path) -> dict[str, str]:
         "OPENAI_BASE_URL",
         "OPENAI_MODEL",
         "PYTEST_ADDOPTS",
-        "OMNIGENT_CONFIG_HOME",
-        "OMNIGENT_AUTH_ENABLED",
-        "OMNIGENT_AUTH_PROVIDER",
-        # Set for an agent running under Omnigent; inherited, the instance's
+        "TRIUNE_CONFIG_HOME",
+        "TRIUNE_AUTH_ENABLED",
+        "TRIUNE_AUTH_PROVIDER",
+        # Set for an agent running under Triune; inherited, the instance's
         # processes would write into that agent's runner log.
-        "OMNIGENT_PROCESS_LOG_FILE",
+        "TRIUNE_PROCESS_LOG_FILE",
     }
     env = {
         key: value
         for key, value in environ.items()
         if key not in remove
-        and not key.startswith(("OMNIGENT_RUNNER_", "OMNIGENT_HOST_", "OMNIGENT_COMPAT_"))
+        and not key.startswith(("TRIUNE_RUNNER_", "TRIUNE_HOST_", "TRIUNE_COMPAT_"))
     }
     env.update(
         {
-            "OMNIGENT_CONFIG_HOME": str(output / "config"),
+            "TRIUNE_CONFIG_HOME": str(output / "config"),
             "CLAUDE_CONFIG_DIR": str(output / "claude-config"),
             "CODEX_HOME": str(output / "codex-config"),
-            "OMNIGENT_DATA_DIR": str(output / "data"),
-            "OMNIGENT_AUTH_PROVIDER": "header",
-            "OMNIGENT_LOCAL_SINGLE_USER": "1",
-            "OMNIGENT_DISABLE_CATALOG_LOOKUP": "1",
+            "TRIUNE_DATA_DIR": str(output / "data"),
+            "TRIUNE_AUTH_PROVIDER": "header",
+            "TRIUNE_LOCAL_SINGLE_USER": "1",
+            "TRIUNE_DISABLE_CATALOG_LOOKUP": "1",
             "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
         }
     )
@@ -129,7 +130,7 @@ def write_model_config(
 
 
 def supervise(output: Path) -> None:
-    from omnigent.runner.identity import token_bound_runner_id
+    from triune.runner.identity import token_bound_runner_id
 
     state = json.loads((output / "environment.json").read_text())
     root = Path(state["workspace"])
@@ -185,7 +186,7 @@ def supervise(output: Path) -> None:
 
         write_json(output / "launch-observations.json", launch_observations(root))
         env = dict(os.environ)
-        env["OMNIGENT_REPRO_EVIDENCE_ROOT"] = str(output)
+        env["TRIUNE_REPRO_EVIDENCE_ROOT"] = str(output)
         claude_dir = output / "claude-config"
         claude_dir.mkdir(exist_ok=True)
         write_json(
@@ -225,15 +226,15 @@ def supervise(output: Path) -> None:
             env.update(
                 OPENAI_BASE_URL=f"{mock_url}/v1",
                 OPENAI_API_KEY="mock-key",
-                OMNIGENT_WEB_UI_DIST=str(root / "omnigent/server/static/web-ui"),
+                TRIUNE_WEB_UI_DIST=str(root / "triune/server/static/web-ui"),
             )
-            server_env = {**env, "OMNIGENT_RUNNER_TUNNEL_TOKEN": token}
+            server_env = {**env, "TRIUNE_RUNNER_TUNNEL_TOKEN": token}
             spawn(
                 "server",
                 [
                     sys.executable,
                     "-m",
-                    "omnigent",
+                    "triune",
                     "server",
                     "--host",
                     "127.0.0.1",
@@ -249,11 +250,11 @@ def supervise(output: Path) -> None:
             runner_env = {
                 **env,
                 "RUNNER_SERVER_URL": base_url,
-                "OMNIGENT_RUNNER_ID": runner_id,
-                "OMNIGENT_RUNNER_TUNNEL_BINDING_TOKEN": token,
-                "OMNIGENT_RUNNER_PARENT_PID": str(os.getpid()),
+                "TRIUNE_RUNNER_ID": runner_id,
+                "TRIUNE_RUNNER_TUNNEL_BINDING_TOKEN": token,
+                "TRIUNE_RUNNER_PARENT_PID": str(os.getpid()),
             }
-            spawn("runner", [sys.executable, "-m", "omnigent.runner._entry"], runner_env)
+            spawn("runner", [sys.executable, "-m", "triune.runner._entry"], runner_env)
             ready(
                 client,
                 f"{base_url}/v1/runners/{runner_id}/status",
@@ -334,7 +335,7 @@ def serve(output: Path, lease_seconds: int) -> int:
         )
     if output.stat().st_mode & 0o077:
         raise ValueError("Reproduction output must be an owner-only directory (mode 0700)")
-    if not (root / "omnigent/server/static/web-ui/index.html").is_file():
+    if not (root / "triune/server/static/web-ui/index.html").is_file():
         raise RuntimeError("Build the SPA before provisioning the reproduction environment")
     if not 60 <= lease_seconds <= 21600:
         raise ValueError("lease_seconds must be 60..21600")

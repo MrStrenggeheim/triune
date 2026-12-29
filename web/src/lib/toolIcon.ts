@@ -26,7 +26,7 @@ import {
   Timer,
   Wrench,
 } from "lucide-react";
-import { isShellTool, stripOmnigentPrefix, TOOL_CATEGORIES } from "@/lib/toolTitle";
+import { isShellTool, stripTriunePrefix, TOOL_CATEGORIES } from "@/lib/toolTitle";
 
 /**
  * @param name - the tool name as it arrives in the call (e.g.
@@ -42,7 +42,7 @@ export function iconForTool(
   if (nativeToolType !== undefined) {
     return NATIVE_ICONS[nativeToolType] ?? Wrench;
   }
-  const toolName = stripOmnigentPrefix(name);
+  const toolName = stripTriunePrefix(name);
   if (categoryHint === "attachment" || toolName === "upload_file") return Paperclip;
   const category = TOOL_CATEGORIES[toolName];
   if (category === "read" || category === "edit") return FileText;

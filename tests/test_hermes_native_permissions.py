@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Unit tests for the hermes-native approval mirror's pane parser.
 
 Hermes' interactive TUI renders the dangerous-command gate as a prompt_toolkit
@@ -10,7 +11,7 @@ from __future__ import annotations
 
 import pytest
 
-from omnigent.harnesses.hermes_native.permissions import (
+from triune.harnesses.hermes_native.permissions import (
     hermes_permission_elicitation_id,
     parse_hermes_approval_prompt,
 )
@@ -73,7 +74,7 @@ def test_elicitation_id_is_per_episode_token() -> None:
 
 import asyncio  # noqa: E402
 
-import omnigent.harnesses.hermes_native.permissions as hp  # noqa: E402
+import triune.harnesses.hermes_native.permissions as hp  # noqa: E402
 
 
 class _Resp:

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Lazy-on-read reconciliation of orphaned "running" sessions.
 
 Targeted, fast coverage for the two route-layer fixes that keep a
@@ -26,13 +27,13 @@ import httpx
 import pytest
 import pytest_asyncio
 
-from omnigent.db.utils import generate_agent_id
-from omnigent.server.routes._sessions.helpers import (
+from triune.db.utils import generate_agent_id
+from triune.server.routes._sessions.helpers import (
     _session_status_cache,
     reconcile_orphaned_running_status,
 )
-from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
-from omnigent.stores.conversation_store.sqlalchemy_store import (
+from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
+from triune.stores.conversation_store.sqlalchemy_store import (
     SqlAlchemyConversationStore,
 )
 
@@ -85,7 +86,7 @@ def test_reconcile_is_conditional_and_marks_scheduled_run_incomplete(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Only a stale running row settles, and a scheduled fire fails."""
-    from omnigent.server import session_live_state
+    from triune.server import session_live_state
 
     sid = _seed_running_session(db_uri, runner_fresh=False)
     store = SqlAlchemyConversationStore(db_uri)
@@ -225,7 +226,7 @@ async def test_stop_leaves_running_session_with_fresh_runner(
 async def test_stop_does_not_settle_a_runner_bound_during_forward(
     client: httpx.AsyncClient, db_uri: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from omnigent.server.routes.sessions import routes_events
+    from triune.server.routes.sessions import routes_events
 
     session_id = _seed_running_session(db_uri, runner_fresh=False)
     store = SqlAlchemyConversationStore(db_uri)

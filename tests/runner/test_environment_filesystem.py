@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for runner-side environment filesystem endpoints (Phase 3)."""
 
 from __future__ import annotations
@@ -20,22 +21,22 @@ import pytest
 import uvicorn
 from fastapi import FastAPI
 
-from omnigent.entities import DEFAULT_ENVIRONMENT_ID
-from omnigent.entities.environment_filesystem import (
+from tests.runner.helpers import NullServerClient
+from triune.entities import DEFAULT_ENVIRONMENT_ID
+from triune.entities.environment_filesystem import (
     DirectoryNotEmpty,
     FilesystemPathNotFound,
     InvalidPath,
     PathUnreachable,
 )
-from omnigent.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
-from omnigent.inner.os_env import create_os_environment
-from omnigent.inner.sandbox import SandboxPolicy
-from omnigent.runner import create_runner_app
-from omnigent.runner.environment_filesystem import CallerProcessFilesystem, search_indexed_paths
-from omnigent.runner.resource_registry import SessionResourceRegistry
-from omnigent.runtime.filesystem_registry import AgentEditFilesystemRegistry, GitFilesystemRegistry
-from omnigent.workspace_fs import WorkspaceReader, WorkspaceReaderError
-from tests.runner.helpers import NullServerClient
+from triune.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
+from triune.inner.os_env import create_os_environment
+from triune.inner.sandbox import SandboxPolicy
+from triune.runner import create_runner_app
+from triune.runner.environment_filesystem import CallerProcessFilesystem, search_indexed_paths
+from triune.runner.resource_registry import SessionResourceRegistry
+from triune.runtime.filesystem_registry import AgentEditFilesystemRegistry, GitFilesystemRegistry
+from triune.workspace_fs import WorkspaceReader, WorkspaceReaderError
 
 
 @pytest.fixture
@@ -189,7 +190,7 @@ async def test_git_ignored_entries_follow_browsed_repositories(
         assert by_name["own.tmp"] is False
     results = host.search(".tmp")["data"]
     assert {entry["name"]: entry["git_ignored"] for entry in results} == by_name
-    from omnigent.runner.filename_search import FilenameSearchOptions
+    from triune.runner.filename_search import FilenameSearchOptions
 
     scope = "projects/repo"
     (repo / ".hidden").mkdir()
@@ -579,7 +580,7 @@ async def test_agent_diff_keeps_turn_and_session_snapshots_frozen(
     tracking = AgentEditFilesystemRegistry(workspace)
     with monkeypatch.context() as setup:
         setup.setattr(
-            "omnigent.runtime.filesystem_registry.create_filesystem_registry",
+            "triune.runtime.filesystem_registry.create_filesystem_registry",
             lambda **_kwargs: tracking,
         )
         app = create_runner_app(
@@ -588,8 +589,8 @@ async def test_agent_diff_keeps_turn_and_session_snapshots_frozen(
             server_client=NullServerClient(),  # type: ignore[arg-type]
         )
     assert app.state.filesystem_registry is tracking
-    from omnigent.runner.tool_dispatch import _execute_os_env_tool
-    from omnigent.spec.types import AgentSpec
+    from triune.runner.tool_dispatch import _execute_os_env_tool
+    from triune.spec.types import AgentSpec
 
     file = workspace / filename
     before = file.read_text() if file.exists() else None
@@ -672,7 +673,7 @@ async def test_list_directory_enumeration_failure_returns_404(
         return {"error": "Directory disappeared", "exit_code": 1}
 
     monkeypatch.setattr(
-        "omnigent.runner.environment_filesystem._run_os_env_async", failed_enumeration
+        "triune.runner.environment_filesystem._run_os_env_async", failed_enumeration
     )
     resp = await client.get(
         f"/v1/sessions/conv_test/resources/environments/{DEFAULT_ENVIRONMENT_ID}/filesystem/src"
@@ -780,9 +781,7 @@ async def test_directory_listing_rejects_truncated_helper_output(
     async def truncated_output(*args: object, **kwargs: object) -> dict[str, object]:
         return {"stdout": '[{"n": "partial"}\n[stdout truncated]', "exit_code": 0}
 
-    monkeypatch.setattr(
-        "omnigent.runner.environment_filesystem._run_os_env_async", truncated_output
-    )
+    monkeypatch.setattr("triune.runner.environment_filesystem._run_os_env_async", truncated_output)
     with pytest.raises(RuntimeError, match="Invalid directory listing"):
         await fs.list_dir()
 
@@ -919,7 +918,7 @@ async def test_read_file_content_retains_byte_cap(
     absolute_path: bool,
 ) -> None:
     """Viewer reads still flag oversized text and preserve UTF-8 boundaries."""
-    monkeypatch.setattr("omnigent.runner.environment_filesystem._MAX_READ_BYTES", 4)
+    monkeypatch.setattr("triune.runner.environment_filesystem._MAX_READ_BYTES", 4)
     file_path = (workspace.parent if absolute_path else workspace) / "large.txt"
     file_path.write_text("abcé\nlast line\n", encoding="utf-8")
     request_path = str(file_path) if absolute_path else file_path.name
@@ -1272,7 +1271,7 @@ async def test_unconfirmed_workspace_delete_is_a_failure(
     async def unconfirmed(*args: object, **kwargs: object) -> dict[str, object]:
         return helper_result
 
-    monkeypatch.setattr("omnigent.runner.environment_filesystem._run_os_env_async", unconfirmed)
+    monkeypatch.setattr("triune.runner.environment_filesystem._run_os_env_async", unconfirmed)
 
     resp = await client.delete(f"{_FS_URL}/hello.txt")
 
@@ -1286,7 +1285,7 @@ async def test_absolute_delete_without_exit_status_is_a_failure(
     client: httpx.AsyncClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A shell launch failure carries an error but no exit code."""
-    import omnigent.runner.environment_filesystem as efs
+    import triune.runner.environment_filesystem as efs
 
     real = efs._run_os_env_async
 
@@ -1407,7 +1406,7 @@ async def test_stat_path_with_command_substitution_does_not_execute(
     containing a command substitution must raise ``FilesystemPathNotFound``
     without creating the marker the substituted command would produce.
     """
-    from omnigent.runner.environment_filesystem import CallerProcessFilesystem
+    from triune.runner.environment_filesystem import CallerProcessFilesystem
 
     os_env = create_os_environment(
         OSEnvSpec(
@@ -1442,7 +1441,7 @@ async def test_stat_real_file_with_command_substitution_name(
     file-type entry with the real byte size. A shell-interpreted path would
     stat a different string and raise instead.
     """
-    from omnigent.runner.environment_filesystem import CallerProcessFilesystem
+    from triune.runner.environment_filesystem import CallerProcessFilesystem
 
     os_env = create_os_environment(
         OSEnvSpec(
@@ -1507,7 +1506,7 @@ async def test_download_returns_complete_file_past_read_cap(
     workspace: Path,
 ) -> None:
     """``?download=true`` streams the whole file where the read path truncates."""
-    from omnigent.runner.environment_filesystem import _MAX_READ_BYTES
+    from triune.runner.environment_filesystem import _MAX_READ_BYTES
 
     payload = os.urandom(_MAX_READ_BYTES + 1)
     (workspace / "big.bin").write_bytes(payload)
@@ -1601,10 +1600,10 @@ async def test_download_under_real_sandbox_refuses_masked_file(
     """
     ws = tmp_path / "workspace"
     ws.mkdir()
-    (ws / ".env").write_text("OMNI_TEST_SECRET=super-secret-value-12345")
+    (ws / ".env").write_text("TRIUNE_TEST_SECRET=super-secret-value-12345")
     payload = os.urandom(256 * 1024)
     (ws / "plain.bin").write_bytes(payload)
-    # The helper imports omnigent from this checkout, which the sandbox
+    # The helper imports triune from this checkout, which the sandbox
     # must be allowed to read.
     monkeypatch.setenv("PYTHONPATH", f"{_REPO_ROOT}{os.pathsep}{os.environ.get('PYTHONPATH', '')}")
     os_env = create_os_environment(
@@ -2653,7 +2652,7 @@ async def test_content_search_limits_errors_and_hidden_files(
 @pytest.mark.parametrize("mode", ["missing", "timeout", "restricted-timeout", "long-line"])
 def test_content_search_process_boundaries(tmp_path: Path, mode: str) -> None:
     """Exercise the sandbox script with controlled executables and a short deadline."""
-    from omnigent.runner.content_search import _SEARCH_SCRIPT, _restricted_parameters
+    from triune.runner.content_search import _SEARCH_SCRIPT, _restricted_parameters
 
     if mode != "missing":
         executable = tmp_path / "rg"
@@ -2706,7 +2705,7 @@ async def test_content_search_rejects_invalid_helper_output(
 ) -> None:
     from unittest.mock import AsyncMock
 
-    from omnigent.runner.content_search import search_content
+    from triune.runner.content_search import search_content
 
     environment = registry._primary_envs["conv_test"]
     monkeypatch.setattr(environment, "shell", AsyncMock(return_value={"stdout": stdout}))
@@ -2748,7 +2747,7 @@ async def test_content_search_read_errors_keep_partial_results(
 async def test_content_search_under_real_sandbox_keeps_readable_matches(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sandbox_type: str, restrict: bool
 ) -> None:
-    from omnigent.runner.content_search import search_content
+    from triune.runner.content_search import search_content
 
     (tmp_path / ".env").write_text("needle secret\n")
     (tmp_path / ".ignore").write_text("readable.txt\n")
@@ -3265,7 +3264,7 @@ async def test_search_scan_budget_bounds_a_no_match_walk(
         (deep / f"f{i}.txt").write_text("x")
 
     monkeypatch.setattr(
-        "omnigent.runner.environment_filesystem._SEARCH_SCAN_BUDGET",
+        "triune.runner.environment_filesystem._SEARCH_SCAN_BUDGET",
         10,
     )
     fs = CallerProcessFilesystem(
@@ -3303,7 +3302,7 @@ async def test_search_tree_of_exactly_budget_size_is_not_truncated(
     for i in range(3):
         (d / f"f{i}.txt").write_text("x")
 
-    monkeypatch.setattr("omnigent.runner.environment_filesystem._SEARCH_SCAN_BUDGET", 4)
+    monkeypatch.setattr("triune.runner.environment_filesystem._SEARCH_SCAN_BUDGET", 4)
     fs = CallerProcessFilesystem(
         create_os_environment(
             OSEnvSpec(
@@ -3352,7 +3351,7 @@ async def test_search_defers_deep_noise_subtree_to_reach_later_real_dir(
     # Budget large enough for the whole real tree but far smaller than the noise
     # subtree, so a non-deferring walk would run out inside node_modules.
     monkeypatch.setattr(
-        "omnigent.runner.environment_filesystem._SEARCH_SCAN_BUDGET",
+        "triune.runner.environment_filesystem._SEARCH_SCAN_BUDGET",
         20,
     )
     fs = CallerProcessFilesystem(
@@ -3580,7 +3579,7 @@ async def test_search_finds_tracked_files_past_the_scan_budget(
         ["git", "commit", "-m", "init"], cwd=ws, check=True, capture_output=True, env=env
     )
     (ws / "zzz" / "scratch.txt").write_text("untracked")
-    monkeypatch.setattr("omnigent.runner.environment_filesystem._SEARCH_SCAN_BUDGET", 10)
+    monkeypatch.setattr("triune.runner.environment_filesystem._SEARCH_SCAN_BUDGET", 10)
     base = f"/v1/sessions/conv_git/resources/environments/{DEFAULT_ENVIRONMENT_ID}"
 
     async with _git_runner_client(ws, "conv_git") as client:
@@ -3614,7 +3613,7 @@ async def test_search_walk_skips_git_dir(tmp_path: Path, monkeypatch: pytest.Mon
     env = _git_env()
     subprocess.run(["git", "init"], cwd=tmp_path, check=True, capture_output=True, env=env)
     (tmp_path / "zz.txt").write_text("x")
-    monkeypatch.setattr("omnigent.runner.environment_filesystem._SEARCH_SCAN_BUDGET", 10)
+    monkeypatch.setattr("triune.runner.environment_filesystem._SEARCH_SCAN_BUDGET", 10)
     fs = CallerProcessFilesystem(
         create_os_environment(
             OSEnvSpec(
@@ -3670,7 +3669,7 @@ async def test_search_from_filesystem_root_keeps_paths_intact(
     """Browsing ``/`` is allowed for an unconfined environment. The walk builds
     result paths by slicing off the root, and a root of ``/`` already ends in
     the separator — slicing one more character used to turn ``etc`` into ``tc``."""
-    monkeypatch.setattr("omnigent.runner.environment_filesystem._SEARCH_SCAN_BUDGET", 60)
+    monkeypatch.setattr("triune.runner.environment_filesystem._SEARCH_SCAN_BUDGET", 60)
     fs = CallerProcessFilesystem(
         create_os_environment(
             OSEnvSpec(
@@ -3722,7 +3721,7 @@ async def test_search_indexes_the_walked_workspace_not_the_runners(
     _seed_budget_busting_repo(ws)
     runner_ws = tmp_path / "runner-ws"
     runner_ws.mkdir()
-    monkeypatch.setattr("omnigent.runner.environment_filesystem._SEARCH_SCAN_BUDGET", 10)
+    monkeypatch.setattr("triune.runner.environment_filesystem._SEARCH_SCAN_BUDGET", 10)
     base = f"/v1/sessions/conv_env_ws/resources/environments/{DEFAULT_ENVIRONMENT_ID}"
 
     async with _git_runner_client(ws, "conv_env_ws", runner_workspace=runner_ws) as client:
@@ -3749,7 +3748,7 @@ async def test_search_picks_up_a_repo_created_mid_session(
     _seed_budget_busting_repo(ws, commit=False)
     runner_ws = tmp_path / "runner-ws"
     runner_ws.mkdir()
-    monkeypatch.setattr("omnigent.runner.environment_filesystem._SEARCH_SCAN_BUDGET", 10)
+    monkeypatch.setattr("triune.runner.environment_filesystem._SEARCH_SCAN_BUDGET", 10)
     base = f"/v1/sessions/conv_late_git/resources/environments/{DEFAULT_ENVIRONMENT_ID}"
 
     async with _git_runner_client(ws, "conv_late_git", runner_workspace=runner_ws) as client:
@@ -3814,7 +3813,7 @@ async def test_search_follows_a_repository_created_inside_an_outer_one(
     ws = outer / "ws"
     ws.mkdir()
     _seed_budget_busting_repo(ws, commit=False)
-    monkeypatch.setattr("omnigent.runner.environment_filesystem._SEARCH_SCAN_BUDGET", 10)
+    monkeypatch.setattr("triune.runner.environment_filesystem._SEARCH_SCAN_BUDGET", 10)
     base = f"/v1/sessions/conv_nested/resources/environments/{DEFAULT_ENVIRONMENT_ID}"
 
     async with _git_runner_client(ws, "conv_nested", runner_workspace=outer) as client:
@@ -3882,7 +3881,7 @@ async def test_scoped_search_reaches_snapshot_files_past_the_budget(
     )
     (ws / "src" / "app" / "zzz").mkdir()
     (ws / "src" / "app" / "zzz" / "new.txt").write_text("untracked")
-    monkeypatch.setattr("omnigent.runner.environment_filesystem._SEARCH_SCAN_BUDGET", 10)
+    monkeypatch.setattr("triune.runner.environment_filesystem._SEARCH_SCAN_BUDGET", 10)
     base = f"/v1/sessions/conv_scoped/resources/environments/{DEFAULT_ENVIRONMENT_ID}"
 
     async with _git_runner_client(ws, "conv_scoped") as client:
@@ -4028,7 +4027,7 @@ async def test_download_aborts_and_logs_when_file_shrinks_mid_stream(
 ) -> None:
     """A short read ends the stream with an error, not a clean short body."""
     (workspace / "report.bin").write_bytes(os.urandom(_SHRINK_SIZE))
-    caplog.set_level(logging.WARNING, logger="omnigent.runner.app")
+    caplog.set_level(logging.WARNING, logger="triune.runner.app")
     url = (
         f"/v1/sessions/conv_test/resources/environments/{DEFAULT_ENVIRONMENT_ID}"
         "/filesystem/report.bin?download=true"
@@ -4184,8 +4183,8 @@ async def test_content_search_occurrences_scope_and_ignore_controls(
     (workspace / "src" / "matches.txt").write_text("😀 needle needlework NEEDLE\n")
     (workspace / "src" / ".gitignore").write_text("ignored.txt\n")
     (workspace / "src" / "ignored.txt").write_text("needle\n")
-    (workspace / "src" / ".omnigent-trash").mkdir()
-    (workspace / "src" / ".omnigent-trash" / "private.txt").write_text("needle\n")
+    (workspace / "src" / ".triune-trash").mkdir()
+    (workspace / "src" / ".triune-trash" / "private.txt").write_text("needle\n")
     (workspace / "outside.txt").write_text("needle\n")
     endpoint = "/v1/sessions/conv_test/resources/environments/default/content-search"
     result = (
@@ -4419,7 +4418,7 @@ async def test_content_replace_rejects_symlinks_and_traversal(
 async def test_content_replace_full_result_limit_avoids_argument_size_limit(
     client: httpx.AsyncClient, workspace: Path, transport: str
 ) -> None:
-    from omnigent.runner.content_replace import replace_content_local
+    from triune.runner.content_replace import replace_content_local
 
     target = workspace / "src" / "full-result.txt"
     target.write_text(("x" * 195 + "needle" + "x" * 195 + "\n") * 500)
@@ -4572,7 +4571,7 @@ async def test_agent_listing_reports_failed_repository_metadata_without_hiding_c
     async def failed_metadata(*_args, **_kwargs):
         return {"status": 500, "error": {"code": "git_failed", "message": "metadata denied"}}
 
-    monkeypatch.setattr("omnigent.runner.workspace_git.inspect_git", failed_metadata)
+    monkeypatch.setattr("triune.runner.workspace_git.inspect_git", failed_metadata)
     response = await client.get(
         "/v1/sessions/conv_test/resources/environments/default/changes",
         params={"source": "agent", "baseline": "last_turn"},
@@ -4707,7 +4706,7 @@ async def test_chat_human_window_is_echoed_and_excludes_old_legacy_events(
 
 
 def test_trusted_capture_group_rejects_nonhuman_inputs() -> None:
-    from omnigent.runner.app import _trusted_capture_item_id
+    from triune.runner.app import _trusted_capture_item_id
 
     body = {"role": "user", "persisted_item_id": "human"}
     assert _trusted_capture_item_id(body) is None
@@ -4730,7 +4729,7 @@ async def test_mcp_edit_captures_in_session_workspace(
     monkeypatch: pytest.MonkeyPatch,
     request: pytest.FixtureRequest,
 ) -> None:
-    from omnigent.spec.types import AgentSpec
+    from triune.spec.types import AgentSpec
 
     session = "conv_test"
     request.addfinalizer(registry._primary_envs[session].close)
@@ -4739,7 +4738,7 @@ async def test_mcp_edit_captures_in_session_workspace(
     runner_root.mkdir()
     runner_files = AgentEditFilesystemRegistry(runner_root)
     monkeypatch.setattr(
-        "omnigent.runtime.filesystem_registry.create_filesystem_registry",
+        "triune.runtime.filesystem_registry.create_filesystem_registry",
         lambda watch_path: {workspace: tracking, runner_root: runner_files}[watch_path],
     )
 
@@ -4797,9 +4796,9 @@ async def test_mcp_edit_captures_in_session_workspace(
 async def test_native_human_alias_queries_real_structured_tool_edit(
     app: FastAPI, client: httpx.AsyncClient, workspace: Path
 ) -> None:
-    from omnigent.runner.app import _trusted_capture_item_id
-    from omnigent.runner.tool_dispatch import _execute_os_env_tool
-    from omnigent.spec.types import AgentSpec
+    from triune.runner.app import _trusted_capture_item_id
+    from triune.runner.tool_dispatch import _execute_os_env_tool
+    from triune.spec.types import AgentSpec
 
     tracking = app.state.filesystem_registry
     session = "conv_test"

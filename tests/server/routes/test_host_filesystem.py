@@ -1,5 +1,6 @@
+# Modified for Triune.
 """
-Tests for ``omnigent.server.routes._host_filesystem``.
+Tests for ``triune.server.routes._host_filesystem``.
 
 Drives the workspace-read proxy with a fake host that auto-replies to the
 outbound ``host.fs_request`` frame — verifies the request_id/future
@@ -17,9 +18,9 @@ from typing import Any
 
 import pytest
 
-from omnigent.host.frames import HostFsRequestFrame, HostHelloFrame, decode_host_frame
-from omnigent.server.host_registry import HostRegistry
-from omnigent.server.routes._host_filesystem import (
+from triune.host.frames import HostFsRequestFrame, HostHelloFrame, decode_host_frame
+from triune.server.host_registry import HostRegistry
+from triune.server.routes._host_filesystem import (
     HostFsError,
     HostFsUnavailableError,
     read_workspace_from_host,

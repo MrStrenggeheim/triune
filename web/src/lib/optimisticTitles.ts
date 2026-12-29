@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Optimistic sidebar labels for newly created sessions: the client's copy
 // of the first prompt, shown until the server's title lands.
 //
@@ -7,7 +8,7 @@
 
 import { useSyncExternalStore } from "react";
 
-// Keep in sync with _ATTACHMENT_MARKER_RE in omnigent/entities/conversation.py
+// Keep in sync with _ATTACHMENT_MARKER_RE in triune/entities/conversation.py
 // and the preamble buildMentionPreamble emits in composerMentions.ts.
 const ATTACHMENT_MARKER_RE =
   /^(?:\[Attached(?: file)?: .+\]|\[Attachment [^\]]+ could not be loaded\])$/;

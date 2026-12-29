@@ -1,5 +1,6 @@
-export const BACKGROUND_SESSION_TITLES_STORAGE_KEY = "omnigent:background-session-titles";
-export const BACKGROUND_SESSION_TITLES_HEADER = "X-Omnigent-Background-Session-Titles";
+// Modified for Triune.
+export const BACKGROUND_SESSION_TITLES_STORAGE_KEY = "triune:background-session-titles";
+export const BACKGROUND_SESSION_TITLES_HEADER = "X-Triune-Background-Session-Titles";
 
 export const DEFAULT_BACKGROUND_SESSION_TITLES_ENABLED = true;
 

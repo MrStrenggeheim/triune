@@ -1,4 +1,5 @@
 # Running Triune on Databricks
+<!-- Modified for Triune. -->
 
 A production deployment guide for running Triune agents on Databricks
 infrastructure. Covers the four canonical integration points:
@@ -12,22 +13,8 @@ Triune runs standalone with any OTLP backend and any LLM
 provider. This guide's for the production deployment story where
 governance, audit, cost tracking, and managed scale matter.
 
-> **Databricks customer? Start with the managed offering.**
-> [Omnigent on Databricks](https://docs.databricks.com/aws/en/omnigent/)
-> (Beta) is a fully managed service: Databricks operates the omnigent
-> server for you, already wired to workspace identity, Foundation
-> Models, Unity Gateway, and MLflow Tracing. You enable the **Omnigent**
-> preview in your workspace settings and follow the quickstart there.
-> No deploy tooling, no Lakebase bootstrap, no bundle to maintain. That
-> is the recommended path for most Databricks users.
->
-> This guide covers the **self-managed** path: deploying and operating
-> the Triune server yourself on Databricks Apps. Reach for it when the
-> managed service is not available in your region, or when you need
-> something it does not expose today (custom YAML policies, bring-your-own
-> provider API keys, custom egress controls).
+> This guide covers self-managed Triune on Databricks Apps.
 
-The managed offering above is upstream Omnigent, operated by Databricks; it is separate from this independently maintained Triune fork.
 Use the [Triune fork guide](custom-fork.md) to obtain source from `MrStrenggeheim/triune` on `main` before following the local recipes below.
 
 ## Who this is for
@@ -47,17 +34,9 @@ through the OpenAI Responses API is not sufficient.
 When Triune runs on Databricks with the four integration points
 wired:
 
-- **Single trace per agent turn.** Every span the agent emits lands
-  in MLflow Tracing in Unity Catalog with the standard OpenTelemetry
-  GenAI semantic-convention attributes (`gen_ai.operation.name`,
-  `gen_ai.agent.name`, `gen_ai.provider.name`, `gen_ai.request.model`,
-  `tool.name`). Searchable, filterable, retained per UC governance.
-- **Per-key LLM cost and audit.** Every LLM call (whether to
-  Mosaic AI Foundation Models, OpenAI, Anthropic, or a custom
-  endpoint) flows through Databricks Unity Gateway. Per-key cost tracking,
-  rate limits, PII guardrails, audit logs, all enforced at the
-  gateway. Switching providers or rotating keys is a Gateway config
-  change, not an agent change.
+- **Agent traces.** With [trace export configured](#4-mlflow-tracing-in-unity-catalog), inspect agent turns and tool calls in the linked MLflow experiment.
+- **Model traffic.** Gateway controls apply to requests routed through the configured endpoint.
+  Check which policies your workspace enables for that endpoint.
 - **Managed runtime with workspace identity.** The Triune server
   runs on Databricks Apps with the workspace SSO as the user
   identity. No separate auth to set up.
@@ -77,16 +56,15 @@ wired:
 
 ## Architecture
 
-The integration is layered. The Triune server runs on Databricks
-Apps. It exports OpenTelemetry traces (via the work landed in [PR
-#1050](https://github.com/omnigent-ai/omnigent/pull/1050)) to MLflow
-Tracing's OTLP receiver. Agent runs make LLM calls through Mosaic AI
-Gateway, which proxies to either Mosaic AI Foundation Models or an
-external provider (OpenAI, Anthropic) configured as an External Model.
+```mermaid
+flowchart LR
+    A[Triune on Databricks Apps] -->|Direct model request| C[Foundation Models]
+    A -->|Gateway request| B[Serving endpoint with gateway policies]
+    B --> D[External provider]
+    A -->|Configured trace export| E[MLflow Tracing in Unity Catalog]
+```
 
-![Inherited Omnigent on Databricks architecture](images/databricks/architecture.png)
-
-Triune retains the inherited `omnigent` Python package and `OMNIGENT_*` configuration names.
+Use the `triune` Python package and `TRIUNE_*` settings.
 Each integration point uses environment variables or configuration files.
 See [LICENSE](../LICENSE) and [LICENSING.md](../LICENSING.md) for Triune's license scope and the inherited Apache baseline.
 
@@ -98,13 +76,12 @@ See [LICENSE](../LICENSE) and [LICENSING.md](../LICENSING.md) for Triune's licen
    - Databricks Apps
    - Unity Catalog
    - Mosaic AI Model Serving
-   - MLflow Tracing in Unity Catalog (Public Preview as of 2026 H1)
+   - MLflow Tracing in Unity Catalog for the tracing example
 2. **The [Databricks CLI](https://docs.databricks.com/aws/en/dev-tools/cli/install)**
    installed and authenticated against your workspace. Either a CLI
    profile (`DATABRICKS_CONFIG_PROFILE=<profile>`) or env-based auth
    (`DATABRICKS_HOST` + `DATABRICKS_CLIENT_ID` + `DATABRICKS_CLIENT_SECRET`).
-3. **Python 3.11+** locally with `uv` installed (the Triune project
-   standard).
+3. **Python 3.12+** and `uv` for local setup.
 4. **Workspace permissions** to:
    - Create or use a Unity Catalog catalog and schema for trace
      storage
@@ -123,33 +100,23 @@ and try again.
 
 ---
 
-## Quick start (5 minutes)
+## Quick start
 
-If you want to see the integration working before reading the full
-guide, this is the fastest path. It runs Triune locally (not on
-Apps) but wires up Foundation Models + Gateway + tracing to the
-workspace.
-Run the installation commands from your Triune source checkout.
+This example checks a Foundation Models endpoint from a local Triune checkout.
+For traces, complete [the export setup](#4-mlflow-tracing-in-unity-catalog) in the same shell before starting Triune.
 
 ```bash
 uv sync --locked --extra tracing
 uv pip install openai
 
-export DATABRICKS_HOST=https://<your-workspace>.cloud.databricks.com
-export DATABRICKS_TOKEN=<personal-access-token>
+# Supply DATABRICKS_HOST and DATABRICKS_TOKEN through your environment.
 
 # Point Triune at Mosaic AI Foundation Models as the LLM provider
 export OPENAI_BASE_URL=$DATABRICKS_HOST/serving-endpoints
 export OPENAI_API_KEY=$DATABRICKS_TOKEN
 
-# Point Triune's OTel exporter at the MLflow OTLP receiver in UC
-export MLFLOW_TRACKING_URI=databricks
-export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
-export OTEL_EXPORTER_OTLP_ENDPOINT=$DATABRICKS_HOST
-export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer $DATABRICKS_TOKEN"
-
 # Sanity check the model endpoint works
-python -c "
+uv run --no-sync python -c "
 from openai import OpenAI
 import os
 c = OpenAI(base_url=os.environ['OPENAI_BASE_URL'], api_key=os.environ['OPENAI_API_KEY'])
@@ -162,21 +129,19 @@ print(r.choices[0].message.content)
 print(f'input={r.usage.prompt_tokens} output={r.usage.completion_tokens}')
 "
 
-# Start the local Triune server with tracing
-triune server
+# Start the local Triune server
+uv run --no-sync triune server
 ```
 
-Verified output (run against e2-dogfood workspace):
+Example output
 
 ```
 HELLO
 input=15 output=2
 ```
 
-Open the MLflow Traces UI in your workspace and you should see one
-trace per agent turn with the GenAI semconv attributes set.
-
-The rest of this guide walks each piece in depth.
+The standalone Python call checks the model endpoint.
+To [verify trace delivery](#verify-trace-delivery), use an instrumented Triune turn with synthetic input.
 
 ---
 
@@ -205,7 +170,7 @@ uv sync --locked --extra databricks
 # Set targets.prod.workspace.host in deploy/databricks/databricks.yml, then run
 # the deploy orchestrator — it builds the wheels and runs `databricks bundle
 # deploy` + `bundle run` for you:
-#   uv run python deploy/databricks/deploy.py --app-name omnigent --profile <profile> ...
+#   uv run python deploy/databricks/deploy.py --app-name triune --profile <profile> ...
 # See deploy/databricks/README.md for the full command and required flags.
 ```
 
@@ -256,7 +221,7 @@ Then any Triune agent spec that points at a `databricks-` model
 (for example `databricks-claude-sonnet-4`, `databricks-meta-llama-3-1-70b-instruct`,
 or `databricks-gpt-oss-20b`) resolves to a Foundation Model call.
 
-### Verified call
+### Example call
 
 ```bash
 python -c "
@@ -274,7 +239,7 @@ print(f'Model:    {r.model}')
 "
 ```
 
-Output (verified against e2-dogfood):
+Example output
 
 ```
 Response: 'GATEWAY OK'
@@ -301,25 +266,14 @@ your agent spec uses.
 
 ## 3. Databricks Unity Gateway as the LLM governance layer
 
-![LLM call flow through Unity Gateway](images/databricks/llm-call-flow.png)
+In this example, the client sends the serving endpoint name as the model.
+The endpoint configuration selects the provider and the controls that apply to this request.
 
-### Context
-
-This is the integration that matters most for production. Mosaic AI
-Gateway (configured via the **External Models** feature on Model
-Serving) lets you front any LLM provider (OpenAI, Anthropic,
-Foundation Models, custom endpoints) with a Databricks-managed
-endpoint that adds:
-
-- Per-key cost tracking and rate limits
-- PII detection and other guardrails
-- Audit logs for every request and response
-- A stable endpoint URL even when you change providers behind it
-- Optional fallback to a backup provider on failure
-
-Triune doesn't need to know it's calling a Gateway. The Gateway
-endpoint speaks the OpenAI API, so the same `OPENAI_BASE_URL` knob
-that points Triune at Foundation Models points it at the Gateway.
+```mermaid
+flowchart TD
+    A[Triune agent] -->|OpenAI-compatible request| B[production-openai-gateway]
+    B -->|Configured route| C[External model provider]
+```
 
 ### Create an External Model endpoint
 
@@ -372,8 +326,7 @@ with the endpoint name passed as the `model` parameter on the request.
 
 ### Point Triune at the Gateway endpoint
 
-For each harness that calls LLMs (claude-sdk, openai-agents-sdk, pi,
-etc.), set:
+For a harness that honors the OpenAI client settings, set these variables in the process making the request.
 
 ```bash
 export OPENAI_BASE_URL=$DATABRICKS_HOST/serving-endpoints
@@ -391,24 +344,18 @@ executor:
   model: production-openai-gateway   # the Gateway endpoint, not "gpt-4o-mini"
 ```
 
-When the agent runs, every LLM call hits the Gateway. Cost tracking,
-guardrails, audit, and rate limits enforce automatically. Rotating the
-underlying OpenAI key is a Gateway config update with zero agent
-restart.
+Check the target endpoint and its policy settings before relying on usage tracking, guardrails or rate limits.
 
-### Verified end-to-end
+### Example Gateway call
 
-Created a real External Model endpoint on e2-dogfood that proxies
-through `databricks-model-serving` to `databricks-claude-sonnet-4`,
-then called it via the same OpenAI SDK pattern Triune uses. The
-Gateway config included `usage_tracking_config.enabled=true` and a
-`60 calls/minute/user` rate limit.
+This example assumes an External Model endpoint named `triune-docs-test-gateway` that proxies `databricks-claude-sonnet-4` through `databricks-model-serving`.
+The upstream test enabled usage tracking and limited requests to 60 calls per minute per user.
 
 ```python
 from openai import OpenAI
 client = OpenAI(base_url=f'{DATABRICKS_HOST}/serving-endpoints', api_key=DATABRICKS_TOKEN)
 resp = client.chat.completions.create(
-    model='omnigent-docs-test-gateway',   # the Gateway endpoint, not the backing model
+    model='triune-docs-test-gateway',   # the Gateway endpoint, not the backing model
     messages=[{'role':'user','content':'Reply with exactly two words: PROXY OK'}],
     max_tokens=10,
 )
@@ -424,7 +371,7 @@ Model:    global.anthropic.claude-sonnet-4-20250514-v1:0
 
 The `model` in the response is the backing model the Gateway forwarded
 to (Anthropic Claude Sonnet 4 via Bedrock). The Gateway endpoint name
-(`omnigent-docs-test-gateway`) is what Triune calls. Swapping the
+(`triune-docs-test-gateway`) is what Triune calls. Swapping the
 backing model is a Gateway config update, zero change in the agent.
 
 ### Auth tier compatibility (API key vs subscription / OAuth)
@@ -490,111 +437,62 @@ subscriptions but is out of band for compliance.
 
 ## 4. MLflow Tracing in Unity Catalog
 
-![Trace flow into MLflow Tracing in UC](images/databricks/trace-flow.png)
+This example sends spans directly to the MLflow OTLP receiver over HTTP.
+For the Apps bundle’s platform collector, see the [deployment guide](../deploy/databricks/README.md).
 
-### Context
-
-Triune emits OpenTelemetry spans for every agent turn, LLM call, and
-tool invocation. The spans follow the OpenTelemetry GenAI semantic
-conventions (`gen_ai.operation.name`, `gen_ai.agent.name`,
-`gen_ai.provider.name`, `gen_ai.request.model`, `tool.name`) shipped
-in [PR #1050](https://github.com/omnigent-ai/omnigent/pull/1050). Any
-OTLP-compatible backend (Jaeger, Tempo, Datadog) can receive them.
-
-MLflow Tracing exposes an OTLP/HTTP receiver at the MLflow tracking
-server. On Databricks, that receiver writes traces into a Unity
-Catalog table, governed per workspace UC policies. Operators get a
-search UI, retention policies, lineage, and the standard UC RBAC for
-free.
+```mermaid
+flowchart TD
+    A[Instrumented Triune process] -->|OpenTelemetry spans| B[OTLP HTTP exporter]
+    B -->|Trace request| C[Databricks MLflow receiver]
+    C -->|Configured table| D[Unity Catalog spans table]
+    D -->|Linked experiment| E[MLflow Traces tab]
+```
 
 ### Setup
 
-Three env vars on the Triune server:
+Follow [Databricks’ Unity Catalog tracing guide](https://docs.databricks.com/aws/en/mlflow3/genai/tracing/trace-unity-catalog) to configure an experiment with a trace location and grant write access.
+Set `DATABRICKS_HOST` to the workspace origin without a trailing slash and supply `DATABRICKS_TOKEN` through your environment.
+Replace the example table with the experiment’s spans table.
 
 ```bash
+export TRIUNE_TELEMETRY_ENABLED=true
 export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
-export OTEL_EXPORTER_OTLP_ENDPOINT=$DATABRICKS_HOST
-export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer $DATABRICKS_TOKEN"
+export OTEL_EXPORTER_OTLP_ENDPOINT="${DATABRICKS_HOST}/api/2.0/otel"
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20${DATABRICKS_TOKEN},X-Databricks-UC-Table-Name=example.docs.test_otel_spans"
+export OTEL_METRICS_EXPORTER=none
+export OTEL_LOGS_EXPORTER=none
 ```
 
-Triune's `telemetry.init()` auto-detects the OTLP endpoint and wires
-up the MLflow OTel exporter. No code changes in the agent.
+Set these variables in each instrumented process before startup.
+[Triune telemetry](../triune/runtime/telemetry.py) defaults to off.
+The HTTP exporter appends `/v1/traces` to the base endpoint.
+This example disables log and metric export to keep those signals off the trace endpoint.
 
 ### What the trace looks like
 
-For a single agent turn that calls one tool and one LLM:
+Here is a synthetic example of [Triune’s agent and tool spans](../triune/inner/tracing.py).
 
-```
-[agent:debby]                         (root span)
+```text
+agent:example
   gen_ai.operation.name = invoke_agent
-  gen_ai.agent.name     = debby
-  gen_ai.provider.name  = databricks
-  gen_ai.request.model  = databricks-claude-sonnet-4
-  session.id            = conv_e4f5a6b7c8d9e0f1
-  task.id               = resp_d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3
-
-[llm_call]                            (child span)
-  gen_ai.operation.name              = chat
-  gen_ai.provider.name               = databricks
-  gen_ai.request.model               = databricks-claude-sonnet-4
-  gen_ai.usage.input_tokens          = 1523
-  gen_ai.usage.output_tokens         = 847
-
-[tool:calculator]                     (child span)
-  gen_ai.operation.name = execute_tool
-  tool.name             = calculator
-  tool.call_id          = call_abc123
+  gen_ai.agent.name     = example
+  └─ tool:calculator
+       gen_ai.operation.name = execute_tool
+       tool.name             = calculator
 ```
 
-The trace ID is the hex suffix of the response ID, so you can search
-for a specific request in MLflow by stripping the `resp_` prefix.
+Model spans depend on the executor’s instrumentation.
 
-### Verified end-to-end
+### Verify trace delivery
 
-Emitted a synthetic trace from a local Python script (using the same
-`mlflow.start_span` API Triune's `TracingContext` wraps) against the
-e2-dogfood Databricks workspace's MLflow OTLP receiver. Verified the
-trace landed in UC and the spans carry the expected attributes:
-
-```
-Tracking URI: databricks
-Experiment:   id=3163592711242134 path=/Users/.../omnigent-databricks-docs-verification
-Trace ID:     tr-f13c03f61e44a0442c8865ab2c79e5a4
-Total traces found: 1
-  trace_id: tr-f13c03f61e44a0442c8865ab2c79e5a4
-  spans: 3
-    'agent:debby' attrs: ['gen_ai.agent.name', 'gen_ai.operation.name',
-                          'gen_ai.provider.name', 'gen_ai.request.model']
-    'llm_call' attrs: ['gen_ai.operation.name', 'gen_ai.provider.name',
-                       'gen_ai.request.model']
-    'tool:calculator' attrs: ['gen_ai.operation.name', 'tool.name']
-```
-
-The trace is queryable via `mlflow.search_traces()` and shows up in
-the workspace MLflow Traces UI at
-`/ml/experiments/<experiment_id>/traces/<trace_id>` per UC RBAC.
-
-Workspace MLflow Traces UI (e2-dogfood) showing the verification trace
-in the experiment table:
-
-![MLflow Traces list](images/databricks/mlflow-trace-list.png)
-
-Trace detail view with the `llm_call` and `tool:calculator` child spans
-expanded:
-
-![MLflow Trace detail](images/databricks/mlflow-trace-detail.png)
+Open the linked experiment’s **Traces** tab and locate the synthetic turn by time and agent name.
+Expand the agent span and check for the expected tool call and operation names.
+For the example above, look for `tool:calculator` under `agent:example`.
 
 ### Content capture and privacy
 
-Triune does not capture message bodies into traces by default. Set:
-
-```bash
-export OMNIGENT_OTEL_CAPTURE_CONTENT=true
-```
-
-to include user messages and tool arguments in `mlflow.spanInputs` /
-`mlflow.spanOutputs`. Leave unset for production unless you have
-explicit consent and PII handling in place.
+Leave `TRIUNE_OTEL_CAPTURE_CONTENT` unset to omit message bodies and tool arguments from Triune’s agent and tool spans.
+Setting it to `true` can include sensitive content in `input.value` and `output.value`.
 
 ### What you get on Databricks vs DIY OTel collector
 
@@ -617,11 +515,12 @@ explicit consent and PII handling in place.
 | `DATABRICKS_TOKEN` | Personal access token or service principal token | Apps env (Workspace Secret) or local shell |
 | `OPENAI_BASE_URL` | LLM provider endpoint, points at Foundation Models or Unity Gateway | Apps env or harness spawn-env |
 | `OPENAI_API_KEY` | Auth for the above endpoint | Apps env or harness spawn-env |
-| `MLFLOW_TRACKING_URI` | Set to `databricks` for workspace-hosted MLflow | Apps env |
-| `OTEL_EXPORTER_OTLP_PROTOCOL` | Set to `http/protobuf` for the MLflow OTLP receiver | Apps env |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | Workspace URL (same as `DATABRICKS_HOST`) | Apps env |
-| `OTEL_EXPORTER_OTLP_HEADERS` | `Authorization=Bearer $DATABRICKS_TOKEN` | Apps env |
-| `OMNIGENT_OTEL_CAPTURE_CONTENT` | `true` to include message bodies in traces | Apps env (default off) |
+| `TRIUNE_TELEMETRY_ENABLED` | Opt into Triune telemetry | Instrumented process |
+| `OTEL_EXPORTER_OTLP_PROTOCOL` | `http/protobuf` for direct MLflow export | Instrumented process |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Direct export base URL ending in `/api/2.0/otel` | Instrumented process |
+| `OTEL_EXPORTER_OTLP_HEADERS` | Authorization and destination spans table | Instrumented process |
+| `OTEL_METRICS_EXPORTER`, `OTEL_LOGS_EXPORTER` | `none` for this trace-only example | Instrumented process |
+| `TRIUNE_OTEL_CAPTURE_CONTENT` | `true` to include message bodies in traces | Apps env (default off) |
 
 ---
 
@@ -644,10 +543,6 @@ separate PR:
 - **Lakehouse Monitoring for agent drift.** Long-term drift
   detection on agent trace tables.
 
-Track these on the [upstream Omnigent issues
-list](https://github.com/omnigent-ai/omnigent/issues) under the
-`databricks` label.
-
 ---
 
 ## Troubleshooting
@@ -664,12 +559,9 @@ client = OpenAI(base_url=os.environ['OPENAI_BASE_URL'], api_key=os.environ['DATA
 
 ### Traces not appearing in MLflow UI
 
-1. Confirm `OTEL_EXPORTER_OTLP_ENDPOINT` matches your workspace URL
-   exactly (no trailing slash).
-2. Confirm `OTEL_EXPORTER_OTLP_HEADERS` includes the Bearer token.
-3. Check `mlflow tracking get-uri` returns `databricks`.
-4. Run a small synthetic trace and watch for OTLP export errors in
-   the Triune server logs.
+1. Check that the process emitting spans has telemetry enabled and the tracing dependencies installed.
+2. Check the [direct export settings](#4-mlflow-tracing-in-unity-catalog), table permissions and experiment link.
+3. Look for exporter errors in that process’s logs.
 
 ### Apps deployment fails with "permission denied for table agents"
 
@@ -687,39 +579,11 @@ the endpoint config via `databricks serving-endpoints update`.
 
 ## Provenance
 
-This guide was authored by [Debu Sinha](https://github.com/debu-sinha)
-(Lead Applied AI/ML Engineer, Databricks Solutions Architecture).
-The MLflow Tracing integration section depends on the OTel
-observability series shipped in PRs [#1050](https://github.com/omnigent-ai/omnigent/pull/1050),
-[#1068](https://github.com/omnigent-ai/omnigent/pull/1068),
-[#1070](https://github.com/omnigent-ai/omnigent/pull/1070),
-[#1071](https://github.com/omnigent-ai/omnigent/pull/1071),
-[#1072](https://github.com/omnigent-ai/omnigent/pull/1072), and
-[#1083](https://github.com/omnigent-ai/omnigent/pull/1083).
+[Debu Sinha](https://github.com/debu-sinha) authored the original guide at Databricks.
+The [upstream repository](../NOTICE) records the tracing work in PRs #1050, #1068, #1070, #1071, #1072 and #1083.
 
-Verified end-to-end against the e2-dogfood Databricks workspace
-(2026-06-24):
+On June 24, 2026, the upstream author tested Foundation Model and Gateway calls and retrieved a three-span synthetic trace from MLflow.
+These results describe the original integration.
+Verify your own Triune deployment using the [Databricks Apps bundle](../deploy/databricks/README.md) and the examples above.
 
-- Foundation Model call output (`databricks-claude-sonnet-4`,
-  18 tokens in / 5 tokens out via CLI and 16 / 6 via OpenAI SDK)
-- OpenAI SDK pattern against `/serving-endpoints` with PAT auth
-- External Model (Gateway) endpoint created, called, and torn down:
-  `omnigent-docs-test-gateway` proxied to `databricks-claude-sonnet-4`
-  via `provider=databricks-model-serving`, with
-  `ai_gateway.usage_tracking_config.enabled=true` and a
-  `60 calls/minute/user` rate limit. CLI call returned `PROXY OK`,
-  20 tokens. OpenAI SDK call returned `PROXY OK`, 22 tokens, model
-  resolved to `global.anthropic.claude-sonnet-4-20250514-v1:0`.
-  Endpoint and the supporting workspace secret were deleted after
-  verification.
-- MLflow OTLP receiver pattern via a real synthetic-trace round-trip:
-  experiment id `3163592711242134`, trace id
-  `tr-f13c03f61e44a0442c8865ab2c79e5a4`, 3 spans with the expected
-  `gen_ai.*` and `tool.*` attributes, fetched back via
-  `mlflow.search_traces()`
-
-The Apps deployment section links to `deploy/databricks/README.md`
-which is the canonical, already-merged recipe.
-
-For Triune maintenance and updates, open an issue in [MrStrenggeheim/triune](https://github.com/MrStrenggeheim/triune/issues).
-For upstream integration context, the original Omnigent guide names the `databricks` issue label and @debu-sinha on its Slack channel.
+Report Triune integration issues in [MrStrenggeheim/triune](https://github.com/MrStrenggeheim/triune/issues).

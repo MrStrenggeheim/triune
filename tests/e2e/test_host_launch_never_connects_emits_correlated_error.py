@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Check correlated launch diagnostics across a real server, host, and runner.
 
 SIGSTOP freezes each launched runner before its tunnel connects. A correlated
@@ -152,7 +153,7 @@ def test_never_connected_launch_emits_correlated_error(
     configure_mock_llm(mock_llm_server_url, [{"text": "NEVER_REACHED"}])
 
     # Direct spawn gives SIGSTOP time to land before the tunnel dial.
-    monkeypatch.setenv("OMNIGENT_RUNNER_ZYGOTE", "0")
+    monkeypatch.setenv("TRIUNE_RUNNER_ZYGOTE", "0")
 
     daemon = _spawn_host_daemon(
         tmp_path=tmp_path,

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the policies index consolidation / drop-unique migration (d4c1b9e6f3a2)."""
 
 from __future__ import annotations
@@ -10,7 +11,7 @@ import sqlalchemy as sa
 from alembic import command
 from sqlalchemy.engine import Engine
 
-from omnigent.db.utils import (
+from triune.db.utils import (
     _build_alembic_config,
     clear_engine_cache,
     get_or_create_engine,

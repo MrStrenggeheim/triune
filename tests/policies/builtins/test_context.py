@@ -1,4 +1,5 @@
-"""Unit tests for omnigent.policies.builtins.context."""
+# Modified for Triune.
+"""Unit tests for triune.policies.builtins.context."""
 
 from __future__ import annotations
 
@@ -6,7 +7,7 @@ import os
 
 import pytest
 
-from omnigent.policies.builtins.context import (
+from triune.policies.builtins.context import (
     _TASK_SWITCH_HISTORY_KEY,
     _THRASHING_HISTORY_KEY,
     _looks_like_error,

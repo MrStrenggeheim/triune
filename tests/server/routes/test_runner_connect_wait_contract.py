@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Runner lookup retries must honor expiry and authoritative crash reports."""
 
 from __future__ import annotations
@@ -10,10 +11,10 @@ from unittest.mock import AsyncMock
 
 import httpx
 
-from omnigent.runner.routing import RunnerRouter
-from omnigent.runner.transports.ws_tunnel.registry import TunnelRegistry
-from omnigent.server.host_registry import RunnerExitReports
-from omnigent.server.routes.sessions import _wait_for_runner_client
+from triune.runner.routing import RunnerRouter
+from triune.runner.transports.ws_tunnel.registry import TunnelRegistry
+from triune.server.host_registry import RunnerExitReports
+from triune.server.routes.sessions import _wait_for_runner_client
 
 
 async def test_expired_connect_wait_does_not_start_another_lookup() -> None:

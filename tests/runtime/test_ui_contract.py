@@ -8,8 +8,8 @@ import os
 
 import pytest
 
-from omnigent.runtime.prompt import build_instructions_nullable, raw_author_instructions
-from omnigent.runtime.ui_contract import (
+from triune.runtime.prompt import build_instructions_nullable, raw_author_instructions
+from triune.runtime.ui_contract import (
     FIGURE_GUIDANCE,
     FILE_GUIDANCE,
     UI_CONTRACT_VERSION,
@@ -18,8 +18,8 @@ from omnigent.runtime.ui_contract import (
     ui_capabilities,
     ui_contract_tool_description,
 )
-from omnigent.spec import AgentSpec
-from omnigent.spec.types import ExecutorSpec
+from triune.spec import AgentSpec
+from triune.spec.types import ExecutorSpec
 
 
 @pytest.mark.skipif(
@@ -41,7 +41,7 @@ def test_formatting_guidance_matches_the_chat_math_delimiters() -> None:
 )
 def test_complete_catalog_is_gated_by_actual_advertised_tools() -> None:
     catalog = ui_capabilities(
-        "codex-native", tool_names=["mcp__omnigent__upload_file", "sys_read_inbox"]
+        "codex-native", tool_names=["mcp__triune__upload_file", "sys_read_inbox"]
     )
     assert set(catalog["groups"]) == {
         "formatting",
@@ -62,7 +62,7 @@ def test_complete_catalog_is_gated_by_actual_advertised_tools() -> None:
         "discovery",
         "memory",
     }
-    assert catalog["groups"]["files"]["tools"] == ["mcp__omnigent__upload_file"]
+    assert catalog["groups"]["files"]["tools"] == ["mcp__triune__upload_file"]
     assert catalog["groups"]["background"]["tools"] == ["sys_read_inbox"]
     assert catalog["groups"]["questions"]["tools"] == []
     assert catalog["groups"]["questions"]["availability"] == "conditional"
@@ -193,11 +193,11 @@ def test_static_startup_contract_is_additive_and_repeatable() -> None:
 
 
 def test_every_advertised_tool_is_named_without_fabricating_availability() -> None:
-    names = ["mcp__omnigent__sys_os_edit", "sys_policy_registry", "custom_analysis", "load_skill"]
+    names = ["mcp__triune__sys_os_edit", "sys_policy_registry", "custom_analysis", "load_skill"]
     catalog = ui_capabilities("codex-native", tool_names=names)
     mapped = {tool for group in catalog["groups"].values() for tool in group["tools"]}
     assert mapped | set(catalog["tool_inventory"]["other_advertised"]) == set(names)
-    assert catalog["groups"]["workspace"]["tools"] == ["mcp__omnigent__sys_os_edit"]
+    assert catalog["groups"]["workspace"]["tools"] == ["mcp__triune__sys_os_edit"]
     assert catalog["groups"]["browser"]["tools"] == []
     assert catalog["groups"]["browser"]["availability"] == "conditional"
     startup = native_ui_contract("codex-native", tools=names)
@@ -213,7 +213,7 @@ def test_every_advertised_tool_is_named_without_fabricating_availability() -> No
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ed5db54748bd37"
 )
 def test_packaged_catalog_covers_registered_builtin_names() -> None:
-    from omnigent.tools.builtins import BUILTIN_NAMES
+    from triune.tools.builtins import BUILTIN_NAMES
 
     catalog = ui_capabilities()
     known = {tool for group in catalog["groups"].values() for tool in group["catalog_tools"]}

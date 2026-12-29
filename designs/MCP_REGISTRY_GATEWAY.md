@@ -1,7 +1,8 @@
 # Managed MCP registry and gateway
+<!-- Modified for Triune. -->
 
 Users connect an account once, then select its MCP tools for individual sessions.
-The Omnigent server holds the upstream credentials and executes the remote calls.
+The Triune server holds the upstream credentials and executes the remote calls.
 The same selection works on a connected local machine, remote host or sandbox.
 Replacing the execution host does not require reconnecting the account.
 
@@ -26,10 +27,10 @@ sessions and direct HTTP/stdio MCPs keep their existing behavior. See the
 
 ## Components and ownership
 
-The registry and gateway are modules in the existing Omnigent server, not new
+The registry and gateway are modules in the existing Triune server, not new
 services to deploy. The registry defines **what may be connected**. The **policy adapter** decides whether this actor may make this call using trusted
 session context. The **gateway backend** resolves credentials and calls the approved
-upstream. The backend may be replaced without moving Omnigent policies to the runner.
+upstream. The backend may be replaced without moving Triune policies to the runner.
 
 ```mermaid
 flowchart LR
@@ -41,7 +42,7 @@ flowchart LR
     P[ProxyMcpManager / native MCP relay]
     H --> P
   end
-  subgraph server[Omnigent server]
+  subgraph server[Triune server]
     R[Registry YAML: services, URLs, auth, allowlists]
     A[Catalog, OAuth and session APIs]
     G[General MCP endpoint and policy adapter]
@@ -69,7 +70,7 @@ flowchart LR
 ```
 
 - **Administrator:** configures approved destinations, auth and nonempty tool
-  allowlists in `OMNIGENT_MCP_REGISTRY`. Optional user allowlists limit visibility
+  allowlists in `TRIUNE_MCP_REGISTRY`. Optional user allowlists limit visibility
   and use. Config changes require a server restart.
 - **User:** connects an account through **Settings → MCP** or the launch picker, then
   selects services per session. Selection and account connection are independent.
@@ -80,7 +81,7 @@ flowchart LR
   Sessions contain references, not upstream credentials or caller-chosen URLs.
 
 Existing direct HTTP and stdio MCP configurations keep their current behavior.
-The runner must be connected to the Omnigent server; offline execution cannot use
+The runner must be connected to the Triune server; offline execution cannot use
 this gateway. Neither catalog access nor gateway execution requires a sandbox
 provider. Selecting an MCP service does not provision a sandbox.
 
@@ -134,7 +135,7 @@ sequenceDiagram
   participant P as Server: existing policy layer
   participant C as Server: credential resolver
   participant M as External MCP server
-  H->>G: tools/list + X-Omnigent-Session-Id
+  H->>G: tools/list + X-Triune-Session-Id
   G->>G: Authenticate session and resolve trusted user
   G->>C: Resolve credential for each selected service
   G->>M: Initialize and list upstream tools
@@ -174,8 +175,8 @@ prove that a write did not execute.
 
 ## Policy adapter and external gateways
 
-`POST /v1/mcp/{service_id}` has a session-independent URL. Its Omnigent adapter
-requires `X-Omnigent-Session-Id` and authenticates the caller before checking edit
+`POST /v1/mcp/{service_id}` has a session-independent URL. Its Triune adapter
+requires `X-Triune-Session-Id` and authenticates the caller before checking edit
 access, session selection, and the authenticated caller's service/tool allowlists.
 The same caller owns the upstream credential, including on the legacy route.
 A managed runner authenticates as the session owner, so editor-triggered turns
@@ -192,7 +193,7 @@ flowchart LR
     R[MCP relay with selected services]
     H --> R
   end
-  subgraph server[Omnigent server]
+  subgraph server[Triune server]
     S[Session selection and trusted policy context]
     A[McpPolicyAdapter: authentication and policies]
     B[McpGatewayBackend extension point]
@@ -241,14 +242,14 @@ can deny, transform arguments, or require approval. Approval retains the reviewe
 arguments and session/tool/policy-actor/credential-user identity server-side. After execution, response
 policies can transform or suppress output. Result-phase ASK withholds output;
 interactive result review is not implemented. Suppression does not undo an upstream
-side effect. These policies cover traffic through Omnigent's gateway; independently
+side effect. These policies cover traffic through Triune's gateway; independently
 configured local MCPs are outside this path.
 
 `McpGatewayBackend` exposes `list_tools` and `call_tool` with an approved service and
 trusted user. It does not receive the session object. Standard external gateways
 work through the default HTTP backend; proprietary gateways can supply an injected
 implementation. Both are wrapped by the same policy adapter, including response
-filtering. An external gateway owns its downstream credentials; Omnigent stores
+filtering. An external gateway owns its downstream credentials; Triune stores
 only the credential needed to call that gateway. See the API doc for exact types.
 
 ## Adding interactive result review
@@ -355,7 +356,7 @@ flowchart LR
     H[Harness: tool request]
     CLI[CLI: needs a raw provider credential]
   end
-  subgraph server[Omnigent server]
+  subgraph server[Triune server]
     G[MCP gateway]
     B[Existing credential broker]
     R[Credential store / provider resolvers]
@@ -389,14 +390,14 @@ An enterprise IdP is relevant, but there are three separate decisions:
 
 | Concern | Existing support | When more integration is needed |
 | --- | --- | --- |
-| Who is using Omnigent? | Existing OIDC login, trusted-header authentication or injected `AuthProvider`. | Map enterprise identity to a stable Omnigent user and workspace. |
+| Who is using Triune? | Existing OIDC login, trusted-header authentication or injected `AuthProvider`. | Map enterprise identity to a stable Triune user and workspace. |
 | Can that user access the MCP service? | Per-service OAuth with explicit endpoints, scopes and optional resource, plus stored grants and refresh. | Register the OAuth client and obtain enterprise consent for that resource. The authorization server may be the same IdP used for login. |
 | Does a gateway require delegated enterprise identity? | Existing GitHub/Databricks resolvers can be reused where their tokens are accepted. | An audience-specific or on-behalf-of exchange needs a server-side deployment adapter. It is not implemented by this prototype. |
 
 ```mermaid
 flowchart LR
   B[Browser]
-  subgraph server[Omnigent server]
+  subgraph server[Triune server]
     Login[Existing login / AuthProvider]
     User[Trusted user and workspace]
     Grant[MCP OAuth connection and encrypted grant]
@@ -423,7 +424,7 @@ flowchart LR
 Logging in does not itself grant MCP access. Do not forward a login ID token to an
 MCP server or assume the login access token has the required audience. Group-based
 entitlements, deprovisioning and token exchange need an explicit deployment contract.
-There is no need for a second Omnigent login system. Before adding an adapter, ask
+There is no need for a second Triune login system. Before adding an adapter, ask
 which issuer, audience, scopes and user delegation the external gateway requires.
 
 ### Current limits
@@ -442,10 +443,10 @@ which issuer, audience, scopes and user delegation the external gateway requires
 
 ## Code and verification
 
-Start with [registry and OAuth resolution](../omnigent/server/mcp_registry.py),
-[gateway backend](../omnigent/server/mcp_gateway.py),
-[policy adapter](../omnigent/server/mcp_policy_adapter.py),
-[session selection](../omnigent/server/routes/session_mcp_servers.py) and
+Start with [registry and OAuth resolution](../triune/server/mcp_registry.py),
+[gateway backend](../triune/server/mcp_gateway.py),
+[policy adapter](../triune/server/mcp_policy_adapter.py),
+[session selection](../triune/server/routes/session_mcp_servers.py) and
 [launch picker](../web/src/shell/McpRegistryLaunchPicker.tsx).
 
 The walkthrough lists runnable tests and manual checks. Verify discovery **and**

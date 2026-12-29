@@ -1,3 +1,4 @@
+# Modified for Triune.
 """The native app-server must keep draining stderr, regardless of line length."""
 
 from __future__ import annotations
@@ -13,15 +14,15 @@ from typing import cast
 
 import pytest
 
-from omnigent.harnesses.codex_native.app_server import (
+from tests.test_codex_egress import FIRST_RETRY_TURN, FIRST_RETRY_WARNING
+from triune.harnesses.codex_native.app_server import (
     _STDERR_CHUNK_LIMIT,
     CodexNativeAppServer,
 )
-from omnigent.harnesses.codex_native.bridge import (
+from triune.harnesses.codex_native.bridge import (
     read_certificate_failure,
     read_first_rate_limit_retry,
 )
-from tests.test_codex_egress import FIRST_RETRY_TURN, FIRST_RETRY_WARNING
 
 
 @pytest.fixture

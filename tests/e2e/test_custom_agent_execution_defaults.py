@@ -37,9 +37,9 @@ def custom_agent(tmp_path: Path, isolated_mock_llm_server_url: str):
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     env = {
-        "OMNIGENT_SKIP_ONBOARD": "1",
-        "OMNIGENT_NO_UPDATE_CHECK": "1",
-        "OMNIGENT_FEATURES": "automations_v2",
+        "TRIUNE_SKIP_ONBOARD": "1",
+        "TRIUNE_NO_UPDATE_CHECK": "1",
+        "TRIUNE_FEATURES": "automations_v2",
         "TERM": "xterm-256color",
     }
     set_fallback_mock_llm(mock, key="_policy_llm_", text='{"action":"allow","reason":""}')
@@ -51,13 +51,13 @@ def custom_agent(tmp_path: Path, isolated_mock_llm_server_url: str):
             base_url=url,
             timeout=90,
             trust_env=False,
-            headers={"x-omnigent-background-session-titles": "off"},
+            headers={"x-triune-background-session-titles": "off"},
         ) as client,
     ):
         host.wait_online(client)
         bundle = build_agent_bundle(
             "reviewer",
-            executor={"type": "omnigent", "config": {"harness": "claude-sdk"}},
+            executor={"type": "triune", "config": {"harness": "claude-sdk"}},
             include_llm=False,
         )
         installed = client.post("/v1/agents", files={"bundle": ("agent.tar.gz", bundle)})

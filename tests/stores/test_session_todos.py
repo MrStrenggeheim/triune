@@ -1,3 +1,4 @@
+# Modified for Triune.
 import json
 import os
 import threading
@@ -6,8 +7,8 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 from sqlalchemy import update
 
-from omnigent.native.session_todos import validate_session_todos
-from omnigent.stores.conversation_store import sqlalchemy_store as store_module
+from triune.native.session_todos import validate_session_todos
+from triune.stores.conversation_store import sqlalchemy_store as store_module
 
 TODOS = [{"content": "Verify the example", "status": "in_progress", "activeForm": "Verifying"}]
 

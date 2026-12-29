@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Numbered native output survives browser-open, shutdown, and retry windows."""
 
 from __future__ import annotations
@@ -84,14 +85,14 @@ def test_numbered_output_recovers_across_stream_stages(
         payload = response.json()
         payload["labels"] = {
             **payload.get("labels", {}),
-            "omnigent.wrapper": "claude-code-native-ui",
+            "triune.wrapper": "claude-code-native-ui",
         }
         route.fulfill(status=response.status, headers=response.headers, body=json.dumps(payload))
 
     def observe_stream(response: Response) -> None:
         if urlparse(response.url).path != f"/v1/sessions/{session_id}/stream":
             return
-        if response.status == 200 and (epoch := response.headers.get("x-omnigent-stream-epoch")):
+        if response.status == 200 and (epoch := response.headers.get("x-triune-stream-epoch")):
             epochs.append(epoch)
 
     def transient_stream_failure(route: Route) -> None:

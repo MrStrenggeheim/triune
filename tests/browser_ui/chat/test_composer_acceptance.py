@@ -182,7 +182,7 @@ def test_pr_context_and_background_tasks_stay_inside_composer(
 ) -> None:
     chat = chat_session_contract
     session_id = chat.session_id
-    page.add_init_script("localStorage.setItem('omnigent:default-workspace-panel', 'open')")
+    page.add_init_script("localStorage.setItem('triune:default-workspace-panel', 'open')")
     is_mobile = viewport_width < 768
     chat.contract.json("/v1/sessions/acceptance-child/child_sessions", {"data": []})
     chat.contract.json(
@@ -263,10 +263,10 @@ def test_pr_context_and_background_tasks_stay_inside_composer(
     )
     page.emulate_media(color_scheme=theme)
     page.add_init_script(f"localStorage.setItem('web-theme', '{theme}')")
-    page.add_init_script(f"localStorage.setItem('omnigent:ui-font-size', '{font_size}')")
+    page.add_init_script(f"localStorage.setItem('triune:ui-font-size', '{font_size}')")
     if font_family is not None:
         page.add_init_script(
-            f"localStorage.setItem('omnigent:ui-font-family', JSON.stringify('{font_family}'))"
+            f"localStorage.setItem('triune:ui-font-family', JSON.stringify('{font_family}'))"
         )
     page.set_viewport_size({"width": viewport_width, "height": 844 if is_mobile else 900})
     page.goto(chat.url)
@@ -371,8 +371,8 @@ def test_claude_permission_failure_uses_safe_transient_notification(
 ) -> None:
     chat = chat_session_contract
     model = "system.ai.claude-sonnet-5"
-    mode_label = "omnigent.claude_native.permission_mode"
-    labels = {"omnigent.wrapper": "claude-code-native-ui", mode_label: "default"}
+    mode_label = "triune.claude_native.permission_mode"
+    labels = {"triune.wrapper": "claude-code-native-ui", mode_label: "default"}
     chat.set_catalog(
         harness="claude-native",
         selected_model=model,
@@ -450,7 +450,7 @@ def test_long_model_and_permission_remain_single_row(
     page: Page, chat_session_contract: ChatSessionContract, tmp_path: Path, width: int
 ) -> None:
     chat = chat_session_contract
-    page.add_init_script("localStorage.setItem('omnigent:default-workspace-panel', 'open')")
+    page.add_init_script("localStorage.setItem('triune:default-workspace-panel', 'open')")
     model = "system.ai.claude-opus-4-8[1m]"
     display_name = "Opus 4.8 (1M context)"
     chat.set_catalog(
@@ -460,8 +460,8 @@ def test_long_model_and_permission_remain_single_row(
     )
     chat.update_session(
         labels={
-            "omnigent.wrapper": "claude-code-native-ui",
-            "omnigent.claude_native.permission_mode": "bypassPermissions",
+            "triune.wrapper": "claude-code-native-ui",
+            "triune.claude_native.permission_mode": "bypassPermissions",
         }
     )
     page.set_viewport_size({"width": width, "height": 900})

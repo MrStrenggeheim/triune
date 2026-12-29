@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Windows harness-readiness regressions."""
 
 from __future__ import annotations
@@ -8,25 +9,25 @@ from pathlib import Path
 
 import pytest
 
-import omnigent.onboarding.harness_install as hi
-import omnigent.onboarding.harness_readiness as readiness
-from omnigent.harness_aliases import NATIVE_HARNESSES
+import triune.onboarding.harness_install as hi
+import triune.onboarding.harness_readiness as readiness
+from triune.harness_aliases import NATIVE_HARNESSES
 
 
 @pytest.fixture(autouse=True)
 def _isolate_credentials(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
     monkeypatch.delenv("CURSOR_API_KEY", raising=False)
     for var in ("COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"):
         monkeypatch.delenv(var, raising=False)
 
-    import omnigent.onboarding.copilot_auth as _ca
+    import triune.onboarding.copilot_auth as _ca
 
     monkeypatch.setattr(_ca, "gh_cli_github_token", lambda host=None: None)
 
-    import omnigent._platform as _plat
+    import triune._platform as _plat
 
-    monkeypatch.delenv("OMNIGENT_CODEX_PATH", raising=False)
+    monkeypatch.delenv("TRIUNE_CODEX_PATH", raising=False)
     monkeypatch.setattr(_plat, "_cli_fallback_dirs", lambda: ())
 
 
@@ -59,7 +60,7 @@ def test_native_terminal_harness_unavailable_on_windows(
     harness: str,
 ) -> None:
     _all_clis_installed(monkeypatch)
-    import omnigent._platform as _plat
+    import triune._platform as _plat
 
     monkeypatch.setattr(_plat, "IS_WINDOWS", True)
     monkeypatch.setattr(readiness, "IS_WINDOWS", True)
@@ -76,7 +77,7 @@ def test_sdk_harnesses_remain_available_on_windows(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _all_clis_installed(monkeypatch)
-    import omnigent._platform as _plat
+    import triune._platform as _plat
 
     monkeypatch.setattr(_plat, "IS_WINDOWS", True)
     monkeypatch.setattr(readiness, "IS_WINDOWS", True)

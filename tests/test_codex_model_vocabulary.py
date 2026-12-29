@@ -1,9 +1,10 @@
+# Modified for Triune.
 from __future__ import annotations
 
 import pytest
 
-from omnigent.models.claude_model_vocabulary import _CATALOG_PREFIXES as _CLAUDE_PREFIXES
-from omnigent.models.codex_model_vocabulary import (
+from triune.models.claude_model_vocabulary import _CATALOG_PREFIXES as _CLAUDE_PREFIXES
+from triune.models.codex_model_vocabulary import (
     _CATALOG_PREFIXES,
     EXTENDED_CATALOG_MODELS,
     EXTENDED_MODEL_DEFAULT_EFFORT,
@@ -13,7 +14,7 @@ from omnigent.models.codex_model_vocabulary import (
     codex_spawn_model,
     comparable_model_id,
 )
-from omnigent.util.reasoning_effort import clamp_effort_for_model
+from triune.util.reasoning_effort import clamp_effort_for_model
 
 # A live ``model/list`` response from a databricks-gateway codex session:
 # codex spells versions with dots, and the extended-catalog row keeps its
@@ -46,7 +47,7 @@ _CATALOG: list[dict[str, object]] = [
         # A numeric second segment is still the minor version, not a tier.
         ("system.ai.gpt-6-1", "gpt-6.1"),
         # GLM is spawnable only under the id the gateway serves it as, which
-        # is the slug omnigent writes into the session's catalog.
+        # is the slug triune writes into the session's catalog.
         ("databricks-glm-5-2", "system.ai.glm-5-2"),
         ("system.ai.glm-5-2", "system.ai.glm-5-2"),
         ("glm-5-2", "system.ai.glm-5-2"),
@@ -157,6 +158,6 @@ def test_catalog_prefixes_match_the_claude_vocabulary() -> None:
 
 def test_catalog_prefixes_match_the_routing_defaults() -> None:
     """This module duplicates the prefix list to stay stdlib-only; keep it equal."""
-    from omnigent.server.smart_routing import MODEL_ID_PREFIXES
+    from triune.server.smart_routing import MODEL_ID_PREFIXES
 
     assert _CATALOG_PREFIXES == MODEL_ID_PREFIXES

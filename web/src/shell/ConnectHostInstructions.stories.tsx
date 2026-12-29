@@ -22,5 +22,5 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const OssSingleCommand: Story = {
-  args: { serverUrl: "https://omni.example.com" },
+  args: { serverUrl: "https://triune.example.com" },
 };

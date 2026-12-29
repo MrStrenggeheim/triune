@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Project order migration copies opaque data and survives failed preference copies."""
 
 from __future__ import annotations
@@ -16,13 +17,13 @@ from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from sqlalchemy.dialects import mysql, postgresql, sqlite
 
-from omnigent.db.compression import encode
+from triune.db.compression import encode
 
 
 @pytest.fixture
 def migration() -> ModuleType:
     return import_module(
-        "omnigent.db.migrations.versions.jj1a2b3c4d5e_move_project_order_to_preferences"
+        "triune.db.migrations.versions.jj1a2b3c4d5e_move_project_order_to_preferences"
     )
 
 

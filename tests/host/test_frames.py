@@ -8,7 +8,7 @@ import os
 
 import pytest
 
-from omnigent.host.frames import (
+from triune.host.frames import (
     HARNESS_NOT_CONFIGURED_ERROR_CODE,
     LAUNCH_HANDLER_FAILED_ERROR_CODE,
     WORKSPACE_MISSING_ERROR_CODE,
@@ -545,8 +545,8 @@ def test_encode_import_local_session_frames_rejects_unsafe_legacy_frame(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A session beyond an older server's cap fails before dropping the tunnel."""
-    monkeypatch.setattr("omnigent.host.frames.IMPORT_SESSION_CHUNK_CHARS", 64)
-    monkeypatch.setattr("omnigent.host.frames.RUNNER_TUNNEL_MAX_MESSAGE_BYTES", 128)
+    monkeypatch.setattr("triune.host.frames.IMPORT_SESSION_CHUNK_CHARS", 64)
+    monkeypatch.setattr("triune.host.frames.RUNNER_TUNNEL_MAX_MESSAGE_BYTES", 128)
 
     with pytest.raises(ImportSessionChunkingUnsupportedError):
         list(
@@ -563,7 +563,7 @@ def test_encode_import_local_session_frames_slices_oversized_session(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """An oversized session is sliced into ordered chunk frames that reassemble."""
-    monkeypatch.setattr("omnigent.host.frames.IMPORT_SESSION_CHUNK_CHARS", 64)
+    monkeypatch.setattr("triune.host.frames.IMPORT_SESSION_CHUNK_CHARS", 64)
     session = _session_with_payload("x" * 500)
 
     frames = [
@@ -915,7 +915,7 @@ def test_hello_frame_without_interactive_shells_is_backward_compatible() -> None
 )
 def test_hello_frame_capabilities_round_trip() -> None:
     """Advertised capability tokens survive encode → decode."""
-    from omnigent.host.frames import CAP_CODEX_SIDE_CHAT
+    from triune.host.frames import CAP_CODEX_SIDE_CHAT
 
     original = HostHelloFrame(
         version="0.1.0",
@@ -1369,7 +1369,7 @@ def test_launch_runner_result_frame_error_code_round_trip() -> None:
     The server keys its 412 mapping on this exact string — if it's
     dropped, an unconfigured-harness refusal degrades to the generic
     warn-and-return-200 path and the user never sees the
-    `omnigent setup` recommendation.
+    `triune setup` recommendation.
     """
     original = HostLaunchRunnerResultFrame(
         request_id="req_001",
@@ -2490,7 +2490,7 @@ def test_store_secret_value_is_redacted_from_telemetry() -> None:
     is named so ``_REDACT_KEY_SUBSTRINGS`` masks it. A rename that broke this
     would leak the credential onto a trace.
     """
-    from omnigent.runtime import telemetry
+    from triune.runtime import telemetry
 
     redacted = telemetry._redact_payload(
         {"secret_value": "sk-ant-SECRET", "harness": "claude", "kind_": "key"}

@@ -723,7 +723,7 @@ describe("ComposerMicButton (server dictation)", () => {
 
   // TRIUNE-FULL-AUDIT-a89fef018941ac
   it.skip("in Electron goes straight to the server, skipping the doomed Web Speech take", async () => {
-    (window as unknown as Record<string, unknown>).omnigentDesktop = { kind: "electron" };
+    (window as unknown as Record<string, unknown>).triuneDesktop = { kind: "electron" };
     try {
       render(
         <CapabilitiesContext.Provider value={DICTATION_INFO}>
@@ -740,7 +740,7 @@ describe("ComposerMicButton (server dictation)", () => {
         "true",
       );
     } finally {
-      delete (window as unknown as Record<string, unknown>).omnigentDesktop;
+      delete (window as unknown as Record<string, unknown>).triuneDesktop;
     }
   });
 

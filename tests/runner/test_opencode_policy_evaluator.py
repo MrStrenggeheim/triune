@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Unit tests for the OpenCode permission policy evaluator wiring.
 
 The runner wires this evaluator into the OpenCode permission forwarder so
@@ -16,7 +17,7 @@ from typing import Any
 import httpx
 import pytest
 
-from omnigent.runner.app import _build_opencode_policy_evaluator
+from triune.runner.app import _build_opencode_policy_evaluator
 
 
 class _FakeServerClient:

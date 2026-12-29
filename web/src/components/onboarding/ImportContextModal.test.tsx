@@ -1,6 +1,8 @@
+// Modified for Triune.
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, useLocation } from "react-router-dom";
+import logoAsset from "@/assets/triune-logo.svg";
 
 import {
   ImportContextModal,
@@ -79,6 +81,13 @@ function rowNames(list: string) {
 }
 
 describe("ImportContextModal – harness tabs", () => {
+  it("keeps the Triune destination mark decorative", () => {
+    renderModal();
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByAltText("Triune")).toHaveAttribute("src", logoAsset);
+    expect(dialog.queryByRole("img", { name: "Triune" })).toBeNull();
+  });
+
   // TRIUNE-FULL-AUDIT-f74d3000995e20
   it.skip("lists one tab per detected harness and opens the first", () => {
     renderModal();
@@ -113,10 +122,17 @@ describe("ImportContextModal – harness tabs", () => {
 
   // TRIUNE-FULL-AUDIT-25c576c5451316
   it.skip("switches to Codex and omits the empty Plugins type", () => {
-    renderModal();
+    renderModal({
+      ...MOCK_IMPORT_CONTEXT,
+      credentials: MOCK_IMPORT_CONTEXT.credentials.map((credential) =>
+        credential.harness === "codex"
+          ? { ...credential, source: "Databricks (dbc-00000001-0001)" }
+          : credential,
+      ),
+    });
     switchHarness("Codex");
 
-    expect(screen.getByText("Databricks (dbc-a5d4177a-49dc)")).toBeTruthy();
+    expect(screen.getByText("Databricks (dbc-00000001-0001)")).toBeTruthy();
     expect(assetTabNames()).toEqual(["MCPs 2", "Skills 3"]);
     expect(rowNames("MCPs")).toEqual(["github", "web_search"]);
   });

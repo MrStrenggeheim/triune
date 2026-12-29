@@ -20,13 +20,13 @@ export type ConversationsInfiniteData = InfiniteData<ConversationsPage, string |
 
 /**
  * The reserved `conversation_labels` key that stores a session's project
- * membership. Namespaced (`omni_*`) so it never collides with the user-facing
+ * membership. Namespaced (`triune_*`) so it never collides with the user-facing
  * "project" term or other reserved keys. Defined in this leaf cache module so
  * membership checks can read it without importing back from the hooks layer
  * (which would create a value import cycle); `useConversations` re-exports it
  * for the existing consumers.
  */
-export const PROJECT_LABEL_KEY = "omni_project";
+export const PROJECT_LABEL_KEY = "triune_project";
 
 /**
  * The reserved `conversation_labels` key that records whether a session is
@@ -38,7 +38,7 @@ export const PROJECT_LABEL_KEY = "omni_project";
  * `PROJECT_LABEL_KEY` in this leaf module so the sidebar can derive pin state
  * without a hooks-layer import cycle.
  */
-export const PINNED_LABEL_KEY = "omnigent.pinned";
+export const PINNED_LABEL_KEY = "triune.pinned";
 
 /** Mutation key shared by every pin, unpin, and pinned-reorder write. */
 export const PIN_WRITE_MUTATION_KEY = ["pin-write"] as const;
@@ -51,14 +51,14 @@ export const PIN_WRITE_MUTATION_KEY = ["pin-write"] as const;
  * epoch-ms, to match that fallback's unit. Mirrors the server's
  * `ARCHIVED_AT_LABEL_KEY`.
  */
-export const ARCHIVED_AT_LABEL_KEY = "omnigent.archived_at";
+export const ARCHIVED_AT_LABEL_KEY = "triune.archived_at";
 
 /** Filter dimensions encoded by a `["conversations", ...]` query key. */
 export interface ConversationListFilters {
   searchQuery: string;
   includeArchived: boolean;
   /**
-   * Project (``omni_project`` label) the list is scoped to. Present only on
+   * Project (``triune_project`` label) the list is scoped to. Present only on
    * the project-filtered variant (the Archived settings view's picker); the
    * default sidebar / search queries omit it entirely. ``undefined`` means
    * "all projects".
@@ -213,7 +213,7 @@ export function filtersFromConversationQueryKey(
  *
  * - Archived rows never belong in default (non-includeArchived) queries.
  * - Project-filtered variants (the Archived picker's `["conversations","",true,
- *   name]` key) hold only rows whose `omni_project` label matches; a row
+ *   name]` key) hold only rows whose `triune_project` label matches; a row
  *   relabeled out of that project — via a push-delta — is no longer a member.
  *   A falsy project (`undefined` or `""`) is the "all projects" list and
  *   applies no project constraint — consistent with the request (which omits

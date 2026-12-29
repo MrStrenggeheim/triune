@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the enums-varchar→SMALLINT migration (``u1a2b3c4d5e6``).
 
 Seeds a database at the prior revision with legacy string enum values,
@@ -17,7 +18,7 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.engine import Engine
 
-from omnigent.db.utils import _build_alembic_config, clear_engine_cache
+from triune.db.utils import _build_alembic_config, clear_engine_cache
 
 _PRIOR = "t1a2b3c4d5e6"
 _THIS = "u1a2b3c4d5e6"

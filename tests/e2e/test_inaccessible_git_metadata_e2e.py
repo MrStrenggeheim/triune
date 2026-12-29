@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E test: runner startup with unreadable ancestor Git metadata.
 
 A user's writable workspace can sit below a directory whose ``.git``
@@ -8,7 +9,7 @@ tracking instead of aborting runner initialization, so the runner still
 comes online and sessions can start from that workspace.
 
 The server and runner are spawned the same way the CLI launches them
-(``omnigent.runner._entry`` with ``OMNIGENT_RUNNER_WORKSPACE`` pointing
+(``triune.runner._entry`` with ``TRIUNE_RUNNER_WORKSPACE`` pointing
 at the workspace), mirroring ``test_non_git_changed_files_e2e.py``.
 
 Usage::
@@ -93,8 +94,8 @@ def runner_under_test(
     server_cwd.mkdir()
     env = {
         "OPENAI_API_KEY": "mock-key",
-        "OMNIGENT_SKIP_ONBOARD": "1",
-        "OMNIGENT_NO_UPDATE_CHECK": "1",
+        "TRIUNE_SKIP_ONBOARD": "1",
+        "TRIUNE_NO_UPDATE_CHECK": "1",
     }
     with server_runner(
         tmp_path,

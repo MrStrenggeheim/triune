@@ -13,14 +13,14 @@ from typing import Any
 
 import pytest
 
-from omnigent.runner import create_runner_app, subagent_work
-from omnigent.spec.types import AgentSpec, ExecutorSpec
 from tests.runner.conftest import (
     _FakeProcessManager,
     _runner_client,
     _ScriptedHarnessClient,
 )
 from tests.runner.helpers import NullServerClient
+from triune.runner import create_runner_app, subagent_work
+from triune.spec.types import AgentSpec, ExecutorSpec
 
 PARENT_SESSION_ID = "conv_parent_idle"
 CHILD_SESSION_ID = "conv_child_idle"
@@ -116,7 +116,7 @@ async def _post_status_to_runner(
         return AgentSpec(
             spec_version=1,
             name="general-purpose",
-            executor=ExecutorSpec(type="omnigent", config={"harness": "claude-native"}),
+            executor=ExecutorSpec(type="triune", config={"harness": "claude-native"}),
         )
 
     app = create_runner_app(

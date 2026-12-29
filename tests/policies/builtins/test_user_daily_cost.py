@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the per-user daily cost-budget policy.
 
 ``user_daily_cost_budget`` gates the ``request`` and ``tool_call`` phases
@@ -23,8 +24,8 @@ from typing import Any
 
 import pytest
 
-from omnigent.policies.builtins.cost import user_daily_cost_budget
-from omnigent.policies.schema import USER_DAILY_ASK_APPROVED_STATE_KEY, PolicyEvent
+from triune.policies.builtins.cost import user_daily_cost_budget
+from triune.policies.schema import USER_DAILY_ASK_APPROVED_STATE_KEY, PolicyEvent
 
 
 def _tool(

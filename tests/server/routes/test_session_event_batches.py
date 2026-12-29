@@ -21,18 +21,18 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
-import omnigent.server.routes._sessions.orchestration as orchestration_mod
-import omnigent.server.routes.sessions.routes_events as routes_events_mod
-from omnigent.entities import NewConversationItem
-from omnigent.entities.conversation import Conversation, ConversationItem
-from omnigent.errors import ErrorCode, OmnigentError
-from omnigent.runtime import _globals, pending_inputs
-from omnigent.server.routes.sessions import create_sessions_router
-from omnigent.stores.artifact_store.local import LocalArtifactStore
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
-from omnigent.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
+import triune.server.routes._sessions.orchestration as orchestration_mod
+import triune.server.routes.sessions.routes_events as routes_events_mod
 from tests._image_fixtures import _TINY_PNG_BASE64
 from tests.server.helpers import empty_database
+from triune.entities import NewConversationItem
+from triune.entities.conversation import Conversation, ConversationItem
+from triune.errors import ErrorCode, TriuneError
+from triune.runtime import _globals, pending_inputs
+from triune.server.routes.sessions import create_sessions_router
+from triune.stores.artifact_store.local import LocalArtifactStore
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
 
 _SESSION_ID = "c0e5a1d2b3f44a5e8c6d7b8a9f0e1d2c"
 
@@ -49,7 +49,7 @@ def _stable_id(source_id: str) -> str:
     """The dedupe key the code derives from ``data.source_id``."""
     return _uuid_mod.uuid5(
         _uuid_mod.NAMESPACE_URL,
-        f"omnigent-external-item:{_SESSION_ID}:{source_id}",
+        f"triune-external-item:{_SESSION_ID}:{source_id}",
     ).hex
 
 
@@ -188,8 +188,8 @@ def _make_client(store: _RecordingStore | SqlAlchemyConversationStore) -> TestCl
     )
     app = FastAPI()
 
-    @app.exception_handler(OmnigentError)
-    async def _handle_oe(_req: Request, exc: OmnigentError) -> JSONResponse:
+    @app.exception_handler(TriuneError)
+    async def _handle_oe(_req: Request, exc: TriuneError) -> JSONResponse:
         return JSONResponse(
             status_code=getattr(exc, "http_status", 500),
             content={"error": str(exc)},
@@ -210,7 +210,7 @@ def test_native_event_publishes_and_stores_inline_attachment(db_uri, tmp_path, m
     published = []
     # Patching the orchestration proxy would leave a local publish attribute after teardown.
     monkeypatch.setattr(
-        "omnigent.server.routes.sessions.session_stream.publish",
+        "triune.server.routes.sessions.session_stream.publish",
         lambda _session_id, event: published.append(event),
     )
     block_type = "input_image" if role == "user" else "output_image"
@@ -521,18 +521,18 @@ def test_invalid_source_id_after_valid_items_partial_apply() -> None:
     assert sum(len(c) for c in store.append_calls) == 2
 
 
-# ── tests: non-OmnigentError mid-batch ───────────────────────────────────────
+# ── tests: non-TriuneError mid-batch ───────────────────────────────────────
 
 
-def test_non_omnigent_error_mid_batch_flushes_earlier_items() -> None:
-    """A non-OmnigentError raised while building the 3rd item still flushes
+def test_non_triune_error_mid_batch_flushes_earlier_items() -> None:
+    """A non-TriuneError raised while building the 3rd item still flushes
     the first two already-built items in one append call."""
     original_parse = orchestration_mod._parse_external_conversation_item
     calls = count(1)
 
     def _flaky_parse(event: Any) -> NewConversationItem:
         if next(calls) == 3:
-            raise RuntimeError("test-induced non-OmnigentError")
+            raise RuntimeError("test-induced non-TriuneError")
         return original_parse(event)
 
     batch = [_assistant_event(source_id=f"flaky_{i}") for i in range(5)]
@@ -591,7 +591,7 @@ def test_permission_denied_rejects_batch_before_any_append() -> None:
     batch = [_assistant_event(source_id="p_1"), _assistant_event(source_id="p_2")]
 
     async def _deny_edit(*args: Any, **kwargs: Any) -> None:
-        raise OmnigentError("insufficient permission", code=ErrorCode.FORBIDDEN)
+        raise TriuneError("insufficient permission", code=ErrorCode.FORBIDDEN)
 
     with patch.object(routes_events_mod, "_require_access_and_level", _deny_edit):
         resp, store = _post(batch)

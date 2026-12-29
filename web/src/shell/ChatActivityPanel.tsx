@@ -959,7 +959,7 @@ type AgentResourceRowProps = Pick<ChatActivityPanelProps, "canStopAgent" | "onSt
 
 /** Shared agent identity, task summary, status and actions in every resource list. */
 export const AgentResourceRow = memo(function AgentResourceRow(props: AgentResourceRowProps) {
-  const native = props.child.labels?.["omnigent.wrapper"]?.endsWith("-native-ui-subagent");
+  const native = props.child.labels?.["triune.wrapper"]?.endsWith("-native-ui-subagent");
   if (native && ["launching", "working", "awaiting"].includes(childStatus(props.child).activity))
     return <NativeAgentResourceRow {...props} />;
   return <AgentResourceContent {...props} canStop={props.canStopAgent?.(props.child) === true} />;

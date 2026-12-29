@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Compact "command/skill invoked" indicator for Claude Code slash
 // commands observed in the embedded TUI. Reuses ToolCard's row+
 // collapsible rhythm. Two kinds:

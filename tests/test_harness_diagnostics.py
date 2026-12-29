@@ -1,3 +1,4 @@
+# Modified for Triune; inherited notices remain applicable.
 """Credential redaction at the opt-in harness diagnostic boundary."""
 
 from __future__ import annotations
@@ -6,7 +7,7 @@ import time
 
 import pytest
 
-from omnigent.harnesses.diagnostics import (
+from triune.harnesses.diagnostics import (
     bounded_diagnostic_tail,
     detect_sign_in_prompt,
     launcher_password_prompt,
@@ -180,19 +181,19 @@ def test_cookie_redaction_precedes_diagnostic_tail_clipping() -> None:
         ("Enter code 123456 at https://x.example/verify.", "https://x.example/verify", None),
         # Keys echoed into the pane while the launcher waits are not its output.
         (
-            "dbcert: If the browser does not open automatically, please open the following URL:\n"
-            "\n\thttps://databricks.okta.com/oauth2/v1/authorize?client_id=0oa1&state=T4IU\n\n"
+            "client: If the browser does not open automatically, please open the following URL:\n"
+            "\n\thttps://login.example.invalid/oauth2/v1/authorize?client_id=0oa1&state=T4IU\n\n"
             "^[^[^[^[\n^[[A\n",
-            "https://databricks.okta.com/oauth2/v1/authorize?client_id=0oa1&state=T4IU",
+            "https://login.example.invalid/oauth2/v1/authorize?client_id=0oa1&state=T4IU",
             None,
         ),
-        # dbcert's real prompt: the address is the last thing printed while it waits.
+        # The address is the last thing printed while it waits.
         (
-            "dbcert: Certificate requested by: omnigent\n"
-            "dbcert: Logging in via SSO...\n"
-            "dbcert: If the browser does not open automatically, please open the following URL:\n"
-            "\n\thttps://databricks.okta.com/oauth2/v1/authorize?client_id=0oa1&state=T4IU\n\n",
-            "https://databricks.okta.com/oauth2/v1/authorize?client_id=0oa1&state=T4IU",
+            "client: Certificate requested by: triune\n"
+            "client: Logging in via SSO...\n"
+            "client: If the browser does not open automatically, please open the following URL:\n"
+            "\n\thttps://login.example.invalid/oauth2/v1/authorize?client_id=0oa1&state=T4IU\n\n",
+            "https://login.example.invalid/oauth2/v1/authorize?client_id=0oa1&state=T4IU",
             None,
         ),
     ],
@@ -206,7 +207,7 @@ def test_detect_sign_in_prompt_lifts_url_and_code(
     assert prompt.code == expected_code
 
 
-@pytest.mark.parametrize("screen", [None, "", "Starting MCP servers: omnigent", "code: HQ7M-2KPD"])
+@pytest.mark.parametrize("screen", [None, "", "Starting MCP servers: triune", "code: HQ7M-2KPD"])
 def test_detect_sign_in_prompt_requires_an_address(screen: str | None) -> None:
     """A code without a link gives the user nothing to open, so it is not a prompt."""
     assert detect_sign_in_prompt(screen) is None
@@ -216,11 +217,11 @@ def test_detect_sign_in_prompt_requires_an_address(screen: str | None) -> None:
     "screen",
     [
         # An agent banner quoting its instructions, with a docs pointer.
-        "│ Logfood ingests eng data. Look them up at https://go/eng-data-access.\n"
-        "└ SessionStart says: Open this session in Omnigent: http://127.0.0.1:8931/c/abc\n",
+        "│ Look up data access instructions at https://docs.example.invalid/data-access.\n"
+        "└ SessionStart says: Open this session in Triune: http://127.0.0.1:8931/c/abc\n",
         # Ordinary tool output.
-        "Opened https://github.com/omnigent-ai/omnigent/pull/3792) for review.\n",
-        "Tracked in https://linear.app/omnigent/issues/OMNI-1006\n",
+        "Opened https://github.com/example-org/sample-app/pull/3792) for review.\n",
+        "Tracked in https://linear.app/example/issue/ENG-1006\n",
     ],
 )
 def test_detect_sign_in_prompt_ignores_ordinary_addresses(screen: str) -> None:
@@ -232,16 +233,16 @@ def test_detect_sign_in_prompt_ignores_an_address_the_launcher_moved_past() -> N
     """
     Once the sign-in completes, the launcher and the agent print below the address.
 
-    Codex draws its interface inline, so dbcert's lines stay on screen above
+    Codex draws its interface inline, so the launcher's lines stay on screen above
     the banner; the address is no longer a pending prompt. A card asking the
     host for the live link must then hear "nothing pending" instead of opening
     the spent address again.
     """
     screen = (
-        "dbcert: If the browser does not open automatically, please open the following URL:\n"
-        "\n\thttps://databricks.okta.com/oauth2/v1/authorize?client_id=0oa1&state=T4IU\n\n"
-        "dbcert: All credentials successfully written\n"
-        "dbcert: Successfully copied certificates for bazel cache\n"
+        "client: If the browser does not open automatically, please open the following URL:\n"
+        "\n\thttps://login.example.invalid/oauth2/v1/authorize?client_id=0oa1&state=T4IU\n\n"
+        "client: All credentials successfully written\n"
+        "client: Successfully copied certificates for bazel cache\n"
         "Cloning hosted gateway models from gpt-5.5 because gpt-5.2 is not bundled\n"
         "\u256d\u2500\u2500 OpenAI Codex (v0.156.1) \u2500\u2500\u256e\n"
         "\u203a Ask Codex to do anything\n"
@@ -319,7 +320,7 @@ def test_detect_sign_in_prompt_ignores_a_later_endpoint_after_the_prompt_complet
     """An auth-shaped docs link below a finished prompt must not revive it."""
     screen = (
         "Open the following URL to sign in:\n"
-        "https://dbcert.example.com/x\n"
+        "https://launcher.example.invalid/x\n"
         "Signed in as someone@example.com.\n"
         "Agent ready. Help: https://example.com/login\n"
     )
@@ -352,7 +353,7 @@ def test_detect_sign_in_prompt_takes_the_latest_link_of_a_retrying_launcher() ->
 
 def test_detect_sign_in_prompt_accepts_a_link_printed_again_after_a_trailer() -> None:
     """A re-printed link has no trailer wording of its own, so it must count as the prompt."""
-    url = "https://example.okta.com/oauth2/v1/authorize?client_id=0oa1&state=T4IU"
+    url = "https://login.example.invalid/oauth2/v1/authorize?client_id=0oa1&state=T4IU"
     screen = (
         "Please open this URL in your browser:\n"
         f"\t{url}\n"

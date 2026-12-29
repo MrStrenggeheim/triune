@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Shared Playwright navigation helpers for the new-session composer."""
 
 from __future__ import annotations

@@ -1,4 +1,5 @@
 # Chat attachments
+<!-- Modified for Triune. -->
 
 Users preview and download conversation files through authenticated, session-owned resources.
 Stored chat attachments keep their original bytes.
@@ -112,7 +113,7 @@ Inline attachments and captured references without a file ID keep their query-fo
 
 ## Driving it with the repro environment
 
-Preconditions: follow the [verification skill](skills/verify-omnigent/SKILL.md) with temporary files and an isolated host; the native Codex case uses the real CLI and a mock model.
+Preconditions: follow the [verification skill](skills/verify-triune/SKILL.md) with temporary files and an isolated host; the native Codex case uses the real CLI and a mock model.
 
 - Desktop/phone upload and native CLI attachment, zoom, exact download, text/isolated HTML preview and reload: `tests/e2e_ui/files/test_chat_attachments.py::test_chat_attachments_preview_download_and_persist`.
 - Local Markdown image, table formula, workspace switch and the unavailable state after source deletion: `tests/e2e_ui/files/test_chat_attachments.py::test_local_markdown_image_and_table_math_use_captured_workspace`.

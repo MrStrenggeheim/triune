@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Regression tests for bounded subprocess cleanup."""
 
 from __future__ import annotations
@@ -5,7 +6,7 @@ from __future__ import annotations
 import asyncio
 from unittest.mock import Mock
 
-from omnigent.inner._subprocess_lifecycle import terminate_direct_subprocess, terminate_subprocess
+from triune.inner._subprocess_lifecycle import terminate_direct_subprocess, terminate_subprocess
 
 
 class _NeverReapedProcess:

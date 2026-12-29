@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Definite transport loss reuses the bounded, pre-progress cleanup gate."""
 
 import asyncio
@@ -5,10 +6,10 @@ from typing import Any
 
 import pytest
 
-from omnigent.errors import HarnessTransportClosedError
-from omnigent.runtime.harnesses import _scaffold
-from omnigent.runtime.harnesses._scaffold import HarnessApp, TurnContext
-from omnigent.server.schemas import OutputTextDeltaEvent, RetryEvent
+from triune.errors import HarnessTransportClosedError
+from triune.runtime.harnesses import _scaffold
+from triune.runtime.harnesses._scaffold import HarnessApp, TurnContext
+from triune.server.schemas import OutputTextDeltaEvent, RetryEvent
 
 
 @pytest.mark.parametrize(

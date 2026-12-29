@@ -5,11 +5,11 @@
 //
 //   1. MODE  — light / dark / system, owned by next-themes (toggles the
 //      `.dark` class on <html>; see components/theme/ThemeProvider.tsx).
-//   2. PALETTE — the color scheme (Muted violet, Omni pink, GitHub, …), owned here.
+//   2. PALETTE — the color scheme (Muted violet, Triune pink, GitHub, …), owned here.
 //
 // A palette is applied as a `data-theme` attribute on <html>, so it composes
 // with the mode class: `:root:not(.dark)[data-theme="github"]` is GitHub-light
-// and `.dark[data-theme="github"]` is GitHub-dark. The legacy "omni" palette
+// and `.dark[data-theme="github"]` is GitHub-dark. The legacy "triune" palette
 // carries no data attribute, so selecting it restores the upstream brand look. Everything
 // is expressed through the existing CSS custom properties (--background,
 // --primary, --sidebar, …), so a palette re-skins the whole app without any
@@ -25,12 +25,12 @@
 // `allowImportingTsExtensions`, and Vite resolves it the same either way.
 import { getThemeRoots } from "./host.ts";
 
-const STORAGE_KEY = "omnigent:ui-theme-palette";
+const STORAGE_KEY = "triune:ui-theme-palette";
 
 /** Selectable color palettes. The first entry is the default (brand) look. */
 export const themePalettes = [
   "violet",
-  "omni",
+  "triune",
   "dracula",
   "github",
   "catppuccin",
@@ -281,8 +281,8 @@ export const PALETTES: readonly PaletteMeta[] = [
     },
   },
   {
-    id: "omni",
-    label: "Omnigent",
+    id: "triune",
+    label: "Triune",
     blurb: "The signature pink brand look.",
     light: {
       bg: "#fdf7fb",
@@ -813,7 +813,7 @@ export function setCustomPaint(paint: CustomPaint): void {
 /**
  * Apply the palette to the DOM by setting `data-theme` on the theme roots.
  * The generated `[data-theme]` blocks re-point the color tokens; the legacy
- * "omni" palette removes the attribute. This composes with the `.dark` mode
+ * "triune" palette removes the attribute. This composes with the `.dark` mode
  * class untouched.
  *
  * Embedded, `getThemeRoots()` returns both the scope root (matched by the light
@@ -836,7 +836,7 @@ export function applyThemePalette(palette: ThemeSelection): void {
     const mode = modeRoot.classList.contains("dark") ? "dark" : "light";
     const resolved = paint?.[mode] ?? next;
     for (const root of roots) {
-      if (resolved === "omni") root.removeAttribute("data-theme");
+      if (resolved === "triune") root.removeAttribute("data-theme");
       else if (root.dataset.theme !== resolved) root.dataset.theme = resolved;
     }
   };

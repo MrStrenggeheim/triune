@@ -4,7 +4,7 @@ import os
 
 import pytest
 
-from omnigent.harnesses.goose_native.startup import goose_product_startup_env
+from triune.harnesses.goose_native.startup import goose_product_startup_env
 
 
 @pytest.mark.skipif(

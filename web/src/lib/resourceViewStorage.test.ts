@@ -1,7 +1,8 @@
+// Modified for Triune.
 import { beforeEach, expect, it, vi } from "vitest";
 
 const identity = vi.hoisted(() => ({ account: "alice" as string | null, server: "server-a" }));
-vi.mock("./host", () => ({ getOmnigentServerIdentity: () => identity.server }));
+vi.mock("./host", () => ({ getTriuneServerIdentity: () => identity.server }));
 vi.mock("./identity", () => ({ getCurrentUserId: () => identity.account }));
 beforeEach(() => {
   localStorage.clear();

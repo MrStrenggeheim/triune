@@ -11,17 +11,17 @@ from unittest.mock import AsyncMock, Mock
 import httpx
 import pytest
 
-from omnigent.entities import NewConversationItem, ResourceEventData
-from omnigent.harnesses.codex_native import forwarder
-from omnigent.harnesses.codex_native.elicitation import codex_elicitation_id
-from omnigent.runtime import pending_elicitations
-from omnigent.server import _elicitation_registry, session_live_state
-from omnigent.server.routes import sessions
-from omnigent.server.routes._sessions import orchestration
-from omnigent.server.routes.sessions import routes_elicitations, routes_events, routes_hooks
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 from tests.harnesses.codex_native.session._support import _FakeCodexAppServerClient
 from tests.server.helpers import start_session_stream_collector
+from triune.entities import NewConversationItem, ResourceEventData
+from triune.harnesses.codex_native import forwarder
+from triune.harnesses.codex_native.elicitation import codex_elicitation_id
+from triune.runtime import pending_elicitations
+from triune.server import _elicitation_registry, session_live_state
+from triune.server.routes import sessions
+from triune.server.routes._sessions import orchestration
+from triune.server.routes.sessions import routes_elicitations, routes_events, routes_hooks
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 
 pytestmark = pytest.mark.asyncio
 
@@ -207,7 +207,7 @@ async def test_standalone_link_loses_question_expiry_evidence_on_restart(hook, m
 
 
 async def test_disconnect_during_answer_persistence_rejoins_same_hook(hook, monkeypatch):
-    from omnigent.server.routes import _question_receipts
+    from triune.server.routes import _question_receipts
 
     client, sid, stream, _, store, writes = hook
     path = f"/v1/sessions/{sid}/hooks/codex-elicitation-request"
@@ -305,7 +305,7 @@ async def test_nonblocking_question_retries_require_exact_answer_after_restart(h
 
 
 async def test_async_item_keeps_its_identity_and_receipt_across_loss_of_waiters(hook, monkeypatch):
-    from omnigent.harnesses.codex_native.async_questions import async_question_answer_client_id
+    from triune.harnesses.codex_native.async_questions import async_question_answer_client_id
 
     client, sid, stream, tracker, store, writes = hook
     native = _FakeCodexAppServerClient(response={"result": {"thread": {"turns": []}}})

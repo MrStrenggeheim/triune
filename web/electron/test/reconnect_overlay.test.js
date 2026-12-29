@@ -1,3 +1,4 @@
+// Modified for Triune.
 "use strict";
 
 const { describe, it } = require("node:test");
@@ -84,7 +85,7 @@ function harness() {
   overlay.registerIpc();
   const parent = new Window();
   const sendCancel = (view, url = PAGE_URL) =>
-    handlers.get("omnigent:reconnect-overlay-cancel")({
+    handlers.get("triune:reconnect-overlay-cancel")({
       sender: view.webContents,
       senderFrame: { url },
     });
@@ -189,7 +190,7 @@ describe("reconnect overlay page (reconnect-overlay/index.html)", () => {
       runScripts: "outside-only",
     });
     const calls = [];
-    dom.window.omnigentReconnectOverlay = { cancel: () => calls.push("cancel") };
+    dom.window.triuneReconnectOverlay = { cancel: () => calls.push("cancel") };
     dom.window.eval(dom.window.document.querySelector("script").textContent);
     return { document: dom.window.document, window: dom.window, calls };
   }

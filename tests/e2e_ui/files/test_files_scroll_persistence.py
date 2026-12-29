@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: the Files panel keeps its scroll position across session switches.
 
 The panel's scroll container clamps to the top while a newly-selected

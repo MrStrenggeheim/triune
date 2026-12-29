@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the projects schema changes in d5e6f7a8b9c0 and e6f7a8b9c0d1.
 
 d5e6f7a8b9c0 renames ``projects.owner_user_id`` to ``user_id`` behind
@@ -18,7 +19,7 @@ import sqlalchemy as sa
 from alembic import command
 from sqlalchemy.engine import Engine
 
-from omnigent.db.utils import (
+from triune.db.utils import (
     _build_alembic_config,
     clear_engine_cache,
     get_or_create_engine,
@@ -150,7 +151,7 @@ def test_config_is_binary_at_head(db_engine: Engine) -> None:
     """``projects.config`` is a binary column at head, not ``TEXT``.
 
     e6f7a8b9c0d1 converts it so the value is stored zstd-compressed by
-    ``omnigent.db.compression``, whose framed bytes can contain NUL and would be
+    ``triune.db.compression``, whose framed bytes can contain NUL and would be
     rejected by a ``TEXT`` column on PostgreSQL.
     """
     types = {c["name"]: c["type"] for c in sa.inspect(db_engine).get_columns("projects")}
@@ -165,7 +166,7 @@ def test_config_round_trips_through_the_compressed_column(db_engine: Engine) -> 
     Writes through the ORM type (which compresses) and reads back through it,
     so the column's codec is exercised end to end rather than assumed.
     """
-    from omnigent.db.db_models import SqlProject
+    from triune.db.db_models import SqlProject
 
     # Long enough to exceed the codec's compress threshold, so the stored bytes
     # are a real zstd frame rather than the raw passthrough.
@@ -214,7 +215,7 @@ def test_downgrade_restores_plaintext_config(tmp_path: Path) -> None:
     engine = get_or_create_engine(uri)
     payload = '{"harness": "codex", "pad": "' + ("y" * 512) + '"}'
 
-    from omnigent.db.db_models import SqlProject
+    from triune.db.db_models import SqlProject
 
     with engine.begin() as conn:
         conn.execute(

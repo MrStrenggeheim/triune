@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for browser-opening helpers used by CLI frontends."""
 
 from __future__ import annotations
@@ -6,7 +7,7 @@ import subprocess
 
 import pytest
 
-import omnigent.conversation_browser as browser
+import triune.conversation_browser as browser
 
 
 def test_conversation_url_quotes_session_id() -> None:
@@ -30,10 +31,10 @@ def test_conversation_url_prefixes_local_server_base_path(
     base path (else the SPA loads at a path its router basename does not match
     and renders blank); a remote --server is never prefixed. Probe-free: the
     match is against the recorded pidfile, stubbed here for determinism."""
-    from omnigent.host import local_server
+    from triune.host import local_server
 
     monkeypatch.setattr(local_server, "_read_local_server_pid_file", lambda: (4242, 6767))
-    monkeypatch.setenv("OMNIGENT_WEB_BASE_PATH", "/proxy/6767")
+    monkeypatch.setenv("TRIUNE_WEB_BASE_PATH", "/proxy/6767")
 
     # Local managed server -> link carries the prefix.
     assert (
@@ -199,28 +200,28 @@ def test_open_conversation_link_warns_when_opener_raises_oserror(
 def test_conversation_url_maps_workspace_hosted_server_to_ui_mount(tmp_path, monkeypatch) -> None:
     """Workspace-hosted servers link to the SPA mount with the org selector.
 
-    The server base is the API proxy (``/api/2.0/omnigent``) — linking
+    The server base is the API proxy (``/api/2.0/triune``) — linking
     there returns JSON, not the web UI. The browser URL must land on
-    ``/omnigent`` and carry ``?o=<org>`` recorded by ``omnigent
+    ``/triune`` and carry ``?o=<org>`` recorded by ``triune
     login`` so multi-org workspaces open in the right one.
     """
-    from omnigent.cli_auth import store_databricks_auth
-    from omnigent.conversation_browser import conversation_url
+    from triune.cli_auth import store_databricks_auth
+    from triune.conversation_browser import conversation_url
 
     monkeypatch.setattr(
-        "omnigent.cli_auth._token_file_path",
+        "triune.cli_auth._token_file_path",
         lambda: tmp_path / "auth_tokens.json",
     )
-    server = "https://example.databricks.com/api/2.0/omnigent"
+    server = "https://example.databricks.com/api/2.0/triune"
     store_databricks_auth(
         server,
         "https://example.databricks.com",
-        org_id="2850744067564480",
+        org_id="4000000000000040",
     )
 
     url = conversation_url(server, "conv_abc123")
 
-    assert url == ("https://example.databricks.com/omnigent/c/conv_abc123?o=2850744067564480")
+    assert url == ("https://example.databricks.com/triune/c/conv_abc123?o=4000000000000040")
 
 
 def test_conversation_url_workspace_hosted_without_org_record(tmp_path, monkeypatch) -> None:
@@ -229,24 +230,24 @@ def test_conversation_url_workspace_hosted_without_org_record(tmp_path, monkeypa
     Single-org workspaces resolve fine without it; inventing an org id
     would be worse than omitting it.
     """
-    from omnigent.conversation_browser import conversation_url
+    from triune.conversation_browser import conversation_url
 
     monkeypatch.setattr(
-        "omnigent.cli_auth._token_file_path",
+        "triune.cli_auth._token_file_path",
         lambda: tmp_path / "auth_tokens.json",
     )
 
-    url = conversation_url("https://example.databricks.com/api/2.0/omnigent", "conv_abc123")
+    url = conversation_url("https://example.databricks.com/api/2.0/triune", "conv_abc123")
 
-    assert url == "https://example.databricks.com/omnigent/c/conv_abc123"
+    assert url == "https://example.databricks.com/triune/c/conv_abc123"
 
 
 def test_conversation_url_plain_server_unchanged(tmp_path, monkeypatch) -> None:
     """Non-workspace servers keep the plain /c/<id> link shape."""
-    from omnigent.conversation_browser import conversation_url
+    from triune.conversation_browser import conversation_url
 
     monkeypatch.setattr(
-        "omnigent.cli_auth._token_file_path",
+        "triune.cli_auth._token_file_path",
         lambda: tmp_path / "auth_tokens.json",
     )
 
@@ -267,11 +268,11 @@ def test_conversation_url_plain_server_unchanged(tmp_path, monkeypatch) -> None:
         ("https://app.databricksapps.com/c/conv_abc/", "https://app.databricksapps.com"),
         ("http://127.0.0.1:6767/c/conv_abc", "http://127.0.0.1:6767"),
         # Workspace web-UI mount keeps its prefix; only the route is trimmed.
-        ("https://ws.databricks.com/omnigent/c/conv_abc", "https://ws.databricks.com/omnigent"),
+        ("https://ws.databricks.com/triune/c/conv_abc", "https://ws.databricks.com/triune"),
         # Real server bases must survive untouched.
         (
-            "https://ws.databricks.com/api/2.0/omnigent",
-            "https://ws.databricks.com/api/2.0/omnigent",
+            "https://ws.databricks.com/api/2.0/triune",
+            "https://ws.databricks.com/api/2.0/triune",
         ),
         ("http://127.0.0.1:6767", "http://127.0.0.1:6767"),
         # A path that merely contains /c/ elsewhere is not a conversation route.
@@ -305,7 +306,7 @@ def test_strip_conversation_path_inverts_conversation_url(
     :param monkeypatch: Pytest monkeypatch fixture.
     :returns: None.
     """
-    monkeypatch.setattr("omnigent.cli_auth.load_databricks_org_id", lambda _url: None)
+    monkeypatch.setattr("triune.cli_auth.load_databricks_org_id", lambda _url: None)
     base = "https://app.databricksapps.com"
     link = browser.conversation_url(base, "conv_abc123")
     assert link == f"{base}/c/conv_abc123"

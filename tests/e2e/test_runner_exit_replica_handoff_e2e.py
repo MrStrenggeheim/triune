@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Real host exits reach a replica with no local runner connection history."""
 
 from __future__ import annotations
@@ -13,7 +14,6 @@ import httpx
 import psutil
 import pytest
 
-from omnigent.runner.identity import OMNIGENT_INTERNAL_WS_ORIGIN
 from tests._helpers.server_runner import ServerRunner, server_runner
 from tests.e2e.conftest import (
     configure_mock_llm,
@@ -30,6 +30,7 @@ from tests.e2e.test_runner_tunnel_mid_turn_reconnect_grace_e2e import (
     _session_blob,
     _session_snapshot,
 )
+from triune.runner.identity import TRIUNE_INTERNAL_WS_ORIGIN
 
 pytestmark = [
     pytest.mark.timeout(240),
@@ -41,7 +42,7 @@ _SERVER_BOOTSTRAP = """
 import os
 import sys
 sys.argv.extend(["--config", os.environ["E2E_SERVER_CONFIG"]])
-from omnigent.cli import main
+from triune.cli import main
 main()
 """
 
@@ -62,8 +63,8 @@ def _config(root: Path) -> dict[str, str]:
         )
     )
     return {
-        "OMNIGENT_CONFIG_HOME": str(config),
-        "OMNIGENT_RUNNER_ZYGOTE": "0",
+        "TRIUNE_CONFIG_HOME": str(config),
+        "TRIUNE_RUNNER_ZYGOTE": "0",
         "E2E_SERVER_CONFIG": str(config / "config.yaml"),
     }
 
@@ -71,7 +72,7 @@ def _config(root: Path) -> dict[str, str]:
 def _server_log(stack: ServerRunner) -> str:
     return "\n".join(
         path.read_text(errors="replace")
-        for path in (stack.server_home / ".omnigent" / "logs" / "server").glob("*.log")
+        for path in (stack.server_home / ".triune" / "logs" / "server").glob("*.log")
     )
 
 
@@ -85,7 +86,7 @@ def _child_runner(stack: ServerRunner) -> psutil.Process | None:
     assert stack.host is not None
     for child in psutil.Process(stack.host.pid).children(recursive=True):
         try:
-            if "omnigent.runner._entry" in child.cmdline():
+            if "triune.runner._entry" in child.cmdline():
                 return child
         except psutil.NoSuchProcess:
             continue
@@ -133,8 +134,8 @@ def test_host_report_after_handoff_preserves_only_completed_turns(
         proxy.start()
         resources.callback(proxy.stop)
         headers = {
-            "Origin": OMNIGENT_INTERNAL_WS_ORIGIN,
-            "x-omnigent-background-session-titles": "off",
+            "Origin": TRIUNE_INTERNAL_WS_ORIGIN,
+            "x-triune-background-session-titles": "off",
         }
         ca = resources.enter_context(
             httpx.Client(base_url=a.base_url, headers=headers, trust_env=False, timeout=100)
@@ -144,7 +145,7 @@ def test_host_report_after_handoff_preserves_only_completed_turns(
         )
         a.host = a._spawn(
             "host",
-            ["-m", "omnigent.host._daemon_entry", "--server", proxy.url],
+            ["-m", "triune.host._daemon_entry", "--server", proxy.url],
             a.runner_home,
             {**env, "OPENAI_API_KEY": "mock-key", "OPENAI_BASE_URL": f"{mock_url}/v1"},
             cwd=_REPO,

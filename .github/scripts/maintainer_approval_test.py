@@ -1,3 +1,4 @@
+# Modified for Triune.
 import os
 
 import pytest
@@ -7,9 +8,9 @@ from maintainer_approval import (
     pull_request_target_pushers,
 )
 
-REPOSITORY = "omnigent-ai/omnigent"
+REPOSITORY = "MrStrenggeheim/triune"
 MAINTAINERS = {"maintainer"}
-TRUSTED = {"omni-resolve-agent[bot]"}
+TRUSTED = {"github-actions[bot]"}
 
 
 def review(state: str, commit_id: str, *, submitted: str = "2026-09-01T00:00:00Z"):
@@ -22,7 +23,7 @@ def review(state: str, commit_id: str, *, submitted: str = "2026-09-01T00:00:00Z
     }
 
 
-def commit(sha: str, login: str = "omni-resolve-agent[bot]"):
+def commit(sha: str, login: str = "github-actions[bot]"):
     return {
         "sha": sha,
         "author": {"login": login},
@@ -33,7 +34,7 @@ def commit(sha: str, login: str = "omni-resolve-agent[bot]"):
 def dismissal_event(
     *,
     review_id=1,
-    actor="omni-resolve-agent[bot]",
+    actor="github-actions[bot]",
     commit_id="new",
     dismissal_message=None,
 ):
@@ -82,7 +83,7 @@ def test_current_head_approval_passes():
 
 def test_trusted_automation_author_passes_without_review():
     decision = decide(
-        author="omni-resolve-agent[bot]",
+        author="github-actions[bot]",
         reviews=[],
         commits=[commit("new")],
     )
@@ -113,7 +114,7 @@ def test_fork_head_requires_a_fresh_approval():
     decision = decide(
         reviews=[review("APPROVED", "old")],
         commits=[commit("old"), commit("new")],
-        head_repository="contributor/omnigent",
+        head_repository="contributor/triune",
     )
     assert not decision.approved
     assert "fork head" in decision.reason
@@ -165,7 +166,7 @@ def test_dismissal_by_untrusted_actor_is_rejected_despite_bot_commit_identity():
 def test_pushers_come_from_every_page_of_pull_request_target_run_actors():
     calls = []
     pages = {
-        1: [{"actor": {"login": "omni-resolve-agent[bot]"}}] * 99 + [{"actor": None}],
+        1: [{"actor": {"login": "github-actions[bot]"}}] * 99 + [{"actor": None}],
         2: [{"actor": {"login": "contributor"}}],
     }
 
@@ -174,8 +175,8 @@ def test_pushers_come_from_every_page_of_pull_request_target_run_actors():
         return {"workflow_runs": pages[int(arguments[1].rsplit("page=", 1)[1])]}
 
     pushers = pull_request_target_pushers(REPOSITORY, request)
-    assert pushers("abc") == {"omni-resolve-agent[bot]", "contributor"}
-    assert pushers("abc") == {"omni-resolve-agent[bot]", "contributor"}
+    assert pushers("abc") == {"github-actions[bot]", "contributor"}
+    assert pushers("abc") == {"github-actions[bot]", "contributor"}
     endpoint = (
         f"repos/{REPOSITORY}/actions/runs?head_sha=abc&event=pull_request_target&per_page=100"
     )
@@ -211,7 +212,7 @@ def test_approval_does_not_survive_untrusted_updates():
     untrusted_fork = decide(
         reviews=[review("APPROVED", "old")],
         commits=[commit("old"), commit("new", "contributor")],
-        head_repository="contributor/omnigent",
+        head_repository="contributor/triune",
     )
     assert not untrusted_fork.approved
     assert "fork head" in untrusted_fork.reason

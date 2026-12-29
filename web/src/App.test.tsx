@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { cleanup, render, screen } from "@testing-library/react";
 import { Outlet, MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,8 +9,8 @@ import { useIsMobileViewport } from "@/hooks/useIsMobileViewport";
 vi.mock("@/hooks/useIsMobileViewport", () => ({ useIsMobileViewport: vi.fn(() => false) }));
 
 vi.mock("@/lib/analytics", () => ({
-  useOmnigentPageView: vi.fn(),
-  useOmnigentAnalytics: () => ({ trackClick: vi.fn() }),
+  useTriunePageView: vi.fn(),
+  useTriuneAnalytics: () => ({ trackClick: vi.fn() }),
 }));
 vi.mock("@/shell/AppShell", () => ({
   AppShell: () => (

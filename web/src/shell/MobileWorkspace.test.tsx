@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { useState } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -159,8 +160,8 @@ describe("MobileWorkspace", () => {
     expect(container.contains(close)).toBe(false);
     expect(close.parentElement).toBe(document.body);
     expect(close).toHaveClass("fixed", "z-[60]", "size-6", "max-md:size-11");
-    expect(close.style.top).toContain("--omnigent-safe-top");
-    expect(close.style.right).toContain("--omnigent-safe-right");
+    expect(close.style.top).toContain("--triune-safe-top");
+    expect(close.style.right).toContain("--triune-safe-right");
     expect(close.querySelector("svg")).toHaveAttribute("data-panel-side", "right");
     expect(close.querySelector("svg")).toHaveAttribute("data-panel-filled", "true");
     fireEvent.mouseDown(screen.getByRole("tab", { name: "Changes" }), { button: 0 });

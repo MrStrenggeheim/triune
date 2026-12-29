@@ -6,7 +6,7 @@ import { useState } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Host } from "@/hooks/useHosts";
-import { setOmnigentHostConfig } from "@/lib/host";
+import { setTriuneHostConfig } from "@/lib/host";
 import type * as Identity from "@/lib/identity";
 import { HostConnectionDialog } from "./HostConnectionDialog";
 
@@ -73,13 +73,13 @@ afterEach(() => {
   cleanup();
   client.clear();
   focusManager.setFocused(undefined);
-  setOmnigentHostConfig({});
-  delete window.__OMNIGENT_BASE_PATH__;
+  setTriuneHostConfig({});
+  delete window.__TRIUNE_BASE_PATH__;
 });
 
 it("copies host and install commands with the deployment URL", async () => {
-  window.__OMNIGENT_BASE_PATH__ = "/private/preview";
-  setOmnigentHostConfig({ cliServerUrlSuffix: "/api?o=42&label=it's" });
+  window.__TRIUNE_BASE_PATH__ = "/private/preview";
+  setTriuneHostConfig({ cliServerUrlSuffix: "/api?o=42&label=it's" });
   const user = await openSetup();
   const server = `'${window.location.origin}/private/preview/api?o=42&label=it'"'"'s'`;
   await user.click(await screen.findByTestId("connect-host-copy"));

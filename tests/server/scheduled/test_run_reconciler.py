@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the scheduled-task stale-run backstop (lazy-on-read).
 
 Exercises ``force_fail_stale_runs`` — the pure age-based orphan backstop the
@@ -12,7 +13,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from omnigent.server.scheduled.run_reconciler import (
+from triune.server.scheduled.run_reconciler import (
     STALE_RUN_ERROR_CODE,
     STALE_RUN_MAX_AGE_SECONDS,
     force_fail_stale_runs,

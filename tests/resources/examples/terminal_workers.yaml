@@ -1,3 +1,4 @@
+# Modified for Triune.
 # Terminal workers — launch CLI agents in visible tmux sessions.
 #
 # This example shows a supervisor that manages coding workers running
@@ -11,7 +12,7 @@
 #
 # Usage:
 #   cd your-project/
-#   .venv/bin/python -m omnigent examples/terminal_workers.yaml
+#   .venv/bin/python -m triune examples/terminal_workers.yaml
 #
 # Example prompts:
 #   "Launch a worker and have it read the README"

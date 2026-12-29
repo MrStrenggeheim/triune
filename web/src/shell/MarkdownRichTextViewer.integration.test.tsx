@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Shallow integration test for the auto-save WIRING in MarkdownRichTextViewer:
 //   editor "update" → debounced save, "blur" → flush, unmount → flush, and
 //   runner-reconnect → flush.

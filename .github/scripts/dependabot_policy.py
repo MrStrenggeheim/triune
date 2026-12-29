@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Validate dependency diffs as data using policy and registry metadata from trusted sources."""
 
 from __future__ import annotations
@@ -233,7 +234,7 @@ def package_upgrade(name: str, old: str, new: str, policy: dict) -> None:
 def registry_json(url: str) -> dict:
     request = Request(
         url,
-        headers={"User-Agent": "omnigent-dependency-updates (github.com/omnigent-ai/omnigent)"},
+        headers={"User-Agent": "triune-dependency-updates (github.com/MrStrenggeheim/triune)"},
     )
     with urlopen(request, timeout=30) as response:
         return json.load(response)

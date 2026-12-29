@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: the import modal opens once for a newly connected host.
 
 ``/v1/hosts``, host-scoped ``/v1/skills``, and the host MCP inventory are
@@ -114,7 +115,7 @@ async def _drive(base_url: str) -> None:
             await expect(page.get_by_role("heading", name="Harnesses", exact=True)).to_be_visible()
             await expect(dialog).to_be_hidden()
             reviewed = await page.evaluate(
-                f"window.localStorage.getItem('omnigent:imports-reviewed:{_HOST_ID}')"
+                f"window.localStorage.getItem('triune:imports-reviewed:{_HOST_ID}')"
             )
             assert reviewed is not None
 
@@ -157,7 +158,7 @@ async def _drive_empty(base_url: str) -> None:
             await page.wait_for_timeout(1_000)
             await expect(page.get_by_role("dialog", name="Your setup is ready")).to_be_hidden()
             reviewed = await page.evaluate(
-                f"window.localStorage.getItem('omnigent:imports-reviewed:{_HOST_ID}')"
+                f"window.localStorage.getItem('triune:imports-reviewed:{_HOST_ID}')"
             )
             assert reviewed is None
         finally:

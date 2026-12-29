@@ -35,13 +35,13 @@ def manager(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     return module
 
 
-@pytest.fixture(params=["triune", "omnigent"])
-def release(manager, request):
+@pytest.fixture
+def release(manager):
     path = manager.RELEASES / "0.20.0-test"
     (path / "wheels").mkdir(parents=True)
     (path / "runtime.txt").write_text("starlette==1.10.0\n")
     artifacts = {}
-    for package in (request.param, "omnigent_client", "omnigent_ui_sdk"):
+    for package in ("triune", "triune_client", "triune_ui_sdk"):
         wheel = path / "wheels" / f"{package}-0.20.0-py3-none-any.whl"
         wheel.write_bytes(package.encode())
         artifacts[str(wheel.relative_to(path))] = manager.digest(wheel)
@@ -58,7 +58,7 @@ def release(manager, request):
 
 
 def test_packaged_workspace_defaults(manager) -> None:
-    from omnigent.server.feature_flags import resolve_feature_flags
+    from triune.server.feature_flags import resolve_feature_flags
 
     flags = resolve_feature_flags({}).frontend_dict()
     manager.verify_workspace_defaults({"features": flags, "agent_install": True})
@@ -79,7 +79,7 @@ def test_release_rejects_a_changed_wheel(manager, release: Path) -> None:
 @pytest.fixture
 def rehearsal(manager, release, tmp_path, monkeypatch):
     home = tmp_path / "operator with # in name"
-    source = home / ".omnigent/chat.db"
+    source = home / ".triune/chat.db"
     source.parent.mkdir(parents=True)
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setattr(manager, "LOCK", tmp_path / "stable.lock")
@@ -87,19 +87,19 @@ def rehearsal(manager, release, tmp_path, monkeypatch):
     (release / "venv").symlink_to(sys.prefix)
     # The fixture has wheel stand-ins and uses the checkout's actual database code.
     monkeypatch.setattr(manager, "verify_preview_commit", lambda *_args: None)
-    monkeypatch.setattr(sys, "argv", ["omni-custom", "rehearse", release.name])
+    monkeypatch.setattr(sys, "argv", ["triune-custom", "rehearse", release.name])
     return source
 
 
 def test_rehearse_disposes_of_snapshot_and_migrates_only_copy(manager, rehearsal, monkeypatch):
     from alembic import command
 
-    from omnigent.db.utils import _build_alembic_config, _get_head_db_revision
+    from triune.db.utils import _build_alembic_config, _get_head_db_revision
 
     source = rehearsal
     uri = f"sqlite:///{source}"
     old_revision = "ad1b2c3d4e5f"
-    monkeypatch.setenv("OMNIGENT_DB_URL", uri)
+    monkeypatch.setenv("TRIUNE_DB_URL", uri)
     command.upgrade(_build_alembic_config(uri), old_revision)
     head = _get_head_db_revision(uri)
     assert old_revision != head
@@ -201,11 +201,11 @@ def test_packaged_gzip_checks_the_candidate_module(manager, tmp_path, monkeypatc
     # Supply the installed runtime dependencies without fetching a wheel.
     (site / "dependencies.pth").write_text(sysconfig.get_path("purelib") + "\n")
     package = site
-    for name in ("omnigent", "server", "routes"):
+    for name in ("triune", "server", "routes"):
         package = package / name
         package.mkdir()
         (package / "__init__.py").touch()
-    source = _ROOT / "omnigent/server/routes/_gzip_route.py"
+    source = _ROOT / "triune/server/routes/_gzip_route.py"
     candidate = package / source.name
     shutil.copyfile(source, candidate)
     monkeypatch.setenv("PYTHONPATH", str(_ROOT))
@@ -224,14 +224,55 @@ def _executable(path: Path, text: str) -> None:
     path.chmod(0o755)
 
 
-def test_legacy_status_reports_triune_host_health_and_public_url(tmp_path: Path) -> None:
+@pytest.mark.parametrize("role", ["api", "host"])
+def test_preview_uses_only_worktree_runtime_and_isolated_state(tmp_path: Path, role: str):
+    runtime = tmp_path / "preview"
+    home = runtime / "home"
+    home.mkdir(parents=True)
+    (runtime / "workspace").mkdir()
+    tree = tmp_path / "tree"
+    _executable(
+        tree / ".venv/bin/python",
+        "#!/bin/sh\nset -eu\n"
+        'test "$TRIUNE_DATA_DIR" = "$HOME/.triune"\n'
+        'test "$TRIUNE_CONFIG_HOME" = "$TRIUNE_DATA_DIR"\n'
+        'test -z "${TRIUNE_DATABASE_URI-}${DATABASE_URL-}${TRIUNE_CONFIG-}"\n'
+        'echo "$3"\n',
+    )
+    (runtime / "current").symlink_to(tree)
+    script = (_ROOT / "deploy/local/worktree-preview/run").read_text()
+    script = script.replace("/home/agent/apps/triune-preview", str(runtime))
+    assert "/home/agent" not in script
+    command = ["bash", "-c", script, "preview", role]
+    env = {
+        "HOME": str(home),
+        "TRIUNE_DATABASE_URI": "outside",
+        "DATABASE_URL": "outside",
+        "TRIUNE_CONFIG": "outside",
+        "PREVIEW_ORIGIN": "https://preview.example",
+    }
+    expected = "server" if role == "api" else "host"
+    assert subprocess.check_output(command, env=env, text=True).strip() == expected
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (home / ".triune").symlink_to(outside)
+    for location in (outside, home):
+        result = subprocess.run(
+            command, env=dict(env, HOME=str(location)), text=True, capture_output=True
+        )
+        assert result.returncode == 1
+        assert "isolated preview HOME" in result.stderr
+
+
+@pytest.mark.parametrize("public_url", ["", "https://studio.example.com/triune"])
+def test_status_reports_triune_host_health_and_public_url(tmp_path: Path, public_url: str) -> None:
     fake_bin = tmp_path / "bin"
     _executable(fake_bin / "id", "#!/bin/sh\necho 1000\n")
     for command in ("grep", "sed"):
         (fake_bin / command).symlink_to(Path("/usr/bin") / command)
     _executable(
         fake_bin / "systemctl",
-        '#!/bin/sh\n[ "$*" = "--no-pager --lines=0 status omnigent-server omnigent-host" ]'
+        '#!/bin/sh\n[ "$*" = "--no-pager --lines=0 status triune-server triune-host" ]'
         ' && echo "Active: active"\n',
     )
     _executable(
@@ -243,9 +284,9 @@ def test_legacy_status_reports_triune_host_health_and_public_url(tmp_path: Path)
         '#!/bin/sh\n[ "$*" = "-sf -m3 -o /dev/null http://127.0.0.1:6767/health" ]\n',
     )
     result = subprocess.run(
-        ["/bin/sh", str(_ROOT / "deploy/local/omni-ctl"), "status"],
+        ["/bin/sh", str(_ROOT / "deploy/local/triune-ctl"), "status"],
         cwd=tmp_path,
-        env={"PATH": str(fake_bin)},
+        env={"PATH": str(fake_bin), "TRIUNE_PUBLIC_URL": public_url},
         capture_output=True,
         text=True,
         check=True,
@@ -254,11 +295,11 @@ def test_legacy_status_reports_triune_host_health_and_public_url(tmp_path: Path)
         "Active: active",
         "Host: fixture online",
         "health: ok",
-        "url:    https://jarvis-vps.tail2a853d.ts.net/triune",
+        *([f"url:    {public_url}"] if public_url else []),
     ]
 
 
-def test_legacy_upgrade_requests_the_guarded_custom_deployment(tmp_path: Path) -> None:
+def test_upgrade_requests_the_guarded_custom_deployment(tmp_path: Path) -> None:
     fake_bin = tmp_path / "bin"
     calls = tmp_path / "calls"
     _executable(fake_bin / "id", "#!/bin/sh\nprintf '0\\n'\n")
@@ -266,25 +307,25 @@ def test_legacy_upgrade_requests_the_guarded_custom_deployment(tmp_path: Path) -
     for command in ("sudo", "uv"):
         _executable(fake_bin / command, "#!/bin/sh\nexit 99\n")
     result = subprocess.run(
-        ["/bin/sh", str(_ROOT / "deploy/local/omni-ctl"), "upgrade"],
+        ["/bin/sh", str(_ROOT / "deploy/local/triune-ctl"), "upgrade"],
         env={**os.environ, "PATH": f"{fake_bin}:{os.environ['PATH']}", "COMMAND_LOG": str(calls)},
         capture_output=True,
         text=True,
         check=False,
     )
     assert result.returncode == 0, result.stderr
-    assert calls.read_text().splitlines() == ["start omnigent-stable-update.service"]
+    assert calls.read_text().splitlines() == ["start triune-stable-update.service"]
 
 
 @pytest.fixture
 def deployment(tmp_path: Path):
     home = tmp_path / "home"
-    app = home / "apps/omnigent"
+    app = home / "apps/triune"
     source = tmp_path / "source"
     source.mkdir()
     (source / "deploy").symlink_to(_ROOT / "deploy")
     fake_bin = tmp_path / "bin"
-    state = home / ".omnigent"
+    state = home / ".triune"
     state.mkdir(parents=True)
     copied = tmp_path / "copied-state"
     copied.mkdir()
@@ -429,7 +470,7 @@ def deployment(tmp_path: Path):
     env["LOCK_PATH"] = str(lock)
     env["TEST_INSTALL"] = str(app)
     original = original.replace("/run/lock/stable-updates.lock", str(lock))
-    original = original.replace("/home/agent/apps/omnigent", str(app))
+    original = original.replace("/home/agent/apps/triune", str(app))
     original = original.replace("source=/home/agent/projects/triune", f"source={source}")
     original = original.replace("/home/agent", str(home))
     original = original.replace('proc = Path("/proc")', f"proc = Path({str(proc)!r})")
@@ -437,6 +478,8 @@ def deployment(tmp_path: Path):
     original = original.replace(
         "/etc/triune-retention-prune", str(tmp_path / "retention-prune")
     ).replace("status.st_uid != 0", "status.st_uid != os.getuid()")
+    assert "/home/agent" not in original
+    assert f"app={app}\n" in original and f"source={source}\n" in original
     lines = original.splitlines()
     lines = [
         f"export PATH={fake_bin}:/usr/bin:/bin" if line.startswith("export PATH=") else line
@@ -485,7 +528,7 @@ def _retention_install(deployment, *, published=False):
         (path / "wheels").mkdir(parents=True)
         (path / "runtime.txt").touch()
         artifacts = {}
-        for package in ("triune", "omnigent_client", "omnigent_ui_sdk"):
+        for package in ("triune", "triune_client", "triune_ui_sdk"):
             wheel = path / "wheels" / f"{package}-1.0-py3-none-any.whl"
             wheel.write_text(package)
             artifacts[str(wheel.relative_to(path))] = digest(wheel)
@@ -980,7 +1023,7 @@ def test_busy_deployment_restarts_sessions_instead_of_deferring(deployment) -> N
     assert (app / "current").resolve().name == "candidate"
     commands = log.read_text().splitlines()
     assert commands.index("sessions capture") < commands.index(
-        "systemctl stop omnigent.target omnigent-host.service omnigent-server.service"
+        "systemctl stop triune.target triune-host.service triune-server.service"
     )
     assert commands.index("health-check") < commands.index("sessions resume")
     assert next((app / "backups").glob("*/session-restart.json")).exists()
@@ -1053,13 +1096,13 @@ def test_failed_start_stops_services_before_restoring_database(
     assert (app / "releases" / staged).is_dir()
     commands = log.read_text().splitlines()
     failed_start = commands.index(
-        "systemctl start omnigent.target omnigent-server.service omnigent-host.service"
+        "systemctl start triune.target triune-server.service triune-host.service"
     )
     restore = commands.index("restore")
     assert "commit" not in commands
     assert "retention" not in commands
     assert (
-        "systemctl stop omnigent.target omnigent-host.service omnigent-server.service"
+        "systemctl stop triune.target triune-host.service triune-server.service"
         in commands[failed_start + 1 : restore]
     )
     with sqlite3.connect(database) as connection:
@@ -1119,36 +1162,23 @@ def test_failed_backup_never_restores_an_incomplete_snapshot(deployment) -> None
         assert connection.execute("SELECT value FROM state").fetchone() == ("original",)
 
 
-@pytest.mark.parametrize("legacy_launcher", [False, True])
-def test_successful_deployment_waits_for_both_services_before_switching(
-    deployment, legacy_launcher: bool
-) -> None:
+def test_successful_deployment_waits_for_both_services_before_switching(deployment) -> None:
     app, database, log, env, script = deployment
-    command = [str(script)]
-    if legacy_launcher:
-        launcher = script.with_name("omnigent-stable-update")
-        original = (_ROOT / "deploy/local" / launcher.name).read_text()
-        _executable(
-            launcher, original.replace("/usr/local/sbin/triune-stable-update", str(script))
-        )
-        command = ["flock", "--wait", "1", str(script.with_name("stable.lock")), str(launcher)]
     result = subprocess.run(
-        command, env=dict(env, MODE="success"), capture_output=True, text=True, timeout=10
+        [str(script)], env=dict(env, MODE="success"), capture_output=True, text=True, timeout=10
     )
     assert result.returncode == 0, result.stderr
     assert (app / "current").resolve().name == "candidate"
     assert (app / "previous").resolve().name == "previous"
     assert not (app / "pending").exists()
-    for name in ("triune", "omnigent", "omni"):
-        launcher = app.parent.parent / ".local/bin" / name
-        assert launcher.readlink() == app / "current/venv/bin" / name
+    (launcher,) = (app.parent.parent / ".local/bin").iterdir()
+    assert launcher.name == "triune"
+    assert launcher.readlink() == app / "current/venv/bin/triune"
     commands = log.read_text().splitlines()
-    stop = commands.index(
-        "systemctl stop omnigent.target omnigent-host.service omnigent-server.service"
-    )
+    stop = commands.index("systemctl stop triune.target triune-host.service triune-server.service")
     backup = commands.index("backup")
     start = commands.index(
-        "systemctl start omnigent.target omnigent-server.service omnigent-host.service"
+        "systemctl start triune.target triune-server.service triune-host.service"
     )
     assert stop < backup < start < commands.index("health-check")
     assert (
@@ -1169,26 +1199,15 @@ def test_successful_deployment_waits_for_both_services_before_switching(
         assert saved_database.with_name(name).read_bytes() == expected
 
 
-def test_legacy_forwarder_uses_copied_uv_tool_runtime_without_pending_stage(deployment):
+def test_check_requires_managed_runtime(deployment):
     app, _, log, env, script = deployment
     (app / "pending").unlink()
     (app / "current/venv/bin/python").unlink()
-    _executable(
-        Path(env["HOME"]) / ".local/share/uv/tools/omnigent/bin/python",
-        '#!/bin/sh\ncat >/dev/null\nprintf "legacy-runtime\\n"\n',
-    )
-    entry = script.with_name("omnigent-stable-update")
-    forwarding = (_ROOT / "deploy/local/omnigent-stable-update").read_text()
-    _executable(entry, forwarding.replace("/usr/local/sbin/triune-stable-update", str(script)))
     result = subprocess.run(
-        ["flock", "--nonblock", env["LOCK_PATH"], str(entry), "--check"],
-        env=dict(env, MODE="success"),
-        text=True,
-        capture_output=True,
-        check=True,
+        [script, "--check"], env=env, text=True, capture_output=True, timeout=10
     )
-    assert "legacy-runtime" in result.stdout
-    assert "No custom release staged" in result.stdout
+    assert result.returncode != 0
+    assert "current/venv/bin/python" in result.stderr
     assert not log.exists()
 
 
@@ -1208,7 +1227,7 @@ def publication(tmp_path, monkeypatch):
     (path / "wheels").mkdir(parents=True)
     (app / "current").symlink_to(path)
     artifacts = {}
-    for name in ("triune", "omnigent_client", "omnigent_ui_sdk"):
+    for name in ("triune", "triune_client", "triune_ui_sdk"):
         wheel = path / "wheels" / f"{name}-0.20.0-py3-none-any.whl"
         wheel.write_bytes(name.encode())
         artifacts[str(wheel.relative_to(path))] = publication.manage.digest(wheel)
@@ -1283,7 +1302,7 @@ def test_publication_rejects_changed_or_unfinished_activation(publication, chang
 
 def test_cli_requires_explicit_yes(publication, monkeypatch):
     pub, path = publication
-    monkeypatch.setattr("sys.argv", ["omni-custom", "publish", path.name])
+    monkeypatch.setattr("sys.argv", ["triune-custom", "publish", path.name])
     with pytest.raises(SystemExit) as result:
         pub.main()
     assert result.value.code == 2
@@ -1483,7 +1502,7 @@ def test_unattended_prompt_survives_until_next_operator_process(publication, tmp
     # Reopen the CLI with a separate HOME and interpreter, as on operator resume.
     home = tmp_path / "operator"
     (home / "apps").mkdir(parents=True)
-    (home / "apps/omnigent").symlink_to(pub.manage.INSTALL)
+    (home / "apps/triune").symlink_to(pub.manage.INSTALL)
     resumed = subprocess.run(
         [sys.executable, str(_ROOT / "deploy/local/publication.py"), "publication-status"],
         env=dict(os.environ, HOME=str(home)),
@@ -1601,9 +1620,9 @@ def test_partial_stop_restores_services_without_completing_activation(deployment
     assert (app / "pending").resolve().name == "candidate"
     commands = log.read_text().splitlines()
     restart = commands.index(
-        "systemctl start omnigent.target omnigent-server.service omnigent-host.service"
+        "systemctl start triune.target triune-server.service triune-host.service"
     )
-    for unit in ("omnigent.target", "omnigent-server.service", "omnigent-host.service"):
+    for unit in ("triune.target", "triune-server.service", "triune-host.service"):
         assert f"systemctl is-active --quiet {unit}" in commands[restart + 1 :]
     assert Path(env["RUNNING"]).read_text().strip() == "running"
     assert "manager activation-complete" not in commands

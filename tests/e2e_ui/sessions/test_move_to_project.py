@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Browser e2e for moving a session into a project from the sidebar.
 
 Drives the real move flow the ``useConversations`` unit tests cover in

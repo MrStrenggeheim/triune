@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Check that order benchmarks reject fast but incorrect endpoint behavior."""
 
 import os
@@ -8,9 +9,9 @@ from typing import cast
 import httpx
 import pytest
 
-from dev.benchmarks.omnigent.environment import BenchEnvironment
-from dev.benchmarks.omnigent.journeys import ALL_JOURNEYS, run_latency
-from dev.benchmarks.omnigent.project_order import PROJECT_COUNT, OrderContext, _list
+from dev.benchmarks.triune.environment import BenchEnvironment
+from dev.benchmarks.triune.journeys import ALL_JOURNEYS, run_latency
+from dev.benchmarks.triune.project_order import PROJECT_COUNT, OrderContext, _list
 
 
 @pytest.mark.asyncio
@@ -100,7 +101,7 @@ async def test_list_benchmarks_reject_wrong_count_or_order(path: str, ids: list[
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d32498ac94828e"
 )
 async def test_validation_is_excluded_from_latency(monkeypatch: pytest.MonkeyPatch) -> None:
-    from dev.benchmarks.omnigent import journeys
+    from dev.benchmarks.triune import journeys
 
     elapsed = 0.0
 

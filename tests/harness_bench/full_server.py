@@ -1,10 +1,11 @@
-"""Shared full-server infrastructure: spawn a real Omnigent server + runner.
+# Modified for Triune.
+"""Shared full-server infrastructure: spawn a real Triune server + runner.
 
 Split from :mod:`tests.harness_bench.full_server_driver` so the *server
 lifecycle* (spawning the server/runner, registering bench agents + sessions)
 lives apart from the *driver* that runs probes against it. Credentials come from
 :func:`tests.harness_bench.runtime_env.resolve_bench_env` (the same layering
-``omni run`` uses), not a bench-local bearer mint. Two consumers use this:
+``triune run`` uses), not a bench-local bearer mint. Two consumers use this:
 
 - :class:`~tests.harness_bench.full_server_driver.FullServerDriver` — one
   harness per :class:`SharedFullServer` (solo run), or several harnesses on one
@@ -31,7 +32,6 @@ from typing import Any
 import httpx
 import yaml
 
-from omnigent.runner.identity import OMNIGENT_INTERNAL_WS_ORIGIN, token_bound_runner_id
 from tests._helpers.compat import (
     apply_runner_env,
     apply_server_env,
@@ -43,6 +43,7 @@ from tests._helpers.compat import (
 from tests._helpers.live_server import find_free_port
 from tests.harness_bench.profile import BenchProfile
 from tests.harness_bench.runtime_env import BenchRuntimeEnv
+from triune.runner.identity import TRIUNE_INTERNAL_WS_ORIGIN, token_bound_runner_id
 
 _REPO_ROOT = str(Path(__file__).resolve().parents[2])
 # Server+runner boot is local; 45s is a "clearly failed to start" ceiling with
@@ -57,10 +58,10 @@ _TOOL_NAME = "list_files"
 _DENY_REASON = "bench-policy-deny"
 
 
-def spawn_omnigent_server(
+def spawn_triune_server(
     tmp: Path, port: int, base_env: dict[str, str], binding_token: str
 ) -> subprocess.Popen[bytes]:
-    """Spawn an ``omnigent server`` subprocess writing state under *tmp*.
+    """Spawn an ``triune server`` subprocess writing state under *tmp*.
 
     Shared by the full-server and native-tui drivers (both need the same
     server; only what connects to it differs — a bare runner vs a host
@@ -73,7 +74,7 @@ def spawn_omnigent_server(
     args = [
         server_executable(),
         "-m",
-        "omnigent.cli",
+        "triune.cli",
         "server",
         "--port",
         str(port),
@@ -84,7 +85,7 @@ def spawn_omnigent_server(
     ]
     return subprocess.Popen(
         args,
-        env={**base_env, "OMNIGENT_RUNNER_TUNNEL_TOKEN": binding_token},
+        env={**base_env, "TRIUNE_RUNNER_TUNNEL_TOKEN": binding_token},
         cwd=compat_server_cwd(),
         stdout=log.open("wb"),
         stderr=subprocess.STDOUT,
@@ -99,14 +100,14 @@ def _spawn_bench_runner(
     runner_env = apply_runner_env(
         {
             **base_env,
-            "OMNIGENT_RUNNER_ID": runner_id,
-            "OMNIGENT_RUNNER_TUNNEL_BINDING_TOKEN": binding_token,
-            "OMNIGENT_RUNNER_PARENT_PID": str(os.getpid()),
+            "TRIUNE_RUNNER_ID": runner_id,
+            "TRIUNE_RUNNER_TUNNEL_BINDING_TOKEN": binding_token,
+            "TRIUNE_RUNNER_PARENT_PID": str(os.getpid()),
             "RUNNER_SERVER_URL": base_url,
         }
     )
     return subprocess.Popen(
-        [runner_executable(), "-m", "omnigent.runner._entry"],
+        [runner_executable(), "-m", "triune.runner._entry"],
         env=runner_env,
         cwd=compat_runner_cwd(),
         stdout=log.open("wb"),
@@ -153,7 +154,7 @@ def _build_bench_agent_config(
     safe_harness = profile.harness.replace(":", "-")
     name = f"bench-{safe_harness}" + (f"-{policy_action}" if policy_action else "")
     executor: dict[str, Any] = {
-        "type": "omnigent",
+        "type": "triune",
         "model": profile.model,
         "config": {"harness": profile.harness},
     }
@@ -178,7 +179,7 @@ def _build_bench_agent_config(
                 f"{policy_action}_tool": {
                     "type": "function",
                     "function": {
-                        "path": "omnigent.policies.function.make_fixed_action_callable",
+                        "path": "triune.policies.function.make_fixed_action_callable",
                         "arguments": {
                             "action": policy_action,
                             "reason": _DENY_REASON,
@@ -206,7 +207,7 @@ def _bundle_agent_config(config: dict[str, Any]) -> bytes:
 class SharedFullServer:
     """One server + one runner shared by several full-server harnesses.
 
-    The Omnigent server is multi-agent/multi-session, and a single runner
+    The Triune server is multi-agent/multi-session, and a single runner
     resolves the harness type per session from that session's agent spec (see
     ``runner/app.py``). So N SDK harnesses do NOT each need their own
     server+runner — they can each register as their own agent + session on one
@@ -227,7 +228,7 @@ class SharedFullServer:
         self.client: httpx.Client | None = None
         self.runner_id = ""
         self.base_url = ""
-        self._tmp = Path("/tmp") / f"omni-bench-fs-shared-{uuid.uuid4().hex[:8]}"
+        self._tmp = Path("/tmp") / f"triune-bench-fs-shared-{uuid.uuid4().hex[:8]}"
 
     def __enter__(self) -> SharedFullServer:
         self._tmp.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -235,11 +236,11 @@ class SharedFullServer:
         self.base_url = f"http://localhost:{port}"
         binding_token = uuid.uuid4().hex
         self.runner_id = token_bound_runner_id(binding_token)
-        # Credentials/profile were derived the way ``omni run`` does (ambient
+        # Credentials/profile were derived the way ``triune run`` does (ambient
         # OPENAI_* wins, else resolve_databricks_workspace) in resolve_bench_env.
         base_env = dict(self._env.base_env)
         apply_server_env(base_env, _REPO_ROOT)
-        self._proc = spawn_omnigent_server(self._tmp, port, base_env, binding_token)
+        self._proc = spawn_triune_server(self._tmp, port, base_env, binding_token)
         self._runner = _spawn_bench_runner(
             self._tmp, base_env, self.runner_id, binding_token, self.base_url
         )
@@ -247,7 +248,7 @@ class SharedFullServer:
         self.client = httpx.Client(
             base_url=self.base_url,
             timeout=300.0,
-            headers={"Origin": OMNIGENT_INTERNAL_WS_ORIGIN},
+            headers={"Origin": TRIUNE_INTERNAL_WS_ORIGIN},
         )
         return self
 
@@ -298,5 +299,5 @@ class SharedFullServer:
 
 __all__ = [
     "SharedFullServer",
-    "spawn_omnigent_server",
+    "spawn_triune_server",
 ]

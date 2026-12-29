@@ -33,7 +33,7 @@ def test_awaiting_agent_message_settles_after_heartbeat(
     page: Page, chat_session_contract: ChatSessionContract, width: int
 ) -> None:
     chat = chat_session_contract
-    chat.update_session(labels={"omnigent.wrapper": "claude-code-native-ui"})
+    chat.update_session(labels={"triune.wrapper": "claude-code-native-ui"})
     chat.event_ack = {"queued": True, "pending_id": "pending-browser-receipt"}
     chat.emit_busy()
     page.set_viewport_size({"width": width, "height": 844})
@@ -100,7 +100,7 @@ def test_stopped_followup(
     chat.update_session(active_response_id=target)
     chat.emit_busy(target)
     page.set_viewport_size({"width": width, "height": 844})
-    page.add_init_script("localStorage.setItem('omnigent:always-steer', 'true')")
+    page.add_init_script("localStorage.setItem('triune:always-steer', 'true')")
     page.goto(chat.url)
     chat.wait_for_stream()
     text = "Review the remaining changes"
@@ -230,7 +230,7 @@ def _held_message(stable_id: str, text: str) -> dict:
 def _native_queue(chat: ChatSessionContract, recovered: list[dict]) -> None:
     # The shared /v1/info fixture deliberately omits durable_message_queue.
     chat.harness = "codex-native"
-    chat.update_session(labels={"omnigent.wrapper": "codex-native-ui"}, pending_inputs=[])
+    chat.update_session(labels={"triune.wrapper": "codex-native-ui"}, pending_inputs=[])
     api = f"/v1/sessions/{chat.session_id}"
     chat.contract.json(api + "/codex_goal", {"goal": None})
     chat.contract.json(api + "/queued-messages", lambda _: {"data": [], "recovered": recovered})
@@ -487,7 +487,7 @@ def test_offline_queue_target_admission(
         install_chat_session_routes(chat)
     elif change == "harness":
         chat.harness = "claude-native"
-        chat.update_session(labels={"omnigent.wrapper": "claude-code-native-ui"})
+        chat.update_session(labels={"triune.wrapper": "claude-code-native-ui"})
     # The account itself is private. Only the opaque binding changes on the wire.
     conflict = change in {"conflict", "conflict-immediate"}
     unchanged = change in {"same", "retry"}

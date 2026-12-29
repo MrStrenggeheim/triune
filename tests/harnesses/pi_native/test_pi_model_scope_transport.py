@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Failure handling and cache invalidation for catalog-only Pi discovery."""
 
 from __future__ import annotations
@@ -9,7 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from omnigent.harnesses.pi_native import model_scope
+from triune.harnesses.pi_native import model_scope
 
 
 @pytest.mark.parametrize("bundled", [False, True])

@@ -22,7 +22,6 @@ from typing import Any
 
 import pytest
 
-from omnigent.runner import create_runner_app, subagent_work
 from tests.runner.conftest import (
     _drain_session_event_queue,
     _FakeProcessManager,
@@ -30,6 +29,7 @@ from tests.runner.conftest import (
     _ScriptedHarnessClient,
 )
 from tests.runner.helpers import NullServerClient
+from triune.runner import create_runner_app, subagent_work
 
 
 @pytest.mark.asyncio
@@ -44,14 +44,14 @@ async def test_trailing_idle_must_not_launder_failed_child_status() -> None:
     must still see the child as failed.
 
     The server enforces exactly this sticky-``failed`` invariant
-    (``omnigent/server/routes/_sessions/helpers.py`` — "``failed`` is sticky
+    (``triune/server/routes/_sessions/helpers.py`` — "``failed`` is sticky
     against a trailing ``idle``"), but the runner's child fan-out has no such
     guard: ``_session_status_to_task_status("idle")`` returns ``"completed"``
     unconditionally, so the trailing ``idle`` republishes the parent-visible
     child record as ``completed`` and the session tree shows a green child for
     a turn that died.
     """
-    from omnigent.runner import app as runner_app
+    from triune.runner import app as runner_app
 
     parent_id = uuid.uuid4().hex
     child_id = uuid.uuid4().hex
@@ -364,14 +364,14 @@ def test_launch_timeout_resolver_rejects_non_finite(
 
     default = subagent_work._DEFAULT_SUBAGENT_LAUNCH_TIMEOUT_S
     for bad in ("nan", "inf", "-inf", "+inf", "bogus"):
-        monkeypatch.setenv("OMNIGENT_SUBAGENT_LAUNCH_TIMEOUT_S", bad)
+        monkeypatch.setenv("TRIUNE_SUBAGENT_LAUNCH_TIMEOUT_S", bad)
         assert subagent_work.resolve_subagent_launch_timeout_s() == default, bad
     # Explicit disable and a valid override still work.
-    monkeypatch.setenv("OMNIGENT_SUBAGENT_LAUNCH_TIMEOUT_S", "0")
+    monkeypatch.setenv("TRIUNE_SUBAGENT_LAUNCH_TIMEOUT_S", "0")
     assert subagent_work.resolve_subagent_launch_timeout_s() == 0.0
-    monkeypatch.setenv("OMNIGENT_SUBAGENT_LAUNCH_TIMEOUT_S", "45.5")
+    monkeypatch.setenv("TRIUNE_SUBAGENT_LAUNCH_TIMEOUT_S", "45.5")
     assert subagent_work.resolve_subagent_launch_timeout_s() == 45.5
-    monkeypatch.delenv("OMNIGENT_SUBAGENT_LAUNCH_TIMEOUT_S")
+    monkeypatch.delenv("TRIUNE_SUBAGENT_LAUNCH_TIMEOUT_S")
     assert subagent_work.resolve_subagent_launch_timeout_s() == default
 
 

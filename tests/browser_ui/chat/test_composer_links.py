@@ -210,7 +210,7 @@ def test_side_chat_preserves_both_drafts_with_link_and_fenced_code(
     side_title = "Fixture side chat"
     side.update_session(
         title=side_title,
-        labels={"omnigent.side_chat": "1", "omnigent.side_chat.source_id": parent.session_id},
+        labels={"triune.side_chat": "1", "triune.side_chat.source_id": parent.session_id},
     )
     peer = message_item("peer-link", "user", "Continue in the side chat.", response_id="peer")
     peer["communication"] = {

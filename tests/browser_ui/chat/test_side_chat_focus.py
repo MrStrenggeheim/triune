@@ -23,8 +23,8 @@ def test_new_subchat_focuses_its_loaded_draft_without_later_focus_stealing(
     child.update_session(
         title="Focus fixture subchat",
         labels={
-            "omnigent.subchat.conversation_id": child.session_id,
-            "omnigent.subchat.sidebar_parent_id": parent.session_id,
+            "triune.subchat.conversation_id": child.session_id,
+            "triune.subchat.sidebar_parent_id": parent.session_id,
         },
     )
     child.set_items([])

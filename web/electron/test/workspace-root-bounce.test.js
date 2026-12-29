@@ -1,3 +1,4 @@
+// Modified for Triune.
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
 const { EventEmitter } = require("node:events");
@@ -23,13 +24,13 @@ class FakeWebContents extends EventEmitter {
 
 describe("registerWorkspaceRootBounce", () => {
   // TRIUNE-FULL-AUDIT-ddcb7d56ef2e79
-  it.skip("redirects a completed workspace-root navigation to /omnigent", () => {
+  it.skip("redirects a completed workspace-root navigation to /triune", () => {
     const webContents = new FakeWebContents();
     registerWorkspaceRootBounce(webContents, () => "https://ws.cloud.databricks.com");
 
     webContents.emit("did-navigate", {}, "https://ws.cloud.databricks.com/?o=123#page");
 
-    assert.deepEqual(webContents.loads, ["https://ws.cloud.databricks.com/omnigent?o=123#page"]);
+    assert.deepEqual(webContents.loads, ["https://ws.cloud.databricks.com/triune?o=123#page"]);
   });
 
   // TRIUNE-FULL-AUDIT-5b7ef86f0134ea
@@ -40,7 +41,7 @@ describe("registerWorkspaceRootBounce", () => {
     webContents.emit("did-navigate-in-page", {}, "https://ws.azuredatabricks.net/", false);
     webContents.emit("did-navigate-in-page", {}, "https://ws.azuredatabricks.net/", true);
 
-    assert.deepEqual(webContents.loads, ["https://ws.azuredatabricks.net/omnigent"]);
+    assert.deepEqual(webContents.loads, ["https://ws.azuredatabricks.net/triune"]);
   });
 
   // TRIUNE-FULL-AUDIT-c1a83d7d4c4bb1
@@ -62,11 +63,11 @@ describe("registerWorkspaceRootBounce", () => {
 
     webContents.emit("did-navigate", {}, `${origin}/`);
     webContents.emit("did-navigate", {}, `${origin}/`);
-    assert.deepEqual(webContents.loads, [`${origin}/omnigent`]);
+    assert.deepEqual(webContents.loads, [`${origin}/triune`]);
 
-    webContents.url = `${origin}/omnigent`;
+    webContents.url = `${origin}/triune`;
     webContents.emit("did-finish-load");
     webContents.emit("did-navigate", {}, `${origin}/`);
-    assert.deepEqual(webContents.loads, [`${origin}/omnigent`, `${origin}/omnigent`]);
+    assert.deepEqual(webContents.loads, [`${origin}/triune`, `${origin}/triune`]);
   });
 });

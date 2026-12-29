@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Subprocess ownership and process-tree freezing for the resilience lab."""
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ class ManagedProcess:
     """One lab-owned subprocess in its own process group, logging to a file.
 
     :param name: Component name, e.g. ``"server"``.
-    :param argv: Command line, e.g. ``[sys.executable, "-m", "omnigent", "server"]``.
+    :param argv: Command line, e.g. ``[sys.executable, "-m", "triune", "server"]``.
     :param env: Complete environment for the child.
     :param cwd: Working directory.
     :param log_path: File receiving stdout and stderr; appended across restarts.

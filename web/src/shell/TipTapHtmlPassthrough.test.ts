@@ -1,3 +1,4 @@
+// Modified for Triune.
 /**
  * Round-trip preservation tests for the markdown editor's full extension
  * stack: the HtmlPassthrough node (raw HTML blocks survive a save), the
@@ -147,7 +148,7 @@ describe("serializer escaping patch", () => {
 describe("image attribute preservation", () => {
   // TRIUNE-FULL-AUDIT-2b168428923dc2
   it.skip('keeps alt="", height, and valign on raw <img> tags byte-for-byte', () => {
-    const md = '# <img src="docs/images/logo.svg" alt="" height="38" valign="middle" /> Omnigent';
+    const md = '# <img src="docs/images/logo.svg" alt="" height="38" valign="middle" /> Triune';
     expect(roundTrip(md)).toBe(md);
   });
 });

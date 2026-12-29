@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Real Chromium checks for benchmark validity; all network responses are local mocks."""
 
 from __future__ import annotations
@@ -12,7 +13,7 @@ from typing import Any, cast
 import pytest
 from playwright.async_api import Browser, BrowserContext, Route, async_playwright
 
-from dev.benchmarks.omnigent.environment import BenchEnvironment
+from dev.benchmarks.triune.environment import BenchEnvironment
 from dev.benchmarks.ui.run import (
     _MIN_ELEMENTS,
     _TRANSCRIPT_TURNS,

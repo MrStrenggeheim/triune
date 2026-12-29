@@ -3,11 +3,11 @@
   flex: 1;
   min-width: 0;
   min-height: 0;
-  padding-top: calc(var(--omnigent-header-height, 0px) + var(--omnigent-inset-top, 0px));
+  padding-top: calc(var(--triune-header-height, 0px) + var(--triune-inset-top, 0px));
 }
 .settings-panes {
-  --omnigent-header-height: 0px;
-  --omnigent-inset-top: 0px;
+  --triune-header-height: 0px;
+  --triune-inset-top: 0px;
   display: grid;
   grid-template-columns: clamp(160px, 32%, 260px) minmax(0, 1fr);
   width: 100%;
@@ -29,7 +29,7 @@
   }
   .settings-directory {
     border-inline-end: 0;
-    padding-bottom: calc(1rem + var(--omnigent-inset-bottom, 0px));
+    padding-bottom: calc(1rem + var(--triune-inset-bottom, 0px));
   }
 }
 .settings-layout .settings-page-title {

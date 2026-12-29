@@ -48,10 +48,10 @@ import pytest
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from omnigent.entities import Conversation, ConversationItem, ResolvedAccess, SessionPermission
-from omnigent.errors import ErrorCode, OmnigentError
-from omnigent.runtime import _globals, set_runner_client, set_runner_router
-from omnigent.server.auth import (
+from triune.entities import Conversation, ConversationItem, ResolvedAccess, SessionPermission
+from triune.errors import ErrorCode, TriuneError
+from triune.runtime import _globals, set_runner_client, set_runner_router
+from triune.server.auth import (
     LEVEL_EDIT,
     LEVEL_MANAGE,
     LEVEL_OWNER,
@@ -59,8 +59,8 @@ from omnigent.server.auth import (
     RESERVED_USER_PUBLIC,
     UnifiedAuthProvider,
 )
-from omnigent.server.feature_flags import Feature, FeatureFlags
-from omnigent.server.routes.sessions import create_sessions_router
+from triune.server.feature_flags import Feature, FeatureFlags
+from triune.server.routes.sessions import create_sessions_router
 
 # The server route is mounted under /v1 and proxies to the runner at the
 # same path, so the client URL and the recorded runner path are identical.
@@ -355,10 +355,10 @@ def app(
     application = FastAPI()
     application.state.feature_flags = FeatureFlags(frozenset({Feature.WORKSPACE_CONTENT_SEARCH}))
 
-    @application.exception_handler(OmnigentError)
-    async def _handle_omnigent_error(
+    @application.exception_handler(TriuneError)
+    async def _handle_triune_error(
         request: Request,
-        exc: OmnigentError,
+        exc: TriuneError,
     ) -> JSONResponse:
         del request
         return JSONResponse(
@@ -373,7 +373,7 @@ def app(
             # local_single_user=False: this suite verifies the strict
             # (deployed multi-user) posture where a headerless request is
             # rejected, so opt out of the suite-wide single-user default
-            # set in tests/conftest.py (OMNIGENT_LOCAL_SINGLE_USER=1).
+            # set in tests/conftest.py (TRIUNE_LOCAL_SINGLE_USER=1).
             auth_provider=UnifiedAuthProvider(source="header", local_single_user=False),
             permission_store=perm_store,  # type: ignore[arg-type]
         ),
@@ -782,7 +782,7 @@ async def test_shared_download_does_not_wake_without_edit_access_or_on_wrong_rep
     """Shared viewers can download live files; recovery needs edit access and the right replica."""
     from unittest.mock import AsyncMock
 
-    from omnigent.server.routes.sessions import routes_resources
+    from triune.server.routes.sessions import routes_resources
 
     payload = b"shared file"
     transport = httpx.MockTransport(
@@ -797,7 +797,7 @@ async def test_shared_download_does_not_wake_without_edit_access_or_on_wrong_rep
     async with httpx.AsyncClient(transport=transport, base_url="http://runner") as runner:
         lookup = AsyncMock(return_value=runner)
         if routing_error is not None:
-            lookup.side_effect = OmnigentError("runner unavailable here", code=routing_error)
+            lookup.side_effect = TriuneError("runner unavailable here", code=routing_error)
         monkeypatch.setattr(routes_resources, "_get_runner_client_for_resource_access", lookup)
         response = await client.get(
             "/v1/sessions/conv_open/resources/environments/default/filesystem/report.txt",
@@ -1338,7 +1338,7 @@ async def test_pr_edit_requires_a_json_body(
         ),
         ("viewer@example.com", "archive", {"paths": ["file"]}, 403),
         ("owner@example.com", "mkdir", {"path": "../escape"}, 400),
-        ("owner@example.com", "mkdir", {"path": ".omnigent-trash/item"}, 400),
+        ("owner@example.com", "mkdir", {"path": ".triune-trash/item"}, 400),
     ],
 )
 async def test_explorer_operations_gate_every_source_and_destination(
@@ -1475,7 +1475,7 @@ async def test_activity_requires_existing_session_read_access(
     status: int,
 ) -> None:
     """Reject callers before reading runner history, including inherited child access."""
-    from omnigent.terminals.history import activity_page
+    from triune.terminals.history import activity_page
 
     gets: list[str] = []
 
@@ -1503,7 +1503,7 @@ async def test_activity_descendants_keep_provenance_and_individual_acl(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A root lookup cannot import a denied or unrelated session's activity."""
-    from omnigent.terminals.history import ActivityEntry, activity_page
+    from triune.terminals.history import ActivityEntry, activity_page
 
     def children(self, session_id: str, **kwargs: Any):
         return [("conv_child", 1), ("secret", 1)] if session_id == "conv_share" else []

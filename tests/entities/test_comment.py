@@ -1,8 +1,9 @@
+# Modified for Triune.
 """Tests for comment entity dataclasses."""
 
 from __future__ import annotations
 
-from omnigent.entities.comment import Comment, CommentsFingerprint
+from triune.entities.comment import Comment, CommentsFingerprint
 
 # ── Comment ───────────────────────────────────────────
 

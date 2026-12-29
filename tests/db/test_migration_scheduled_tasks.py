@@ -25,8 +25,8 @@ from alembic.script import ScriptDirectory
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 
-from omnigent.db.db_models import SqlScheduledTask, SqlScheduledTaskRun
-from omnigent.db.utils import (
+from triune.db.db_models import SqlScheduledTask, SqlScheduledTaskRun
+from triune.db.utils import (
     _build_alembic_config,
     clear_engine_cache,
     get_or_create_engine,
@@ -42,7 +42,7 @@ _SCHEMA_PATHS = [
     pytest.param(
         "configured",
         marks=pytest.mark.skipif(
-            not os.environ.get("OMNIGENT_TEST_DB_URI"), reason="needs a configured database"
+            not os.environ.get("TRIUNE_TEST_DB_URI"), reason="needs a configured database"
         ),
     ),
 ]
@@ -589,7 +589,7 @@ def test_occurrence_uniqueness_is_scoped_to_workspace_and_task(
 @pytest.fixture
 def dispatch_migration_engine(tmp_path: Path) -> Iterator[Engine]:
     """Pin rollback tests without rewinding the shared, head-migrated worker DB."""
-    root_uri = os.environ.get("OMNIGENT_TEST_DB_URI")
+    root_uri = os.environ.get("TRIUNE_TEST_DB_URI")
     admin = sa.create_engine(root_uri, isolation_level="AUTOCOMMIT") if root_uri else None
     uri = f"sqlite:///{tmp_path / 'dispatch.db'}"
     name = f"dispatch_{uuid4().hex}"

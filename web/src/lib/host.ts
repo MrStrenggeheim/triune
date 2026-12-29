@@ -1,6 +1,8 @@
+// Modified for Triune.
 import type { ComponentType, ReactNode, Ref } from "react";
 
-import { getBasePath, withBasePath } from "./basePath.ts";
+import { getBasePath, stripBasePath, withBasePath } from "./basePath.ts";
+import { isMobileStoreRelease } from "./nativeBridge.ts";
 
 /**
  * Embed host integration seam.
@@ -8,11 +10,11 @@ import { getBasePath, withBasePath } from "./basePath.ts";
  * Standalone web talks to a same-origin server: API calls use relative
  * `/v1/...` paths and the terminal WebSocket is built from
  * `window.location`. When web is embedded as a component library inside
- * another app (e.g. the Databricks monolith), the host injects a config so
+ * another app, the host injects a config so
  * those calls are rebased onto the host's API surface and auth.
  *
  * Default (no config set) preserves the standalone behavior, so importing
- * this module is a no-op until `setOmnigentHostConfig` is called by the
+ * this module is a no-op until `setTriuneHostConfig` is called by the
  * embed entry (`embed.tsx`).
  */
 
@@ -31,7 +33,7 @@ export interface UserSuggestion {
  * intentionally host-agnostic — the host maps each value onto whatever its own
  * telemetry taxonomy uses. Omitted when the element doesn't fit any of these.
  */
-export type OmnigentComponentKind =
+export type TriuneComponentKind =
   "button" | "link" | "input" | "textarea" | "checkbox" | "toggle" | "select" | "tabs";
 
 /**
@@ -47,7 +49,7 @@ export type OmnigentComponentKind =
  *     sandbox vs the user's computer host); host kind is baked into the kind so
  *     the host can name/segment the two without a queryable sub-dimension.
  */
-export type OmnigentInteractionKind =
+export type TriuneInteractionKind =
   | "agent_run"
   | "tool_call"
   | "approval"
@@ -57,39 +59,39 @@ export type OmnigentInteractionKind =
   | "create_session_computer";
 
 /** Terminal outcome of an interaction, set on the `complete` phase. */
-export type OmnigentInteractionStatus = "success" | "failure" | "cancelled" | "timed_out";
+export type TriuneInteractionStatus = "success" | "failure" | "cancelled" | "timed_out";
 
 /**
  * A product-analytics event forwarded to the host. Each carries a stable,
  * caller-chosen `componentId` / `pageId` so the host can attribute the action.
  *
  * PII: `value` on a value-change is only ever set when the emitting call site
- * explicitly declares the value PII-free (see `useOmnigentAnalytics` in
+ * explicitly declares the value PII-free (see `useTriuneAnalytics` in
  * `lib/analytics.ts`). Free-form field text is never forwarded. Likewise
  * `interaction_phase.name` must be a bounded, non-PII label (e.g. a tool name
  * from a fixed set), never user content.
  */
-export type OmnigentAnalyticsEvent =
-  | { type: "click"; componentId: string; componentKind?: OmnigentComponentKind }
+export type TriuneAnalyticsEvent =
+  | { type: "click"; componentId: string; componentKind?: TriuneComponentKind }
   | {
       type: "value_change";
       componentId: string;
-      componentKind?: OmnigentComponentKind;
+      componentKind?: TriuneComponentKind;
       value?: string | number | boolean;
     }
   | { type: "page_view"; pageId: string }
   | {
       /**
        * Start or end of a timed interaction whose outcome or latency matters
-       * (see `OmnigentInteractionKind`). `interactionId` correlates the `start`
+       * (see `TriuneInteractionKind`). `interactionId` correlates the `start`
        * and `complete` of one interaction; `status` and `durationMs` are set on
        * `complete`.
        */
       type: "interaction_phase";
       interactionId: string;
-      interactionKind: OmnigentInteractionKind;
+      interactionKind: TriuneInteractionKind;
       phase: "start" | "complete";
-      status?: OmnigentInteractionStatus;
+      status?: TriuneInteractionStatus;
       name?: string;
       durationMs?: number;
     };
@@ -106,7 +108,7 @@ export interface HtmlPreviewFrameProps {
   onLoad: () => void;
 }
 
-export interface OmnigentHostConfig {
+export interface TriuneHostConfig {
   /**
    * Install before the app mounts and keep the component identity stable for that
    * mount. Omitted by older hosts, which retain the sandboxed srcdoc preview.
@@ -118,7 +120,7 @@ export interface OmnigentHostConfig {
    * Maps an web API path (always starting with `/v1`, `/health`, or
    * `/api/...`) to a `Response`. The host implementation is responsible for
    * prefixing the real API base and attaching auth (e.g. the monolith's
-   * `workspaceFetch` against `/ajax-api/2.0/omnigent`). When omitted, the
+   * `workspaceFetch` against `/ajax-api/2.0/triune`). When omitted, the
    * native `fetch` is used with the path unchanged.
    */
   fetcher?: (path: string, init?: RequestInit) => Promise<Response>;
@@ -138,7 +140,7 @@ export interface OmnigentHostConfig {
    * host owns transport, batching, and any PII policy beyond the app's default
    * value redaction.
    */
-  analytics?: (event: OmnigentAnalyticsEvent) => void;
+  analytics?: (event: TriuneAnalyticsEvent) => void;
   /**
    * Maps an web WS path (e.g.
    * `/v1/sessions/{id}/resources/terminals/{tid}/attach`) to a fully
@@ -155,9 +157,9 @@ export interface OmnigentHostConfig {
   transformShareLink?: (relativePath: string) => string;
   /**
    * Path suffix appended to the origin in CLI `--server` instructions shown
-   * in the UI (e.g. `"/api/2.0/omnigent"`). When the host proxies the
-   * Omnigent API behind a path prefix, CLI users need the full URL
-   * (`https://host/api/2.0/omnigent`) — this suffix supplies the
+   * in the UI (e.g. `"/api/2.0/triune"`). When the host proxies the
+   * Triune API behind a path prefix, CLI users need the full URL
+   * (`https://host/api/2.0/triune`) — this suffix supplies the
    * non-origin part.
    */
   cliServerUrlSuffix?: string;
@@ -186,16 +188,36 @@ export interface OmnigentHostConfig {
   };
 }
 
-let hostConfig: OmnigentHostConfig = {};
+// Recheck at dispatch: a queued upload or POST can outlive the mounted chat.
+let mobileChatAccess: (() => boolean) | undefined;
+interface MobileDisclosure {
+  revision: string;
+  review: () => void;
+}
+let mobileDisclosure: MobileDisclosure | undefined;
+
+export function setMobileChatAccess(
+  check: (() => boolean) | undefined,
+  disclosure?: MobileDisclosure,
+) {
+  mobileChatAccess = check;
+  mobileDisclosure = disclosure;
+}
+
+export function mobileChatAllowed() {
+  return mobileChatAccess?.() ?? true;
+}
+
+let hostConfig: TriuneHostConfig = {};
 let hostConfigGeneration = 0;
 let embedRoot: HTMLElement | null = null;
 let embedScopeRoot: HTMLElement | null = null;
 
-export function getOmnigentHtmlPreviewFrame(): OmnigentHostConfig["htmlPreviewFrame"] {
+export function getTriuneHtmlPreviewFrame(): TriuneHostConfig["htmlPreviewFrame"] {
   return hostConfig.htmlPreviewFrame;
 }
 
-export function getOmnigentServerIdentity(): string | null {
+export function getTriuneServerIdentity(): string | null {
   if (hostConfig.serverIdentity?.trim()) return hostConfig.serverIdentity.trim();
   // Standalone has one same-origin server. Embedded hosts can proxy many
   // backends behind one origin and must provide an explicit stable identity.
@@ -203,9 +225,9 @@ export function getOmnigentServerIdentity(): string | null {
   return typeof window === "undefined" ? "server" : window.location.origin;
 }
 
-export function setOmnigentHostConfig(config: OmnigentHostConfig): void {
+export function setTriuneHostConfig(config: TriuneHostConfig): void {
   // Guard: never clobber an already-installed fetcher with an empty config.
-  // `OmnigentApp` installs config during render and React may re-invoke it with
+  // `TriuneApp` installs config during render and React may re-invoke it with
   // default/empty props on concurrent or Suspense renders; without this guard
   // such a render would wipe the host transport and API calls would fall back
   // to bare same-origin paths.
@@ -214,11 +236,11 @@ export function setOmnigentHostConfig(config: OmnigentHostConfig): void {
   hostConfigGeneration += 1;
 }
 
-export function getOmnigentHostConfig(): OmnigentHostConfig {
+export function getTriuneHostConfig(): TriuneHostConfig {
   return hostConfig;
 }
 
-export function getOmnigentHostGeneration(): number {
+export function getTriuneHostGeneration(): number {
   return hostConfigGeneration;
 }
 
@@ -236,14 +258,14 @@ export function isDatabricksWorkspace(): boolean {
 
 /** Whether the deployment routes host and runner traffic by host ID. */
 export function isHostRoutingEnabled(): boolean {
-  return isDatabricksWorkspace() || import.meta.env.VITE_OMNIGENT_HOST_ROUTING === "true";
+  return isDatabricksWorkspace() || import.meta.env.VITE_TRIUNE_HOST_ROUTING === "true";
 }
 
 /**
  * The host-provided user search function, or `undefined` when none is
  * configured. Consumers use the absence to stay inert (plain text input).
  */
-export function getOmnigentUserSearch(): OmnigentHostConfig["searchUsers"] {
+export function getTriuneUserSearch(): TriuneHostConfig["searchUsers"] {
   return hostConfig.searchUsers;
 }
 
@@ -251,7 +273,7 @@ export function getOmnigentUserSearch(): OmnigentHostConfig["searchUsers"] {
  * The host-provided analytics sink, or `undefined` when none is configured.
  * Consumers use the absence to stay inert (emit nothing).
  */
-export function getOmnigentAnalytics(): OmnigentHostConfig["analytics"] {
+export function getTriuneAnalytics(): TriuneHostConfig["analytics"] {
   return hostConfig.analytics;
 }
 
@@ -259,7 +281,7 @@ export function getOmnigentAnalytics(): OmnigentHostConfig["analytics"] {
  * The host-provided share-link transform, or `undefined` when none is
  * configured. Absence means the relative URL is used unchanged.
  */
-export function getOmnigentTransformShareLink(): OmnigentHostConfig["transformShareLink"] {
+export function getTriuneTransformShareLink(): TriuneHostConfig["transformShareLink"] {
   return hostConfig.transformShareLink;
 }
 
@@ -267,14 +289,14 @@ export function getOmnigentTransformShareLink(): OmnigentHostConfig["transformSh
  * The host-provided URL to its own theme/appearance settings, or `undefined`
  * standalone. The settings screen links here when the host owns light/dark.
  */
-export function getOmnigentThemeSettingsUrl(): OmnigentHostConfig["themeSettingsUrl"] {
+export function getTriuneThemeSettingsUrl(): TriuneHostConfig["themeSettingsUrl"] {
   return hostConfig.themeSettingsUrl;
 }
 
 /**
  * The DOM node the embed is mounted into. Used as the portal container for
  * Radix overlays so portaled content (dialogs, popovers, tooltips, menus)
- * lands inside the scoped `.omnigent-app` subtree and inherits its styles.
+ * lands inside the scoped `.triune-app` subtree and inherits its styles.
  * Returns null in standalone mode, where Radix falls back to `document.body`.
  */
 export function setEmbedRoot(el: HTMLElement | null): void {
@@ -286,11 +308,11 @@ export function getEmbedRoot(): HTMLElement | null {
 }
 
 /**
- * The embed's scope element (`.omnigent-app`) — the outer wrapper the scoped
+ * The embed's scope element (`.triune-app`) — the outer wrapper the scoped
  * stylesheet collapses `:root` / `html` / `body` onto. Per-device preference DOM
  * mutations (UI font size, `--custom-*` theme variables, the `data-theme`
  * palette attribute) must land here (or a descendant) rather than on
- * `document.documentElement`: the scoped `.omnigent-app` tokens shadow anything
+ * `document.documentElement`: the scoped `.triune-app` tokens shadow anything
  * set on the real document root. Null standalone (falls back to the document
  * root), where the scoped stylesheet isn't in play.
  */
@@ -331,12 +353,48 @@ export function getThemeRoots(): HTMLElement[] {
  * otherwise calls native `fetch` with the path unchanged (standalone).
  */
 export function hostFetch(path: string, init?: RequestInit): Promise<Response> {
+  const mutation = init?.method && !/^(get|head|options)$/i.test(init.method);
+  if (mutation && !mobileChatAllowed()) {
+    return Promise.reject(new Error("Chat permission is required on this device."));
+  }
   if (hostConfig.fetcher) {
     // The host owns path rebasing (it proxies onto its own API surface), so
     // the path is passed through untouched — `withBasePath` is standalone-only.
     return hostConfig.fetcher(path, init);
   }
-  return fetch(withBasePath(path), init);
+  const target = withBasePath(path);
+  if (mobileChatAccess && (path === "/v1/me" || path === "/v1/info") && isMobileStoreRelease()) {
+    return fetch(target, { ...init, cache: "no-store", redirect: "error", mode: "same-origin" });
+  }
+  const disclosure = mobileDisclosure;
+  if (!mutation || !disclosure || !isMobileStoreRelease()) return fetch(target, init);
+
+  const url = new URL(target, window.location.href);
+  const route = stripBasePath(url.pathname);
+  if (
+    url.origin !== window.location.origin ||
+    !url.pathname.startsWith(getBasePath() + "/") ||
+    !/^\/(v1|api)\//.test(route) ||
+    /^\/(v1|api)\/(me|info|version|auth|oauth|public|links?|share)(\/|$)/i.test(route)
+  ) {
+    return fetch(target, init);
+  }
+  const headers = new Headers(init.headers);
+  headers.set("X-Triune-Mobile-Disclosure", disclosure.revision);
+  return fetch(target, { ...init, headers, redirect: "error", mode: "same-origin" }).then(
+    (response) => {
+      // A late rejection from a previous launch or grant cannot revoke its replacement.
+      if (
+        mobileDisclosure === disclosure &&
+        response.status === 412 &&
+        response.headers.get("X-Triune-Mobile-Review") === "required"
+      ) {
+        setMobileChatAccess(() => false);
+        disclosure.review();
+      }
+      return response;
+    },
+  );
 }
 
 export function resolveWebSocketUrl(path: string): string {
@@ -350,7 +408,7 @@ export function resolveWebSocketUrl(path: string): string {
 /**
  * Full server URL for CLI `--server` flags shown in in-product docs.
  * Returns `window.location.origin` plus the configured base path plus the
- * optional {@link OmnigentHostConfig.cliServerUrlSuffix}.
+ * optional {@link TriuneHostConfig.cliServerUrlSuffix}.
  */
 export function getCliServerUrl(): string {
   const origin = typeof window !== "undefined" ? window.location.origin : "";

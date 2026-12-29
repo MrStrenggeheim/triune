@@ -1,9 +1,10 @@
+# Modified for Triune.
 """Unit tests for ``_labels_for_viewer`` label-family collapsing.
 
 Two dynamic-suffix families are stored under indexed/per-user keys but presented
 on the wire as one canonical bare key so clients read the same key they write:
-per-user pins (``omnigent.pinned.<user>``) and per-repo sandbox workspaces
-(``omnigent.sandbox.repo.<index>``). The repo collapse is load-bearing for the
+per-user pins (``triune.pinned.<user>``) and per-repo sandbox workspaces
+(``triune.sandbox.repo.<index>``). The repo collapse is load-bearing for the
 fork dialog, which reads the bare key — without it, forking a session created
 after per-repo storage would see no repo and clone an empty sandbox.
 """
@@ -14,9 +15,9 @@ import os
 
 import pytest
 
-from omnigent.server.managed_hosts import MANAGED_REPO_LABEL_KEY
-from omnigent.server.routes._sessions.orchestration import _labels_for_viewer
-from omnigent.stores.conversation_store import pinned_label_key
+from triune.server.managed_hosts import MANAGED_REPO_LABEL_KEY
+from triune.server.routes._sessions.orchestration import _labels_for_viewer
+from triune.stores.conversation_store import pinned_label_key
 
 
 @pytest.mark.skipif(
@@ -56,5 +57,5 @@ def test_still_collapses_the_pin_family() -> None:
     }
     viewer = _labels_for_viewer(labels, "alice@example.com")
     # This viewer's pin surfaces as the canonical bare key; others' don't leak.
-    assert viewer.get("omnigent.pinned") == "1721760000000"
-    assert not any(k.startswith("omnigent.pinned.") for k in viewer)
+    assert viewer.get("triune.pinned") == "1721760000000"
+    assert not any(k.startswith("triune.pinned.") for k in viewer)

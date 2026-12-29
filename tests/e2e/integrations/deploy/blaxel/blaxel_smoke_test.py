@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Live Blaxel provider smoke test for a non-production workspace."""
 
 from __future__ import annotations
@@ -20,14 +21,14 @@ def _production_workspace_name(workspace: str) -> bool:
 def _require_safe_workspace() -> str:
     from blaxel.core.authentication import get_credentials
 
-    if os.environ.get("OMNIGENT_BLAXEL_LIVE_TEST") != "1":
-        raise RuntimeError("set OMNIGENT_BLAXEL_LIVE_TEST=1 to allow the bounded live test")
+    if os.environ.get("TRIUNE_BLAXEL_LIVE_TEST") != "1":
+        raise RuntimeError("set TRIUNE_BLAXEL_LIVE_TEST=1 to allow the bounded live test")
     credentials = get_credentials()
     workspace = str(getattr(credentials, "workspace", "") or "").strip()
-    confirmed = os.environ.get("OMNIGENT_BLAXEL_TEST_WORKSPACE", "").strip()
+    confirmed = os.environ.get("TRIUNE_BLAXEL_TEST_WORKSPACE", "").strip()
     if not workspace or not confirmed or workspace != confirmed:
         raise RuntimeError(
-            "OMNIGENT_BLAXEL_TEST_WORKSPACE must exactly match the active BL_WORKSPACE"
+            "TRIUNE_BLAXEL_TEST_WORKSPACE must exactly match the active BL_WORKSPACE"
         )
     if _production_workspace_name(workspace):
         raise RuntimeError("select a clearly non-production BL_WORKSPACE before this test")
@@ -51,10 +52,10 @@ def _assert_deleted(sandbox_id: str) -> None:
 
 
 def main() -> None:
-    from omnigent.onboarding.sandboxes.blaxel import BlaxelSandboxLauncher
+    from triune.onboarding.sandboxes.blaxel import BlaxelSandboxLauncher
 
     workspace = _require_safe_workspace()
-    name = f"omnigent-e2e-{int(time.time())}-{secrets.token_hex(3)}"
+    name = f"triune-e2e-{int(time.time())}-{secrets.token_hex(3)}"
     launcher = BlaxelSandboxLauncher(ttl="1h")
     sandbox_id: str | None = None
     try:
@@ -64,10 +65,10 @@ def main() -> None:
         # an independent deletion attempt instead of relying only on provision().
         sandbox_id = name
         sandbox_id = launcher.provision(name)
-        success = launcher.run(sandbox_id, "printf omnigent-blaxel-ok")
+        success = launcher.run(sandbox_id, "printf triune-blaxel-ok")
         assert success.returncode == 0
-        assert "omnigent-blaxel-ok" in success.stdout
-        assert launcher.run(sandbox_id, "omnigent --version").returncode == 0
+        assert "triune-blaxel-ok" in success.stdout
+        assert launcher.run(sandbox_id, "triune --version").returncode == 0
 
         failure = launcher.run(
             sandbox_id,
@@ -77,16 +78,16 @@ def main() -> None:
         assert failure.returncode == 17
         assert "expected-error" in failure.stderr
 
-        payload = b"omnigent-blaxel-binary\x00proof"
+        payload = b"triune-blaxel-binary\x00proof"
         with tempfile.NamedTemporaryFile() as source:
             source.write(payload)
             source.flush()
-            launcher.put(sandbox_id, Path(source.name), "/tmp/omnigent-proof.bin")
+            launcher.put(sandbox_id, Path(source.name), "/tmp/triune-proof.bin")
         digest = hashlib.sha256(payload).hexdigest()
         copied = launcher.run(
             sandbox_id,
             'python -c "import hashlib; '
-            "print(hashlib.sha256(open('/tmp/omnigent-proof.bin','rb').read()).hexdigest())\"",
+            "print(hashlib.sha256(open('/tmp/triune-proof.bin','rb').read()).hexdigest())\"",
         )
         assert digest in copied.stdout
 

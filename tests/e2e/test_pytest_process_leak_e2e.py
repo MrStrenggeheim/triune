@@ -1,20 +1,21 @@
-"""End-to-end regression test: pytest must not leave Omnigent processes behind.
+# Modified for Triune.
+"""End-to-end regression test: pytest must not leave Triune processes behind.
 
-Reproduces the developer journey from the bug report "pytest leaves Omnigent
+Reproduces the developer journey from the bug report "pytest leaves Triune
 servers and host daemons running after the suite exits":
 
-1. run pytest on a CLI test that spawns a real detached Omnigent child,
-2. pytest exits (green) and removes its temp ``OMNIGENT_DATA_DIR``,
-3. ``ps`` still shows ``omnigent.host._daemon_entry`` / ``omnigent.cli
-   server`` / ``omnigent.runner._zygote`` processes spawned by the run —
-   orphans that squat port 6767 (so a later ``omni start`` silently falls
+1. run pytest on a CLI test that spawns a real detached Triune child,
+2. pytest exits (green) and removes its temp ``TRIUNE_DATA_DIR``,
+3. ``ps`` still shows ``triune.host._daemon_entry`` / ``triune.cli
+   server`` / ``triune.runner._zygote`` processes spawned by the run —
+   orphans that squat port 6767 (so a later ``triune start`` silently falls
    back to a random port) and keep serving with their database directory
    gone.
 
-The nested run drives the exact leak seam from the report: an ``omnigent
+The nested run drives the exact leak seam from the report: an ``triune
 claude --server <url>`` invocation that stubs the native launcher but not
 ``_ensure_backend``, so the Click command's ``_ensure_host_daemon`` really
-Popens ``python -m omnigent.host._daemon_entry`` with
+Popens ``python -m triune.host._daemon_entry`` with
 ``start_new_session=True``. The target URL is a loopback port nothing
 listens on — connection-refused keeps the daemon in its retry loop for
 minutes (``_LOOPBACK_REFUSED_FATAL_ATTEMPTS``), so a surviving orphan is
@@ -24,7 +25,7 @@ orphan lifetime varies with how fast that host answers).
 
 The nested pytest loads ``tests/conftest.py`` as a plugin, so it exercises
 the session-level spawn/teardown wiring under test: the conftest points
-``OMNIGENT_DATA_DIR`` at a fresh ``mkdtemp(prefix="omnigent-pytest-")``
+``TRIUNE_DATA_DIR`` at a fresh ``mkdtemp(prefix="triune-pytest-")``
 (honoring ``TMPDIR``), and its ``pytest_unconfigure`` owns reaping.
 Confining the nested run to a private ``TMPDIR`` lets survivors be matched
 by their environment or command line without ever touching unrelated
@@ -51,11 +52,11 @@ import psutil
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
-# The nested leaky test: drives the real `omnigent claude` Click command
+# The nested leaky test: drives the real `triune claude` Click command
 # with only the native launcher and config loading stubbed — the same
-# seam as the suite's real leaking tests (e.g. the `omnigent claude
+# seam as the suite's real leaking tests (e.g. the `triune claude
 # --resume` parsing tests) — so `_ensure_backend` really spawns a
-# detached `omnigent.host._daemon_entry` child. The daemon target comes
+# detached `triune.host._daemon_entry` child. The daemon target comes
 # from the environment: a loopback port with no listener, so the daemon
 # survives in its connection-refused retry loop unless the session
 # teardown under test reaps it.
@@ -66,14 +67,14 @@ import os
 
 from click.testing import CliRunner
 
-from omnigent.cli import cli
+from triune.cli import cli
 
 
 def test_claude_command_spawns_detached_host_daemon(monkeypatch) -> None:
     captured = {}
-    monkeypatch.setattr("omnigent.cli._load_effective_config", dict)
+    monkeypatch.setattr("triune.cli._load_effective_config", dict)
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.main.run_claude_native",
+        "triune.harnesses.claude_native.main.run_claude_native",
         lambda **kwargs: captured.update(kwargs),
     )
 
@@ -135,11 +136,11 @@ def _proc_cmdline(proc: psutil.Process) -> str:
         return ""
 
 
-def _surviving_omnigent_procs(tmp_root: Path, nested_pid: int) -> list[tuple[int, str]]:
-    """Find live Omnigent processes attributable to the nested pytest run.
+def _surviving_triune_procs(tmp_root: Path, nested_pid: int) -> list[tuple[int, str]]:
+    """Find live Triune processes attributable to the nested pytest run.
 
     A survivor is attributed by the private ``TMPDIR`` the nested run was
-    confined to: its ``OMNIGENT_DATA_DIR`` env (inherited by host daemons
+    confined to: its ``TRIUNE_DATA_DIR`` env (inherited by host daemons
     and servers via the spawn-env allowlists) or its command line (a
     spawned server's ``--database-uri sqlite:///<data_dir>/chat.db``)
     references a path under ``tmp_root``. The nested pytest process itself
@@ -148,7 +149,7 @@ def _surviving_omnigent_procs(tmp_root: Path, nested_pid: int) -> list[tuple[int
 
     :param tmp_root: The private ``TMPDIR`` the nested run used.
     :param nested_pid: The nested pytest's pid, excluded from the scan.
-    :returns: ``(pid, cmdline)`` pairs of surviving Omnigent processes.
+    :returns: ``(pid, cmdline)`` pairs of surviving Triune processes.
     """
     tmp_prefix = f"{tmp_root}{os.sep}"
     survivors: list[tuple[int, str]] = []
@@ -156,10 +157,10 @@ def _surviving_omnigent_procs(tmp_root: Path, nested_pid: int) -> list[tuple[int
         if proc.pid in (nested_pid, os.getpid()):
             continue
         cmdline = _proc_cmdline(proc)
-        if "omnigent" not in cmdline:
+        if "triune" not in cmdline:
             continue
         env = _proc_env(proc)
-        data_dir = env.get("OMNIGENT_DATA_DIR", "")
+        data_dir = env.get("TRIUNE_DATA_DIR", "")
         if not (data_dir.startswith(tmp_prefix) or tmp_prefix in cmdline):
             continue
         survivors.append((proc.pid, cmdline))
@@ -182,15 +183,15 @@ def _reap(pid: int) -> None:
         os.kill(pid, signal.SIGKILL)
 
 
-def test_pytest_run_leaves_no_omnigent_processes(tmp_path: Path) -> None:
-    """A pytest session must reap every Omnigent child its tests spawned.
+def test_pytest_run_leaves_no_triune_processes(tmp_path: Path) -> None:
+    """A pytest session must reap every Triune child its tests spawned.
 
     Drives the real journey: run pytest on a CLI test that spawns a
-    detached Omnigent host daemon, let pytest exit, then assert nothing
+    detached Triune host daemon, let pytest exit, then assert nothing
     from the run is still alive. Without session-teardown reaping this
-    FAILS: the run leaves a ``python -m omnigent.host._daemon_entry``
+    FAILS: the run leaves a ``python -m triune.host._daemon_entry``
     orphan behind (and, on runs that exercise the local-backend path,
-    ``omnigent.cli server`` / ``omnigent.runner._zygote`` orphans too) —
+    ``triune.cli server`` / ``triune.runner._zygote`` orphans too) —
     free to squat port 6767 and to keep serving after its temp data dir
     is deleted.
     """
@@ -200,7 +201,7 @@ def test_pytest_run_leaves_no_omnigent_processes(tmp_path: Path) -> None:
     nested_test.write_text(_NESTED_LEAKY_TEST, encoding="utf-8")
 
     env = os.environ.copy()
-    # Confine the nested run's mkdtemp'd OMNIGENT_DATA_DIR to a private
+    # Confine the nested run's mkdtemp'd TRIUNE_DATA_DIR to a private
     # TMPDIR so survivors are attributable to THIS run and nothing else.
     env["TMPDIR"] = str(tmp_root)
     env["PYTHONPATH"] = f"{_REPO_ROOT}{os.pathsep}{env.get('PYTHONPATH', '')}"
@@ -222,7 +223,7 @@ def test_pytest_run_leaves_no_omnigent_processes(tmp_path: Path) -> None:
             # The probe file lives outside the repo tree, so pytest would
             # not discover tests/conftest.py for it. Load it explicitly:
             # it is the session-level spawn/teardown wiring under test
-            # (OMNIGENT_DATA_DIR isolation + unconfigure cleanup).
+            # (TRIUNE_DATA_DIR isolation + unconfigure cleanup).
             "-p",
             "tests.conftest",
         ],
@@ -243,11 +244,11 @@ def test_pytest_run_leaves_no_omnigent_processes(tmp_path: Path) -> None:
         )
 
         time.sleep(_POST_EXIT_SETTLE_S)
-        survivors = _surviving_omnigent_procs(tmp_root, nested.pid)
+        survivors = _surviving_triune_procs(tmp_root, nested.pid)
 
         leaked = "\n".join(f"  pid {pid}: {cmd}" for pid, cmd in survivors)
         assert not survivors, (
-            "pytest exited but left Omnigent processes from its run alive "
+            "pytest exited but left Triune processes from its run alive "
             "(session teardown never reaped spawned children — they squat "
             "port 6767 and keep serving after their temp data dir is "
             f"deleted):\n{leaked}"
@@ -257,5 +258,5 @@ def test_pytest_run_leaves_no_omnigent_processes(tmp_path: Path) -> None:
         if nested_alive:
             nested.kill()
             nested.wait(timeout=_REAP_TIMEOUT_S)
-        for pid, _ in survivors or _surviving_omnigent_procs(tmp_root, nested.pid):
+        for pid, _ in survivors or _surviving_triune_procs(tmp_root, nested.pid):
             _reap(pid)

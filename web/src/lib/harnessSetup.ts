@@ -207,7 +207,7 @@ export function harnessReadinessOnHost(
 
 /** The in-process SDK harness spellings the daemon reports readiness for
  *  (mirrors `_SDK_HARNESSES` + its alias spellings in
- *  `omnigent/onboarding/harness_readiness.py`). Their launch gate is never
+ *  `triune/onboarding/harness_readiness.py`). Their launch gate is never
  *  blocked host-side — agent-level credentials are invisible to the daemon —
  *  so their `needs-auth` readiness is an advisory warning, not a gate. */
 const SDK_HARNESSES = new Set([
@@ -416,7 +416,7 @@ export function manualSetupCommand(
   update = false,
 ): string | null {
   const command = (update && step?.update_command) || step?.command;
-  if (!command || /^(omni|omnigent|triune) setup$/.test(command)) return null;
+  if (!command || command === "triune setup") return null;
   return command;
 }
 
@@ -460,7 +460,7 @@ export function harnessCredentialAdoptFamilies(harness: string | null | undefine
 /**
  * Whether the UI can write a credential for *harness* on *host* (the M3 auth
  * form vs. a copy-command signpost). True only when the feature is on, the host
- * is online, and the harness is one whose credential omnigent owns (Claude /
+ * is online, and the harness is one whose credential triune owns (Claude /
  * Codex / Pi). Mirrors the server's UI-auth allowlist so the form never posts a
  * credential the route would reject.
  */

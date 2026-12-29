@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement, type ReactNode } from "react";
@@ -27,7 +28,7 @@ vi.mock("@/lib/identity", () => ({
 }));
 
 vi.mock("@/lib/host", () => ({
-  getOmnigentServerIdentity: vi.fn(() => "server-a"),
+  getTriuneServerIdentity: vi.fn(() => "server-a"),
 }));
 
 vi.mock("@/lib/sessionUpdatesSocket", () => ({
@@ -76,7 +77,7 @@ function resolveViewer(viewerId = "me"): void {
 }
 
 beforeEach(() => {
-  vi.mocked(host.getOmnigentServerIdentity).mockReset().mockReturnValue("server-a");
+  vi.mocked(host.getTriuneServerIdentity).mockReset().mockReturnValue("server-a");
   vi.mocked(identity.authenticatedFetch).mockReset();
   vi.mocked(identity.getCurrentUserId).mockReset().mockReturnValue(null);
   vi.mocked(identity.resolveIdentity).mockReset().mockResolvedValue(null);
@@ -447,7 +448,7 @@ describe("useCanvasSessions", () => {
     await waitFor(() => expect(first.result.current.complete).toBe(true));
     first.unmount();
 
-    vi.mocked(host.getOmnigentServerIdentity).mockReturnValue("server-b");
+    vi.mocked(host.getTriuneServerIdentity).mockReturnValue("server-b");
     let resolvePage!: (value: Response) => void;
     vi.mocked(identity.authenticatedFetch).mockReturnValueOnce(
       new Promise<Response>((resolve) => {
@@ -539,7 +540,7 @@ describe("useCanvasSessions", () => {
   // TRIUNE-FULL-AUDIT-ba8a7fe94f953b
   it.skip("waits for identity before restoring only owned rows from a legacy reload cache", async () => {
     window.sessionStorage.setItem(
-      "omnigent:canvas-sessions:server-a:me",
+      "triune:canvas-sessions:server-a:me",
       JSON.stringify({
         version: 1,
         sessions: [

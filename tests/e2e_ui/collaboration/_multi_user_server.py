@@ -1,14 +1,15 @@
-"""Shared helper: spawn a dedicated *multi-user* header-auth Omnigent server.
+# Modified for Triune.
+"""Shared helper: spawn a dedicated *multi-user* header-auth Triune server.
 
 The suite's shared ``live_server`` runs single-user
-(``OMNIGENT_LOCAL_SINGLE_USER=1``, set in ``tests/conftest.py``), where the
+(``TRIUNE_LOCAL_SINGLE_USER=1``, set in ``tests/conftest.py``), where the
 Share affordances are intentionally hidden. Tests that need to exercise the
 Share button / modal / kebab (or the sharing-off disable) must therefore run
 against a server that is *not* single-user — a header-auth deploy with more
 than one possible user, exactly like a Databricks Apps / SSO-proxy install.
 
 This spins one up: the single-user marker is cleared, an admin identity is
-declared via ``OMNIGENT_ADMINS`` so a header-identified browser can manage, and
+declared via ``TRIUNE_ADMINS`` so a header-identified browser can manage, and
 an admin-owned hello_world session is created. Served through the
 public-looking loopback alias (``_PUBLIC_LOOPBACK_HOST``) so
 ``isCurrentServerLocal()`` is false and the Share affordances aren't masked by
@@ -45,7 +46,7 @@ from tests.e2e_ui.conftest import (
 )
 
 # Admin identity the browser presents via X-Forwarded-Email. Listed in the
-# admin-list file (OMNIGENT_ADMIN_LIST_PATH) so it resolves as an admin —
+# admin-list file (TRIUNE_ADMIN_LIST_PATH) so it resolves as an admin —
 # is_admin:true on /v1/me → the Settings Admin group renders, and manage on any
 # session → the Share button shows.
 ADMIN_EMAIL = "admin@ui.test"
@@ -119,7 +120,7 @@ def spawn_multi_user_server(
     cleared and an admin declared, and NO runner (the Share/settings chrome
     under test needs only a session to exist, not an online runner).
     ``extra_server_env`` overrides/augments the server env (e.g.
-    ``OMNIGENT_SHARING_MODE=off``).
+    ``TRIUNE_SHARING_MODE=off``).
 
     :param mock_llm_server_url: Session-scoped mock LLM base (no real creds).
     :param server_tmp: A per-test temp dir (``tmp_path_factory.mktemp(...)``).
@@ -131,7 +132,7 @@ def spawn_multi_user_server(
     agent_yaml_path = server_tmp / "hello_world.yaml"
     agent_yaml_path.write_text(_TEST_AGENT_YAML)
     # The admin-list file makes this identity an admin in /v1/me and settings;
-    # OMNIGENT_ADMIN_LIST_PATH selects the roster for this isolated server.
+    # TRIUNE_ADMIN_LIST_PATH selects the roster for this isolated server.
     admins_path = server_tmp / "admins"
     admins_path.write_text(f"{admin_email}\n")
 
@@ -143,11 +144,11 @@ def spawn_multi_user_server(
     server_env = {
         # The whole point: NOT single-user. Clear the marker the suite sets so
         # /v1/info reports single_user:false and the Share chrome stays.
-        "OMNIGENT_LOCAL_SINGLE_USER": None,
+        "TRIUNE_LOCAL_SINGLE_USER": None,
         # A header-identified admin so the browser (X-Forwarded-Email) can
         # manage its session (Share button) and see the admin settings group.
-        "OMNIGENT_ADMIN_LIST_PATH": str(admins_path),
-        "OMNIGENT_ADMIN_CREDENTIALS_PATH": str(server_tmp / "admin-credentials"),
+        "TRIUNE_ADMIN_LIST_PATH": str(admins_path),
+        "TRIUNE_ADMIN_CREDENTIALS_PATH": str(server_tmp / "admin-credentials"),
         "OPENAI_BASE_URL": f"{mock_llm_server_url}/v1",
         "OPENAI_API_KEY": "mock-key",
         "ANTHROPIC_API_KEY": "",

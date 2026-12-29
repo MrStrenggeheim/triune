@@ -5,10 +5,10 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from omnigent.runtime import ui_contract
-from omnigent.spec.types import AgentSpec, ToolGroupsConfig
-from omnigent.tools import ToolManager
-from omnigent.tools.base import ToolContext
+from triune.runtime import ui_contract
+from triune.spec.types import AgentSpec, ToolGroupsConfig
+from triune.tools import ToolManager
+from triune.tools.base import ToolContext
 
 
 def _invoke(manager: ToolManager, arguments: str = "{}") -> dict[str, Any] | str:

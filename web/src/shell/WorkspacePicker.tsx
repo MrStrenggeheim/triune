@@ -775,7 +775,7 @@ export function WorkspacePicker({
   }, [currentAbsolute, navigationPending, error, onSelect, showWorktreePanel, worktreeDraft]);
 
   // Nothing re-polls the host while the picker stays open, so a folder or
-  // worktree created outside Omnigent (e.g. `git worktree add` in a terminal)
+  // worktree created outside Triune (e.g. `git worktree add` in a terminal)
   // would not appear until the user navigated away and back.
   function refreshListing() {
     if (hostId === null) return;
@@ -1288,7 +1288,7 @@ export function WorkspacePicker({
                     autoCorrect="off"
                     autoCapitalize="none"
                     spellCheck={false}
-                    name="omnigent-worktree-branch"
+                    name="triune-worktree-branch"
                     className="h-9 flex-1 pr-9 max-md:h-11 max-md:pr-13"
                     data-testid="new-chat-landing-branch-input"
                   />

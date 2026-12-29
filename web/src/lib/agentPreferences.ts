@@ -1,12 +1,12 @@
 // Modified for Triune.
 import { getCachedServerInfo } from "./capabilities";
 import { getBasePath } from "./basePath";
-import { getOmnigentServerIdentity } from "./host";
+import { getTriuneServerIdentity } from "./host";
 import { getCurrentUserId } from "./identity";
 import { sessionMetadataAuthority } from "./sessionsApi";
 
-const LAST_AGENT_STORAGE_KEY = "omnigent:last-agent-id";
-export const DEFAULT_AGENT_STORAGE_KEY = "omnigent:default-agent-id";
+const LAST_AGENT_STORAGE_KEY = "triune:last-agent-id";
+export const DEFAULT_AGENT_STORAGE_KEY = "triune:default-agent-id";
 
 /** Use the same server, deployment path and viewer as session metadata. */
 export function agentPreferenceStorageKey(
@@ -15,7 +15,7 @@ export function agentPreferenceStorageKey(
 ): string | null {
   const current = getCurrentUserId();
   const viewer = current ?? resolvedViewer;
-  const server = getOmnigentServerIdentity();
+  const server = getTriuneServerIdentity();
   if (!viewer || !server || (resolvedViewer && viewer !== resolvedViewer)) return null;
   // The boot probe can resolve before the synchronous identity getter catches up.
   const scope = current

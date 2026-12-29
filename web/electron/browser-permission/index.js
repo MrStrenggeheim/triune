@@ -1,6 +1,7 @@
+// Modified for Triune.
 "use strict";
 
-const bridge = window.omnigentBrowserPermission;
+const bridge = window.triuneBrowserPermission;
 let submitted = false;
 
 function choose(choice) {

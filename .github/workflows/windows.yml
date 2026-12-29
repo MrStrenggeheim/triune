@@ -1,3 +1,4 @@
+# Modified for Triune.
 name: Windows (native)
 
 # Dependabot Python/Actions merges require the smoke + unit job.
@@ -15,8 +16,6 @@ on:
       - 'tests/e2e_ui/**'
       - 'tests/scripts/**'
       - 'tests/github/**'
-      - '.github/scripts/polly-review-*.py'
-      - '.github/workflows/polly-review*.yml'
       - '.github/workflows/*.js'
       - 'tests/e2e/**'
       - 'tests/integration/**'
@@ -32,8 +31,6 @@ on:
       - 'tests/e2e_ui/**'
       - 'tests/scripts/**'
       - 'tests/github/**'
-      - '.github/scripts/polly-review-*.py'
-      - '.github/workflows/polly-review*.yml'
       - '.github/workflows/*.js'
       - 'tests/e2e/**'
       - 'tests/integration/**'
@@ -43,7 +40,7 @@ permissions:
 
 env:
   # No web SPA build during `uv sync`; this job never serves the bundle.
-  OMNIGENT_SKIP_WEB_UI: "true"
+  TRIUNE_SKIP_WEB_UI: "true"
   UV_INDEX_URL: https://pypi.org/simple
   PIP_INDEX_URL: https://pypi.org/simple
 
@@ -99,8 +96,8 @@ jobs:
 
       - name: Import + CLI smoke
         run: |
-          uv run python -c "import omnigent; print('import omnigent OK')"
-          uv run omnigent --help
+          uv run python -c "import triune; print('import triune OK')"
+          uv run triune --help
 
       - name: Windows-support unit tests (hard)
         run: >-

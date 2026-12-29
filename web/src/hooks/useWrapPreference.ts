@@ -1,8 +1,9 @@
+// Modified for Triune.
 import { useCallback, useSyncExternalStore } from "react";
 import { toast } from "@/lib/notifications";
 
 export type WrapScope = "chat" | "tool-input" | "tool-output";
-const EVENT = "omnigent:wrap-preference";
+const EVENT = "triune:wrap-preference";
 function subscribe(callback: () => void) {
   window.addEventListener(EVENT, callback);
   window.addEventListener("storage", callback);
@@ -13,7 +14,7 @@ function subscribe(callback: () => void) {
 }
 /** Independent remembered defaults for prose/code, command input and command output. */
 export function useWrapPreference(scope: WrapScope) {
-  const key = `omnigent:wrap:${scope}`;
+  const key = `triune:wrap:${scope}`;
   const read = useCallback(() => {
     try {
       return localStorage.getItem(key) !== "false";

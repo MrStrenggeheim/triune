@@ -1,4 +1,5 @@
-"""Tests for the shared server-config loader (:mod:`omnigent.server.server_config`).
+# Modified for Triune.
+"""Tests for the shared server-config loader (:mod:`triune.server.server_config`).
 
 Covers path resolution (env override → ``<data_dir>/config.yaml`` →
 None), loading + fail-open behavior (missing / malformed / non-mapping
@@ -16,8 +17,8 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from omnigent.server import server_config as server_config_module
-from omnigent.server.server_config import (
+from triune.server import server_config as server_config_module
+from triune.server.server_config import (
     BRANDING_ASSET_MAX_BYTES,
     BRANDING_ASSET_MAX_DECODED_PIXELS,
     BRANDING_ASSET_MAX_DIMENSION,
@@ -118,8 +119,8 @@ _PNG = _VALID_RASTERS["logo.png"][0]
 
 def _pin_data_dir(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Point <data_dir> at tmp_path and clear the explicit-path override."""
-    monkeypatch.delenv("OMNIGENT_CONFIG", raising=False)
-    monkeypatch.setenv("OMNIGENT_ADMIN_CREDENTIALS_PATH", str(tmp_path / "admin-credentials"))
+    monkeypatch.delenv("TRIUNE_CONFIG", raising=False)
+    monkeypatch.setenv("TRIUNE_ADMIN_CREDENTIALS_PATH", str(tmp_path / "admin-credentials"))
 
 
 # ── path resolution ───────────────────────────────────────────────
@@ -129,10 +130,10 @@ def _pin_data_dir(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-eb9b283e92bd2f"
 )
 def test_resolve_config_path_env_override(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """``OMNIGENT_CONFIG`` wins over the data-dir default."""
+    """``TRIUNE_CONFIG`` wins over the data-dir default."""
     p = tmp_path / "custom.yaml"
     p.write_text("{}")
-    monkeypatch.setenv("OMNIGENT_CONFIG", str(p))
+    monkeypatch.setenv("TRIUNE_CONFIG", str(p))
     assert resolve_config_path() == p
 
 
@@ -265,7 +266,7 @@ def test_session_title_instructions_ignores_unset_or_invalid_values(value: objec
 def _write_branding_config(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, logo: str) -> Path:
     config = tmp_path / "config.yaml"
     config.write_text(f"branding:\n  logo:\n    main: {logo}\n")
-    monkeypatch.setenv("OMNIGENT_CONFIG", str(config))
+    monkeypatch.setenv("TRIUNE_CONFIG", str(config))
     assets = tmp_path / BRANDING_ASSETS_DIRNAME
     assets.mkdir()
     return assets
@@ -311,7 +312,7 @@ def test_branding_snapshot_validates_shared_logo_file_once(
     config.write_text(
         "branding:\n  logo:\n    main: logo.png\n    loading: ./logo.png\n    favicon: logo.png\n"
     )
-    monkeypatch.setenv("OMNIGENT_CONFIG", str(config))
+    monkeypatch.setenv("TRIUNE_CONFIG", str(config))
     assets = tmp_path / BRANDING_ASSETS_DIRNAME
     assets.mkdir()
     logo = assets / "logo.png"
@@ -721,7 +722,7 @@ def test_branding_logo_rejects_symlinked_assets_directory(
 ) -> None:
     config = tmp_path / "config.yaml"
     config.write_text("branding:\n  logo: logo.png\n")
-    monkeypatch.setenv("OMNIGENT_CONFIG", str(config))
+    monkeypatch.setenv("TRIUNE_CONFIG", str(config))
     external = tmp_path / "external"
     external.mkdir()
     (external / "logo.png").write_bytes(_PNG)
@@ -760,7 +761,7 @@ def test_parse_filesystem_attachment_policy(
     raw: object, extensions: set[str], all_types: bool
 ) -> None:
     """Configured values map to the extensions delivered as files and the fallback rule."""
-    from omnigent.server.server_config import parse_filesystem_attachment_policy
+    from triune.server.server_config import parse_filesystem_attachment_policy
 
     policy = parse_filesystem_attachment_policy(raw)
 
@@ -775,10 +776,10 @@ def test_filesystem_attachment_policy_reads_the_config_file(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """The setting comes from the server config file."""
-    from omnigent.server.server_config import filesystem_attachment_policy
+    from triune.server.server_config import filesystem_attachment_policy
 
     config = tmp_path / "config.yaml"
     config.write_text('filesystem_attachment_allowed_extensions: "*"\n')
-    monkeypatch.setenv("OMNIGENT_CONFIG", str(config))
+    monkeypatch.setenv("TRIUNE_CONFIG", str(config))
 
     assert filesystem_attachment_policy().all_types

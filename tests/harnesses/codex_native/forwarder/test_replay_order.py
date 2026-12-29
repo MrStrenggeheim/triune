@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Replay order tests for Codex forwarder."""
 
 from __future__ import annotations
@@ -9,16 +10,16 @@ from unittest.mock import AsyncMock, MagicMock
 import httpx
 import pytest
 
-from omnigent.harnesses.codex_native import forwarder as fwd
-from omnigent.harnesses.codex_native.bridge import (
+from tests.harnesses.codex_native.forwarder._support import (
+    _RecordingClient,
+)
+from triune.harnesses.codex_native import forwarder as fwd
+from triune.harnesses.codex_native.bridge import (
     CodexNativeBridgeState,
     read_bridge_state,
     record_accepted_input,
     update_active_turn_id,
     write_bridge_state,
-)
-from tests.harnesses.codex_native.forwarder._support import (
-    _RecordingClient,
 )
 
 
@@ -316,7 +317,7 @@ async def test_terminal_boundary_waits_for_replay_before_clearing_active_turn(
         ({"itemsView": "summary"}, False),
         ({"items": None}, False),
         ({"items": [{"type": "userMessage"}]}, False),
-        ({"items": [{"type": "userMessage", "clientId": "omnigent-input:" + "a" * 32}]}, False),
+        ({"items": [{"type": "userMessage", "clientId": "triune-input:" + "a" * 32}]}, False),
         ({"items": [{"type": "agentMessage"}]}, False),
     ],
 )

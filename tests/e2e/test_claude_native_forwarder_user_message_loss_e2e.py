@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E regression: a flaky forwarder POST must not lose a user message from the
 web conversation store while the terminal keeps it.
 
@@ -29,14 +30,14 @@ Environment fidelity
 --------------------
 The report is against a **Databricks Apps** deployment, where the forwarder
 posts to a remote server over an authenticated (OAuth) connection that can flake
-mid-session. This test is a **stand-in**: a local single-user ``omnigent server``
+mid-session. This test is a **stand-in**: a local single-user ``triune server``
 subprocess with the flaky forwarder->server POST injected as a fault at the
 exact production seam. The message-loss BEHAVIOUR being asserted is product code
 and environment-independent, but the triggering flaky POST is induced here
 rather than arising from the real Databricks network -- so this reproduces the
 *likely mechanism*, not the reported environment itself.
 
-This drives the REAL user path: a real ``omnigent server`` subprocess (so the
+This drives the REAL user path: a real ``triune server`` subprocess (so the
 real ``POST /v1/sessions/<id>/events`` route and the real commit path run), a
 real claude-native session, and the real
 ``forward_claude_transcript_to_session`` loop tailing a seeded Claude JSONL
@@ -101,7 +102,7 @@ def _seed_conversation_transcript(bridge_dir: Path) -> Path:
     :param bridge_dir: Native Claude bridge directory.
     :returns: The transcript path.
     """
-    from omnigent.harnesses.claude_native.bridge import record_hook_event
+    from triune.harnesses.claude_native.bridge import record_hook_event
 
     transcript_path = bridge_dir / "transcript.jsonl"
 
@@ -183,7 +184,7 @@ async def _drive_forwarder_through_a_flaky_user_post(
     :param session_id: Conversation the forwarder mirrors into.
     :param bridge_dir: Seeded native Claude bridge directory.
     """
-    import omnigent.harnesses.claude_native.forwarder as fwd
+    import triune.harnesses.claude_native.forwarder as fwd
 
     real_post = fwd._post_external_conversation_item
     flaked_once = {"done": False}
@@ -263,7 +264,7 @@ def test_flaky_forwarder_post_does_not_lose_a_user_message(tmp_path: Path) -> No
             # Root the bridge dir under the production claude-native bridge root
             # (prepare_bridge_dir is the same helper the runner uses at launch), so
             # the forwarder tails a genuinely-rooted bridge exactly as in production.
-            from omnigent.harnesses.claude_native.bridge import prepare_bridge_dir
+            from triune.harnesses.claude_native.bridge import prepare_bridge_dir
 
             bridge_dir = prepare_bridge_dir(session_id, workspace=workspace)
             transcript_path = _seed_conversation_transcript(bridge_dir)

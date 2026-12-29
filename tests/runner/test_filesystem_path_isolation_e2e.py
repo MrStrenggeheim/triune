@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Negative tests for workspace filesystem path isolation and sensitive files.
 
 Drives the full runner HTTP filesystem stack (``CallerProcessFilesystem`` →
@@ -18,12 +19,12 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from omnigent.entities import DEFAULT_ENVIRONMENT_ID
-from omnigent.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
-from omnigent.inner.os_env import OSEnvironment, create_os_environment
-from omnigent.runner import create_runner_app
-from omnigent.runner.resource_registry import SessionResourceRegistry
 from tests.runner.helpers import NullServerClient
+from triune.entities import DEFAULT_ENVIRONMENT_ID
+from triune.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
+from triune.inner.os_env import OSEnvironment, create_os_environment
+from triune.runner import create_runner_app
+from triune.runner.resource_registry import SessionResourceRegistry
 
 _SECRET = "TOP-SECRET-CREDENTIAL-do-not-leak"
 _BASE = f"/v1/sessions/conv_iso/resources/environments/{DEFAULT_ENVIRONMENT_ID}"

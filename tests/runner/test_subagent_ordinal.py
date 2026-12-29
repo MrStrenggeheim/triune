@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for sub-agent ordinal allocation and cross-runner collision mitigation.
 
 The ordinal counter is per-runner in-memory state. Cross-runner uniqueness
@@ -14,7 +15,7 @@ import os
 
 import pytest
 
-from omnigent.runner import subagent_work
+from triune.runner import subagent_work
 
 
 def _reset_ordinal_counters() -> None:

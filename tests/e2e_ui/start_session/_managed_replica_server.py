@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Real server replicas and a transparent, slice-keyed ingress for UI regressions.
 
 Only the sandbox provider is local: it starts the real host CLI instead of a
@@ -26,10 +27,10 @@ import uvicorn
 from fastapi import APIRouter, FastAPI, Request
 from fastapi.responses import StreamingResponse
 
-from omnigent.onboarding.sandboxes.base import SandboxHostLauncher
-from omnigent.onboarding.sandboxes.types import RepoWorkspace
+from triune.onboarding.sandboxes.base import SandboxHostLauncher
+from triune.onboarding.sandboxes.types import RepoWorkspace
 
-SLICE_KEY = "x-databricks-omnigent-slice-key"
+SLICE_KEY = "x-triune-slice-key"
 _HOP_HEADERS = {"host", "connection", "keep-alive", "transfer-encoding"}
 
 
@@ -97,7 +98,7 @@ class LocalManagedHost(SandboxHostLauncher):
                 [
                     sys.executable,
                     "-m",
-                    "omnigent",
+                    "triune",
                     "host",
                     "--server",
                     url,
@@ -105,9 +106,9 @@ class LocalManagedHost(SandboxHostLauncher):
                 ],
                 env={
                     **os.environ,
-                    "OMNIGENT_HOST_ID": host_id,
-                    "OMNIGENT_HOST_NAME": host_name,
-                    "OMNIGENT_HOST_TOKEN": token,
+                    "TRIUNE_HOST_ID": host_id,
+                    "TRIUNE_HOST_NAME": host_name,
+                    "TRIUNE_HOST_TOKEN": token,
                 },
                 stdout=log,
                 stderr=subprocess.STDOUT,
@@ -125,16 +126,16 @@ def replica_app(
     root: Path, replica: str, *, keyed_url: str, unkeyed_url: str
 ) -> tuple[FastAPI, LocalManagedHost]:
     """Build the product app with shared durable stores, never shared registries."""
-    from omnigent.runtime import init
-    from omnigent.runtime.agent_cache import AgentCache
-    from omnigent.server.app import create_app
-    from omnigent.server.managed_hosts import ManagedSandboxConfig, ManagedSandboxDeployment
-    from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
-    from omnigent.stores.artifact_store.local import LocalArtifactStore
-    from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
-    from omnigent.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
-    from omnigent.stores.host_store import HostStore
-    from omnigent.stores.scheduled_task_store.sqlalchemy_store import (
+    from triune.runtime import init
+    from triune.runtime.agent_cache import AgentCache
+    from triune.server.app import create_app
+    from triune.server.managed_hosts import ManagedSandboxConfig, ManagedSandboxDeployment
+    from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
+    from triune.stores.artifact_store.local import LocalArtifactStore
+    from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+    from triune.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
+    from triune.stores.host_store import HostStore
+    from triune.stores.scheduled_task_store.sqlalchemy_store import (
         SqlAlchemyScheduledTaskStore,
     )
 
@@ -309,14 +310,14 @@ def main() -> None:
     parser.add_argument("--replica-b", required=True)
     parser.add_argument("--strip-host-id", action="store_true")
     # A sandbox host that keys by its id regardless of the launch (one whose
-    # omnigent predates the per-launch setting, on a sharded mount).
+    # triune predates the per-launch setting, on a sharded mount).
     parser.add_argument("--legacy-host", action="store_true")
     # Shortens how long a message waits on an in-flight launch, so a test can
     # outlast it without holding provisioning for minutes.
     parser.add_argument("--message-launch-wait-s", type=float)
     args = parser.parse_args()
     if args.message_launch_wait_s is not None:
-        import omnigent.server.managed_hosts as managed_hosts
+        import triune.server.managed_hosts as managed_hosts
 
         managed_hosts.MANAGED_LAUNCH_RENDEZVOUS_TIMEOUT_S = args.message_launch_wait_s
     launcher = None

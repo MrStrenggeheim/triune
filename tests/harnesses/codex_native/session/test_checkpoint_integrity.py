@@ -7,10 +7,10 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.harnesses.codex_native import main as codex
-from omnigent.harnesses.codex_native.resume import checkpoint_turn, rollout_scope
-from omnigent.harnesses.resume_checkpoint import can_reuse
-from omnigent.harnesses.resume_policy import ResumeUnavailable
+from triune.harnesses.codex_native import main as codex
+from triune.harnesses.codex_native.resume import checkpoint_turn, rollout_scope
+from triune.harnesses.resume_checkpoint import can_reuse
+from triune.harnesses.resume_policy import ResumeUnavailable
 
 from .test_rollout_projection import Item, call, message, output
 

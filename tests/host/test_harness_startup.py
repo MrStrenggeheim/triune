@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Launch precedence, env-wrapper settings, and host defaults."""
 
 import functools
@@ -6,7 +7,7 @@ import subprocess
 
 import pytest
 
-from omnigent.host import harness_startup as startup
+from triune.host import harness_startup as startup
 
 pytestmark = pytest.mark.skipif(os.name != "posix", reason="requires /usr/bin/env and sh")
 
@@ -15,9 +16,9 @@ pytestmark = pytest.mark.skipif(os.name != "posix", reason="requires /usr/bin/en
 def config(monkeypatch, tmp_path):
     cfg = {"harness": {}}
     monkeypatch.setattr(startup, "load_global_config", lambda: cfg)
-    monkeypatch.setattr("omnigent.onboarding.provider_config.load_config", dict)
-    monkeypatch.setattr("omnigent._platform._cli_fallback_dirs", lambda: [tmp_path])
-    for key in ("OMNIGENT_CLAUDE_PATH", "OMNIGENT_CODEX_PATH", "OMNIGENT_RUNNER_ENV_PASSTHROUGH"):
+    monkeypatch.setattr("triune.onboarding.provider_config.load_config", dict)
+    monkeypatch.setattr("triune._platform._cli_fallback_dirs", lambda: [tmp_path])
+    for key in ("TRIUNE_CLAUDE_PATH", "TRIUNE_CODEX_PATH", "TRIUNE_RUNNER_ENV_PASSTHROUGH"):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("PATH", str(tmp_path))
     tool = tmp_path / "tool"
@@ -45,11 +46,11 @@ def test_launch_precedence(
     if command:
         entry["command"] = command
     config["harness"][harness] = entry
-    var = f"OMNIGENT_{harness.removesuffix('-native').upper()}_PATH"
+    var = f"TRIUNE_{harness.removesuffix('-native').upper()}_PATH"
     if override:
         monkeypatch.setenv(var, override)
     if passthrough:
-        monkeypatch.setenv("OMNIGENT_RUNNER_ENV_PASSTHROUGH", var)
+        monkeypatch.setenv("TRIUNE_RUNNER_ENV_PASSTHROUGH", var)
     result = startup.describe_harness_startup(harness)
     assert result.model_dump() == {
         "command": expected,
@@ -282,7 +283,7 @@ def test_env_settings_preserve_values_and_separate_launch_arguments(config, harn
 
 def test_no_config_reports_defaults_without_exporting_inherited_values(config, monkeypatch):
     monkeypatch.setenv("INHERITED_TOKEN", "unrelated-private-value")
-    monkeypatch.setenv("OMNIGENT_RUNNER_ENV_PASSTHROUGH", "INHERITED_TOKEN")
+    monkeypatch.setenv("TRIUNE_RUNNER_ENV_PASSTHROUGH", "INHERITED_TOKEN")
     result = startup.describe_harness_startup("claude-native")
     assert result.command == "claude"
     assert result.configured_command is None
@@ -315,7 +316,7 @@ def test_older_host_payload_without_argument_values_is_accepted():
 
 
 def test_installed_version_uses_configured_executable(tmp_path, monkeypatch):
-    from omnigent.onboarding.harness_install import installed_harness_version
+    from triune.onboarding.harness_install import installed_harness_version
 
     binary = tmp_path / "codex"
     binary.write_text('#!/bin/sh\n[ "$1" = "--version" ] && echo "0.127.1"\n')

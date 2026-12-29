@@ -1,3 +1,4 @@
+// Modified for Triune.
 import type { ComponentProps } from "react";
 import * as Slot from "radix-ui/slot";
 

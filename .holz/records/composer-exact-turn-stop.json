@@ -19,8 +19,8 @@
     "web/src/store/chatStore.ts",
     "web/src/lib/sessionsApi.ts",
     "web/src/workbench/ScopedChatStore.tsx",
-    "omnigent/harnesses/codex_native/forwarder.py",
-    "omnigent/runner/native/interrupt.py"
+    "triune/harnesses/codex_native/forwarder.py",
+    "triune/runner/native/interrupt.py"
   ],
   "links": ["composer-interrupt", "triune-queue-attention-shelves", "render-exact-turn-stop"],
   "check": { "kind": "scenario", "id": "render-exact-turn-stop" }

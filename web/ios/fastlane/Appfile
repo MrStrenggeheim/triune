@@ -1,5 +1,6 @@
-app_identifier("ai.omnigent.ios")  # The bundle identifier of the app
-team_id("8RMX4WU6F8")               # Apple Developer Portal team (Databricks, Inc.)
+# Modified for Triune.
+app_identifier("io.github.mrstrenggeheim.triune.ios")  # The bundle identifier of the app
+team_id(ENV["TRIUNE_APPLE_TEAM_ID"]) unless ENV["TRIUNE_APPLE_TEAM_ID"].to_s.strip.empty?
 
 # App Store Connect team — only needed if the Apple ID belongs to multiple teams.
 itc_team_id(ENV["ASC_TEAM_ID"]) if ENV["ASC_TEAM_ID"]

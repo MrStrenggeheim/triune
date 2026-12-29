@@ -1,9 +1,10 @@
+// Modified for Triune.
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useIOSNativeKeyboardInset } from "./useIOSNativeKeyboardInset";
 import { useIOSViewportLock } from "./useIOSViewportLock";
 
-const HEIGHT_VAR = "--omnigent-viewport-height";
+const HEIGHT_VAR = "--triune-viewport-height";
 let viewport: EventTarget & { height: number; offsetTop: number };
 let nativeViewport: { width: number; height: number } | null;
 let nativeListeners: Set<() => void>;
@@ -38,7 +39,7 @@ beforeEach(() => {
   nativeViewport = { width: 1210, height: 834 };
   nativeListeners = new Set();
   setDocumentScrollEnabled = vi.fn();
-  vi.stubGlobal("omnigentNative", {
+  vi.stubGlobal("triuneNative", {
     kind: "ios",
     setDocumentScrollEnabled,
     getKeyboardViewport: () => nativeViewport,
@@ -111,7 +112,7 @@ describe("iOS keyboard layout", () => {
 
   // TRIUNE-FULL-AUDIT-a0f31ae2cc3cb4
   it.skip("keeps filtering small visual viewport changes on older shells", () => {
-    vi.stubGlobal("omnigentNative", { kind: "ios" });
+    vi.stubGlobal("triuneNative", { kind: "ios" });
     const { result } = renderHook(useKeyboardLayout);
     changeKeyboard(779, 834);
     expect(result.current).toBe(0);
@@ -128,7 +129,7 @@ describe("iOS keyboard layout", () => {
 
   // TRIUNE-FULL-AUDIT-3d01f53080cb26
   it.skip("uses the visual viewport on older shells", () => {
-    vi.stubGlobal("omnigentNative", { kind: "ios" });
+    vi.stubGlobal("triuneNative", { kind: "ios" });
     const { result } = renderHook(useKeyboardLayout);
     changeKeyboard(464, 834);
     expect(shellHeight()).toBe("464px");
@@ -178,7 +179,7 @@ describe("iOS keyboard layout", () => {
 
   // TRIUNE-FULL-AUDIT-fcb13c9b569b21
   it.skip.each(["electron", "android", undefined])("leaves %s layout alone", (kind) => {
-    vi.stubGlobal("omnigentNative", kind ? { kind } : undefined);
+    vi.stubGlobal("triuneNative", kind ? { kind } : undefined);
     const { result } = renderHook(useKeyboardLayout);
     changeKeyboard(464, 464);
     expect(shellHeight()).toBe("");

@@ -37,7 +37,7 @@ def test_sidebar_recent_order_changes_only_on_final_answers(
             **transport.rows[first_id],
             "id": pin,
             "title": f"Pinned fixture {index}",
-            "labels": {"omnigent.pinned": str(index)},
+            "labels": {"triune.pinned": str(index)},
         }
         contract.json(f"/v1/sessions/{pin}/items", list_payload([]))
     new_id = "fixture-new-chat"
@@ -61,7 +61,7 @@ def test_sidebar_recent_order_changes_only_on_final_answers(
     contract.json("/v1/sessions", listing)
     contract.json("/v1/info", {"single_user": True, "features": {"sidebar_grouping_ui": True}})
     page.add_init_script(
-        "localStorage.setItem('omnigent:sidebar-view', JSON.stringify({show:['updated']}))"
+        "localStorage.setItem('triune:sidebar-view', JSON.stringify({show:['updated']}))"
     )
     assert page.viewport_size
     open_landing(page, first, dict(page.viewport_size))

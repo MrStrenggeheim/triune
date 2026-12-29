@@ -1,5 +1,6 @@
 {
-  "name": "omnigent-cloudflare",
+  "description": "Deployment tooling modified for Triune.",
+  "name": "triune-cloudflare",
   "version": "0.1.0",
   "private": true,
   "type": "module",

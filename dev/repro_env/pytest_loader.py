@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Load optional evidence hooks without making their dependencies test prerequisites."""
 
 import json
@@ -8,7 +9,7 @@ from pathlib import Path
 
 
 def pytest_configure(config):
-    directory = os.environ.get("OMNIGENT_REPRO_ATTEMPT_DIR")
+    directory = os.environ.get("TRIUNE_REPRO_ATTEMPT_DIR")
     if not directory:
         return
     try:

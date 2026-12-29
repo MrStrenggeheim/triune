@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Modified for Triune; inherited notices remain applicable.
 """Drive the resolve-agent (dev/resolve-agent) against a reproduced bug, in a worktree.
 
 Maintainer-only convenience wrapper — the step *after* ``dev/repro.py``. Where
@@ -31,12 +32,12 @@ agent runs unattended after that.
 Usage (from the repo root):
   python dev/resolve.py http://localhost:6767/c/dc59e331-...   # local session link
   python dev/resolve.py dc59e331-...                           # bare session id
-  python dev/resolve.py --ci-link https://github.com/omnigent-ai/omnigent-internal/actions/runs/30974269184
+  python dev/resolve.py --ci-link https://github.com/example-org/example-repo/actions/runs/12345678901
 
   # Ticket-only mode: no reproduction run, the ticket itself is the brief.
   # --target-root points at the checkout the fix belongs in (default: this one).
-  python dev/resolve.py --bug-url https://linear.app/omnigent/issue/OMNI-6145 \
-      --target-root ../omnigent-internal
+  python dev/resolve.py --bug-url https://linear.app/example/issue/ENG-6145 \
+      --target-root ../example-repo
   python dev/resolve.py <session> --yes                        # skip the confirm
   python dev/resolve.py <session> --skip-push                  # author: commit locally, no push/PR
 """
@@ -159,7 +160,7 @@ def build_payload(
 
 
 def ticket_slug(bug_url: str) -> str:
-    """``omni-6145`` for a Linear ticket, ``issue-1234`` for a GitHub issue, else ``bug``."""
+    """``eng-6145`` for a Linear ticket, ``issue-1234`` for a GitHub issue, else ``bug``."""
     linear = re.search(r"/issue/([A-Za-z][A-Za-z0-9]*-\d+)", bug_url)
     if linear:
         return linear.group(1).lower()
@@ -290,7 +291,7 @@ def _parse_args() -> argparse.Namespace:
         dest="target_root",
         default=None,
         help="Checkout the fix belongs in, when it is not this repository (for "
-        "example ../omnigent-internal). The fix worktree is created off that "
+        "example ../example-repo). The fix worktree is created off that "
         "checkout's origin/main; the agent still runs from this repository.",
     )
     p.add_argument(
@@ -313,8 +314,7 @@ def _parse_args() -> argparse.Namespace:
     p.add_argument(
         "--server",
         default=None,
-        help="Omnigent server URL to run against. Omit to use the local server "
-        "omnigent run spins up.",
+        help="Triune server URL to run against. Omit to use the local server triune run spins up.",
     )
     p.add_argument(
         "--skip-push",
@@ -374,7 +374,7 @@ def main() -> None:
     if not (agent_dir / "config.yaml").is_file():
         _die(
             f"{_AGENT_REL}/config.yaml not found under {_REPO_ROOT}. "
-            "Run this from an omnigent-ai/omnigent source checkout."
+            "Run this from a MrStrenggeheim/triune source checkout."
         )
 
     target_root = Path(args.target_root).resolve() if args.target_root else _REPO_ROOT
@@ -395,7 +395,7 @@ def main() -> None:
     except ValueError as exc:
         _die(str(exc))
 
-    from omnigent.host.git_worktree import WorktreeError, create_worktree
+    from triune.host.git_worktree import WorktreeError, create_worktree
 
     # Base the fresh fix worktree on the latest `main`, NOT this checkout's HEAD:
     # the script may be run from a feature branch, and branching off HEAD would
@@ -427,14 +427,14 @@ def main() -> None:
     if target_repo:
         print(f"→ target:   {target_repo}  (fix worktree off {target_root})")
 
-    # Pass the agent by ABSOLUTE path from this (main) checkout. `omnigent run`
+    # Pass the agent by ABSOLUTE path from this (main) checkout. `triune run`
     # resolves a relative agent path against its cwd — which we set to the fresh
     # fix worktree below — but that worktree is a bare checkout of `main` and does
     # not necessarily contain dev/resolve-agent (e.g. run before this lands, or
     # from an older base), so a relative path could 404. The main checkout always
     # has the agent files; cwd stays the worktree so the agent still edits there.
     agent_arg = str(_REPO_ROOT / _AGENT_REL)
-    cmd = ["omnigent", "run", agent_arg, "-p", payload]
+    cmd = ["triune", "run", agent_arg, "-p", payload]
     if args.server is not None:
         cmd += ["--server", args.server]
 
@@ -457,7 +457,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    # Ensure the omnigent package (this checkout) is importable when run as a
+    # Ensure the triune package (this checkout) is importable when run as a
     # plain script from the repo root.
     sys.path.insert(0, str(_REPO_ROOT))
     main()

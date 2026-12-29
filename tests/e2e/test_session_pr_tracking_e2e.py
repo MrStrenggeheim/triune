@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Exercise native hook subprocesses → local relay → durable PRs → host resources.
 
 GitHub is replaced by a small CLI fixture; no remote repositories are modified.
@@ -17,19 +18,19 @@ from pathlib import Path
 import httpx
 import pytest
 
-from omnigent.harnesses.claude_native import bridge
-from omnigent.native.tool_observer_hook import hook_settings
-from omnigent.runner.session_prs import SessionPrRegistry
-from omnigent.workspace_fs import WorkspaceReader
 from tests._helpers.polling import poll_until_async
+from triune.harnesses.claude_native import bridge
+from triune.native.tool_observer_hook import hook_settings
+from triune.runner.session_prs import SessionPrRegistry
+from triune.workspace_fs import WorkspaceReader
 
 
 @pytest.mark.parametrize("harness", ["claude_native", "codex_native"])
 async def test_native_session_tracks_prs_across_repositories(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, harness: str
 ) -> None:
-    monkeypatch.setenv("OMNIGENT_DATA_DIR", str(tmp_path / "data"))
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("TRIUNE_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path / "config"))
     monkeypatch.setattr(bridge, "_TRUSTED_PARENT", tmp_path)
     monkeypatch.setattr(bridge, "_BRIDGE_ROOT", tmp_path / "bridges")
     binary = tmp_path / "bin"
@@ -91,7 +92,7 @@ async def test_native_session_tracks_prs_across_repositories(
         loop=asyncio.get_running_loop(),
         session_id="conv_owned",
     )
-    hook = hook_settings(bridge_dir, sys.executable, f"omnigent.harnesses.{harness}.hook")
+    hook = hook_settings(bridge_dir, sys.executable, f"triune.harnesses.{harness}.hook")
     command = shlex.split(str(hook["command"]))
     try:
         shell_command = (

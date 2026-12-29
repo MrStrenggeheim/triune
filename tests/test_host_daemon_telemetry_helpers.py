@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Host selection regressions for the daemon telemetry E2E journey."""
 
 from __future__ import annotations
@@ -7,18 +8,18 @@ from pathlib import Path
 import httpx
 import pytest
 
-from tests.e2e.omnigent.test_host_daemon_telemetry_env_e2e import (
+from tests.e2e.triune.test_host_daemon_telemetry_env_e2e import (
     _online_host_id,
     _telemetry_env,
 )
 
 
 def test_telemetry_env_isolates_inherited_host_identity(tmp_path: Path) -> None:
-    inherited = {"OMNIGENT_HOST_ID": "a" * 32, "OMNIGENT_HOST_NAME": "shared-machine"}
+    inherited = {"TRIUNE_HOST_ID": "a" * 32, "TRIUNE_HOST_NAME": "shared-machine"}
     first = _telemetry_env(inherited, tmp_path / "first")
     second = _telemetry_env(inherited, tmp_path / "second")
 
-    for key in ("OMNIGENT_HOST_ID", "OMNIGENT_HOST_NAME"):
+    for key in ("TRIUNE_HOST_ID", "TRIUNE_HOST_NAME"):
         assert len({inherited[key], first[key], second[key]}) == 3
 
 

@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { useNativeDropTarget } from "./useNativeDropTarget";
 
 interface FileDropOptions {

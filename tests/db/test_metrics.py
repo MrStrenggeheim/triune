@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for database transaction retry metrics."""
 
 from __future__ import annotations
@@ -8,7 +9,7 @@ from dataclasses import dataclass, field
 import pytest
 from opentelemetry.util.types import Attributes
 
-from omnigent.db.metrics import (
+from triune.db.metrics import (
     TRANSACTION_RETRIES_METRIC_NAME,
     DatabaseMetrics,
     record_transaction_retry,
@@ -61,15 +62,15 @@ def test_database_metrics_record_bounded_retry_attributes() -> None:
     meter = _Meter()
     metrics = DatabaseMetrics(meter)
 
-    metrics.record_transaction_retry("omnigent.message.append", "scheduled")
-    metrics.record_transaction_retry("omnigent.message.append", "exhausted")
+    metrics.record_transaction_retry("triune.message.append", "scheduled")
+    metrics.record_transaction_retry("triune.message.append", "exhausted")
 
     assert meter.counters[TRANSACTION_RETRIES_METRIC_NAME].records == [
         _Record(
             1,
             {
                 "db.system": "cockroachdb",
-                "db.operation": "omnigent.message.append",
+                "db.operation": "triune.message.append",
                 "retry.outcome": "scheduled",
             },
         ),
@@ -77,7 +78,7 @@ def test_database_metrics_record_bounded_retry_attributes() -> None:
             1,
             {
                 "db.system": "cockroachdb",
-                "db.operation": "omnigent.message.append",
+                "db.operation": "triune.message.append",
                 "retry.outcome": "exhausted",
             },
         ),
@@ -88,22 +89,22 @@ def test_public_recorder_respects_telemetry_opt_in(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The public helper does nothing unless telemetry is enabled."""
-    monkeypatch.delenv("OMNIGENT_TELEMETRY_ENABLED", raising=False)
+    monkeypatch.delenv("TRIUNE_TELEMETRY_ENABLED", raising=False)
     monkeypatch.setattr(
-        "omnigent.db.metrics._default_metrics",
+        "triune.db.metrics._default_metrics",
         lambda: pytest.fail("metrics should not be initialized"),
     )
 
-    record_transaction_retry("omnigent.message.append", "scheduled")
+    record_transaction_retry("triune.message.append", "scheduled")
 
 
 def test_public_recorder_is_best_effort(monkeypatch: pytest.MonkeyPatch) -> None:
     """Metrics failures never replace the database exception or result."""
-    monkeypatch.setenv("OMNIGENT_TELEMETRY_ENABLED", "true")
+    monkeypatch.setenv("TRIUNE_TELEMETRY_ENABLED", "true")
 
     def fail() -> DatabaseMetrics:
         raise RuntimeError("collector unavailable")
 
-    monkeypatch.setattr("omnigent.db.metrics._default_metrics", fail)
+    monkeypatch.setattr("triune.db.metrics._default_metrics", fail)
 
-    record_transaction_retry("omnigent.message.append", "exhausted")
+    record_transaction_retry("triune.message.append", "exhausted")

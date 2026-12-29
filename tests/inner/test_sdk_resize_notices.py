@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Exercise resolved uploads through the adapter and SDK request boundaries."""
 
 import asyncio
@@ -8,18 +9,18 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
-from omnigent.inner.native_attachments import FRAMEWORK_NOTICE_BLOCK_TYPE
-from omnigent.inner.openai_agents_sdk_executor import OpenAIAgentsSDKExecutor
-from omnigent.runner.app_support import _resolve_forwarded_message_content
-from omnigent.runtime.harnesses._executor_adapter import ExecutorAdapter
-from omnigent.runtime.harnesses._scaffold import TurnContext
-from omnigent.server.schemas import CreateResponseRequest
 from tests.inner.test_openai_agents_sdk_executor import (
     _fake_agents_sdk,
     _FakeResult,
     _FakeRunner,
 )
+from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
+from triune.inner.native_attachments import FRAMEWORK_NOTICE_BLOCK_TYPE
+from triune.inner.openai_agents_sdk_executor import OpenAIAgentsSDKExecutor
+from triune.runner.app_support import _resolve_forwarded_message_content
+from triune.runtime.harnesses._executor_adapter import ExecutorAdapter
+from triune.runtime.harnesses._scaffold import TurnContext
+from triune.server.schemas import CreateResponseRequest
 
 
 @pytest.mark.asyncio
@@ -70,14 +71,14 @@ async def test_runner_upload_notices_reach_sdk_on_fresh_and_reused_sessions(
         monkeypatch.setattr(_FakeRunner, "next_results", [])
         monkeypatch.setattr(_FakeRunner, "next_result", _FakeResult([], final_output="done"))
         monkeypatch.setattr(
-            "omnigent.inner.openai_agents_sdk_executor._ensure_agents_sdk", _fake_agents_sdk
+            "triune.inner.openai_agents_sdk_executor._ensure_agents_sdk", _fake_agents_sdk
         )
         executor = OpenAIAgentsSDKExecutor(client=object(), model="test-model")
     else:
         sdk = SimpleNamespace(**vars(claude_agent_sdk))
         sdk.ClaudeSDKClient = Client
         sdk.ResultMessage = Result
-        monkeypatch.setattr("omnigent.inner.claude_sdk_executor._ensure_sdk", lambda: sdk)
+        monkeypatch.setattr("triune.inner.claude_sdk_executor._ensure_sdk", lambda: sdk)
         executor = ClaudeSDKExecutor()
 
     async def allow_policy(*args, **kwargs):
@@ -85,7 +86,7 @@ async def test_runner_upload_notices_reach_sdk_on_fresh_and_reused_sessions(
 
     executor._policy_evaluator = allow_policy
     monkeypatch.setattr(
-        "omnigent.runtime.harnesses._executor_adapter.is_tracing_enabled", lambda: False
+        "triune.runtime.harnesses._executor_adapter.is_tracing_enabled", lambda: False
     )
     adapter = ExecutorAdapter(lambda: executor, session_key="session")
     history = []

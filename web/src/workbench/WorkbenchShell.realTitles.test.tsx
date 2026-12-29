@@ -70,7 +70,7 @@ vi.mock("@/hooks/useViewerId", () => ({
 }));
 vi.mock("@/lib/host", async (original) => ({
   ...(await original<typeof HostModule>()),
-  getOmnigentServerIdentity: () => "title-server",
+  getTriuneServerIdentity: () => "title-server",
 }));
 vi.mock("@/hooks/useContextSearchController", () => ({
   useContextSearchController: () => observed.search,
@@ -301,6 +301,13 @@ const page = {
 const mineKey = ["conversations", "", false, null, "mine"];
 const fetchMock = vi.fn();
 let client: QueryClient;
+let sessionPage: typeof page;
+
+function seedSessionPage(nextPage: typeof page) {
+  sessionPage = nextPage;
+  client.setQueryData(mineKey, { pages: [nextPage], pageParams: [undefined] });
+}
+
 const json = (data: unknown) =>
   new Response(JSON.stringify(data), {
     status: 200,
@@ -318,7 +325,7 @@ beforeEach(() => {
   vi.mocked(updateDockConversationTitles).mockClear();
   client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
   initChatStore(client);
-  client.setQueryData(mineKey, { pages: [page], pageParams: [undefined] });
+  seedSessionPage(page);
   client.setQueryData(["pinned-conversations"], { conversations: [], filterHonored: true });
   localStorage.setItem(
     dockStorageKey({ accountId: "local", serverId: "title-server", clientId: "browser" }),
@@ -356,7 +363,7 @@ beforeEach(() => {
           host_id: null,
         }),
       );
-    if (path === "/v1/sessions") return Promise.resolve(json(page));
+    if (path === "/v1/sessions") return Promise.resolve(json(sessionPage));
     if (path === "/v1/me") return Promise.resolve(json({ id: "local" }));
     if (path.includes("pinned"))
       return Promise.resolve(json({ conversations: [], data: [], filter_honored: true }));
@@ -434,6 +441,28 @@ function mountWorkbench(path = "/c/workspace-a", canvasEnabled = false) {
   return router;
 }
 
+it("opens phone navigation once for a badge tap and preserves the rest of the route", async () => {
+  vi.stubGlobal("innerWidth", 390);
+  const matchMedia = window.matchMedia;
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    ...matchMedia(query),
+    matches: query === "(max-width: 767.98px)",
+  }));
+  const router = mountWorkbench();
+  const drawer = document.querySelector('aside[aria-label="Conversations"]');
+  expect(drawer).toHaveAttribute("data-collapsed", "true");
+  await act(() => router.navigate("/?sidebar=open&source=badge#sessions", { state: { id: 7 } }));
+  await waitFor(() => expect(router.state.location.search).toBe("?source=badge"));
+  expect(router.state.historyAction).toBe("REPLACE");
+  expect(router.state.location).toMatchObject({
+    pathname: "/",
+    hash: "#sessions",
+    state: { id: 7 },
+  });
+  expect(screen.getByRole("complementary", { name: "Conversations" })).toBeVisible();
+  expect(screen.getByLabelText("Draft message")).toBeVisible();
+});
+
 it("keeps a routed draft mounted, resets on explicit New Session and adopts only its own workspace", async () => {
   const router = mountWorkbench("/c/workspace-a", true);
   const original = observed.dock!.layout;
@@ -485,6 +514,7 @@ it("keeps a routed draft mounted, resets on explicit New Session and adopts only
 
 it.each([600, 900])("admits a Canvas deep link once in a %spx dock", async (width) => {
   localStorage.clear();
+  seedSessionPage({ ...page, data: rows.slice(0, 2), last_id: "workspace-b" });
   const getRect = HTMLElement.prototype.getBoundingClientRect;
   const measure = vi
     .spyOn(HTMLElement.prototype, "getBoundingClientRect")

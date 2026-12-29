@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for client-side WebSocket lifecycle metrics."""
 
 from __future__ import annotations
@@ -10,7 +11,7 @@ import pytest
 from opentelemetry.util.types import Attributes
 from websockets.exceptions import ConnectionClosedError
 
-from omnigent.runtime.websocket_metrics import (
+from triune.runtime.websocket_metrics import (
     CONNECTIONS_METRIC_NAME,
     DISCONNECTIONS_METRIC_NAME,
     ClientWebSocketMetrics,
@@ -168,9 +169,9 @@ def test_public_recorders_respect_telemetry_opt_in(
 ) -> None:
     """Public helpers remain no-ops unless telemetry is explicitly enabled."""
     calls: list[ClientWebSocketMetrics] = []
-    monkeypatch.delenv("OMNIGENT_TELEMETRY_ENABLED", raising=False)
+    monkeypatch.delenv("TRIUNE_TELEMETRY_ENABLED", raising=False)
     monkeypatch.setattr(
-        "omnigent.runtime.websocket_metrics._default_metrics",
+        "triune.runtime.websocket_metrics._default_metrics",
         lambda: calls.append(ClientWebSocketMetrics(_Meter())) or calls[-1],
     )
 

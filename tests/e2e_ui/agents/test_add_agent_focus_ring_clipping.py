@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: focus highlight is not chopped in the "Add agent" dialog.
 
 Companion to ``test_create_agent_focus_ring_clipping.py`` for the second

@@ -18,18 +18,6 @@ import httpx
 import pytest
 from websockets.asyncio.server import Server, ServerConnection, serve
 
-from omnigent.entities.session_resources import SessionResourceView, terminal_resource_id
-from omnigent.harnesses.codex_native import app_server, bridge
-from omnigent.native import native_cost_popup
-from omnigent.runner import native_controls
-from omnigent.runner.native import orchestration as native_runtime
-from omnigent.runner.resource_registry import SessionResourceRegistry
-from omnigent.runtime import session_stream
-from omnigent.server.routes.sessions import routes_core
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
-from omnigent.stores.host_store import HostStore
-from omnigent.terminals.pane_reaper import NativePaneReaper
-from omnigent.terminals.registry import TerminalRegistry
 from tests._helpers.polling import poll_until_async
 from tests.budgets import budget
 from tests.runner.conftest import (
@@ -42,6 +30,18 @@ from tests.runner.conftest import (
 from tests.runner.helpers import make_test_terminal_instance
 from tests.runner.native_helpers import _harness_spec
 from tests.server.helpers import create_test_agent
+from triune.entities.session_resources import SessionResourceView, terminal_resource_id
+from triune.harnesses.codex_native import app_server, bridge
+from triune.native import native_cost_popup
+from triune.runner import native_controls
+from triune.runner.native import orchestration as native_runtime
+from triune.runner.resource_registry import SessionResourceRegistry
+from triune.runtime import session_stream
+from triune.server.routes.sessions import routes_core
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.stores.host_store import HostStore
+from triune.terminals.pane_reaper import NativePaneReaper
+from triune.terminals.registry import TerminalRegistry
 
 _PREVIOUS_MODEL = "gpt-5.4"
 _REQUESTED_MODEL = "gpt-6-sol"
@@ -261,7 +261,7 @@ async def native_session(
         "/v1/sessions",
         json={
             "agent_id": agent["id"],
-            "labels": {"omnigent.wrapper": "codex-native-ui"},
+            "labels": {"triune.wrapper": "codex-native-ui"},
             "model_override": _PREVIOUS_MODEL,
             "reasoning_effort": "high",
         },
@@ -338,7 +338,7 @@ async def native_session(
             )
             assert initialized.status_code == 201, initialized.text
             monkeypatch.setattr(
-                "omnigent.server.routes.sessions._get_runner_client",
+                "triune.server.routes.sessions._get_runner_client",
                 AsyncMock(return_value=runner),
             )
             monkeypatch.setattr(

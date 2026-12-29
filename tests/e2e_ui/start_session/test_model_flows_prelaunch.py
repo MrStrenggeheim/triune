@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E (hermetic): pre-launch model picker rows per model-flows-design.md §10.1.
 
 Row 6's hermetic half: with a host catalog whose rows carry ``isDefault``, the
@@ -95,7 +96,7 @@ async def _drive_claude_default_label(base_url: str, session_id: str) -> None:
             )
             await page.add_init_script(
                 f"""window.localStorage.setItem(
-                    "omnigent:recent-workspaces",
+                    "triune:recent-workspaces",
                     JSON.stringify({{ {_HOST_ID}: ["/work/repo"] }})
                 );"""
             )
@@ -157,7 +158,7 @@ async def _drive_codex_probe_failure(base_url: str, session_id: str) -> None:
             )
             await page.add_init_script(
                 f"""window.localStorage.setItem(
-                    "omnigent:recent-workspaces",
+                    "triune:recent-workspaces",
                     JSON.stringify({{ {_HOST_ID}: ["/work/repo"] }})
                 );"""
             )

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """
 Tests for model pricing and cache-aware LLM cost computation.
 
@@ -13,8 +14,8 @@ from typing import Any
 
 import pytest
 
-from omnigent.llms import context_window
-from omnigent.llms.context_window import (
+from triune.llms import context_window
+from triune.llms.context_window import (
     ModelPricing,
     _catalog_context_window,
     _encoded_context_window,
@@ -24,7 +25,7 @@ from omnigent.llms.context_window import (
     get_model_context_window,
     resolve_effective_context_window,
 )
-from omnigent.onboarding.providers import ModelInfo
+from triune.onboarding.providers import ModelInfo
 
 
 @pytest.mark.skipif(

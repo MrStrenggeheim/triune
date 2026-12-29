@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_FILES_PANEL_PREFERENCES,
@@ -6,7 +7,7 @@ import {
   writeFilesPanelPreferences,
 } from "./filesPanelPreferences";
 
-const STORAGE_KEY = "omnigent:files-panel-preferences";
+const STORAGE_KEY = "triune:files-panel-preferences";
 
 afterEach(() => {
   localStorage.clear();

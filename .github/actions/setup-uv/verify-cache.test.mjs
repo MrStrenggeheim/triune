@@ -1,3 +1,4 @@
+// Modified for Triune.
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -27,7 +28,7 @@ function runVerifier(fixture, recover) {
     encoding: "utf8",
     env: {
       ...process.env,
-      GITHUB_REPOSITORY: "omnigent-ai/omnigent",
+      GITHUB_REPOSITORY: "MrStrenggeheim/triune",
       GITHUB_OUTPUT: fixture.output,
       UV_CACHE_KEY: "uv-tool-v3-Linux-X64-0.13.4",
       UV_CACHE_PLATFORM: "Linux-X64",
@@ -47,7 +48,7 @@ test("rejected restored cache is removed without touching sibling versions", asy
   assert.equal(await readFile(fixture.output, "utf8"), "valid=false\n");
   assert.match(
     result.stderr,
-    /gh cache delete "uv-tool-v3-Linux-X64-0\.13\.4" --repo "omnigent-ai\/omnigent"/,
+    /gh cache delete "uv-tool-v3-Linux-X64-0\.13\.4" --repo "MrStrenggeheim\/triune"/,
   );
 });
 

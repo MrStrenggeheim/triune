@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Agent error headlines through the real session API and browser renderer.
 
 Native failures enter through the forwarder's status endpoint. Non-native
@@ -15,10 +16,10 @@ import httpx
 import pytest
 from playwright.sync_api import Page, expect
 
-from omnigent.entities import ErrorData, MessageData, NewConversationItem
 from tests._helpers.session import bundle_files, post_session_bundle
 from tests.e2e_ui.chat.test_failure_error_card import _publish_native_status
 from tests.e2e_ui.conftest import seed_committed_items
+from triune.entities import ErrorData, MessageData, NewConversationItem
 
 
 @contextmanager

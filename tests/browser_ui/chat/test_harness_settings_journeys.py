@@ -815,9 +815,9 @@ def test_harness_gallery_preserves_legacy_default(
     chat = chat_session_contract
     _stub_harnesses(chat)
     page.goto(f"{chat.base_url}/settings/harnesses")
-    page.evaluate("localStorage.setItem('omnigent:default-agent-id', 'legacy-agent')")
+    page.evaluate("localStorage.setItem('triune:default-agent-id', 'legacy-agent')")
     page.reload()
     expect(page.get_by_test_id("harness-settings-claude-native")).to_be_visible()
     expect(page.get_by_role("combobox", name="New sessions use")).to_have_count(0)
     expect(page.locator('[data-testid^="harness-default-"]')).to_have_count(0)
-    assert page.evaluate("localStorage.getItem('omnigent:default-agent-id')") == "legacy-agent"
+    assert page.evaluate("localStorage.getItem('triune:default-agent-id')") == "legacy-agent"

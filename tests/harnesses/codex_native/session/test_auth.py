@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Auth tests for Codex session."""
 
 from __future__ import annotations
@@ -9,8 +10,8 @@ from typing import Any
 
 import pytest
 
-from omnigent.harnesses.codex_native import app_server as codex_native_app_server
-from omnigent.harnesses.codex_native import main as codex_native
+from triune.harnesses.codex_native import app_server as codex_native_app_server
+from triune.harnesses.codex_native import main as codex_native
 
 
 def _write_codex_auth(path: Path, payload: object) -> None:
@@ -64,7 +65,7 @@ def _point_codex_auth_check_at(
         # Treat a present binary as passing the version check so these
         # tests exercise only the auth-path decision.
         monkeypatch.setattr(
-            "omnigent.onboarding.harness_install.harness_cli_readiness",
+            "triune.onboarding.harness_install.harness_cli_readiness",
             lambda _key, **_kw: True,
         )
 
@@ -184,7 +185,7 @@ def test_codex_auth_unavailable_reason_provider_override_available(
     """A launch pinning a non-openai model_provider is available sans auth.json."""
     auth_path = tmp_path / "codex-home" / "auth.json"  # never created
     launch = codex_native_app_server.NativeCodexLaunch(
-        config_overrides=['model_provider="omnigent_databricks"'], model=None, profile=None
+        config_overrides=['model_provider="triune_databricks"'], model=None, profile=None
     )
     _point_codex_auth_check_at(monkeypatch, auth_path, binary_present=True, launch=launch)
 
@@ -196,7 +197,7 @@ def test_codex_auth_unavailable_reason_config_default_provider_available(
 ) -> None:
     """An empty-override launch routed by the config.toml provider default is ready.
 
-    omnigent pins no provider (empty overrides, profile None, meta "openai") but
+    triune pins no provider (empty overrides, profile None, meta "openai") but
     defers to Codex's own config.toml top-level ``model_provider`` default — a
     Databricks AIGW provider. auth.json is deliberately absent; availability must
     come from the resolvable launch base URL.
@@ -204,7 +205,7 @@ def test_codex_auth_unavailable_reason_config_default_provider_available(
     codex_home = tmp_path / "codex-home"
     auth_path = codex_home / "auth.json"  # never created
     _point_codex_auth_check_at(monkeypatch, auth_path, binary_present=True)
-    from omnigent.onboarding import detected
+    from triune.onboarding import detected
 
     monkeypatch.setattr(detected, "codex_config_provider_dismissed", lambda _config: False)
     codex_home.mkdir(parents=True, exist_ok=True)
@@ -232,7 +233,7 @@ def test_codex_auth_unavailable_reason_explicit_openai_needs_auth(
         config_overrides=['model_provider="openai"'], model=None, profile=None
     )
     _point_codex_auth_check_at(monkeypatch, auth_path, binary_present=True, launch=launch)
-    from omnigent.onboarding import detected
+    from triune.onboarding import detected
 
     monkeypatch.setattr(detected, "codex_config_provider_dismissed", lambda _config: False)
     codex_home.mkdir(parents=True, exist_ok=True)
@@ -461,7 +462,7 @@ def test_codex_auth_unavailable_reason_local_auth_failure_needs_auth(
         raise RuntimeError("broken local auth check")
 
     monkeypatch.setattr(
-        "omnigent.onboarding.codex_auth_readiness.codex_config_effective_auth",
+        "triune.onboarding.codex_auth_readiness.codex_config_effective_auth",
         _boom,
     )
 

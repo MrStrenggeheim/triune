@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Explorer operations preserve bytes, conflicts, grants and recoverable files."""
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from omnigent.runner.filesystem_operations import (
+from triune.runner.filesystem_operations import (
     host_filesystem_operation,
     operation_paths,
     run_filesystem_operation,
@@ -121,7 +122,7 @@ def test_chunked_upload_atomic_cancel_conflict_and_owner(tmp_path: Path) -> None
     applied = run_filesystem_operation(str(tmp_path), {**common, "operation": "upload_finish"})
     assert applied["affected_paths"] == ["nested/data.bin"]
     assert (tmp_path / "nested/data.bin").read_bytes() == binary
-    assert not list((tmp_path / "nested").glob(".omnigent-upload-*"))
+    assert not list((tmp_path / "nested").glob(".triune-upload-*"))
 
     replacement = run_filesystem_operation(
         str(tmp_path),
@@ -135,15 +136,15 @@ def test_chunked_upload_atomic_cancel_conflict_and_owner(tmp_path: Path) -> None
     assert "error" not in run_filesystem_operation(
         str(tmp_path), {**common, "operation": "upload_cancel"}
     )
-    assert not list((tmp_path / "nested").glob(".omnigent-upload-*"))
+    assert not list((tmp_path / "nested").glob(".triune-upload-*"))
 
 
 def test_chunked_archive_preserves_structure_and_cleans(tmp_path: Path) -> None:
     (tmp_path / "folder/empty").mkdir(parents=True)
     payload = os.urandom(2500000)
     (tmp_path / "folder/data.bin").write_bytes(payload)
-    (tmp_path / "folder/.omnigent-trash").mkdir()
-    (tmp_path / "folder/.omnigent-trash/private.txt").write_text("excluded")
+    (tmp_path / "folder/.triune-trash").mkdir()
+    (tmp_path / "folder/.triune-trash/private.txt").write_text("excluded")
     common = {"paths": ["folder"], "_owner": "archive-owner"}
     begin = run_filesystem_operation(str(tmp_path), {**common, "operation": "archive_begin"})
     assert begin["size"] > 2 * 1024 * 1024
@@ -162,7 +163,7 @@ def test_chunked_archive_preserves_structure_and_cleans(tmp_path: Path) -> None:
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         assert archive.read("folder/data.bin") == payload
         assert "folder/empty/" in archive.namelist()
-        assert not any(".omnigent-trash" in name for name in archive.namelist())
+        assert not any(".triune-trash" in name for name in archive.namelist())
     altered = run_filesystem_operation(
         str(tmp_path),
         {
@@ -211,7 +212,7 @@ def test_symlink_parent_never_writes_or_reads_outside(tmp_path: Path, operation:
     [
         {"operation": "unknown"},
         {"operation": "mkdir", "path": "../escape"},
-        {"operation": "delete", "paths": [".omnigent-trash/secret"]},
+        {"operation": "delete", "paths": [".triune-trash/secret"]},
         {"operation": "copy", "entries": [{"source": "file"}]},
         {"operation": "archive", "paths": []},
         {"operation": "upload_begin", "path": "name\x00"},
@@ -307,7 +308,7 @@ def test_cross_filesystem_file_move_preserves_partial_outcome(
     assert (tmp_path / "destination.txt").read_bytes() == b"moved bytes"
     assert (tmp_path / "source.txt").exists() is cleanup_failure
     assert "destination.txt" in result["affected_paths"]
-    assert not list(tmp_path.glob(".omnigent-upload-*"))
+    assert not list(tmp_path.glob(".triune-upload-*"))
     if cleanup_failure:
         assert result["status"] == 400
         assert "source cleanup failed" in result["error"]

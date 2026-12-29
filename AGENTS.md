@@ -1,4 +1,5 @@
 # Agent guidance
+<!-- Modified for Triune. -->
 
 Guidance for AI agents (Claude Code, Copilot, Cursor, etc.) working in this
 repository. See `CONTRIBUTING.md` for the full contributor workflow.
@@ -11,8 +12,8 @@ base or a particular home directory is not required to work on Triune.
 
 ## Product guide
 
-Triune is a standalone product in its own repository, derived from Omnigent.
-Read [the product guide](docs/custom-fork.md) for startup commands, the inherited Omnigent baseline and the feature map.
+Triune is an independently maintained product.
+Read [the product guide](docs/custom-fork.md) for startup commands, the inherited baseline and the feature map.
 Keep operational instructions and the relevant feature map current when product behavior changes.
 Keep each change in a focused commit.
 Never edit installed package files.
@@ -57,18 +58,14 @@ test LOC; fewer lines alone do not establish adequate coverage.
   coverage when changed behavior needs it.
 - Run the relevant tests before submitting. Document unrelated pre-existing
   failures in the PR description.
-- Run performance measurements and manual journeys against a database seeded by `dev/benchmarks/omnigent/seed.py`, never a copy of a live `chat.db`.
+- Run performance measurements and manual journeys against a database seeded by `dev/benchmarks/triune/seed.py`, never a copy of a live `chat.db`.
   Reuse one seeded database across tasks for read-only runs, copy it only for runs that write, and delete task copies when the feature is complete.
 
 ## Dependency changes
 
-When raising a dependency floor or adding a dependency, keep it installable from
-package mirrors that embargo new releases (see the dependency notes in
-`CONTRIBUTING.md`) and run `just check-internal-mirror` when you can reach the
-Databricks PyPI proxy. If a mirror lacks the version you need, keep the floor
-below it and pin the newer release only in `uv.lock`; do not work around the
-mirror with a local or temporary index. Never add the `dependency-floor-approved`
-label yourself; a human maintainer adds it after checking the mirror.
+Keep dependency floors compatible with the project's release cooldown and public indexes.
+Run `just check-internal-mirror INDEX` when a deployment requires a specific mirror.
+Record any exception for maintainer review and follow the dependency notes in `CONTRIBUTING.md`.
 
 ## Committing
 
@@ -217,7 +214,7 @@ instructions:
 
 - Agent-spec and per-request instructions are user-authored. Framework-owned
   instructions are additive runtime behavior and are appended after them in
-  `omnigent/runtime/prompt.py`.
+  `triune/runtime/prompt.py`.
 - Keep the canonical instruction text and lifecycle gate in the owning framework
   module. Harness adapters should only transport the composed instructions; do
   not duplicate policy across adapters or add lifecycle metadata to `AgentSpec`.
@@ -226,7 +223,8 @@ instructions:
 
 ## Product and licensing
 
-The product is Triune; its primary command is `triune`.
-Preserve legacy import, environment, protocol and saved-state identifiers unless a tested migration explicitly replaces them.
+Use `triune` as the sole console entry point and `TRIUNE_*` for product settings.
+Use Triune identifiers throughout imports, protocols and saved state.
+Keep the [operator cutover guide](docs/managed-updater-migration.md) current without adding aliases, fallback paths or automatic conversion.
 Read LICENSING.md before adding or copying source: inherited Apache rights and notices remain, while new own material uses PolyForm Noncommercial 1.0.0 unless separately marked.
 Keep the three tilted strokes mark, selected accent and shared design components unchanged during branding work; the mark follows the construction rules in `web/platform-assets/README.md`.

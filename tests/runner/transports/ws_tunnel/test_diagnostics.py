@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Distinguish stalled scheduling, congested sends, and missing app heartbeats."""
 
 from __future__ import annotations
@@ -10,14 +11,14 @@ from typing import cast
 
 import pytest
 
-from omnigent.runner.transports.ws_tunnel import diagnostics as diagnostics_module
-from omnigent.runner.transports.ws_tunnel.diagnostics import (
+from tests.budgets import budget
+from triune.runner.transports.ws_tunnel import diagnostics as diagnostics_module
+from triune.runner.transports.ws_tunnel.diagnostics import (
     OutboundFrame,
     TunnelDiagnosticAttrs,
     TunnelDiagnostics,
     silence_source,
 )
-from tests.budgets import budget
 
 
 @dataclass

@@ -1,3 +1,4 @@
+# Modified for Triune.
 name: E2E Tests
 
 # Runs the `tests/e2e/` suite against the in-process mock LLM server.
@@ -35,8 +36,6 @@ on:
       - '!tests/e2e_ui/**'
       - '!tests/scripts/**'
       - '!tests/github/**'
-      - '!.github/scripts/polly-review-*.py'
-      - '!.github/workflows/polly-review*.yml'
       - '!.github/workflows/*.js'
   workflow_dispatch:
     inputs:
@@ -58,7 +57,7 @@ permissions:
 env:
   # No web SPA build during `uv sync`: this job never serves the
   # bundle and the build hits public npm with no registry mirror.
-  OMNIGENT_SKIP_WEB_UI: "true"
+  TRIUNE_SKIP_WEB_UI: "true"
   # Never let the test server pick up the runner's own credentials.
   ANTHROPIC_API_KEY: ""
   OPENAI_API_KEY: ""

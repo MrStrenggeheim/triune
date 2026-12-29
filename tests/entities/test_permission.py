@@ -1,8 +1,9 @@
+# Modified for Triune.
 """Tests for permission entity dataclasses."""
 
 from __future__ import annotations
 
-from omnigent.entities.permission import ResolvedAccess, SessionPermission
+from triune.entities.permission import ResolvedAccess, SessionPermission
 
 # ── SessionPermission ─────────────────────────────────
 

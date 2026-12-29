@@ -1,7 +1,8 @@
+# Modified for Triune.
 """
 Unit tests for the Kitty Keyboard Protocol (CSI-u) escape
 sequence registration in
-:mod:`omnigent_ui_sdk.terminal._host`.
+:mod:`triune_ui_sdk.terminal._host`.
 
 The host installs a set of ``\\x1b[<cp>;<modifier>u`` →
 :class:`prompt_toolkit.keys.Keys` translations at construction
@@ -27,7 +28,7 @@ from __future__ import annotations
 import os
 
 import pytest
-from omnigent_ui_sdk import TerminalHost
+from triune_ui_sdk import TerminalHost
 
 
 def _ansi_sequences() -> dict[str, object]:

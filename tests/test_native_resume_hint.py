@@ -1,10 +1,11 @@
+# Modified for Triune.
 """Tests for native-wrapper resume hint formatting."""
 
 from __future__ import annotations
 
 import pytest
 
-from omnigent.native._native_resume_hint import (
+from triune.native._native_resume_hint import (
     echo_native_cold_resume_hint,
     format_native_resume_command,
 )
@@ -16,15 +17,15 @@ def test_format_native_resume_command_includes_remote_context(
     """
     Remote native-wrapper hints include enough context to copy/paste.
 
-    The command must carry the wrapper name, Omnigent server, and
-    Omnigent conversation id. If any of those fields are dropped, a
+    The command must carry the wrapper name, Triune server, and
+    Triune conversation id. If any of those fields are dropped, a
     user who launched against a non-default remote workspace cannot
     reliably resume the same conversation from the printed hint.
     There is no ``--profile`` part: the CLI flag was removed, so a
     hint containing it would tell the user to run a command that
     no longer parses.
     """
-    monkeypatch.delenv("OMNIGENT_RESUME_COMMAND_PREFIX", raising=False)
+    monkeypatch.delenv("TRIUNE_RESUME_COMMAND_PREFIX", raising=False)
 
     command = format_native_resume_command(
         native_command="claude",
@@ -32,22 +33,22 @@ def test_format_native_resume_command_includes_remote_context(
         session_id="conv_abc",
     )
 
-    assert command == ("omnigent claude --server https://example.databricks.com --resume conv_abc")
+    assert command == ("triune claude --server https://example.databricks.com --resume conv_abc")
 
 
 def test_format_native_resume_command_uses_launcher_prefix(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A distribution wrapper can replace the executable and own routing."""
-    monkeypatch.setenv("OMNIGENT_RESUME_COMMAND_PREFIX", "acme-agent omnigent")
+    monkeypatch.setenv("TRIUNE_RESUME_COMMAND_PREFIX", "acme-agent triune")
 
     command = format_native_resume_command(
         native_command="codex",
-        server="https://example.com/omnigent",
+        server="https://example.com/triune",
         session_id="conv_abc",
     )
 
-    assert command == "acme-agent omnigent codex --resume conv_abc"
+    assert command == "acme-agent triune codex --resume conv_abc"
     assert "--server" not in command
 
 
@@ -56,8 +57,8 @@ def test_format_native_resume_command_shell_quotes_prefixed_tokens(
 ) -> None:
     """Prefix arguments and dynamic values remain safe to paste into a shell."""
     monkeypatch.setenv(
-        "OMNIGENT_RESUME_COMMAND_PREFIX",
-        "acme-agent --profile 'example team' omnigent",
+        "TRIUNE_RESUME_COMMAND_PREFIX",
+        "acme-agent --profile 'example team' triune",
     )
 
     command = format_native_resume_command(
@@ -66,7 +67,7 @@ def test_format_native_resume_command_shell_quotes_prefixed_tokens(
     )
 
     assert command == (
-        "acme-agent --profile 'example team' omnigent claude --resume 'conversation with spaces'"
+        "acme-agent --profile 'example team' triune claude --resume 'conversation with spaces'"
     )
 
 
@@ -80,15 +81,15 @@ def test_format_native_resume_command_ignores_invalid_prefix(
     prefix: str,
 ) -> None:
     """An invalid launcher prefix falls back to the default resume command."""
-    monkeypatch.setenv("OMNIGENT_RESUME_COMMAND_PREFIX", prefix)
+    monkeypatch.setenv("TRIUNE_RESUME_COMMAND_PREFIX", prefix)
 
     command = format_native_resume_command(
         native_command="codex",
-        server="https://example.com/omnigent",
+        server="https://example.com/triune",
         session_id="conv_abc",
     )
 
-    assert command == ("omnigent codex --server https://example.com/omnigent --resume conv_abc")
+    assert command == ("triune codex --server https://example.com/triune --resume conv_abc")
 
 
 def test_cold_resume_hint_not_restored_is_honest_on_stderr(

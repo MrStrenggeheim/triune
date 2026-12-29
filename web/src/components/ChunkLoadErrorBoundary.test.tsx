@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { lazy, StrictMode, Suspense } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -81,7 +82,7 @@ describe("ChunkLoadErrorBoundary", () => {
     expect(screen.getByRole("textbox", { name: "Unsaved draft" })).toBe(draft);
     expect(draft).toHaveValue("Keep these unsaved bytes");
     expect(reload).not.toHaveBeenCalled();
-    expect(sessionStorage.getItem("omnigent:chunk-reload-at")).toBeNull();
+    expect(sessionStorage.getItem("triune:chunk-reload-at")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Refresh page" }));
     expect(reload).toHaveBeenCalledOnce();
   });

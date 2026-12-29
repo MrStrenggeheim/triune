@@ -1,4 +1,5 @@
 # Composer
+<!-- Modified for Triune. -->
 
 Docked and rail chats use the full conversation composer with an explicit session target.
 Pending rail forks retain their quoted first question until creation succeeds.
@@ -240,7 +241,7 @@ and steers messages while the agent is busy.
   cancelled, reported on the row with Sign in available again. A host-native
   server, including one pinned by an organization's managed Claude config,
   shows connected or sign-in required when the host's sign-in manager
-  reports it (via `~/.omnigent/mcp-auth-status.json`, see
+  reports it (via `~/.triune/mcp-auth-status.json`, see
   `docs/MCP_AUTH_STATUS.md`); its **Sign
   in** opens the reported URL in a new tab and the panel re-reads the host
   inventory every few seconds until the row is connected. Custom agent servers
@@ -332,7 +333,7 @@ Explicit reordering changes priority, and failed batch sends return ahead of new
 A draft awaiting manual retry blocks automatic delivery at the head.
 
 **Verified scope.** The isolated Codex test observed a complete streamed response before the selected follow-up reached the next step of the same turn.
-The [native launch defaults](../omnigent/harnesses/codex_native/launch_args.py) set `features.instant_interrupt` to `false` for newly launched Codex versions 0.159.0 and later when unset.
+The [native launch defaults](../triune/harnesses/codex_native/launch_args.py) set `features.instant_interrupt` to `false` for newly launched Codex versions 0.159.0 and later when unset.
 Explicit settings, older or unidentified versions and already running processes can behave differently.
 The test does not establish steering timing or fallback behavior for other harnesses.
 
@@ -788,7 +789,7 @@ Tests under `tests/browser_ui/` stub every backend call and need no instance:
   uv run --no-sync pytest tests/harnesses/codex_native/test_skill_discovery.py --reruns 0
   ```
 
-  Repeat with `OMNIGENT_CODEX_PATH` pointing to the CI-pinned CLI and the
+  Repeat with `TRIUNE_CODEX_PATH` pointing to the CI-pinned CLI and the
   installed CLI. This covers the loaded catalog, numeric prereleases, preferred
   `local`, disable/re-enable, and uninstall with stale cache. Manually refresh
   both composers after disabling the plugin and confirm its skill disappears.

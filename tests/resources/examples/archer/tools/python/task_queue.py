@@ -1,10 +1,11 @@
+# Modified for Triune.
 """Stateful task-queue tools for the archer e2e fixture."""
 
 from __future__ import annotations
 
 from typing import Literal
 
-from omnigent_client.tools import ToolState, tool
+from triune_client.tools import ToolState, tool
 
 
 def _empty_state() -> dict[str, object]:

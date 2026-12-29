@@ -167,7 +167,7 @@ def test_claude_plan_limits_arrive_live_and_survive_reload(
     chat.update_session(
         kind="sub_agent",
         parent_session_id="parent-chat",
-        labels={"omnigent.wrapper": "claude-code-native-ui-subagent"},
+        labels={"triune.wrapper": "claude-code-native-ui-subagent"},
     )
     page.reload()
     usage.click()

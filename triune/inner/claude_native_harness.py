@@ -1,0 +1,31 @@
+# Modified for Triune.
+"""``harness: claude-native`` wrap for the native Claude Code UI."""
+
+from __future__ import annotations
+
+from fastapi import FastAPI
+
+from triune.inner.claude_native_executor import ClaudeNativeExecutor
+from triune.inner.executor import Executor
+from triune.runtime.harnesses._executor_adapter import ExecutorAdapter
+
+
+def _build_claude_native_executor() -> Executor:
+    """
+    Construct the native Claude Code bridge executor.
+
+    :returns: A :class:`ClaudeNativeExecutor` configured from the
+        harness spawn environment.
+    """
+    return ClaudeNativeExecutor()
+
+
+def create_app() -> FastAPI:
+    """
+    Build the ``claude-native`` harness FastAPI app.
+
+    :returns: The FastAPI app from :class:`ExecutorAdapter`'s
+        :meth:`build` method.
+    """
+    adapter = ExecutorAdapter(executor_factory=_build_claude_native_executor)
+    return adapter.build()

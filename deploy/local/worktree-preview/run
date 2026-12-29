@@ -4,17 +4,25 @@ runtime=/home/agent/apps/triune-preview
 tree=$(realpath "$runtime/current")
 export PYTHONPATH="$tree"
 python="$tree/.venv/bin/python"
-[[ -x $python ]] || python=/home/agent/projects/triune/.venv/bin/python
+if [[ $1 == api || $1 == host ]]; then
+    if [[ $(realpath "$HOME") != "$runtime/"* || $(realpath "$HOME/.triune") != "$runtime/"* ]]; then
+        echo "Set an isolated preview HOME under $runtime." >&2
+        exit 1
+    fi
+    unset TRIUNE_DATABASE_URI TRIUNE_CONFIG DATABASE_URL
+    export TRIUNE_DATA_DIR="$HOME/.triune"
+    export TRIUNE_CONFIG_HOME="$HOME/.triune"
+fi
 case "$1" in
   web) cd "$tree/web"; exec /usr/bin/node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 18517 --strictPort ;;
   api)
-    export OMNIGENT_WS_ALLOWED_ORIGINS="${PREVIEW_ORIGIN:?Set the exact preview HTTPS origin}"
+    export TRIUNE_WS_ALLOWED_ORIGINS="${PREVIEW_ORIGIN:?Set the exact preview HTTPS origin}"
     cd "$runtime/workspace"
-    exec "$python" -m omnigent.cli server --host 127.0.0.1 --port 16767 --no-open ;;
+    exec "$python" -m triune.cli server --host 127.0.0.1 --port 16767 --no-open ;;
   host)
     export PATH="$HOME/.local/bin:$PATH"
     cd "$runtime/workspace"
-    exec "$python" -m omnigent.cli host --server http://127.0.0.1:16767 --non-interactive --no-open ;;
+    exec "$python" -m triune.cli host --server http://127.0.0.1:16767 --non-interactive --no-open ;;
   gateway) exec /usr/bin/node "$runtime/bin/gateway.mjs" ;;
   *) exit 2 ;;
 esac

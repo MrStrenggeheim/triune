@@ -808,7 +808,7 @@ describe("InboxPage filter tabs", () => {
     renderMixedInbox();
     await screen.findByTestId("inbox-item");
     selectTab("Unread");
-    expect(localStorage.getItem("omnigent:inbox-filter")).toBe("unread");
+    expect(localStorage.getItem("triune:inbox-filter")).toBe("unread");
     cleanup();
 
     renderMixedInbox();

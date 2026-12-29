@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { afterEach, describe, expect, it } from "vitest";
 import {
   type SessionWorkspaceState,
@@ -7,7 +8,7 @@ import {
   writeSessionWorkspaceState,
 } from "./sessionWorkspaceState";
 
-const STORAGE_KEY = "omnigent:session-workspace-state";
+const STORAGE_KEY = "triune:session-workspace-state";
 // Mirrors MAX_SESSIONS in the source; the pruning tests below seed exactly this
 // many sessions to sit right at the cap.
 const MAX_SESSIONS = 100;

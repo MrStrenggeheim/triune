@@ -1,3 +1,4 @@
+// Modified for Triune.
 "use strict";
 
 const { describe, it } = require("node:test");
@@ -15,7 +16,7 @@ const {
 } = require("../src/databricks-auth");
 
 const ORIGIN = "https://workspace.cloud.databricks.com";
-const TARGET = `${ORIGIN}/omnigent/c/chat`;
+const TARGET = `${ORIGIN}/triune/c/chat`;
 const NOW = 1_800_000_000_000;
 const cookie = () => ({
   name: "DBAUTH",
@@ -108,10 +109,18 @@ function harness({ mode = "browser", ensureSession, loadRejection } = {}) {
 }
 
 describe("Databricks authentication mode", () => {
+  it("requires a configured OAuth client even on managed devices", () => {
+    for (const platform of ["linux", "win32", "darwin"]) {
+      const options = { platform, registerDefaults() {}, getUserDefault: () => true };
+      assert.equal(readDatabricksAuthMode(options), "embedded");
+      assert.equal(readDatabricksAuthMode({ ...options, hasOAuthClient: true }), "browser");
+    }
+  });
   it("registers a true default without overriding an explicit false preference", () => {
     const calls = [];
     assert.equal(
       readDatabricksAuthMode({
+        hasOAuthClient: true,
         platform: "darwin",
         registerDefaults: (value) => calls.push(value),
         getUserDefault: (key, type) => {
@@ -132,6 +141,7 @@ describe("Databricks authentication mode", () => {
       let registered;
       assert.equal(
         readDatabricksAuthMode({
+          hasOAuthClient: true,
           platform: "darwin",
           registerDefaults: (defaults) => {
             registered = defaults;
@@ -145,6 +155,7 @@ describe("Databricks authentication mode", () => {
   it("does not implicitly roll back when reading preferences fails", () => {
     assert.equal(
       readDatabricksAuthMode({
+        hasOAuthClient: true,
         platform: "darwin",
         registerDefaults() {
           throw new Error("unavailable");
@@ -154,7 +165,11 @@ describe("Databricks authentication mode", () => {
       "browser",
     );
     assert.equal(
-      readDatabricksAuthMode({ platform: "linux", getUserDefault: () => false }),
+      readDatabricksAuthMode({
+        hasOAuthClient: true,
+        platform: "linux",
+        getUserDefault: () => false,
+      }),
       "browser",
     );
   });
@@ -162,7 +177,7 @@ describe("Databricks authentication mode", () => {
     for (const url of [
       ORIGIN,
       "https://accounts.cloud.databricks.com",
-      "https://adb-1.2.azuredatabricks.net/omnigent",
+      "https://adb-1.2.azuredatabricks.net/triune",
     ]) {
       assert.equal(usesDatabricksBrowserAuth(url, "browser"), true);
       assert.equal(usesDatabricksBrowserAuth(url, "embedded"), false);
@@ -200,7 +215,7 @@ describe("Databricks browser session lifecycle", () => {
     const h = harness();
     t.after(() => h.auth.dispose());
     const win = h.window();
-    await h.auth.attach(win, `${ORIGIN}/omnigent`, TARGET);
+    await h.auth.attach(win, `${ORIGIN}/triune`, TARGET);
     assert.equal(h.calls.renew.length, 0);
     const scheduled = [...h.timers.values()][0];
     assert.equal(scheduled.delay, 3_540_000);
@@ -213,8 +228,8 @@ describe("Databricks browser session lifecycle", () => {
   it("renews a removed cookie once for concurrent windows, without reloading them", async (t) => {
     const h = harness();
     t.after(() => h.auth.dispose());
-    await h.auth.attach(h.window(), `${ORIGIN}/omnigent`);
-    await h.auth.attach(h.window(), `${ORIGIN}/omnigent`);
+    await h.auth.attach(h.window(), `${ORIGIN}/triune`);
+    await h.auth.attach(h.window(), `${ORIGIN}/triune`);
     h.removeCookie();
     await drain();
     assert.equal(h.calls.renew.length, 1);
@@ -224,7 +239,7 @@ describe("Databricks browser session lifecycle", () => {
   it("does not renew merely because a cookie is being overwritten", async (t) => {
     const h = harness();
     t.after(() => h.auth.dispose());
-    await h.auth.attach(h.window(), `${ORIGIN}/omnigent`);
+    await h.auth.attach(h.window(), `${ORIGIN}/triune`);
     h.removeCookie("overwrite");
     h.setCookie(cookie());
     await drain();
@@ -234,7 +249,7 @@ describe("Databricks browser session lifecycle", () => {
     const h = harness();
     t.after(() => h.auth.dispose());
     const win = h.window();
-    await h.auth.attach(win, `${ORIGIN}/omnigent`, TARGET);
+    await h.auth.attach(win, `${ORIGIN}/triune`, TARGET);
     assert.deepEqual(h.request(win, `${ORIGIN}/login/sso`), { cancel: true });
     assert.deepEqual(h.request(win, `${ORIGIN}/login.html`, "xhr"), { cancel: true });
     await drain();
@@ -249,7 +264,7 @@ describe("Databricks browser session lifecycle", () => {
     });
     t.after(() => h.auth.dispose());
     const win = h.window();
-    await h.auth.attach(win, `${ORIGIN}/omnigent`);
+    await h.auth.attach(win, `${ORIGIN}/triune`);
     h.removeCookie();
     await drain();
     assert.equal(h.calls.errors.length, 1);
@@ -265,7 +280,7 @@ describe("Databricks browser session lifecycle", () => {
     });
     t.after(() => h.auth.dispose());
     const win = h.window();
-    await h.auth.attach(win, `${ORIGIN}/omnigent`);
+    await h.auth.attach(win, `${ORIGIN}/triune`);
     h.removeCookie();
     await drain();
     h.auth.detach(win);
@@ -313,7 +328,7 @@ describe("Databricks browser session lifecycle", () => {
       const h = harness({ loadRejection });
       t.after(() => h.auth.dispose());
       const win = h.window();
-      await h.auth.attach(win, `${ORIGIN}/omnigent`, TARGET);
+      await h.auth.attach(win, `${ORIGIN}/triune`, TARGET);
       h.request(win, `${ORIGIN}/login`);
       await drain();
       assert.equal(h.calls.renew.length, 1);
@@ -332,7 +347,7 @@ describe("Databricks browser session lifecycle", () => {
     const h = harness();
     t.after(() => h.auth.dispose());
     const win = h.window();
-    await h.auth.attach(win, `${ORIGIN}/omnigent`);
+    await h.auth.attach(win, `${ORIGIN}/triune`);
     h.request(win, `${ORIGIN}/login`);
     await drain();
     h.request(win, `${ORIGIN}/login`);
@@ -345,7 +360,7 @@ describe("Databricks browser session lifecycle", () => {
     const h = harness();
     t.after(() => h.auth.dispose());
     const win = h.window();
-    await h.auth.attach(win, `${ORIGIN}/omnigent`);
+    await h.auth.attach(win, `${ORIGIN}/triune`);
     assert.deepEqual(h.request(win, "https://another.example/"), { cancel: true });
     await drain();
     assert.equal(h.calls.renew.length, 0);
@@ -355,7 +370,7 @@ describe("Databricks browser session lifecycle", () => {
     const h = harness();
     t.after(() => h.auth.dispose());
     const win = h.window();
-    await h.auth.attach(win, `${ORIGIN}/omnigent`);
+    await h.auth.attach(win, `${ORIGIN}/triune`);
     assert.deepEqual(h.request(win, "https://another.example/image.png", "image"), {});
     h.windows.set(win, "https://app.databricksapps.com");
     assert.deepEqual(h.request(win, "https://identity.example/login"), {});
@@ -374,10 +389,10 @@ describe("Databricks browser session lifecycle", () => {
     });
     t.after(() => h.auth.dispose());
     const win = h.window();
-    await h.auth.attach(win, `${ORIGIN}/omnigent`, TARGET);
+    await h.auth.attach(win, `${ORIGIN}/triune`, TARGET);
     h.request(win, `${ORIGIN}/login`);
     await drain();
-    win.webContents.emit("did-navigate", {}, `${ORIGIN}/omnigent/c/another-chat`);
+    win.webContents.emit("did-navigate", {}, `${ORIGIN}/triune/c/another-chat`);
     resolve(ORIGIN);
     await drain();
     assert.deepEqual(h.calls.load, []);
@@ -386,7 +401,7 @@ describe("Databricks browser session lifecycle", () => {
     const h = harness();
     t.after(() => h.auth.dispose());
     const win = h.window();
-    await h.auth.attach(win, `${ORIGIN}/omnigent`);
+    await h.auth.attach(win, `${ORIGIN}/triune`);
     const wc = win.webContents;
     win.isDestroyed = () => true;
     win.webContents = null;
@@ -405,7 +420,7 @@ describe("Databricks browser session lifecycle", () => {
     });
     t.after(() => h.auth.dispose());
     const win = h.window();
-    await h.auth.attach(win, `${ORIGIN}/omnigent`);
+    await h.auth.attach(win, `${ORIGIN}/triune`);
     h.request(win, `${ORIGIN}/login`);
     await drain();
     h.auth.detach(win);

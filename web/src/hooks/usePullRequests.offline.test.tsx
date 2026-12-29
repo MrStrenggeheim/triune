@@ -1,3 +1,4 @@
+// Modified for Triune.
 // A runner-offline 503 from the GitHub resource retries only while something
 // could still serve it; an asleep sandbox must not keep the panel spinning.
 

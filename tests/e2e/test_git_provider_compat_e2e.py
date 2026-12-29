@@ -1,3 +1,4 @@
+# Modified for Triune.
 """GitHub resource contracts across real server, runner, and host versions.
 
 Only forge responses and model replies are fixtures. HTTP/WebSocket routing,
@@ -154,8 +155,8 @@ def test_github_resources_survive_mixed_versions_and_parked_runner(
     )
     monkeypatch.setenv("PATH", f"{binary}{os.pathsep}{os.environ['PATH']}")
     # The host and every runner it launches share an isolated persistent config.
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path / ".omnigent"))
-    monkeypatch.setenv("OMNIGENT_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path / ".triune"))
+    monkeypatch.setenv("TRIUNE_DATA_DIR", str(tmp_path / "data"))
     configure_mock_llm(mock_llm_server_url, [{"text": "COMPAT_READY"}])
     daemon = _spawn_host_daemon(
         tmp_path=tmp_path, live_server=live_server, mock_llm_server_url=mock_llm_server_url
@@ -195,7 +196,7 @@ def test_github_resources_survive_mixed_versions_and_parked_runner(
             [
                 runner_executable(),
                 "-m",
-                "omnigent",
+                "triune",
                 "session",
                 "export",
                 "--id",

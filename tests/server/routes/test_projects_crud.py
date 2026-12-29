@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the projects CRUD routes (``/v1/projects``).
 
 The projects router is only mounted when ``create_app`` receives a
@@ -28,20 +29,20 @@ import pytest
 import pytest_asyncio
 from fastapi import FastAPI
 
-from omnigent.runtime import user_session_stream
-from omnigent.runtime.agent_cache import AgentCache
-from omnigent.server.app import create_app
-from omnigent.server.auth import LEVEL_OWNER, UnifiedAuthProvider
-from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
-from omnigent.stores.artifact_store.local import LocalArtifactStore
-from omnigent.stores.conversation_store.sqlalchemy_store import (
+from triune.runtime import user_session_stream
+from triune.runtime.agent_cache import AgentCache
+from triune.server.app import create_app
+from triune.server.auth import LEVEL_OWNER, UnifiedAuthProvider
+from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
+from triune.stores.artifact_store.local import LocalArtifactStore
+from triune.stores.conversation_store.sqlalchemy_store import (
     SqlAlchemyConversationStore,
 )
-from omnigent.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
-from omnigent.stores.permission_store.sqlalchemy_store import (
+from triune.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
+from triune.stores.permission_store.sqlalchemy_store import (
     SqlAlchemyPermissionStore,
 )
-from omnigent.stores.project_store.sqlalchemy_store import SqlAlchemyProjectStore
+from triune.stores.project_store.sqlalchemy_store import SqlAlchemyProjectStore
 
 ALICE = "alice@example.com"
 BOB = "bob@example.com"
@@ -256,10 +257,10 @@ async def test_session_projects_unions_first_class_and_labels(
     # A name that exists BOTH as first-class and as a label — one entry, fc id.
     both = (await project_client.post("/v1/projects", json={"name": "Both"})).json()
     conv_both = conv_store.create_conversation()
-    conv_store.set_labels(conv_both.id, {"omni_project": "Both"})
+    conv_store.set_labels(conv_both.id, {"triune_project": "Both"})
     # A label-only project — no first-class row, id=None.
     conv_label = conv_store.create_conversation()
-    conv_store.set_labels(conv_label.id, {"omni_project": "Label Only"})
+    conv_store.set_labels(conv_label.id, {"triune_project": "Label Only"})
 
     resp = await project_client.get("/v1/sessions/projects")
     assert resp.status_code == 200
@@ -315,7 +316,7 @@ async def test_archived_projects_filter_after_legacy_union(
     conversation_store = SqlAlchemyConversationStore(db_uri)
     for name in ("Label archive", "Legacy only"):
         session = conversation_store.create_conversation()
-        conversation_store.set_labels(session.id, {"omni_project": name})
+        conversation_store.set_labels(session.id, {"triune_project": name})
     order = [project["id"] for project in reversed(projects)]
     assert (
         await client.put("/v1/projects/order", json={"ordered_project_ids": order})
@@ -372,7 +373,7 @@ async def test_archive_routes_require_user_and_keep_owner_scope(
     conversations = SqlAlchemyConversationStore(db_uri)
     session = conversations.create_conversation()
     permissions.grant(BOB, session.id, LEVEL_OWNER)
-    conversations.set_labels(session.id, {"omni_project": "Private"})
+    conversations.set_labels(session.id, {"triune_project": "Private"})
     for path in ("/v1/projects", "/v1/sessions/projects"):
         assert (await client.get(f"{path}?include_archived=true")).status_code == 401
         bob = await client.get(f"{path}?include_archived=true", headers=_as_user(BOB))
@@ -647,7 +648,7 @@ async def test_project_order_round_trip(project_client: httpx.AsyncClient, db_ur
     # A fresh store reads the persisted preference without a users-table column.
     from sqlalchemy import inspect
 
-    from omnigent.db.utils import get_or_create_engine
+    from triune.db.utils import get_or_create_engine
 
     assert "project_order" not in {
         column["name"] for column in inspect(get_or_create_engine(db_uri)).get_columns("users")
@@ -701,8 +702,8 @@ async def test_corrupt_order_does_not_break_project_discovery(
 ) -> None:
     from sqlalchemy import LargeBinary, bindparam, update
 
-    from omnigent.db.db_models import SqlPreference
-    from omnigent.db.utils import get_or_create_engine
+    from triune.db.db_models import SqlPreference
+    from triune.db.utils import get_or_create_engine
 
     for name in ("Z", "A"):
         (await project_client.post("/v1/projects", json={"name": name})).raise_for_status()

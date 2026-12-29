@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Concurrency coverage for the Claude OSC status adapter."""
 
 from __future__ import annotations
@@ -8,9 +9,9 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from omnigent.harnesses.claude_native.program_status import ClaudeProgramStatusPoller
-from omnigent.harnesses.claude_native.status_file import SessionStatusPoller
-from omnigent.terminals.program_status import ProgramStatusReader
+from triune.harnesses.claude_native.program_status import ClaudeProgramStatusPoller
+from triune.harnesses.claude_native.status_file import SessionStatusPoller
+from triune.terminals.program_status import ProgramStatusReader
 
 
 def test_error_report_leaves_the_failed_edge_to_the_stop_failure_hook(tmp_path: Path) -> None:

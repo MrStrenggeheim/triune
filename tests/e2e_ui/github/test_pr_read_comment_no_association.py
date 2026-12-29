@@ -1,7 +1,8 @@
+# Modified for Triune.
 """PR reads and comments must not create session PR associations.
 
 Session PR tracking observes completed shell calls on the runner
-(``omnigent/runner/pr_observer.py``) and surfaces associated PRs in the
+(``triune/runner/pr_observer.py``) and surfaces associated PRs in the
 web UI: the workspace rail's Pull Requests tab shows a "Session pull request"
 picker and the composer status line links the selected PR. Reported bug:
 tool completions that merely *read* a pull request (``gh pr view``, a
@@ -151,7 +152,7 @@ def pr_probe_session(
     repo, so the agent's command runs from a realistic checkout without any
     GitHub access.
     """
-    ws = Path(tempfile.mkdtemp(prefix="omnigent-e2e-pr-read-comment-"))
+    ws = Path(tempfile.mkdtemp(prefix="triune-e2e-pr-read-comment-"))
     stub = ws / "stub-bin"
     stub.mkdir()
     (stub / "gh").write_text(_GH_STUB)

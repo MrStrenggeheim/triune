@@ -1,3 +1,4 @@
+// Modified for Triune.
 "use strict";
 
 const { pathToFileURL } = require("node:url");
@@ -61,7 +62,7 @@ function createBrowserPermissionPrompt({ BrowserWindow, ipcMain, promptPage, pre
         height: PROMPT_HEIGHT,
         webPreferences: {
           preload: preloadPath,
-          partition: "omnigent-browser-permission-ui",
+          partition: "triune-browser-permission-ui",
           nodeIntegration: false,
           contextIsolation: true,
           sandbox: true,
@@ -115,11 +116,11 @@ function createBrowserPermissionPrompt({ BrowserWindow, ipcMain, promptPage, pre
   }
 
   function registerIpc() {
-    ipcMain.handle("omnigent:browser-permission-info", (event) => {
+    ipcMain.handle("triune:browser-permission-info", (event) => {
       const { origin, reload } = forSender(event);
       return { origin, reload };
     });
-    ipcMain.handle("omnigent:browser-permission-choose", (event, choice) => {
+    ipcMain.handle("triune:browser-permission-choose", (event, choice) => {
       const request = forSender(event);
       if (!CHOICES.has(choice)) throw new Error("Invalid permission choice");
       request.finish(choice);

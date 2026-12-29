@@ -18,11 +18,11 @@ describe("SetupTerminalStep", () => {
   it("shows the error and a Retry that runs the action again on failure", async () => {
     const onRun = vi
       .fn()
-      .mockResolvedValueOnce({ ok: false, error: "omnigent CLI not found" })
+      .mockResolvedValueOnce({ ok: false, error: "triune CLI not found" })
       .mockResolvedValueOnce({ ok: true });
     render(<SetupTerminalStep onRun={onRun} onBack={vi.fn()} />);
 
-    expect(await screen.findByText("omnigent CLI not found")).toBeInTheDocument();
+    expect(await screen.findByText("triune CLI not found")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(onRun).toHaveBeenCalledTimes(2);
@@ -162,10 +162,10 @@ describe("SetupTerminalStep", () => {
     );
 
     expect(onSetupLog).toHaveBeenCalledOnce();
-    emit?.("Starting omnigent server on 127.0.0.1:6767");
+    emit?.("Starting triune server on 127.0.0.1:6767");
     emit?.("Uvicorn running on http://127.0.0.1:6767");
     expect(await screen.findByText("Uvicorn running on http://127.0.0.1:6767")).toBeInTheDocument();
-    expect(screen.getByText("Starting omnigent server on 127.0.0.1:6767")).toBeInTheDocument();
+    expect(screen.getByText("Starting triune server on 127.0.0.1:6767")).toBeInTheDocument();
 
     unmount();
     expect(unsubscribe).toHaveBeenCalledOnce();

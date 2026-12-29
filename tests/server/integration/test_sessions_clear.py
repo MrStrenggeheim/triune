@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Integration tests for the explicit ``clear`` control event.
 
 The web-UI ``/clear`` command POSTs ``{"type": "clear"}`` to
@@ -68,7 +69,7 @@ async def _post_clear(
     :param clear_status: Status the fake runner returns for the control.
     :returns: The server response and the forwarded clear bodies.
     """
-    from omnigent.runtime import set_runner_client
+    from triune.runtime import set_runner_client
 
     runner, captured = _fake_runner_returning(clear_status)
     set_runner_client(runner)

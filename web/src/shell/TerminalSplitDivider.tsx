@@ -1,3 +1,4 @@
+// Modified for Triune.
 import type { KeyboardEvent, PointerEvent, RefObject } from "react";
 import { cn } from "@/lib/utils";
 import { MAX_SPLIT_RATIO, MIN_SPLIT_RATIO, type TerminalDivider } from "@/lib/terminalSplitLayout";

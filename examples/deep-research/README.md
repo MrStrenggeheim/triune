@@ -1,4 +1,5 @@
 # deep-research
+<!-- Modified for Triune. -->
 
 A single-agent example that does **cited, cross-checked web research** using an
 MCP search server.

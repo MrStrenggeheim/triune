@@ -1,15 +1,16 @@
+# Modified for Triune.
 """CLI e2e: a Claude model on an openai-only gateway must not silently 404.
 
-Drives the reported user journey end-to-end through the *real* ``omnigent pi``
+Drives the reported user journey end-to-end through the *real* ``triune pi``
 CLI under a pseudo-TTY (pexpect):
 
-1. Configure ``~/.omnigent/config.yaml`` with a ``kind: gateway`` provider
+1. Configure ``~/.triune/config.yaml`` with a ``kind: gateway`` provider
    (default for pi) exposing ONLY an ``openai`` family (``wire_api: chat``, the
    gateway's OpenAI base URL) whose default model is the Claude-family id
    ``claude-fable-5-1`` - a Claude model the gateway serves only on its
    Anthropic surface (here a local mock gateway that 404s its OpenAI surface
    with an empty body, exactly like the reported gateway).
-2. Launch a pi-native session (``omnigent pi``).
+2. Launch a pi-native session (``triune pi``).
 3. Send a turn.
 
 On the buggy build the turn is silently POSTed to the gateway's OpenAI
@@ -108,7 +109,7 @@ def openai_only_gateway() -> Iterator[tuple[str, list[dict[str, Any]]]]:
 def pi_home(tmp_path: Path, openai_only_gateway: tuple[str, list[Any]]) -> Path:
     """A fake ``HOME`` seeded with the openai-only gateway config."""
     base_url, _ = openai_only_gateway
-    config_home = tmp_path / ".omnigent"
+    config_home = tmp_path / ".triune"
     config_home.mkdir(parents=True, exist_ok=True)
     (config_home / "config.yaml").write_text(
         "auto_open_conversation: false\n"
@@ -175,21 +176,21 @@ def test_pi_native_openai_only_gateway_claude_model_fails_loud(
 ) -> None:
     """A Claude model on an openai-only gateway must not silently 404.
 
-    Reproduces the journey through the real ``omnigent pi`` CLI and asserts a
+    Reproduces the journey through the real ``triune pi`` CLI and asserts a
     routing warning is surfaced (fail-loud), rather than a silent
     ``404 status code (no body)`` with no explanation.
     """
     _, gateway_requests = openai_only_gateway
 
-    omnigent_bin = Path(sys.executable).parent / "omnigent"
-    assert omnigent_bin.exists(), f"omnigent CLI not found at {omnigent_bin}"
+    triune_bin = Path(sys.executable).parent / "triune"
+    assert triune_bin.exists(), f"triune CLI not found at {triune_bin}"
 
     env = {
         **os.environ,
         "HOME": str(pi_home),
-        "OMNIGENT_CONFIG_HOME": str(pi_home / ".omnigent"),
-        "OMNIGENT_SKIP_ONBOARD": "1",
-        # Resolve omnigent + its in-repo SDK packages to this worktree.
+        "TRIUNE_CONFIG_HOME": str(pi_home / ".triune"),
+        "TRIUNE_SKIP_ONBOARD": "1",
+        # Resolve triune + its in-repo SDK packages to this worktree.
         "PYTHONPATH": os.pathsep.join(
             str(p)
             for p in (
@@ -202,10 +203,10 @@ def test_pi_native_openai_only_gateway_claude_model_fails_loud(
         "TERM": "xterm-256color",
         "PROMPT_TOOLKIT_NO_CPR": "1",
     }
-    env.pop("OMNIGENT_CONFIG", None)
+    env.pop("TRIUNE_CONFIG", None)
 
     child = pexpect.spawn(
-        str(omnigent_bin),
+        str(triune_bin),
         ["pi", "--server", ""],  # auto-spawn a local server + runner
         cwd=str(_REPO_ROOT),
         env=env,
@@ -271,8 +272,8 @@ def test_pi_native_openai_only_gateway_claude_model_fails_loud(
 def _teardown(child: Any, env: dict[str, str]) -> None:
     """Detach the CLI and stop the auto-spawned server + local daemon.
 
-    ``omnigent pi`` reaps its runner-owned Pi/tmux via the daemon, so
-    ``omni server stop`` (which stops the managed server and the local daemon)
+    ``triune pi`` reaps its runner-owned Pi/tmux via the daemon, so
+    ``triune server stop`` (which stops the managed server and the local daemon)
     is the safe teardown. We deliberately avoid a broad ``pkill -f`` on tokens
     like ``pi_native``/``tmux`` here - the pytest command line itself contains
     this test's ``pi_native`` filename, so a broad pattern would kill the test
@@ -283,11 +284,11 @@ def _teardown(child: Any, env: dict[str, str]) -> None:
     time.sleep(2)
     with contextlib.suppress(Exception):
         child.kill(signal.SIGKILL)
-    omni_bin = Path(sys.executable).parent / "omni"
-    if omni_bin.exists():
+    triune_bin = Path(sys.executable).parent / "triune"
+    if triune_bin.exists():
         with contextlib.suppress(Exception):
             subprocess.run(
-                [str(omni_bin), "server", "stop"],
+                [str(triune_bin), "server", "stop"],
                 env=env,
                 capture_output=True,
                 timeout=60,

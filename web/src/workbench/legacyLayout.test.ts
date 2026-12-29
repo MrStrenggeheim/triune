@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { describe, expect, it } from "vitest";
 import { legacyWorkspaceViews } from "./legacyLayout";
 import { createDockLayout, parseDockLayout } from "./dockLayout";

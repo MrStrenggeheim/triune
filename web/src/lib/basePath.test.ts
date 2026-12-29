@@ -1,17 +1,18 @@
+// Modified for Triune.
 import { afterEach, describe, expect, it } from "vitest";
 
 import { getBasePath, stripBasePath, withBasePath } from "./basePath";
 
 function setBase(value: string | undefined): void {
   if (value === undefined) {
-    delete window.__OMNIGENT_BASE_PATH__;
+    delete window.__TRIUNE_BASE_PATH__;
   } else {
-    window.__OMNIGENT_BASE_PATH__ = value;
+    window.__TRIUNE_BASE_PATH__ = value;
   }
 }
 
 afterEach(() => {
-  delete window.__OMNIGENT_BASE_PATH__;
+  delete window.__TRIUNE_BASE_PATH__;
 });
 
 describe("getBasePath", () => {

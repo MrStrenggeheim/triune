@@ -1,16 +1,11 @@
-# Omnigent on Fly.io
+# Triune on Fly.io
+<!-- Modified for Triune. -->
 
-Deploy Omnigent to Fly.io. Fly pulls the prebuilt image, runs it next to a
-persistent volume, and serves it over HTTPS on `*.fly.dev`.
-
-> **Fly is CLI-first.** There's no embeddable one-click button like Render's;
-> you deploy with `fly deploy` (or, with one extra config tweak, Fly's web-UI
-> Launch — see below). Both are validated.
+Fly builds the server and web UI from the repository root using `deploy/docker/Dockerfile`.
 
 ## What gets provisioned
 
-- **omnigent** — a machine that pulls `ghcr.io/omnigent-ai/omnigent-server`,
-  served on `https://<app>.fly.dev`.
+- **triune** — a machine running your build at `https://<app>.fly.dev`.
 - **artifact_data** — a persistent volume mounted at `/data/artifacts`, holding
   the artifact store, the minted cookie secret, and (by default) the SQLite
   database.
@@ -42,7 +37,7 @@ Then:
    ```
    Open `https://<your-app>.fly.dev` and use the web Create-admin form to pick
    your own username + password. For a headless deploy, pre-seed
-   `OMNIGENT_ACCOUNTS_INIT_ADMIN_PASSWORD` (`fly secrets set …`) before first
+   `TRIUNE_ACCOUNTS_INIT_ADMIN_PASSWORD` (`fly secrets set …`) before first
    boot to create the admin directly instead.
 3. Log in with the admin you just created. The cookie secret and base URL
    (`FLY_APP_NAME` -> `<app>.fly.dev`) are handled automatically.
@@ -50,24 +45,13 @@ Then:
 > **Security note for public deployments:** `POST /auth/setup` is
 > unauthenticated while no password-bearing account exists, so an instance
 > exposed before you reach the Create-admin form can be claimed by the first
-> visitor. Pre-seed `OMNIGENT_ACCOUNTS_INIT_ADMIN_PASSWORD`, or complete setup
+> visitor. Pre-seed `TRIUNE_ACCOUNTS_INIT_ADMIN_PASSWORD`, or complete setup
 > promptly after the deploy goes live.
 
-## Deploy (Fly web-UI Launch)
+## Deploy from a registry
 
-Fly's web Launch *builds* an image and pushes it to Fly's own registry — it has
-no "deploy this external image" mode, so the default `[build] image = ...`
-404s there. To use the web UI, switch `fly.toml` to build the one-line shim:
-
-```toml
-[build]
-  dockerfile = "deploy/docker/Dockerfile.prebuilt"
-```
-
-The shim is `FROM ghcr.io/omnigent-ai/omnigent-server` with nothing added, so
-Fly **pulls the prebuilt image and re-tags it** — no source rebuild. Launch
-still won't auto-create the `artifact_data` volume or bump memory, so create
-the volume (above) and confirm 1 GB after Launch finishes.
+To use an existing server image, replace `dockerfile` in the `[build]` section with `image` set to a full reference that Fly can pull.
+Use a versioned tag or digest from your registry.
 
 ## Use Postgres instead of SQLite
 
@@ -99,16 +83,16 @@ provides on `*.fly.dev`):
 
 ```bash
 fly secrets set \
-  OMNIGENT_AUTH_PROVIDER=oidc \
-  OMNIGENT_OIDC_ISSUER=https://github.com \
-  OMNIGENT_OIDC_CLIENT_ID=<client-id> \
-  OMNIGENT_OIDC_CLIENT_SECRET=<client-secret> \
-  OMNIGENT_OIDC_REDIRECT_URI=https://<your-app>.fly.dev/auth/callback \
-  OMNIGENT_OIDC_COOKIE_SECRET=$(openssl rand -hex 32) \
+  TRIUNE_AUTH_PROVIDER=oidc \
+  TRIUNE_OIDC_ISSUER=https://github.com \
+  TRIUNE_OIDC_CLIENT_ID=<client-id> \
+  TRIUNE_OIDC_CLIENT_SECRET=<client-secret> \
+  TRIUNE_OIDC_REDIRECT_URI=https://<your-app>.fly.dev/auth/callback \
+  TRIUNE_OIDC_COOKIE_SECRET=$(openssl rand -hex 32) \
   -a <your-app>
 ```
 
-For Google Workspace, also set `OMNIGENT_OIDC_ALLOWED_DOMAINS` to restrict
+For Google Workspace, also set `TRIUNE_OIDC_ALLOWED_DOMAINS` to restrict
 logins to your domain.
 
 ## Cost

@@ -1,10 +1,11 @@
+# Modified for Triune.
 """Unit tests for SDK HTTP error decoding helpers."""
 
 from __future__ import annotations
 
 import httpx
 import pytest
-from omnigent_client._errors import OmnigentError, require_json_object, response_body
+from triune_client._errors import TriuneError, require_json_object, response_body
 
 
 def test_response_body_returns_text_for_non_json_error() -> None:
@@ -27,21 +28,21 @@ def test_response_body_returns_json_error_object() -> None:
 
 
 def test_require_json_object_rejects_html_success_response() -> None:
-    """Successful HTML fallback pages raise ``OmnigentError`` with context."""
+    """Successful HTML fallback pages raise ``TriuneError`` with context."""
     resp = httpx.Response(
         200,
         headers={"content-type": "text/html; charset=utf-8"},
-        text="<!doctype html><title>Omnigent</title>",
+        text="<!doctype html><title>Triune</title>",
     )
 
-    with pytest.raises(OmnigentError) as exc_info:
+    with pytest.raises(TriuneError) as exc_info:
         require_json_object(resp, "GET /v1/conversations")
 
     message = str(exc_info.value)
     assert "GET /v1/conversations returned non-JSON response" in message
     assert "status=200" in message
     assert "text/html" in message
-    assert "Omnigent" in message
+    assert "Triune" in message
     assert exc_info.value.status_code == 200
 
 
@@ -49,7 +50,7 @@ def test_require_json_object_rejects_json_array_success_response() -> None:
     """Success endpoints expecting objects reject other JSON types."""
     resp = httpx.Response(200, json=[])
 
-    with pytest.raises(OmnigentError) as exc_info:
+    with pytest.raises(TriuneError) as exc_info:
         require_json_object(resp, "GET /v1/conversations")
 
     assert str(exc_info.value) == "GET /v1/conversations returned JSON list, expected object"
@@ -60,7 +61,7 @@ def test_require_json_object_reports_empty_body_without_content_type() -> None:
     """Empty non-JSON bodies report the missing response details explicitly."""
     resp = httpx.Response(200, content=b"")
 
-    with pytest.raises(OmnigentError) as exc_info:
+    with pytest.raises(TriuneError) as exc_info:
         require_json_object(resp, "GET /v1/conversations")
 
     message = str(exc_info.value)
@@ -76,7 +77,7 @@ def test_raise_for_status_429_raises_rate_limited_error() -> None:
     picker's bounded session-list retry) need to catch exactly the
     transient case without also swallowing 4xx client bugs.
     """
-    from omnigent_client._errors import RateLimitedError, raise_for_status
+    from triune_client._errors import RateLimitedError, raise_for_status
 
     body = {"error": {"code": "rate_limited", "message": "rate limited"}}
     with pytest.raises(RateLimitedError) as exc_info:
@@ -84,8 +85,8 @@ def test_raise_for_status_429_raises_rate_limited_error() -> None:
 
     assert exc_info.value.status_code == 429
     assert exc_info.value.code == "rate_limited"
-    # Still an OmnigentError, so existing broad handlers keep working.
-    assert isinstance(exc_info.value, OmnigentError)
+    # Still an TriuneError, so existing broad handlers keep working.
+    assert isinstance(exc_info.value, TriuneError)
 
 
 def test_raise_for_status_stale_cursor_raises_stale_cursor_error() -> None:
@@ -95,7 +96,7 @@ def test_raise_for_status_stale_cursor_raises_stale_cursor_error() -> None:
     400 is a caller bug, so it needs its own type. It stays an
     ``InvalidInputError`` so existing broad 400 handlers keep working.
     """
-    from omnigent_client._errors import (
+    from triune_client._errors import (
         InvalidInputError,
         StaleCursorError,
         raise_for_status,
@@ -117,7 +118,7 @@ def test_raise_for_status_stale_cursor_raises_stale_cursor_error() -> None:
 
 def test_raise_for_status_plain_400_is_not_a_stale_cursor() -> None:
     """An ordinary 400 must not be mistaken for a restartable cursor."""
-    from omnigent_client._errors import (
+    from triune_client._errors import (
         InvalidInputError,
         StaleCursorError,
         raise_for_status,

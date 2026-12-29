@@ -8,8 +8,8 @@ from pathlib import Path
 import httpx
 import pytest
 
-from omnigent.harnesses.codex_native import forwarder
-from omnigent.native.attachment_upload import read_attachment
+from triune.harnesses.codex_native import forwarder
+from triune.native.attachment_upload import read_attachment
 
 
 @pytest.mark.parametrize("kind", ["imageView", "imageGeneration"])
@@ -46,12 +46,12 @@ async def test_codex_image_events_upload_original_bytes(kind, tmp_path):
 
 @pytest.mark.parametrize("session_matches", [True, False])
 def test_cli_upload_owner_requires_exact_bridge_session(tmp_path, monkeypatch, session_matches):
-    from omnigent.harnesses.codex_native.bridge import (
+    from triune.harnesses.codex_native.bridge import (
         CodexNativeBridgeState,
         codex_home_for_bridge_dir,
         write_bridge_state,
     )
-    from omnigent.native.attachment_upload import native_attachment_response_id
+    from triune.native.attachment_upload import native_attachment_response_id
 
     bridge = tmp_path / "native"
     home = codex_home_for_bridge_dir(bridge)
@@ -85,7 +85,7 @@ async def test_failed_native_upload_is_visible_in_the_tool_record(tmp_path):
 
 
 def test_explicit_reader_limits_size_and_rejects_special_files(tmp_path, monkeypatch):
-    import omnigent.native.attachment_upload as attachments
+    import triune.native.attachment_upload as attachments
 
     monkeypatch.setattr(attachments, "MAX_ATTACHMENT_BYTES", 3)
     path = tmp_path / "large"

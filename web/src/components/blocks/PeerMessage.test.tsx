@@ -60,7 +60,7 @@ describe("trusted peer presentation", () => {
         {
           id: "implementation",
           agent_name: "Rawls",
-          labels: { "omnigent.codex_native.agent_nickname": "Rawls" },
+          labels: { "triune.codex_native.agent_nickname": "Rawls" },
           last_message_preview: "Reply: Stale child activity",
         },
       ],

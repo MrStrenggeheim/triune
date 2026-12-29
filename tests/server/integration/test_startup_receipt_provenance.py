@@ -4,9 +4,6 @@ from uuid import uuid4
 
 import pytest
 
-from omnigent.entities.communication import MessageCommunication
-from omnigent.entities.conversation import MessageData, NewConversationItem
-from omnigent.stores.conversation_store import PENDING_INPUT_RESPONSE_ID
 from tests.server.integration.test_managed_launch_failure_teardown import (
     _Env,
 )
@@ -19,6 +16,9 @@ from tests.server.integration.test_managed_startup_inputs import (
 from tests.server.integration.test_managed_startup_inputs import (
     startup_env as startup_env,
 )
+from triune.entities.communication import MessageCommunication
+from triune.entities.conversation import MessageData, NewConversationItem
+from triune.stores.conversation_store import PENDING_INPUT_RESPONSE_ID
 
 
 @pytest.mark.asyncio

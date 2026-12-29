@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: an image-only draft (a screenshot, no text) must be sendable.
 
 The reported journey: the user attaches a screenshot without typing any
@@ -115,7 +116,7 @@ async def _drive_landing_image_only(base_url: str, session_id: str, png: Path) -
             # gates Send. Set before the SPA boots.
             await page.add_init_script(
                 f"""window.localStorage.setItem(
-                    "omnigent:recent-workspaces",
+                    "triune:recent-workspaces",
                     JSON.stringify({{ {_HOST_ID}: ["/work/repo"] }})
                 );"""
             )

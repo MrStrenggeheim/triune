@@ -1,6 +1,7 @@
+// Modified for Triune.
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import type { ComponentType } from "react";
-import { userEvent, within } from "storybook/test";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 
 import { childSessionsQueryKey, type ChildSessionInfo } from "@/hooks/useChildSessions";
 import type { BackgroundTaskInfo } from "@/lib/types";
@@ -30,8 +31,13 @@ function child(overrides: Partial<ChildSessionInfo> & { id: string }): ChildSess
 
 function backgroundSeed(count: number, tasks: BackgroundTaskInfo[]) {
   return (Story: ComponentType) => (
-    <ChatStoreSeed seed={{ backgroundTaskCount: count, backgroundTasks: tasks, conversationId }}>
-      <Story />
+    // Use only the reported tasks, without polling a server for shell resources.
+    <ChatStoreSeed
+      seed={{ backgroundTaskCount: count, backgroundTasks: tasks, conversationId: null }}
+    >
+      <StoryQueryRouter>
+        <Story />
+      </StoryQueryRouter>
     </ChatStoreSeed>
   );
 }
@@ -94,6 +100,14 @@ async function openIndicator(canvasElement: HTMLElement, testId: string) {
   await userEvent.click(within(canvasElement).getByTestId(testId));
 }
 
+async function openBackgroundTasks(canvasElement: HTMLElement, count: number) {
+  await openIndicator(canvasElement, "background-task-pill");
+  const page = within(canvasElement.ownerDocument.body);
+  const popup = await page.findByRole("dialog", { name: `${count} background tasks` });
+  await waitFor(() => expect(popup).toBeVisible());
+  return within(popup);
+}
+
 const meta = {
   title: "Components/Composer/Indicators",
   tags: ["visual-snapshot"],
@@ -121,13 +135,21 @@ export const BackgroundTaskDetails: Story = {
     ]),
   ],
   render: () => <BackgroundTaskIndicator />,
-  play: ({ canvasElement }) => openIndicator(canvasElement, "background-task-pill"),
+  play: async ({ canvasElement }) => {
+    const tasks = await openBackgroundTasks(canvasElement, 3);
+    await expect(tasks.getAllByRole("listitem")).toHaveLength(2);
+    await expect(tasks.getByText(/\+1 more/)).toBeVisible();
+  },
 };
 
 export const BackgroundTaskCountOnly: Story = {
   decorators: [backgroundSeed(2, [])],
   render: () => <BackgroundTaskIndicator />,
-  play: ({ canvasElement }) => openIndicator(canvasElement, "background-task-pill"),
+  play: async ({ canvasElement }) => {
+    const tasks = await openBackgroundTasks(canvasElement, 2);
+    await expect(tasks.queryByRole("list")).not.toBeInTheDocument();
+    await expect(tasks.getByText(/details unavailable/)).toBeVisible();
+  },
 };
 
 export const SubagentStatesAndNavigation: Story = {

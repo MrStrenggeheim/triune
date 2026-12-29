@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Unit tests for `permissionsApi.ts` — happy-path requests with mocked
 // `fetch`, plus error-path coverage that pins the server's structured
 // error shape (`{error: {code, message}}`) into the thrown Error.
@@ -58,7 +59,7 @@ describe("workspaceSharingBlocked", () => {
     "/root/project",
     "/home",
     "/var/home",
-    "/workspaces/omnigent",
+    "/workspaces/triune",
     "/srv/work",
     "/tmp/session",
     "relative/path",
@@ -148,7 +149,7 @@ describe("grantPermission", () => {
   });
 
   it("uses the structured error message when present", async () => {
-    // The server returns OmnigentError as
+    // The server returns TriuneError as
     // `{error: {code: "forbidden", message: "..."}}` — surface
     // `message` in the thrown Error so callers display it directly.
     fetchMock.mockResolvedValueOnce(

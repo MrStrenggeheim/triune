@@ -24,7 +24,7 @@ export function usePopupSafeArea(enabled?: boolean) {
     probe.setAttribute("aria-hidden", "true");
     probe.style.cssText =
       "position:fixed;visibility:hidden;pointer-events:none;" +
-      "padding:calc(var(--omnigent-safe-top,0px) + var(--omnigent-native-top-bar,0px) * var(--omnigent-top-bar-visible,0)) var(--omnigent-safe-right,0px) var(--omnigent-inset-bottom,var(--omnigent-safe-bottom,0px)) var(--omnigent-safe-left,0px)";
+      "padding:calc(var(--triune-safe-top,0px) + var(--triune-native-top-bar,0px) * var(--triune-top-bar-visible,0)) var(--triune-safe-right,0px) var(--triune-inset-bottom,var(--triune-safe-bottom,0px)) var(--triune-safe-left,0px)";
     (getEmbedRoot() ?? document.body).append(probe);
     const measure = () => {
       const style = window.getComputedStyle(probe);

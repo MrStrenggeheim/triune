@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Claude launch and forwarding paths honor the shared diagnostics opt-in."""
 
 from __future__ import annotations
@@ -18,9 +19,9 @@ import httpx
 import pytest
 from click import ClickException
 
-from omnigent.harnesses.claude_native import bridge, forwarder
-from omnigent.harnesses.claude_native import main as claude_native
-from omnigent.process_logging import HARNESS_STDERR_ENABLED_ENV_VAR
+from triune.harnesses.claude_native import bridge, forwarder
+from triune.harnesses.claude_native import main as claude_native
+from triune.process_logging import HARNESS_STDERR_ENABLED_ENV_VAR
 
 
 @pytest.fixture(autouse=True)
@@ -106,7 +107,7 @@ def no_network(monkeypatch: pytest.MonkeyPatch) -> None:
         async with httpx.AsyncClient(transport=httpx.MockTransport(unexpected_request)) as client:
             yield client
 
-    monkeypatch.setattr("omnigent.cli_auth.open_server_client", open_server_client)
+    monkeypatch.setattr("triune.cli_auth.open_server_client", open_server_client)
 
 
 async def _forward(bridge_dir: Path) -> None:
@@ -226,7 +227,7 @@ async def test_server_client_start_failure_drains_diagnostics_before_first_poll(
     monkeypatch.setattr(forwarder, "ClaudeDebugLogFollower", make_follower)
     monkeypatch.setattr(forwarder, "read_active_session_id", lambda _bridge: "active-child")
     monkeypatch.setattr(
-        "omnigent.cli_auth.open_server_client", lambda *_a, **_kw: FailedClientContext()
+        "triune.cli_auth.open_server_client", lambda *_a, **_kw: FailedClientContext()
     )
 
     with pytest.raises(RuntimeError) as raised:
@@ -252,7 +253,7 @@ async def test_cli_launch_failure_drains_diagnostics_and_preserves_original_erro
     follower = SimpleNamespace(close=Mock())
     make_follower = Mock(return_value=follower)
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.diagnostics.ClaudeDebugLogFollower", make_follower
+        "triune.harnesses.claude_native.diagnostics.ClaudeDebugLogFollower", make_follower
     )
     posted: list[dict[str, object]] = []
 
@@ -311,7 +312,7 @@ async def test_cli_logs_launch_error_before_cancellation_during_diagnostic_drain
 
     follower = SimpleNamespace(close=Mock(side_effect=close))
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.diagnostics.ClaudeDebugLogFollower",
+        "triune.harnesses.claude_native.diagnostics.ClaudeDebugLogFollower",
         lambda _path: follower,
     )
     original_error = httpx.ConnectError("simulated launch transport failure")

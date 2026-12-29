@@ -75,7 +75,7 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { useProjects, type Conversation, type ProjectSummary } from "@/hooks/useConversations";
 import { useViewerId } from "@/hooks/useViewerId";
-import { useOmnigentAnalytics } from "@/lib/analytics";
+import { useTriuneAnalytics } from "@/lib/analytics";
 import { useNavigate, useSearchParams } from "@/lib/routing";
 import { cn } from "@/lib/utils";
 import { NewProjectButton } from "@/shell/NewProjectButton";
@@ -175,7 +175,7 @@ function CanvasSurface({
       ? MAIN_CANVAS_ID
       : (dockCanvasId ?? null)
     : searchParams.get(CANVAS_QUERY_PARAM);
-  const { trackClick } = useOmnigentAnalytics();
+  const { trackClick } = useTriuneAnalytics();
   const { fitView, getViewport, setViewport } = useReactFlow();
   const viewerId = useViewerId();
   const { sessions, loaded, loadingMore, networkConfirmed, error, refresh } = useCanvasSessions();

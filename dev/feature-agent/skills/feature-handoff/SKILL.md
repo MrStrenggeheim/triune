@@ -2,6 +2,7 @@
 name: feature-handoff
 description: Emit the complete feature handoff with exact modes, outcomes, CUJs, demos, and publication state.
 ---
+<!-- Modified for Triune. -->
 
 # The feature handoff
 
@@ -18,7 +19,7 @@ YAML, and include **every** key below, even when empty (`""`, `[]`).
 
 ```json
 {
-  "feature_url": "https://linear.app/omnigent/issue/OMNI-1234",
+  "feature_url": "https://linear.app/example/issue/ENG-1234",
   "mode": "authored_feature",
   "outcome": "implemented",
   "feature_summary": "People can now rename a session from the session list instead of opening it first.",
@@ -42,7 +43,7 @@ YAML, and include **every** key below, even when empty (`""`, `[]`).
       "surface": "web",
       "covered": true,
       "tests": ["tests/e2e_ui/sessions/test_rename_from_list.py::test_rename_from_list"],
-      "recordings": ["recordings/omni-1234/demo-cuj-1.mp4"],
+      "recordings": ["recordings/eng-1234/demo-cuj-1.mp4"],
       "recording_blocker": "",
       "manual_test": "",
       "not_covered_reason": ""
@@ -60,7 +61,7 @@ YAML, and include **every** key below, even when empty (`""`, `[]`).
     }
   ],
   "recordings": [
-    {"cuj": "CUJ-1", "surface": "web", "path": "recordings/omni-1234/demo-cuj-1.mp4",
+    {"cuj": "CUJ-1", "surface": "web", "path": "recordings/eng-1234/demo-cuj-1.mp4",
      "format": "mp4", "capture_mode": "playwright_ui",
      "caption": "open the session list → choose Rename → type a name → the row shows the new name"}
   ],
@@ -86,9 +87,9 @@ YAML, and include **every** key below, even when empty (`""`, `[]`).
     "not_applicable_reason": ""
   },
   "remaining_work": [],
-  "pr_url": "https://github.com/omnigent-ai/omnigent/pull/4200",
+  "pr_url": "https://github.com/MrStrenggeheim/triune/pull/4200",
   "reviewed_pr_url": "",
-  "pushed_branch": "feat/omni-1234",
+  "pushed_branch": "feat/eng-1234",
   "ci_status": "green (all required checks pass)",
   "polly_review": "clean on <full candidate HEAD SHA>",
   "ocr_review": "clean on <full candidate HEAD SHA>: no findings",
@@ -99,7 +100,7 @@ YAML, and include **every** key below, even when empty (`""`, `[]`).
       {"key": "comment:<id>", "status": "addressed", "reason": "Fixed in <commit>; <test> passes."}
     ]
   },
-  "ui_preview": "labeled ui-preview; preview at https://…",
+  "ui_preview": "Local validation from the PR checkout",
   "maintainer_review": "requested review from @<maintainer>",
   "review_fingerprint": "",
   "handled_review_ids": [],
@@ -140,11 +141,12 @@ YAML, and include **every** key below, even when empty (`""`, `[]`).
   checks. Put reasoning and gaps in `test_audit`.
 - `impact_assessment`: as `otto-impact-assessment` describes.
 - `pr_url`, `pushed_branch`, `ci_status`, `polly_review`, `ocr_review`,
-  `review_cycle`, `ui_preview`, `maintainer_review`: the publication state.
+  `review_cycle`, `maintainer_review`: the publication state.
   `review_cycle` must pass `review_cycle.py check` for `implemented`. A
   local-only (`skip_push`) run leaves `pr_url` empty, sets `pushed_branch` to the
   committed local branch for a human to push, and lists publishing and the PR
   loop in `remaining_work`.
+- `ui_preview` — `Local validation from the PR checkout` for an open PR, or empty before publication.
 - `reviewed_pr_url`, `review_fingerprint`, `handled_review_ids`,
   `last_pushed_sha`: set in `review_remediation` mode (with `reviewed_pr_url`
   and `pr_url` both the `review_pr` URL); otherwise `""` or `[]`. In this mode,

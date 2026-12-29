@@ -1,3 +1,4 @@
+// Modified for Triune.
 // PullRequestMerge against the real merge hooks, with fetch stubbed: the button
 // follows mergeStateStatus and auto-merge, names the repository's default method,
 // and a merge posts once, pinned to the head the dialog opened on.

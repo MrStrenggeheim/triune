@@ -1,4 +1,5 @@
-"""End-to-end regression for OMNI-2530 pre-flight forwarder failures."""
+# Modified for Triune; inherited notices remain applicable.
+"""End-to-end regression for pre-flight forwarder failures."""
 
 from __future__ import annotations
 
@@ -14,7 +15,7 @@ from typing import Any, cast
 import httpx
 import pytest
 
-import omnigent.harnesses.claude_native.forwarder as forwarder
+import triune.harnesses.claude_native.forwarder as forwarder
 
 
 class _FailFirstAuth(httpx.Auth):
@@ -81,7 +82,7 @@ async def test_preflight_auth_failure_retries_claude_tool_call_after_recovery(
                     "content": [
                         {
                             "type": "tool_use",
-                            "id": "toolu_omni_2530",
+                            "id": "toolu_triune_2530",
                             "name": "Read",
                             "input": {"file_path": "/tmp/example.txt"},
                         }
@@ -105,7 +106,7 @@ async def test_preflight_auth_failure_retries_claude_tool_call_after_recovery(
         async with httpx.AsyncClient(base_url=base_url, auth=_FailFirstAuth()) as client:
             after_failure = await forwarder._forward_available_items(
                 client=client,
-                session_id="conv_omni_2530",
+                session_id="conv_triune_2530",
                 bridge_dir=bridge_dir,
                 agent_name="claude-native-ui",
                 state=state,
@@ -114,7 +115,7 @@ async def test_preflight_auth_failure_retries_claude_tool_call_after_recovery(
             )
             after_recovery = await forwarder._forward_available_items(
                 client=client,
-                session_id="conv_omni_2530",
+                session_id="conv_triune_2530",
                 bridge_dir=bridge_dir,
                 agent_name="claude-native-ui",
                 state=after_failure,

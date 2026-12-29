@@ -1,4 +1,5 @@
 # Capturing terminal probe failures
+<!-- Modified for Triune. -->
 
 When the idle watcher declares tmux unavailable, the ERROR includes a
 `diagnostics=` JSON object in local logs and the same fields in the structured
@@ -62,7 +63,7 @@ import asyncio
 import logging
 import tempfile
 from pathlib import Path
-from omnigent.inner.terminal import TerminalInstance
+from triune.inner.terminal import TerminalInstance
 
 async def main():
     logging.basicConfig(level=logging.ERROR)

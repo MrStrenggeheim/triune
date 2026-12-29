@@ -39,7 +39,7 @@ const px = (values) => Object.entries(values).map(([name, value]) => [`--${name}
 const backgroundKeys = new Set(["shellBackground", "sidebarBackground"]);
 
 function selectorFor(palette, mode) {
-  if (palette.id === "omni")
+  if (palette.id === "triune")
     return mode === "light" ? ":root:not(.dark):not([data-theme])" : ".dark:not([data-theme])";
   return mode === "light"
     ? `:root:not(.dark)[data-theme="${palette.id}"]`

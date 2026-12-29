@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the MCP proxy's runner-execution detach signal."""
 
 from __future__ import annotations
@@ -7,16 +8,16 @@ from typing import Any
 
 import pytest
 
-from omnigent.entities.conversation import Conversation
-from omnigent.policies.types import EvaluationContext, PolicyResult
-from omnigent.runner.mcp_execution_registry import (
+from triune.entities.conversation import Conversation
+from triune.policies.types import EvaluationContext, PolicyResult
+from triune.runner.mcp_execution_registry import (
     MCP_OPERATION_ID_PARAM,
     RUNNER_MCP_EXECUTION_DETACHED_CODE,
     RUNNER_MCP_EXECUTION_DETACHED_MESSAGE,
 )
-from omnigent.server.routes import sessions as sessions_mod
-from omnigent.server.routes.sessions import _handle_mcp_tools_call
-from omnigent.spec.types import PolicyAction
+from triune.server.routes import sessions as sessions_mod
+from triune.server.routes.sessions import _handle_mcp_tools_call
+from triune.spec.types import PolicyAction
 
 _SESSION_ID = "conv_mcp_detach"
 

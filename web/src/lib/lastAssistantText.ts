@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Fetch + extract the agent's final message text for a notification preview.
 //
 // When a turn ends we want the OS notification body to show the first few

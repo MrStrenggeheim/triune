@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { useSidebarData } from "./useSidebarData";
@@ -30,7 +31,7 @@ export interface AvailableAgent {
   // omitted on session-derived agents and on older servers without the field
   // (where a missing value is treated as protected, preserving prior
   // shadow-everything behavior). The picker protects seeded built-ins from a
-  // same-named `omnigent run` upload, but lets a newer upload supersede a
+  // same-named `triune run` upload, but lets a newer upload supersede a
   // user-registered template (builtin === false).
   builtin?: boolean;
   // True when the server declares this agent's harness generic-ACP (harness
@@ -187,7 +188,7 @@ function agentFromWire(a: BuiltinAgentWire): AvailableAgent {
 
 /**
  * Fetch the caller's own agents, `GET /v1/agents?scope=user` (installed with
- * `omnigent agent add` or uploaded). Follows the cursor until 50 agent names,
+ * `triune agent add` or uploaded). Follows the cursor until 50 agent names,
  * since a page can come back empty when the server skipped only copies, or
  * repeat one name (servers before shared uploads kept a row per run).
  */

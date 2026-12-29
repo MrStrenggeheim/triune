@@ -1,5 +1,5 @@
 # Modified for Triune.
-"""Tests for omnigent.tools.manager (ToolManager)."""
+"""Tests for triune.tools.manager (ToolManager)."""
 
 from __future__ import annotations
 
@@ -13,8 +13,8 @@ from unittest.mock import patch
 
 import pytest
 
-from omnigent.errors import OmnigentError
-from omnigent.spec.types import (
+from triune.errors import TriuneError
+from triune.spec.types import (
     AgentSpec,
     BuiltinToolConfig,
     LLMConfig,
@@ -26,11 +26,11 @@ from omnigent.spec.types import (
     ToolRuntime,
     ToolsConfig,
 )
-from omnigent.tools import ToolManager
-from omnigent.tools.base import Tool, ToolContext
-from omnigent.tools.client_specified import ClientSideTool, ClientSideToolSpec
-from omnigent.tools.manager import _UCFunctionSchemaTool
-from omnigent.tools.mcp import clear_discovery_cache
+from triune.tools import ToolManager
+from triune.tools.base import Tool, ToolContext
+from triune.tools.client_specified import ClientSideTool, ClientSideToolSpec
+from triune.tools.manager import _UCFunctionSchemaTool
+from triune.tools.mcp import clear_discovery_cache
 
 _TEST_CTX = ToolContext(task_id="task_test", agent_id="agent_test")
 
@@ -84,7 +84,7 @@ _ALWAYS_PRESENT_TOOLS: frozenset[str] = frozenset(
         # Scheduled-task management tools are always auto-registered
         # so agents can create, list, update, and delete recurring
         # runs without spec opt-in. They are runner-dispatched via
-        # the Omnigent server's REST API.
+        # the Triune server's REST API.
         "sys_scheduled_task_create",
         "sys_scheduled_task_list",
         "sys_scheduled_task_update",
@@ -375,7 +375,7 @@ def test_schemas_isolate_a_failing_tool(
 
     mgr._tools["boom"] = _BoomTool()  # type: ignore[assignment]
 
-    with caplog.at_level(logging.WARNING, logger="omnigent.tools.manager"):
+    with caplog.at_level(logging.WARNING, logger="triune.tools.manager"):
         schemas = mgr.get_tool_schemas()
 
     names = {s["function"]["name"] for s in schemas}
@@ -414,7 +414,7 @@ def test_client_schemas_isolate_a_failing_tool(
 
     mgr._tools["boom"] = _BoomClientTool(ClientSideToolSpec(name="boom", schema={}))
 
-    with caplog.at_level(logging.WARNING, logger="omnigent.tools.manager"):
+    with caplog.at_level(logging.WARNING, logger="triune.tools.manager"):
         schemas = mgr.get_client_tool_schemas()
 
     names = {s["function"]["name"] for s in schemas}
@@ -561,7 +561,7 @@ def _spawn_spec() -> AgentSpec:
 def test_advise_models_hidden_when_routing_disabled() -> None:
     """sys_advise_models must not appear when no router is configured."""
     caps = _FakeRoutingCaps(routing_client=None)
-    with patch("omnigent.runtime._globals._caps", new=caps):
+    with patch("triune.runtime._globals._caps", new=caps):
         names = {s["function"]["name"] for s in ToolManager(_spawn_spec()).get_tool_schemas()}
     assert "sys_list_models" in names
     assert "sys_advise_models" not in names
@@ -573,13 +573,13 @@ def test_advise_models_exposed_from_a_backends_only_deployment() -> None:
     A deployment that configures only ``routing_backends`` routes, so hiding the
     tool there would advertise routing-off while the server routes anyway.
     """
-    from omnigent.server.routing_backend import RoutingBackends
+    from triune.server.routing_backend import RoutingBackends
 
     caps = SimpleNamespace(
         routing_client=None,
         routing_backends=RoutingBackends(local=cast("Any", object())),
     )
-    with patch("omnigent.runtime._globals._caps", new=caps):
+    with patch("triune.runtime._globals._caps", new=caps):
         names = {s["function"]["name"] for s in ToolManager(_spawn_spec()).get_tool_schemas()}
     assert "sys_advise_models" in names
 
@@ -587,7 +587,7 @@ def test_advise_models_exposed_from_a_backends_only_deployment() -> None:
 def test_advise_models_exposed_when_routing_enabled() -> None:
     """sys_advise_models is advertised alongside send when routing is configured."""
     caps = _FakeRoutingCaps(routing_client=object())
-    with patch("omnigent.runtime._globals._caps", new=caps):
+    with patch("triune.runtime._globals._caps", new=caps):
         names = {s["function"]["name"] for s in ToolManager(_spawn_spec()).get_tool_schemas()}
     assert "sys_list_models" in names
     assert "sys_advise_models" in names
@@ -761,7 +761,7 @@ def test_shutdown_skips_pre_resolved_os_env() -> None:
 
 def test_shutdown_calls_tool_shutdown() -> None:
     """``shutdown()`` calls ``shutdown()`` on every registered tool."""
-    from omnigent.tools.base import Tool
+    from triune.tools.base import Tool
 
     class _TrackingTool(Tool):
         shut_down = False
@@ -909,7 +909,7 @@ def test_client_tool_shadows_skill_tool(
     )
 
     # The registered tool is the client's ClientSideTool, not LoadSkillTool
-    from omnigent.tools.client_specified import ClientSideTool
+    from triune.tools.client_specified import ClientSideTool
 
     assert isinstance(mgr._tools["load_skill"], ClientSideTool), (
         "Expected ClientSideTool after client override, "
@@ -1161,10 +1161,10 @@ def test_client_tool_invalid_name_raises(
 ) -> None:
     """
     Client-specified tools with invalid names raise
-    ``OmnigentError`` at registration time.
+    ``TriuneError`` at registration time.
     """
     spec = _make_spec()
-    with pytest.raises(OmnigentError, match="Invalid client tool name"):
+    with pytest.raises(TriuneError, match="Invalid client tool name"):
         ToolManager(
             spec,
             client_tool_specs=[_make_client_side_spec(name)],
@@ -1192,7 +1192,7 @@ def _write_local_tool(
     py_dir.mkdir(parents=True, exist_ok=True)
     code = (
         '"""Test tool."""\n'
-        "from omnigent_client import tool\n"
+        "from triune_client import tool\n"
         "\n"
         "\n"
         "@tool\n"
@@ -1301,7 +1301,7 @@ def test_web_search_does_not_emit_web_search_preview_for_claude_sdk_harness() ->
     the model name (e.g. ``claude-opus-4-8``) has no provider prefix (which
     would otherwise default to OpenAI).
     """
-    from omnigent.spec.types import ExecutorSpec
+    from triune.spec.types import ExecutorSpec
 
     spec = AgentSpec(
         spec_version=1,
@@ -1319,18 +1319,18 @@ def test_web_search_does_not_emit_web_search_preview_for_claude_sdk_harness() ->
     )
 
 
-def test_web_search_does_not_emit_web_search_preview_for_omnigent_claude_sdk_harness() -> None:
+def test_web_search_does_not_emit_web_search_preview_for_triune_claude_sdk_harness() -> None:
     """
-    When the agent's executor is ``omnigent`` with ``harness: claude-sdk``,
+    When the agent's executor is ``triune`` with ``harness: claude-sdk``,
     the ``web_search`` builtin must NOT emit ``{"type": "web_search_preview"}``.
     """
-    from omnigent.spec.types import ExecutorSpec
+    from triune.spec.types import ExecutorSpec
 
     spec = AgentSpec(
         spec_version=1,
         llm=LLMConfig(model="claude-opus-4-8"),
         executor=ExecutorSpec(
-            type="omnigent",
+            type="triune",
             model="claude-opus-4-8",
             config={"harness": "claude-sdk"},
         ),
@@ -1350,7 +1350,7 @@ def test_web_search_emits_web_search_preview_for_openai_agents_harness() -> None
     ``web_search_preview`` passthrough (the OpenAI Responses API executes
     the search server-side).
     """
-    from omnigent.spec.types import ExecutorSpec
+    from triune.spec.types import ExecutorSpec
 
     spec = AgentSpec(
         spec_version=1,
@@ -1370,7 +1370,7 @@ def test_web_search_emits_web_search_preview_for_openai_agents_harness() -> None
 
 def test_read_skill_file_registered_for_root_level_resources(tmp_path: Path) -> None:
     """A skill whose only extra files sit beside SKILL.md still gets the tool."""
-    from omnigent.tools.builtins import any_skill_has_resources
+    from triune.tools.builtins import any_skill_has_resources
 
     skill_dir = tmp_path / "codebase-design"
     skill_dir.mkdir()
@@ -1418,7 +1418,7 @@ def test_unknown_builtin_logs_warning_and_skips(caplog: pytest.LogCaptureFixture
         tools=ToolsConfig(builtins=[BuiltinToolConfig(name="definitely_missing")]),
     )
 
-    with caplog.at_level(logging.WARNING, logger="omnigent.tools.manager"):
+    with caplog.at_level(logging.WARNING, logger="triune.tools.manager"):
         mgr = ToolManager(spec)
 
     assert mgr.get_tool("definitely_missing") is None
@@ -1426,7 +1426,7 @@ def test_unknown_builtin_logs_warning_and_skips(caplog: pytest.LogCaptureFixture
 
 
 def test_create_builtin_handles_web_fetch_and_upload_file() -> None:
-    from omnigent.spec.types import ExecutorSpec
+    from triune.spec.types import ExecutorSpec
 
     spec = AgentSpec(spec_version=1, executor=ExecutorSpec(config={"harness": "pi"}))
     mgr = ToolManager(spec)
@@ -1444,9 +1444,9 @@ def test_create_builtin_handles_web_fetch_and_upload_file() -> None:
 def test_os_env_registration_noops_when_factory_returns_none(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from omnigent.spec.types import OSEnvSpec
+    from triune.spec.types import OSEnvSpec
 
-    monkeypatch.setattr("omnigent.inner.os_env.create_os_environment", lambda _spec: None)
+    monkeypatch.setattr("triune.inner.os_env.create_os_environment", lambda _spec: None)
 
     mgr = ToolManager(AgentSpec(spec_version=1, os_env=OSEnvSpec()))
 
@@ -1470,7 +1470,7 @@ def test_invalid_spec_declared_client_local_tool_name_is_skipped(
         ],
     )
 
-    with caplog.at_level(logging.WARNING, logger="omnigent.tools.manager"):
+    with caplog.at_level(logging.WARNING, logger="triune.tools.manager"):
         mgr = ToolManager(spec)
 
     assert mgr.get_tool("bad name") is None
@@ -1538,7 +1538,7 @@ def test_invalid_uc_function_name_is_skipped(caplog: pytest.LogCaptureFixture) -
         ],
     )
 
-    with caplog.at_level(logging.WARNING, logger="omnigent.tools.manager"):
+    with caplog.at_level(logging.WARNING, logger="triune.tools.manager"):
         mgr = ToolManager(spec)
 
     assert mgr.get_tool("bad name") is None
@@ -1566,11 +1566,11 @@ def test_invalid_local_python_tool_name_is_skipped(
         return [_InvalidNameTool()]
 
     monkeypatch.setattr(
-        "omnigent.tools.manager.load_local_python_tools",
+        "triune.tools.manager.load_local_python_tools",
         _fake_load_local_python_tools,
     )
     monkeypatch.setattr(
-        "omnigent.tools.local_callable.load_local_callable_tools",
+        "triune.tools.local_callable.load_local_callable_tools",
         lambda _tools: [],
     )
 
@@ -1585,14 +1585,14 @@ def test_invalid_local_python_tool_name_is_skipped(
         ],
     )
 
-    with caplog.at_level(logging.WARNING, logger="omnigent.tools.manager"):
+    with caplog.at_level(logging.WARNING, logger="triune.tools.manager"):
         mgr = ToolManager(spec, workdir=tmp_path)
 
     assert mgr.get_tool("bad name") is None
     assert "Local tool 'bad name' has invalid name" in caplog.text
 
 
-def test_omnigent_callable_tool_collision_raises(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_triune_callable_tool_collision_raises(monkeypatch: pytest.MonkeyPatch) -> None:
     class _CollidingCallableTool(Tool):
         @classmethod
         def name(cls) -> str:
@@ -1609,11 +1609,11 @@ def test_omnigent_callable_tool_collision_raises(monkeypatch: pytest.MonkeyPatch
         return []
 
     monkeypatch.setattr(
-        "omnigent.tools.manager.load_local_python_tools",
+        "triune.tools.manager.load_local_python_tools",
         _fake_load_local_python_tools,
     )
     monkeypatch.setattr(
-        "omnigent.tools.local_callable.load_local_callable_tools",
+        "triune.tools.local_callable.load_local_callable_tools",
         lambda _tools: [_CollidingCallableTool()],
     )
 
@@ -1623,12 +1623,12 @@ def test_omnigent_callable_tool_collision_raises(monkeypatch: pytest.MonkeyPatch
             LocalToolInfo(
                 name="callable_tool",
                 path="pkg.module.callable_tool",
-                language="omnigent-python-callable",
+                language="triune-python-callable",
             )
         ],
     )
 
-    with pytest.raises(ValueError, match="omnigent callable tool 'load_skill' collides"):
+    with pytest.raises(ValueError, match="triune callable tool 'load_skill' collides"):
         ToolManager(spec)
 
 
@@ -1657,7 +1657,7 @@ def test_shutdown_logs_close_and_tool_failures(caplog: pytest.LogCaptureFixture)
     mgr._pre_resolved_os_env = None
     mgr._tools["_exploding"] = _ExplodingTool()
 
-    with caplog.at_level(logging.WARNING, logger="omnigent.tools.manager"):
+    with caplog.at_level(logging.WARNING, logger="triune.tools.manager"):
         mgr.shutdown()
 
     assert "os_env.close() failed during shutdown" in caplog.text

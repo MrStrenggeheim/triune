@@ -14,12 +14,12 @@ from sqlalchemy import event, insert, update
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 
-from omnigent.db.account_authority import account_authority_scope
-from omnigent.db.db_models import SqlHost, SqlUser, current_workspace_id, workspace_scope
-from omnigent.db.utils import get_or_create_engine, now_epoch, run_write_transaction
-from omnigent.errors import ErrorCode, OmnigentError
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
-from omnigent.stores.host_store import (
+from triune.db.account_authority import account_authority_scope
+from triune.db.db_models import SqlHost, SqlUser, current_workspace_id, workspace_scope
+from triune.db.utils import get_or_create_engine, now_epoch, run_write_transaction
+from triune.errors import ErrorCode, TriuneError
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.stores.host_store import (
     HOST_LIVENESS_TTL_S,
     Host,
     HostStore,
@@ -93,7 +93,7 @@ def test_launch_admission_keeps_saved_profiles_on_managed_hosts(
         )
 
     if saved_profile and provider is None:
-        with pytest.raises(OmnigentError, match="saved sandbox inference profile") as error:
+        with pytest.raises(TriuneError, match="saved sandbox inference profile") as error:
             admit()
         assert error.value.code == ErrorCode.INVALID_INPUT
     else:
@@ -203,7 +203,7 @@ def test_upsert_reconnect_overwrites_and_nulls_configured_harnesses(
         user_id="alice@example.com",
         configured_harnesses={"codex": False},
     )
-    # Reconnect with fresh values — the user ran `omnigent setup`.
+    # Reconnect with fresh values — the user ran `triune setup`.
     host_store.upsert_on_connect(
         host_id="54e092213a38acc19cfd13ffb160a2b7",
         name="laptop2",
@@ -324,7 +324,7 @@ def test_reconnect_with_rotated_host_id_repoints_bound_conversations(
     (b) repoint the conversation to the new host_id so its binding
     survives the rotation.
     """
-    from omnigent.stores.conversation_store.sqlalchemy_store import (
+    from triune.stores.conversation_store.sqlalchemy_store import (
         SqlAlchemyConversationStore,
     )
 
@@ -375,7 +375,7 @@ def test_reown_host_id_across_owner_change_preserves_conversation_binding(
     place — keeping the host_id and its conversation binding — instead of
     colliding on the host_id UNIQUE constraint.
     """
-    from omnigent.stores.conversation_store.sqlalchemy_store import (
+    from triune.stores.conversation_store.sqlalchemy_store import (
         SqlAlchemyConversationStore,
     )
 
@@ -439,7 +439,7 @@ def test_reown_disabled_rejects_foreign_owner_claiming_host_id(
         attempts += 1
         return run_write_transaction(*args, **kwargs)
 
-    monkeypatch.setattr("omnigent.stores.host_store.run_write_transaction", count_attempts)
+    monkeypatch.setattr("triune.stores.host_store.run_write_transaction", count_attempts)
 
     with pytest.raises(IntegrityError):
         host_store.upsert_on_connect(
@@ -492,7 +492,7 @@ def test_reconnect_waits_for_offline_transaction(
 ) -> None:
     """A reconnect must read the status after a pending offline write commits."""
     now = now_epoch()
-    monkeypatch.setattr("omnigent.stores.host_store.now_epoch", lambda: now)
+    monkeypatch.setattr("triune.stores.host_store.now_epoch", lambda: now)
     host_id = uuid.uuid4().hex
     workspace_id = current_workspace_id()
     host_store.upsert_on_connect(host_id, "laptop", "alice@example.test")
@@ -965,7 +965,7 @@ def test_reservation_cannot_revive_deleted_host(host_store: HostStore) -> None:
 
 def test_stale_request_cannot_reserve_host(host_store: HostStore) -> None:
     with account_authority_scope("alice@example.test", "revoked-generation"):
-        with pytest.raises(OmnigentError, match="authority has been revoked"):
+        with pytest.raises(TriuneError, match="authority has been revoked"):
             _reserve(host_store)
     assert host_store.get_host(_RESERVED_HOST_ID) is None
 
@@ -992,7 +992,7 @@ def test_sandbox_metadata_cannot_cross_account_generation(
             )
             .values(account_generation="new-generation")
         )
-    with pytest.raises(OmnigentError, match="authority has been revoked"):
+    with pytest.raises(TriuneError, match="authority has been revoked"):
         if operation == "reserve":
             _reserve(host_store)
         else:
@@ -1067,7 +1067,7 @@ def test_insert_conflict_retry_adopts_the_competing_row(
                 )
         return run_write_transaction(session_maker, operation_name, callback, **kwargs)
 
-    monkeypatch.setattr("omnigent.stores.host_store.run_write_transaction", lose_first_attempt)
+    monkeypatch.setattr("triune.stores.host_store.run_write_transaction", lose_first_attempt)
     host = _reserve(host_store) if loser == "reservation" else connect()
     assert attempts == [operation, operation]
     assert host is not None
@@ -1453,7 +1453,7 @@ def test_delete_host_serializes_with_sandbox_replacement(db_uri: str) -> None:
         normalized = statement.strip().upper()
         thread_name = threading.current_thread().name
         if thread_name == "delete-host" and normalized.startswith(
-            "UPDATE OMNIGENT_CONVERSATION_METADATA"
+            "UPDATE TRIUNE_CONVERSATION_METADATA"
         ):
             delete_before_write.set()
             assert release_delete.wait(timeout=10)
@@ -1840,7 +1840,7 @@ def test_managed_host_raw_token_never_stored(db_uri: str) -> None:
     """
     from sqlalchemy import select
 
-    from omnigent.stores.host_store import hash_host_launch_token
+    from triune.stores.host_store import hash_host_launch_token
 
     store = HostStore(db_uri)
     store.register_managed_host(

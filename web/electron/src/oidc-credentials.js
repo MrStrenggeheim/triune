@@ -24,7 +24,7 @@ function oidcError(code, message, extra = {}) {
 
 /**
  * A server route under the server URL's mount, e.g. `/auth/login` on
- * `https://host/omnigent/` → `https://host/omnigent/auth/login`.
+ * `https://host/triune/` → `https://host/triune/auth/login`.
  *
  * @param {string} serverUrl
  * @param {string} routePath An absolute route path.
@@ -113,7 +113,7 @@ async function signInWithBrowser(serverUrl, { signal, openExternal } = {}) {
           code_challenge_method: "S256",
         })}`,
       openExternal: openExternal ?? ((url) => shell.openExternal(url)),
-      onOpened: () => console.log("[omnigent] oidc sign-in: opened system browser"),
+      onOpened: () => console.log("[triune] oidc sign-in: opened system browser"),
       pages: {
         received: [
           "Sign-in received",
@@ -169,7 +169,7 @@ async function signInWithBrowser(serverUrl, { signal, openExternal } = {}) {
     // A server without refresh grants: an older grant for this origin is stale.
     store.remove(origin);
   }
-  console.log("[omnigent] oidc sign-in: signed in", {
+  console.log("[triune] oidc sign-in: signed in", {
     origin,
     refreshGrant: Boolean(body.refresh_token),
   });
@@ -243,11 +243,11 @@ async function revoke(serverUrl, origin, entry) {
     });
     if (status < 200 || status >= 300) {
       console.warn(
-        `[omnigent] oidc sign-out: revoking the grant for ${origin} returned HTTP ${status}`,
+        `[triune] oidc sign-out: revoking the grant for ${origin} returned HTTP ${status}`,
       );
     }
   } catch (error) {
-    console.warn(`[omnigent] oidc sign-out: could not revoke the grant for ${origin}`, error.code);
+    console.warn(`[triune] oidc sign-out: could not revoke the grant for ${origin}`, error.code);
   }
 }
 

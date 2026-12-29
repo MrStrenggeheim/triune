@@ -1,5 +1,8 @@
+// Modified for Triune.
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { userEvent, within } from "storybook/test";
+import { expect, userEvent, within } from "storybook/test";
+import type { Host } from "@/hooks/useHosts";
+import "@/listDensity.css";
 import { StoryQueryRouter } from "@/storybook/StoryProviders";
 import { WorkspacePickerDialog } from "./WorkspacePickerDialog";
 import {
@@ -35,19 +38,26 @@ const meta = {
     onConfirm: () => undefined,
   },
   play: async ({ canvasElement }) => {
-    await userEvent.click(
-      await storyBody(canvasElement).findByTestId("workspace-picker-search-input"),
+    const body = storyBody(canvasElement);
+    await expect(await body.findByRole("button", { name: /Laptop/ })).toHaveAttribute(
+      "aria-pressed",
+      "true",
     );
   },
   decorators: [
     (Story, context) => (
       <StoryQueryRouter
         seed={(queryClient) => {
+          queryClient.setQueryData<Host[]>(
+            ["hosts", { includeSandbox: false }],
+            [{ host_id: workspaceStoryHost, name: "Laptop", owner: "story", status: "online" }],
+          );
           seedFilesystem(queryClient, workspaceStoryProjects, projectEntries);
           seedFilesystem(queryClient, "", [
             storyDirectory(`${workspaceStoryHome}/projects`),
             storyDirectory(`${workspaceStoryHome}/Downloads`),
           ]);
+          const now = Math.floor(Date.now() / 1000);
           queryClient.setQueryData(
             ["host-worktrees", workspaceStoryHost, workspaceStoryProjects],
             context.name === "Full Single Pane"
@@ -67,21 +77,21 @@ const meta = {
                           branch: "agentic/layouts",
                           is_main: false,
                           detached: false,
-                          updated_at: 1_700_000_000,
+                          updated_at: now - 2 * 3600,
                         },
                         {
                           path: `${workspaceStoryHome}/worktrees/command-palette`,
                           branch: "feature/command-palette",
                           is_main: false,
                           detached: false,
-                          updated_at: 1_699_992_800,
+                          updated_at: now - 6 * 3600,
                         },
                         {
                           path: `${workspaceStoryHome}/worktrees/streaming-status`,
                           branch: "feature/streaming-status",
                           is_main: false,
                           detached: false,
-                          updated_at: 1_699_913_600,
+                          updated_at: now - 24 * 3600,
                         },
                       ]),
                 ],
@@ -113,15 +123,21 @@ export const MainCheckoutOnly: Story = {};
 export const LinkedWorktreeSelected: Story = {
   play: async ({ canvasElement }) => {
     const body = storyBody(canvasElement);
-    await userEvent.click(await body.findByRole("radio", { name: "Use worktree command-palette" }));
-    await userEvent.click(await body.findByTestId("workspace-picker-search-input"));
+    const worktree = await body.findByRole("radio", { name: "Use worktree command-palette" });
+    await userEvent.click(worktree);
+    await expect(worktree).toBeChecked();
   },
 };
 
 export const TypedFilter: Story = {
   play: async ({ canvasElement }) => {
-    const input = await storyBody(canvasElement).findByTestId("workspace-picker-search-input");
+    const body = storyBody(canvasElement);
+    const input = await body.findByRole("textbox", { name: "Current folder path" });
     await userEvent.clear(input);
-    await userEvent.type(input, "ap");
+    await userEvent.type(input, "~/projects/ap");
+    await expect(input).toHaveValue("~/projects/ap");
+    await expect(body.getByRole("button", { name: "api" })).toBeVisible();
+    await expect(body.getByRole("button", { name: "app" })).toBeVisible();
+    await expect(body.queryByRole("button", { name: "ml experiments" })).not.toBeInTheDocument();
   },
 };

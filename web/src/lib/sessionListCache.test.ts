@@ -263,7 +263,7 @@ describe("mergeItemsIntoPages", () => {
   // TRIUNE-FULL-AUDIT-7ef469f4114843
   it.skip.each([
     { title: "renamed" },
-    { labels: { omni_project: "Other" } },
+    { labels: { triune_project: "Other" } },
     { archived: true },
     { owner: "another-owner" },
     { permission_level: 1 },
@@ -443,12 +443,12 @@ describe("mergeItemsIntoPages project-filtered membership", () => {
   // TRIUNE-FULL-AUDIT-1ca0d7e1953802
   it.skip("evicts a row relabeled OUT of the selected project and flags a refetch", () => {
     const before = data([
-      conv("a", { archived: true, labels: { omni_project: "Alpha" } }),
-      conv("b", { archived: true, labels: { omni_project: "Alpha" } }),
+      conv("a", { archived: true, labels: { triune_project: "Alpha" } }),
+      conv("b", { archived: true, labels: { triune_project: "Alpha" } }),
     ]);
     // A push-delta moves `a` from Alpha to Beta (full row, new labels).
     const items = new Map<string, SessionListWireItem>([
-      ["a", { id: "a", archived: true, labels: { omni_project: "Beta" } }],
+      ["a", { id: "a", archived: true, labels: { triune_project: "Beta" } }],
     ]);
 
     const { data: after, needsRefetch } = mergeItemsIntoPages(before, items, alpha, NO_ACTIVE);
@@ -465,7 +465,7 @@ describe("mergeItemsIntoPages project-filtered membership", () => {
     // can place it. The label change here must trigger the prefix-wide refetch.
     const before = data([conv("a", { archived: true, labels: {} })]);
     const items = new Map<string, SessionListWireItem>([
-      ["a", { id: "a", archived: true, labels: { omni_project: "Alpha" } }],
+      ["a", { id: "a", archived: true, labels: { triune_project: "Alpha" } }],
     ]);
 
     const { data: after, needsRefetch } = mergeItemsIntoPages(before, items, unfiltered, NO_ACTIVE);
@@ -477,10 +477,10 @@ describe("mergeItemsIntoPages project-filtered membership", () => {
   // TRIUNE-FULL-AUDIT-528188ea384d44
   it.skip("keeps a row whose project still matches when a non-label field changes", () => {
     const before = data([
-      conv("a", { archived: true, status: "idle", labels: { omni_project: "Alpha" } }),
+      conv("a", { archived: true, status: "idle", labels: { triune_project: "Alpha" } }),
     ]);
     const items = new Map<string, SessionListWireItem>([
-      ["a", { id: "a", archived: true, status: "running", labels: { omni_project: "Alpha" } }],
+      ["a", { id: "a", archived: true, status: "running", labels: { triune_project: "Alpha" } }],
     ]);
 
     const { data: after, needsRefetch } = mergeItemsIntoPages(before, items, alpha, NO_ACTIVE);
@@ -500,7 +500,7 @@ describe("mergeItemsIntoPages project-filtered membership", () => {
     const allProjects = filtersFromConversationQueryKey(["conversations", "", true, ""]);
     const before = data([conv("a", { archived: true, labels: {} })]);
     const items = new Map<string, SessionListWireItem>([
-      ["a", { id: "a", archived: true, labels: { omni_project: "Alpha" } }],
+      ["a", { id: "a", archived: true, labels: { triune_project: "Alpha" } }],
     ]);
 
     const { data: after } = mergeItemsIntoPages(before, items, allProjects, NO_ACTIVE);

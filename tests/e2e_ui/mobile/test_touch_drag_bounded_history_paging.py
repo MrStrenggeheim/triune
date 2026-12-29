@@ -1,3 +1,4 @@
+# Modified for Triune.
 """One touch gesture must not chain a runaway history-paging loop.
 
 Opening a lengthy, tool-heavy agent session on the iOS app (a thin native
@@ -50,7 +51,7 @@ _SETTLE_DEADLINE_SECONDS = 60.0
 
 def _seed_tool_heavy_transcript(session_id: str) -> None:
     """Seed a long session whose recent turns are giant folded tool chains."""
-    from omnigent.entities import (
+    from triune.entities import (
         FunctionCallData,
         FunctionCallOutputData,
         MessageData,
@@ -196,7 +197,7 @@ def test_one_touch_drag_loads_bounded_history(
     # Film the journey when the recording harness asks for it. The autouse
     # _record_video fixture only patches the async API, and this test drives
     # the sync API through its own context, so honor the env var directly.
-    record_dir = os.environ.get("OMNIGENT_E2E_RECORD_DIR")
+    record_dir = os.environ.get("TRIUNE_E2E_RECORD_DIR")
     if record_dir:
         ctx_kwargs["record_video_dir"] = record_dir
 

@@ -11,16 +11,16 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from omnigent.inner.datamodel import TerminalEnvSpec
-from omnigent.inner.terminal import TerminalCreateResult
-from omnigent.terminals.history import (
+from tests.runner.helpers import make_test_terminal_instance
+from triune.inner.datamodel import TerminalEnvSpec
+from triune.inner.terminal import TerminalCreateResult
+from triune.terminals.history import (
     MAX_ENTRIES,
     MAX_OUTPUT_BYTES,
     ActivityEntry,
     TerminalHistory,
 )
-from omnigent.terminals.registry import TerminalRegistry
-from tests.runner.helpers import make_test_terminal_instance
+from triune.terminals.registry import TerminalRegistry
 
 
 def test_bounded_history_and_output_are_session_scoped(tmp_path: Path) -> None:
@@ -75,7 +75,7 @@ async def test_transfer_records_usage_without_reassigning_creator_or_future_outp
 
     instance.launch = AsyncMock(side_effect=launch)  # type: ignore[method-assign]
     monkeypatch.setattr(
-        "omnigent.terminals.registry.create_terminal_instance",
+        "triune.terminals.registry.create_terminal_instance",
         lambda *args, **kwargs: TerminalCreateResult(instance, None),
     )
     await registry.launch("creator", "bash", "s1", TerminalEnvSpec(command="bash"))
@@ -136,8 +136,8 @@ async def test_real_shell_command_completion_relaunch_and_restart(tmp_path: Path
 def test_global_retention_and_redaction_before_truncation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from omnigent.terminals import history as history_module
-    from omnigent.terminals.history import bounded_output
+    from triune.terminals import history as history_module
+    from triune.terminals.history import bounded_output
 
     monkeypatch.setattr(history_module, "MAX_TOTAL_ENTRIES", 4)
     history = TerminalHistory(tmp_path / "activity.sqlite3")

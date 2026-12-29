@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { toast } from "@/lib/notifications";
 // Copy-path button for workspace file rows and the files header.
 //

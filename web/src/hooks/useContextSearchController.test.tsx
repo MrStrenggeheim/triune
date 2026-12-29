@@ -30,7 +30,7 @@ const identity = vi.hoisted(() => ({ viewer: "owner", server: "server" }));
 vi.mock("./useViewerId", () => ({ useViewerId: () => identity.viewer }));
 vi.mock("@/lib/host", async (importOriginal) => ({
   ...(await importOriginal<typeof HostModule>()),
-  getOmnigentServerIdentity: () => identity.server,
+  getTriuneServerIdentity: () => identity.server,
 }));
 vi.mock("@/lib/identity", () => ({
   authenticatedFetch: (...args: unknown[]) => fetchMock(...args),

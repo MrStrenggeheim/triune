@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Design-mode picker script — the in-page driver injected into a WebContentsView
 // via `executeJavaScript` to power point-and-prompt.
 //
@@ -8,23 +9,23 @@
 "use strict";
 
 function buildDesignModeScript(nonce) {
-  const SELECT = "__omni_" + nonce + "_element_select__";
-  const SUBMIT = "__omni_" + nonce + "_element_prompt_submit__";
-  const DISMISS = "__omni_" + nonce + "_element_dismiss__";
+  const SELECT = "__triune_" + nonce + "_element_select__";
+  const SUBMIT = "__triune_" + nonce + "_element_prompt_submit__";
+  const DISMISS = "__triune_" + nonce + "_element_dismiss__";
   return `
 (function() {
-  if (typeof window.__omniDisableDesignMode === 'function') window.__omniDisableDesignMode();
-  window.__omniDesignMode = true;
-  var __OMNI_SELECT = ${JSON.stringify(SELECT)};
-  var __OMNI_SUBMIT = ${JSON.stringify(SUBMIT)};
-  var __OMNI_DISMISS = ${JSON.stringify(DISMISS)};
+  if (typeof window.__triuneDisableDesignMode === 'function') window.__triuneDisableDesignMode();
+  window.__triuneDesignMode = true;
+  var __TRIUNE_SELECT = ${JSON.stringify(SELECT)};
+  var __TRIUNE_SUBMIT = ${JSON.stringify(SUBMIT)};
+  var __TRIUNE_DISMISS = ${JSON.stringify(DISMISS)};
 
   const layer = document.createElement('div');
-  layer.id = '__omni-design-layer';
+  layer.id = '__triune-design-layer';
   layer.setAttribute('popover', 'manual');
   layer.style.cssText = 'position:fixed;inset:0;margin:0;width:100vw;height:100vh;max-width:none;max-height:none;border:0;padding:0;background:transparent;overflow:visible;pointer-events:none;';
   const backdropStyle = document.createElement('style');
-  backdropStyle.textContent = '#__omni-design-layer::backdrop{display:none!important}';
+  backdropStyle.textContent = '#__triune-design-layer::backdrop{display:none!important}';
   document.head.appendChild(backdropStyle);
   document.body.appendChild(layer);
   const dialogSelector = 'dialog[open], [role="dialog"], [role="alertdialog"]';
@@ -48,16 +49,16 @@ function buildDesignModeScript(nonce) {
   }
 
   const overlay = document.createElement('div');
-  overlay.id = '__omni-highlight';
+  overlay.id = '__triune-highlight';
   overlay.style.cssText = 'position:fixed;pointer-events:none;z-index:2147483646;border:2px solid #c15f3c;background:rgba(193,95,60,0.08);transition:all 0.1s ease;display:none;';
   layer.appendChild(overlay);
   const label = document.createElement('div');
-  label.id = '__omni-label';
+  label.id = '__triune-label';
   label.style.cssText = 'position:fixed;z-index:2147483646;pointer-events:none;background:#c15f3c;color:#fff;font:11px/1.4 -apple-system,sans-serif;padding:2px 6px;border-radius:3px;display:none;white-space:nowrap;';
   layer.appendChild(label);
 
   const popup = document.createElement('div');
-  popup.id = '__omni-popup';
+  popup.id = '__triune-popup';
   popup.style.cssText = [
     'position:fixed', 'display:none', 'z-index:2147483647', 'pointer-events:auto',
     'background:rgba(28,28,30,0.96)', 'color:#f5f5f7',
@@ -70,28 +71,28 @@ function buildDesignModeScript(nonce) {
   ].join(';') + ';';
   popup.innerHTML =
     '<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">' +
-      '<span id="__omni-popup-tag" style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;color:#0a84ff;font-weight:600;"></span>' +
-      '<span id="__omni-popup-text" style="flex:1;color:#aaaaae;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>' +
-      '<button id="__omni-popup-close" type="button" style="background:none;border:none;color:#7c7c80;cursor:pointer;font-size:18px;line-height:1;padding:0 4px;font-family:inherit;">&times;</button>' +
+      '<span id="__triune-popup-tag" style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;color:#0a84ff;font-weight:600;"></span>' +
+      '<span id="__triune-popup-text" style="flex:1;color:#aaaaae;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>' +
+      '<button id="__triune-popup-close" type="button" style="background:none;border:none;color:#7c7c80;cursor:pointer;font-size:18px;line-height:1;padding:0 4px;font-family:inherit;">&times;</button>' +
     '</div>' +
-    '<div id="__omni-popup-row" style="display:flex;gap:6px;">' +
-      '<input id="__omni-popup-input" type="text" placeholder="What should change?" autocomplete="off" spellcheck="false" ' +
+    '<div id="__triune-popup-row" style="display:flex;gap:6px;">' +
+      '<input id="__triune-popup-input" type="text" placeholder="What should change?" autocomplete="off" spellcheck="false" ' +
         'style="flex:1;padding:7px 10px;font-size:13px;border:1px solid rgba(255,255,255,0.14);border-radius:8px;background:rgba(0,0,0,0.32);color:#f5f5f7;outline:none;font-family:inherit;" />' +
-      '<button id="__omni-popup-send" type="button" ' +
+      '<button id="__triune-popup-send" type="button" ' +
         'style="padding:7px 14px;background:#0a84ff;color:#fff;border:none;border-radius:8px;cursor:pointer;font-size:13px;font-weight:500;font-family:inherit;transition:opacity 0.12s;">Send</button>' +
     '</div>' +
-    '<div id="__omni-popup-feedback" style="display:none;font-size:13px;font-weight:500;padding:4px 0;"></div>' +
-    '<div id="__omni-popup-arrow" style="position:absolute;width:12px;height:12px;background:rgba(28,28,30,0.96);border:1px solid rgba(255,255,255,0.12);display:none;"></div>';
+    '<div id="__triune-popup-feedback" style="display:none;font-size:13px;font-weight:500;padding:4px 0;"></div>' +
+    '<div id="__triune-popup-arrow" style="position:absolute;width:12px;height:12px;background:rgba(28,28,30,0.96);border:1px solid rgba(255,255,255,0.12);display:none;"></div>';
   layer.appendChild(popup);
 
-  const popupTag = popup.querySelector('#__omni-popup-tag');
-  const popupText = popup.querySelector('#__omni-popup-text');
-  const popupClose = popup.querySelector('#__omni-popup-close');
-  const popupRow = popup.querySelector('#__omni-popup-row');
-  const popupInput = popup.querySelector('#__omni-popup-input');
-  const popupSend = popup.querySelector('#__omni-popup-send');
-  const popupFeedback = popup.querySelector('#__omni-popup-feedback');
-  const popupArrow = popup.querySelector('#__omni-popup-arrow');
+  const popupTag = popup.querySelector('#__triune-popup-tag');
+  const popupText = popup.querySelector('#__triune-popup-text');
+  const popupClose = popup.querySelector('#__triune-popup-close');
+  const popupRow = popup.querySelector('#__triune-popup-row');
+  const popupInput = popup.querySelector('#__triune-popup-input');
+  const popupSend = popup.querySelector('#__triune-popup-send');
+  const popupFeedback = popup.querySelector('#__triune-popup-feedback');
+  const popupArrow = popup.querySelector('#__triune-popup-arrow');
 
   let currentEl = null;
   let activeEl = null;
@@ -236,7 +237,7 @@ function buildDesignModeScript(nonce) {
     previousFocus = null;
     overlay.style.display = label.style.display = 'none';
     if (layer.matches(':popover-open')) layer.hidePopover();
-    if (emitDismiss) console.log(__OMNI_DISMISS);
+    if (emitDismiss) console.log(__TRIUNE_DISMISS);
   }
 
   function showFeedback(ok, message) {
@@ -246,7 +247,7 @@ function buildDesignModeScript(nonce) {
     popupFeedback.style.display = 'block';
   }
 
-  window.__omniOnDesignResult = function(result) {
+  window.__triuneOnDesignResult = function(result) {
     if (!result || result.id !== submitId) return;
     if (!popupVisible || !sending) return;
     showFeedback(!!result.ok, String(result.message || (result.ok ? 'Applied.' : 'Failed.')));
@@ -269,7 +270,7 @@ function buildDesignModeScript(nonce) {
     popupSend.style.cursor = 'default';
     popupInput.disabled = true;
     const info = getElementInfo(activeEl);
-    console.log(__OMNI_SUBMIT + JSON.stringify({ id: id, element: info, prompt: text }));
+    console.log(__TRIUNE_SUBMIT + JSON.stringify({ id: id, element: info, prompt: text }));
     if (resultTimer) clearTimeout(resultTimer);
     resultTimer = setTimeout(function() {
       if (!popupVisible || !sending || submitId !== id) return;
@@ -325,9 +326,9 @@ function buildDesignModeScript(nonce) {
     if (!el || layer.contains(el)) return;
     e.preventDefault(); e.stopPropagation();
     currentEl = el;
-    window.__omniSelectedEl = el;
+    window.__triuneSelectedEl = el;
     const info = getElementInfo(el);
-    console.log(__OMNI_SELECT + JSON.stringify(info));
+    console.log(__TRIUNE_SELECT + JSON.stringify(info));
     showPopup(el, info);
   }
   function redraw() {
@@ -370,7 +371,7 @@ function buildDesignModeScript(nonce) {
   window.addEventListener('resize', redraw);
   window.addEventListener('keydown', onPopupKeyDown, true);
 
-  window.__omniDisableDesignMode = function() {
+  window.__triuneDisableDesignMode = function() {
     document.removeEventListener('mousemove', onMouseMove, true);
     document.removeEventListener('click', onClick, true);
     document.removeEventListener('scroll', redraw, true);
@@ -382,10 +383,10 @@ function buildDesignModeScript(nonce) {
     observer.disconnect();
     hidePopup(false);
     layer.remove(); backdropStyle.remove();
-    delete window.__omniSelectedEl;
-    delete window.__omniDesignMode;
-    delete window.__omniDisableDesignMode;
-    delete window.__omniOnDesignResult;
+    delete window.__triuneSelectedEl;
+    delete window.__triuneDesignMode;
+    delete window.__triuneDisableDesignMode;
+    delete window.__triuneOnDesignResult;
   };
 })();
 `;

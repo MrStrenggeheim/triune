@@ -1,3 +1,4 @@
+# Modified for Triune.
 """
 A shell-mode draft left in Claude Code's input box no longer blocks web input.
 
@@ -16,8 +17,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from omnigent.harnesses.claude_native import bridge as claude_native_bridge
-from omnigent.harnesses.claude_native.bridge import (
+from triune.harnesses.claude_native import bridge as claude_native_bridge
+from triune.harnesses.claude_native.bridge import (
     inject_slash_command,
     inject_user_message,
     write_tmux_target,

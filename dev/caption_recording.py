@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Burn agent-authored, timed captions below product footage using ffmpeg.
 
 See dev/recording-lanes.md for the cue format and evidence review requirements.
@@ -161,7 +162,7 @@ def caption_recording(
     # Fixed relative textfile names avoid ffmpeg filter escaping for paths and
     # text. expansion=none makes expressions such as %{...} literal captions.
     # Keep interrupted renders and the copied font outside the evidence directory.
-    with tempfile.TemporaryDirectory(prefix="omnigent-caption-") as directory:
+    with tempfile.TemporaryDirectory(prefix="triune-caption-") as directory:
         temporary = Path(directory)
         shutil.copyfile(caption_font(), temporary / "caption-font.ttf")
         filters = [f"pad={width}:{height + band}:0:0:color=0x111827", "setsar=1"]

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Minimal stdio MCP server that reports its own process environment.
 
 Used by :mod:`tests.tools.test_mcp_stdio_e2e` to prove the runner-auth
@@ -31,7 +32,7 @@ def read_env(name: str) -> str:
     Report whether env var *name* is visible to this subprocess.
 
     :param name: Environment variable to read, e.g.
-        ``"OMNIGENT_RUNNER_TUNNEL_BINDING_TOKEN"``.
+        ``"TRIUNE_RUNNER_TUNNEL_BINDING_TOKEN"``.
     :returns: ``f"set:{value}"`` when present, or ``"<unset>"`` when
         the variable is absent from this process's environment.
     """

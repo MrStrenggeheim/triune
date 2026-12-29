@@ -10,10 +10,10 @@ from copy import deepcopy
 import httpx
 import pytest
 
-from omnigent.harnesses.codex_native import forwarder as fwd
-from omnigent.server.routes._codex_elicitation import parse_codex_elicitation_request
-from omnigent.server.schemas import ElicitationResult
 from tests.harnesses.codex_native.session._support import _FakeCodexAppServerClient
+from triune.harnesses.codex_native import forwarder as fwd
+from triune.server.routes._codex_elicitation import parse_codex_elicitation_request
+from triune.server.schemas import ElicitationResult
 
 
 class _FlakyElicitationClient:

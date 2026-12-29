@@ -1,3 +1,4 @@
+// Modified for Triune.
 import type { ComponentProps, ReactNode } from "react";
 import * as TabsPrimitive from "radix-ui/tabs";
 import { Button } from "./button";

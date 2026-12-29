@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Workspace tab navigation in Chromium with a sealed mock backend."""
 
 from __future__ import annotations
@@ -67,7 +68,7 @@ def test_workspace_tab_overflow(
     ]
     encoded_state = json.dumps(json.dumps(state))
     page.add_init_script(
-        f"localStorage.setItem('omnigent:session-workspace-state', {encoded_state});"
+        f"localStorage.setItem('triune:session-workspace-state', {encoded_state});"
     )
     page.set_viewport_size({"width": 1800, "height": 1000})
     page.goto(url)

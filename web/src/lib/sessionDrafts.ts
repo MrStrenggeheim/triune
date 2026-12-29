@@ -15,7 +15,7 @@ export interface SessionDraft extends ComposerDraft {
   mentionedItems?: MentionItem[];
 }
 
-const SESSION_DRAFTS_KEY = "omnigent.sessionDrafts";
+const SESSION_DRAFTS_KEY = "triune.sessionDrafts";
 const PENDING_TEXT_KEY = SESSION_DRAFTS_KEY + ".pendingText";
 const listeners = new Set<() => void>();
 

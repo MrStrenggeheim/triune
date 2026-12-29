@@ -1,3 +1,4 @@
+# Modified for Triune.
 """The Databricks Sandbox launcher acts as the host owner.
 
 Every Sandbox API call and the in-sandbox proxy
@@ -15,9 +16,9 @@ from typing import Any
 import pytest
 from databricks.sdk.service.sandbox import SandboxAPI
 
-from omnigent.onboarding.sandboxes import databricks_sandbox as mod
-from omnigent.onboarding.sandboxes.base import OwnerCredentialMissingError
-from omnigent.onboarding.sandboxes.databricks_sandbox import DatabricksSandboxLauncher
+from triune.onboarding.sandboxes import databricks_sandbox as mod
+from triune.onboarding.sandboxes.base import OwnerCredentialMissingError
+from triune.onboarding.sandboxes.databricks_sandbox import DatabricksSandboxLauncher
 
 _HOST = "https://owner-ws.cloud.databricks.com"
 
@@ -39,7 +40,7 @@ class _FakeApiClient:
             return {
                 "status": "EXECUTE_COMMAND_STATUS_COMPLETED",
                 "exit_code": 0,
-                "stdout": "/home/u/.omnigent/proxy-bearer",
+                "stdout": "/home/u/.triune/proxy-bearer",
             }
         return {}
 
@@ -142,10 +143,10 @@ def test_proxy_bearer_written_into_the_sandbox_is_the_owner_token() -> None:
         c
         for c in _api(launcher).calls
         if "/exec-sync" in c["path"]
-        and "OMNIGENT_PROXY_BEARER_VALUE" in (c["body"].get("envs") or {})
+        and "TRIUNE_PROXY_BEARER_VALUE" in (c["body"].get("envs") or {})
     ]
     assert bearer_writes
-    assert {c["body"]["envs"]["OMNIGENT_PROXY_BEARER_VALUE"] for c in bearer_writes} == {"OWNER-1"}
+    assert {c["body"]["envs"]["TRIUNE_PROXY_BEARER_VALUE"] for c in bearer_writes} == {"OWNER-1"}
 
 
 def test_owner_token_is_re_resolved_after_the_cache_window(
@@ -175,7 +176,7 @@ def test_unconnected_owner_is_refused_before_any_call() -> None:
 def test_unbound_owner_launcher_names_the_missing_server_config() -> None:
     launcher = DatabricksSandboxLauncher()
 
-    with pytest.raises(OwnerCredentialMissingError, match="OMNIGENT_DATABRICKS_CLIENT_ID"):
+    with pytest.raises(OwnerCredentialMissingError, match="TRIUNE_DATABRICKS_CLIENT_ID"):
         launcher.prepare()
     assert _FakeConfig.built == []
 

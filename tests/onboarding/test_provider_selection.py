@@ -1,4 +1,5 @@
-"""Tests for omnigent.onboarding.provider_selection — selection logic."""
+# Modified for Triune.
+"""Tests for triune.onboarding.provider_selection — selection logic."""
 
 from __future__ import annotations
 
@@ -7,7 +8,7 @@ import os
 import pytest
 from click import ClickException
 
-from omnigent.onboarding.provider_selection import (
+from triune.onboarding.provider_selection import (
     ProviderSelection,
     resolve_provider_from_model,
 )
@@ -44,12 +45,12 @@ def test_resolve_reads_api_key_from_env(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-af8f512209676f"
 )
-def test_resolve_reads_api_key_from_omnigent_prefixed_env(
+def test_resolve_reads_api_key_from_triune_prefixed_env(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Non-interactive provider selection accepts ``OMNIGENT_`` key aliases."""
+    """Non-interactive provider selection accepts ``TRIUNE_`` key aliases."""
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    monkeypatch.setenv("OMNIGENT_ANTHROPIC_API_KEY", "sk-prefixed")
+    monkeypatch.setenv("TRIUNE_ANTHROPIC_API_KEY", "sk-prefixed")
 
     selection = resolve_provider_from_model("anthropic/claude-sonnet-4-20250514")
 

@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { useLayoutEffect, useRef, useState } from "react";
 import { ChatPage } from "@/pages/ChatPage";
 import { useNavigate } from "@/lib/routing";

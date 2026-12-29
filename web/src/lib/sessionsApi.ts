@@ -3,7 +3,7 @@ import { CODEX_NEXT_TURN_PROTOCOL, CODEX_NEXT_TURN_PATH } from "./codexApprovalM
 
 // Typed client for the four `/v1/sessions` endpoints introduced in
 // commit `e64a490` ("Migrate session ↔ client interactions to
-// /v1/sessions"). Mirrors `omnigent/server/routes/sessions.py`.
+// /v1/sessions"). Mirrors `triune/server/routes/sessions.py`.
 //
 // All requests go through the existing Vite `/v1` proxy
 // (`web/vite.config.ts`) so no proxy changes are needed when this
@@ -19,7 +19,7 @@ import type { McpServerStartup } from "./events";
 import { authenticatedFetch, getCurrentUserId } from "./identity";
 import { getBasePath } from "./basePath";
 import { randomUUID } from "./randomUUID";
-import { getOmnigentServerIdentity, getOmnigentHostConfig } from "./host";
+import { getTriuneServerIdentity, getTriuneHostConfig } from "./host";
 import { isAndroidShell, isElectronShell, isIOSShell } from "@/lib/nativeBridge";
 import {
   getDirectSessionHost,
@@ -47,7 +47,7 @@ import type {
   SessionStatus,
 } from "./types";
 
-/** Returns the client surface label for the X-Omnigent-Client telemetry header. */
+/** Returns the client surface label for the X-Triune-Client telemetry header. */
 function getClientSurface(): string {
   if (isElectronShell()) return "desktop";
   if (isIOSShell()) return "ios";
@@ -103,7 +103,7 @@ export interface PostEventResponse {
 }
 
 /**
- * Wire shape of `ModelUsage` from `omnigent/server/schemas.py` — one
+ * Wire shape of `ModelUsage` from `triune/server/schemas.py` — one
  * per-model entry in `usage_by_model`. Snake-case; converted to the
  * camelCase `ModelUsage` type at the parse boundary. Every field is
  * optional (absent when that bucket was not recorded for the model).
@@ -119,7 +119,7 @@ interface ModelUsageWire {
 
 /**
  * Wire shape of `SessionResponse` from
- * `omnigent/server/schemas.py`. Snake-case; converted to the
+ * `triune/server/schemas.py`. Snake-case; converted to the
  * camelCase `Session` type at the parse boundary.
  */
 interface SessionResponseWire {
@@ -190,7 +190,7 @@ interface SessionResponseWire {
   /** Worktree branch; ``null`` when the session uses no worktree. */
   git_branch?: string | null;
   items?: SessionItem[];
-  // `queued_items` is documented in `omnigent/server/API.md` but
+  // `queued_items` is documented in `triune/server/API.md` but
   // is not on `SessionResponse` today (migration plan R5). Typed
   // optional so we read it forward-compatibly when added.
   queued_items?: SessionEventInput[];
@@ -292,7 +292,7 @@ interface SessionResponseWire {
   /**
    * Managed-sandbox launch progress while the background launch is in
    * flight or has failed; absent/null otherwise. Mirrors
-   * `omnigent.server.schemas.SandboxStatus`.
+   * `triune.server.schemas.SandboxStatus`.
    */
   sandbox_status?: SandboxStatus | null;
   mcp_startup?: Record<string, McpServerStartup> | null;
@@ -458,7 +458,7 @@ async function readJsonOrThrow<T>(res: Response): Promise<T> {
  * message for ``runner_unavailable``) instead of string-matching the
  * status line.
  *
- * The server's :class:`OmnigentError` serializes as
+ * The server's :class:`TriuneError` serializes as
  * ``{"error": {"code": "...", "message": "..."}}`` (see the FastAPI
  * exception handler in ``server/app.py``); `code` is `null` when the
  * body wasn't in that shape.
@@ -608,7 +608,7 @@ export async function createSession(
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      "X-Omnigent-Client": getClientSurface(),
+      "X-Triune-Client": getClientSurface(),
       ...backgroundSessionTitlesRequestHeaders(),
     },
     body: JSON.stringify(body),
@@ -683,7 +683,7 @@ export async function importLocalSessions(
   const body = { host_id: hostId, source, limit, session_id: sessionId };
   const res = await authenticatedFetch("/v1/imports/local/stream", {
     method: "POST",
-    headers: { "Content-Type": "application/json", "X-Omnigent-Client": getClientSurface() },
+    headers: { "Content-Type": "application/json", "X-Triune-Client": getClientSurface() },
     body: JSON.stringify(body),
   });
   // Older server without the streaming endpoint: fall back to the buffered
@@ -773,7 +773,7 @@ async function importLocalSessionsBuffered(
 ): Promise<LocalImportResult> {
   const res = await authenticatedFetch("/v1/imports/local", {
     method: "POST",
-    headers: { "Content-Type": "application/json", "X-Omnigent-Client": getClientSurface() },
+    headers: { "Content-Type": "application/json", "X-Triune-Client": getClientSurface() },
     body: JSON.stringify({ host_id: hostId, source, limit }),
   });
   const wire = await readJsonOrThrow<{
@@ -844,7 +844,7 @@ export async function createBundledSession(
   const res = await authenticatedFetch("/v1/sessions", {
     method: "POST",
     headers: {
-      "X-Omnigent-Client": getClientSurface(),
+      "X-Triune-Client": getClientSurface(),
       ...backgroundSessionTitlesRequestHeaders(),
     },
     body: form,
@@ -1020,7 +1020,7 @@ export async function forkSession(
   }
   const res = await authenticatedFetch(`/v1/sessions/${encodeURIComponent(sourceId)}/fork`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", "X-Omnigent-Client": getClientSurface() },
+    headers: { "Content-Type": "application/json", "X-Triune-Client": getClientSurface() },
     body: JSON.stringify(body),
   });
   return sessionFromWire(await readJsonOrThrow<SessionResponseWire>(res));
@@ -1314,7 +1314,7 @@ export async function bindOnlyOnlineRunner(sessionId: string): Promise<Session |
 
 /**
  * Snapshot a session. Per the reconnect contract
- * (`omnigent/server/API.md` §Reconnect Contract), callers should
+ * (`triune/server/API.md` §Reconnect Contract), callers should
  * open the live stream FIRST, then call this, then dedupe items by
  * `id`. Calling this alone returns committed state at that moment
  * with no transient (delta) coverage.
@@ -1356,7 +1356,7 @@ export interface GetSessionSlimOptions {
 const routingReceipts = new WeakMap<Session, SessionRoutingReceipt>();
 
 export function sessionMetadataAuthority(): string {
-  return JSON.stringify([getOmnigentServerIdentity(), getBasePath(), getCurrentUserId()]);
+  return JSON.stringify([getTriuneServerIdentity(), getBasePath(), getCurrentUserId()]);
 }
 
 /** Adopt only the routing publication belonging to this shared metadata result. */
@@ -1365,7 +1365,7 @@ export function applySessionMetadataRouting(session: Session, guard: SessionRout
   if (
     !receipt ||
     receipt.authority !== sessionMetadataAuthority() ||
-    receipt.fetcher !== getOmnigentHostConfig().fetcher
+    receipt.fetcher !== getTriuneHostConfig().fetcher
   )
     return false;
   if (receipt.applied) {
@@ -1386,7 +1386,7 @@ export async function getSessionSlim(
   options: GetSessionSlimOptions = {},
 ): Promise<Session> {
   const authority = sessionMetadataAuthority();
-  const fetcher = getOmnigentHostConfig().fetcher;
+  const fetcher = getTriuneHostConfig().fetcher;
   const before = sessionRoutingSnapshot(sessionId);
   const workspaceOrder = nextWorkspaceOrder();
   const params = new URLSearchParams({
@@ -1403,7 +1403,7 @@ export async function getSessionSlim(
   const recordRouting =
     wire.id === sessionId &&
     sessionMetadataAuthority() === authority &&
-    getOmnigentHostConfig().fetcher === fetcher &&
+    getTriuneHostConfig().fetcher === fetcher &&
     sessionRoutingSnapshot(sessionId) === before &&
     !options.signal?.aborted &&
     (!options.routingGuard || options.routingGuard.isCurrent());
@@ -1544,11 +1544,11 @@ export async function fetchSessionItemsAround(
 /**
  * Build a portable JSONL export of a session's transcript.
  *
- * Same format as `omnigent session export` (see `session_export` in
- * `omnigent/cli.py`): the first line is the session metadata
+ * Same format as `triune session export` (see `session_export` in
+ * `triune/cli.py`): the first line is the session metadata
  * (`record_type: "session_meta"`), every following line is one committed
  * item (`record_type: "item"`) in chronological order, so the file
- * round-trips through `omnigent session import`. Records keep the raw
+ * round-trips through `triune session import`. Records keep the raw
  * wire shape rather than the SPA's parsed types for that parity.
  */
 export async function exportSessionTranscript(sessionId: string): Promise<string> {
@@ -1618,7 +1618,7 @@ function isNestedSessionItem(item: SessionItem): item is NestedSessionItem {
 export const HOST_OFFLINE_CODE = "host_offline";
 
 /** Tells the server this client resends a message once its offline host reconnects. */
-const HOST_OFFLINE_HOLD_HEADER = "x-omnigent-hold-when-host-offline";
+const HOST_OFFLINE_HOLD_HEADER = "x-triune-hold-when-host-offline";
 
 /**
  * Submit a single event to a session. Validated server-side per the
@@ -1710,7 +1710,7 @@ export function openSessionStream(
     params.set("window_start_position", String(opts.windowStartPosition));
   const query = params.size ? `?${params}` : "";
   return authenticatedFetch(`/v1/sessions/${encodeURIComponent(sessionId)}/stream${query}`, {
-    headers: { Accept: "text/event-stream", "X-Omnigent-Item-References": "1" },
+    headers: { Accept: "text/event-stream", "X-Triune-Item-References": "1" },
     signal,
   });
 }

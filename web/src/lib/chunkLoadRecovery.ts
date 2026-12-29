@@ -1,7 +1,8 @@
+// Modified for Triune.
 import { landingDraftCheckpoint } from "@/shell/landingDrafts";
 import { sessionDraftCheckpoint } from "./sessionDrafts";
 
-const RELOAD_KEY = "omnigent:chunk-reload-at";
+const RELOAD_KEY = "triune:chunk-reload-at";
 const RELOAD_COOLDOWN_MS = 60_000;
 
 /** Browser/Vite and webpack/rspack errors for missing lazy JS or CSS chunks. */

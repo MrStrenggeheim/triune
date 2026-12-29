@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Regression tests for OIDC open redirect via ``return_to``.
 
 The OIDC login flow accepts a caller-supplied ``return_to`` query param,
@@ -6,7 +7,7 @@ issues a server-side 302 to it. Without validation that is an open
 redirect — ``/auth/login?return_to=https://evil.example`` would land the
 user on an attacker page under the app's own domain.
 
-These tests pin both halves of the fix in ``omnigent/server/routes/auth.py``:
+These tests pin both halves of the fix in ``triune/server/routes/auth.py``:
 
 1. **Ingest** (``/auth/login``): a malicious ``return_to`` is reduced to
    ``"/"`` *before* it is signed into the state cookie, so the cookie
@@ -33,12 +34,12 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-import omnigent.server.routes.auth as auth_module
-from omnigent.server.admin_list import AdminList
-from omnigent.server.auth import UnifiedAuthProvider
-from omnigent.server.oidc import OIDCConfig
-from omnigent.server.routes.auth import create_auth_router
-from omnigent.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
+import triune.server.routes.auth as auth_module
+from triune.server.admin_list import AdminList
+from triune.server.auth import UnifiedAuthProvider
+from triune.server.oidc import OIDCConfig
+from triune.server.routes.auth import create_auth_router
+from triune.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
 
 _TEST_SECRET = bytes.fromhex("aa" * 32)
 # The plain (non-__Host-) state cookie name, used because the test

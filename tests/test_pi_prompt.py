@@ -1,8 +1,9 @@
+# Modified for Triune.
 """Argument construction shared by SDK and native Pi launches."""
 
 import pytest
 
-from omnigent.pi_prompt import pi_prompt_args
+from triune.pi_prompt import pi_prompt_args
 
 
 @pytest.mark.parametrize(

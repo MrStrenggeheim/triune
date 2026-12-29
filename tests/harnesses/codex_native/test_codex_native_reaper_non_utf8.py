@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Regression: the codex-native reaper must survive non-UTF-8 ``ps`` output.
 
 macOS ``ps`` passes raw process argv bytes through, so a running app whose
@@ -22,7 +23,7 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.harnesses.codex_native import process_registry as registry
+from triune.harnesses.codex_native import process_registry as registry
 
 # One macOS-shaped line whose command column carries raw invalid UTF-8,
 # mimicking the reporter's UltraEdit process.

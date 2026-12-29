@@ -1,4 +1,5 @@
-"""Unit tests for ``omnigent.runner.codex.goal``."""
+# Modified for Triune.
+"""Unit tests for ``triune.runner.codex.goal``."""
 
 from __future__ import annotations
 
@@ -12,8 +13,8 @@ from unittest.mock import AsyncMock
 import pytest
 from fastapi.responses import JSONResponse
 
-from omnigent.harness_plugins import CODEX_NATIVE_CODING_AGENT
-from omnigent.runner.codex.goal import CodexGoalRunner
+from triune.harness_plugins import CODEX_NATIVE_CODING_AGENT
+from triune.runner.codex.goal import CodexGoalRunner
 
 
 class _FakeCodexClient:
@@ -182,7 +183,7 @@ async def test_request_connects_and_forwards_thread_id(monkeypatch: pytest.Monke
     fake_client = _FakeCodexClient(response={"result": {"goal": {"threadId": "thread_1"}}})
     monkeypatch.setitem(
         sys.modules,
-        "omnigent.harnesses.codex_native.app_server",
+        "triune.harnesses.codex_native.app_server",
         SimpleNamespace(client_for_transport=lambda *_args, **_kwargs: fake_client),
     )
     runner = _make_runner()
@@ -212,7 +213,7 @@ async def test_request_maps_malformed_upstream_result_to_503(
     fake_client = _FakeCodexClient(response={"oops": "missing result"})
     monkeypatch.setitem(
         sys.modules,
-        "omnigent.harnesses.codex_native.app_server",
+        "triune.harnesses.codex_native.app_server",
         SimpleNamespace(client_for_transport=lambda *_args, **_kwargs: fake_client),
     )
     runner = _make_runner()
@@ -240,7 +241,7 @@ async def test_request_maps_generic_exception_to_safe_detail(
     fake_client = _FakeCodexClient(exc=RuntimeError("boom"))
     monkeypatch.setitem(
         sys.modules,
-        "omnigent.harnesses.codex_native.app_server",
+        "triune.harnesses.codex_native.app_server",
         SimpleNamespace(client_for_transport=lambda *_args, **_kwargs: fake_client),
     )
     runner = _make_runner(safe_detail="safe")

@@ -1,9 +1,10 @@
+# Modified for Triune.
 """E2E regression test: a native terminal startup failure's persisted debug-log
 diagnostic must correlate to the FAILED child session and carry a searchable
 error id.
 
 A shared runner is spawned for one *primary* (parent) session
-(``OMNIGENT_RUNNER_PRIMARY_SESSION_ID``); further child sessions co-locate in
+(``TRIUNE_RUNNER_PRIMARY_SESSION_ID``); further child sessions co-locate in
 the same runner process. When a child session's native terminal fails to
 start, the runner returns the structured error payload (with a correlation
 ``Error ID: err_...``) to the child; the persisted debug-log row for that
@@ -12,13 +13,13 @@ primary session) and must expose the error id the user was shown in the row's
 searchable ``attributes`` map. The same must hold on the expected
 missing-agent lifecycle path (``session_agent_missing``).
 
-Journey — all through the real product path (a real ``omnigent server``
+Journey — all through the real product path (a real ``triune server``
 subprocess, a real runner subprocess, the real ZeroBus debug-log sink):
 
 1. Start the server plus a local capture endpoint implementing the ZeroBus
    ingest contract (OIDC token mint + JSON row insert) that the sink posts to.
 2. Create a parent session; spawn the runner for it the way the host does
-   (``OMNIGENT_RUNNER_PRIMARY_SESSION_ID=<parent>``) with the sink enabled.
+   (``TRIUNE_RUNNER_PRIMARY_SESSION_ID=<parent>``) with the sink enabled.
 3. Create a child session and bind it to the same runner.
 4. Make the child's native Claude terminal fail to start:
    * a tmux creation failure (generic startup failure), and
@@ -58,8 +59,8 @@ from tests._helpers.session import bundle_files, post_session_bundle
 _http = httpx.Client(trust_env=False)
 
 
-from omnigent.runner.identity import (  # noqa: E402
-    OMNIGENT_INTERNAL_WS_ORIGIN,
+from triune.runner.identity import (  # noqa: E402
+    TRIUNE_INTERNAL_WS_ORIGIN,
 )
 
 _POLL_S = 1.0
@@ -93,7 +94,7 @@ def _create_session_with_scoped_agent(base_url: str, name: str) -> tuple[str, st
             "",
         ]
     )
-    # Non-config.yaml arcname routes through the omnigent compat translator.
+    # Non-config.yaml arcname routes through the triune compat translator.
     data = yaml_text.encode()
     bundle_bytes = bundle_files({f"{name}.yaml": data})
 
@@ -102,7 +103,7 @@ def _create_session_with_scoped_agent(base_url: str, name: str) -> tuple[str, st
         f"{base_url}/v1/sessions",
         bundle_bytes,
         filename=f"{name}.tar.gz",
-        headers={"Origin": OMNIGENT_INTERNAL_WS_ORIGIN},
+        headers={"Origin": TRIUNE_INTERNAL_WS_ORIGIN},
         timeout=30.0,
     )
     create.raise_for_status()
@@ -157,7 +158,7 @@ class _ZeroBusCapture:
 
     @property
     def insert_url(self) -> str:
-        return f"{self.base_url}/zerobus/v1/tables/main.omnigent.debug_logs/insert"
+        return f"{self.base_url}/zerobus/v1/tables/main.triune.debug_logs/insert"
 
     def rows(self) -> list[dict[str, object]]:
         with self._lock:
@@ -195,8 +196,8 @@ def _native_stack(
     """Spawn server + runner-for-a-parent-session with the debug-log sink live.
 
     Mirrors production wiring: the parent session exists first, the runner is
-    spawned for it (``OMNIGENT_RUNNER_PRIMARY_SESSION_ID``), and the sink is
-    enabled through the same ``OMNIGENT_DEBUG_LOG_*`` env contract the internal
+    spawned for it (``TRIUNE_RUNNER_PRIMARY_SESSION_ID``), and the sink is
+    enabled through the same ``TRIUNE_DEBUG_LOG_*`` env contract the internal
     config CLI sets — pointed at the local ZeroBus capture endpoint.
     """
     # Stub Claude CLI on PATH so the launch path never blocks on a real
@@ -232,11 +233,11 @@ def _native_stack(
         )
         stack.start_runner(
             env={
-                "OMNIGENT_RUNNER_PRIMARY_SESSION_ID": parent_session_id,
-                "OMNIGENT_DEBUG_LOG_CLIENT_ID": "e2e-client",
-                "OMNIGENT_DEBUG_LOG_CLIENT_SECRET": "e2e-secret",
-                "OMNIGENT_DEBUG_LOG_WORKSPACE_URL": capture.base_url,
-                "OMNIGENT_DEBUG_LOG_ENDPOINT": capture.insert_url,
+                "TRIUNE_RUNNER_PRIMARY_SESSION_ID": parent_session_id,
+                "TRIUNE_DEBUG_LOG_CLIENT_ID": "e2e-client",
+                "TRIUNE_DEBUG_LOG_CLIENT_SECRET": "e2e-secret",
+                "TRIUNE_DEBUG_LOG_WORKSPACE_URL": capture.base_url,
+                "TRIUNE_DEBUG_LOG_ENDPOINT": capture.insert_url,
                 "PATH": f"{stub_bin}{os.pathsep}{os.environ.get('PATH', '')}",
                 **(runner_env or {}),
             }
@@ -264,7 +265,7 @@ def _bind_session(stack: _Stack, session_id: str) -> None:
 
 
 def _ensure_claude_terminal(stack: _Stack, session_id: str) -> httpx.Response:
-    """The exact request the ``omnigent claude`` wrapper / native bootstrap sends."""
+    """The exact request the ``triune claude`` wrapper / native bootstrap sends."""
     return _http.post(
         f"{stack.base_url}/v1/sessions/{session_id}/resources/terminals",
         json={
@@ -272,7 +273,7 @@ def _ensure_claude_terminal(stack: _Stack, session_id: str) -> httpx.Response:
             "session_key": "main",
             "ensure_native_terminal": True,
         },
-        headers={"Origin": OMNIGENT_INTERNAL_WS_ORIGIN},
+        headers={"Origin": TRIUNE_INTERNAL_WS_ORIGIN},
         timeout=_ENSURE_TIMEOUT_S,
     )
 
@@ -362,7 +363,7 @@ def test_missing_agent_lifecycle_row_correlates_to_failed_child(
 
         # PRECONDITION (the reported lifecycle state): the child's agent is no
         # longer present in the store — deleted through the real store API.
-        from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
+        from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
 
         database_uri = f"sqlite:///{stack.tmp_path / 'chat.db'}"
         assert SqlAlchemyAgentStore(database_uri).delete(child_agent_id) is True

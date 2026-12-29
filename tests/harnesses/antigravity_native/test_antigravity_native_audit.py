@@ -1,6 +1,7 @@
+# Modified for Triune.
 """Tests for the post-hoc Antigravity (agy) policy-audit helpers.
 
-Pure unit tests for :mod:`omnigent.harnesses.antigravity_native.audit` — the
+Pure unit tests for :mod:`triune.harnesses.antigravity_native.audit` — the
 classification/rendering layer of the audit-only governance path. No I/O; the
 async POST + interrupt (in the forwarder) are covered separately.
 """
@@ -12,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from omnigent.harnesses.antigravity_native.audit import (
+from triune.harnesses.antigravity_native.audit import (
     DEGRADE_NOTICE_TEXT,
     HARNESS_NAME,
     audit_verdict_is_violation,
@@ -160,15 +161,15 @@ def test_audit_request_omits_model_when_none() -> None:
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9fe69b77df124a"
 )
-def test_audit_request_skips_omnigent_mcp_tools() -> None:
-    """``mcp__omnigent__*`` tools are relay-enforced; the audit returns None.
+def test_audit_request_skips_triune_mcp_tools() -> None:
+    """``mcp__triune__*`` tools are relay-enforced; the audit returns None.
 
-    Only the Omnigent MCP tools are double-counted by the relay path, so
+    Only the Triune MCP tools are double-counted by the relay path, so
     :func:`build_audit_evaluation_request` (delegating to
     ``hook_payload_to_evaluation_request``) skips exactly those.
     """
     request = build_audit_evaluation_request(
-        tool_name="mcp__omnigent__sys_call", tool_input={}, model=None
+        tool_name="mcp__triune__sys_call", tool_input={}, model=None
     )
     assert request is None
 
@@ -179,7 +180,7 @@ def test_audit_request_skips_omnigent_mcp_tools() -> None:
 def test_audit_request_evaluates_connector_mcp_tools() -> None:
     """Connector-native MCP tools (e.g. ``mcp__github__*``) still need the gate.
 
-    Unlike ``mcp__omnigent__*`` (relay-enforced), connector MCP tools are not
+    Unlike ``mcp__triune__*`` (relay-enforced), connector MCP tools are not
     policy-checked elsewhere, so the audit must produce a request for them.
     """
     request = build_audit_evaluation_request(

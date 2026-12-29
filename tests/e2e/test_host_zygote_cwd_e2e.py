@@ -1,10 +1,11 @@
+# Modified for Triune.
 """E2E regression tests: the ``--server`` host daemon and its
-``omnigent.runner._zygote`` pool root at the FIRST dispatch's cwd.
+``triune.runner._zygote`` pool root at the FIRST dispatch's cwd.
 
 Reproduces the reported journey against a real server + host daemon + zygote:
 
 1. the background host daemon is started from a transient git worktree ``W1``
-   (mirroring ``omnigent run`` dispatched from inside W1 spawning the daemon),
+   (mirroring ``triune run`` dispatched from inside W1 spawning the daemon),
 2. a session is dispatched with a DIFFERENT workspace ``W2``,
 3. ``W1`` is deleted (``git worktree remove``),
 4. observable failure: pool processes serving the W2 session still sit in the
@@ -51,7 +52,6 @@ import httpx
 import pytest
 import yaml
 
-from omnigent.process_logging import PROCESS_LOG_FILE_ENV_VAR
 from tests._helpers.compat import apply_runner_env, runner_executable
 from tests.e2e.conftest import (
     POLL_INTERVAL_S,
@@ -59,6 +59,7 @@ from tests.e2e.conftest import (
     register_inline_agent,
     reset_mock_llm,
 )
+from triune.process_logging import PROCESS_LOG_FILE_ENV_VAR
 
 pytestmark = pytest.mark.skipif(
     not sys.platform.startswith("linux"),
@@ -138,7 +139,7 @@ def _spawn_daemon_from_worktree(
 
     Mirrors ``_spawn_host_daemon`` in ``test_host_e2e.py`` (unique host row per
     test, mock-LLM env) but starts the daemon **from inside W1** — the exact
-    state ``omnigent run`` leaves behind when the first dispatch after a stop
+    state ``triune run`` leaves behind when the first dispatch after a stop
     happens in a transient worktree and spawns the background daemon.
 
     :param tmp_path: Per-test temp dir used as the daemon's ``HOME``.
@@ -147,11 +148,11 @@ def _spawn_daemon_from_worktree(
     :returns: The spawned daemon handle plus the two worktrees.
     """
     w1, w2 = _make_worktrees(tmp_path)
-    omni_dir = tmp_path / ".omnigent"
-    omni_dir.mkdir(parents=True, exist_ok=True)
+    triune_dir = tmp_path / ".triune"
+    triune_dir.mkdir(parents=True, exist_ok=True)
     host_id = uuid.uuid4().hex
     host_name = f"e2e-zygote-cwd-{uuid.uuid4().hex[:12]}"
-    (omni_dir / "config.yaml").write_text(
+    (triune_dir / "config.yaml").write_text(
         yaml.safe_dump(
             {"host": {"host_id": host_id, "name": host_name}},
             default_flow_style=False,
@@ -168,7 +169,7 @@ def _spawn_daemon_from_worktree(
     }
     with open(daemon_log, "w") as log_fh:
         proc = subprocess.Popen(
-            [runner_executable(), "-m", "omnigent.host._daemon_entry", "--server", live_server],
+            [runner_executable(), "-m", "triune.host._daemon_entry", "--server", live_server],
             env=apply_runner_env(env),
             # The reported journey: the daemon inherits the FIRST dispatch's
             # cwd — a transient git worktree that will be deleted.
@@ -319,7 +320,7 @@ def _turn_output_text(body: dict[str, Any]) -> str:
 def _session_process_cwds(session_id: str) -> dict[int, str]:
     """Map pids of processes serving *session_id* to their current cwd.
 
-    Scans ``/proc`` for omnigent runner/harness processes whose cmdline or
+    Scans ``/proc`` for triune runner/harness processes whose cmdline or
     environment references the session id, and reads each process's cwd
     symlink (the same evidence as ``lsof -a -p <pid> -d cwd``). A deleted
     cwd reads with a ``" (deleted)"`` suffix on Linux.
@@ -341,7 +342,7 @@ def _session_process_cwds(session_id: str) -> dict[int, str]:
             )
         except OSError:
             continue
-        if "omnigent" not in cmdline:
+        if "triune" not in cmdline:
             continue
         referenced = session_id in cmdline
         if not referenced:
@@ -506,7 +507,7 @@ def test_zygote_harness_children_do_not_root_at_daemon_start_cwd(
                 _env = Path(f"/proc/{_pid}/environ").read_bytes().decode("utf-8", "replace")
             except OSError:
                 _env = ""
-            _zf = "OMNIGENT_ZYGOTE_HARNESS_FORKED" in _env or "ZYGOTE_HARNESS_FORKED" in _env
+            _zf = "TRIUNE_ZYGOTE_HARNESS_FORKED" in _env or "ZYGOTE_HARNESS_FORKED" in _env
             _cmd = (
                 Path(f"/proc/{_pid}/cmdline")
                 .read_bytes()
@@ -526,7 +527,7 @@ def test_zygote_harness_children_do_not_root_at_daemon_start_cwd(
             + "\n".join(f"  pid={pid} cwd={cwd}" for pid, cwd in dead.items())
             + "\nThe zygote pool inherited the first dispatch's cwd; harness "
             "forks never chdir to the session workspace "
-            "(omnigent/runner/_zygote.py _run_harness_child)."
+            "(triune/runner/_zygote.py _run_harness_child)."
         )
     finally:
         _terminate(daemon.proc)

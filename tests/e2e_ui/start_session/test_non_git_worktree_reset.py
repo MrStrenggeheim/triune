@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Switching to a non-Git workspace discards the composer's worktree request.
 
 Host registration and session creation use the start-session route fixtures;
@@ -16,7 +17,6 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 from playwright.async_api import Route, async_playwright, expect
 
-from omnigent.host.git_worktree import WorktreeError, list_worktrees
 from tests._helpers.polling import poll_until_async
 from tests.e2e_ui.start_session.test_start_session import (
     _FILESYSTEM_RE,
@@ -25,6 +25,7 @@ from tests.e2e_ui.start_session.test_start_session import (
     _register_common_routes,
     _run_in_fresh_loop,
 )
+from triune.host.git_worktree import WorktreeError, list_worktrees
 
 
 @pytest.mark.parametrize("project_defaults", [False, True], ids=["standalone", "project"])
@@ -74,7 +75,7 @@ async def _drive_workspace_switch(
             await page.route(_WORKTREES_RE, probe_worktrees)
             recent = json.dumps({_HOST_ID: [str(repo), str(plain)]})
             await page.add_init_script(
-                f"localStorage.setItem('omnigent:recent-workspaces', JSON.stringify({recent}))"
+                f"localStorage.setItem('triune:recent-workspaces', JSON.stringify({recent}))"
             )
 
             if project_defaults:

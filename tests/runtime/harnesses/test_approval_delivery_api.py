@@ -6,9 +6,9 @@ import asyncio
 
 import httpx
 
-from omnigent.runtime.approval_receipts import RUNNER_ID_HEADER, RUNNER_INSTANCE_HEADER
-from omnigent.runtime.harnesses._scaffold import HarnessApp, TurnContext
-from omnigent.server.schemas import ElicitationRequestParams
+from triune.runtime.approval_receipts import RUNNER_ID_HEADER, RUNNER_INSTANCE_HEADER
+from triune.runtime.harnesses._scaffold import HarnessApp, TurnContext
+from triune.server.schemas import ElicitationRequestParams
 
 _BASE = "/v1/sessions/session/approval-deliveries/question"
 _ATTEMPT = "a" * 64

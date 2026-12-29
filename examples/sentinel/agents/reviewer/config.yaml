@@ -12,7 +12,7 @@ description: >-
 # configured (`triune setup`). Booting this agent needs an OpenAI provider; if
 # none is configured, Sentinel finalizes without the cross-check.
 executor:
-  type: omnigent
+  type: triune
   config:
     harness: codex
 
@@ -35,14 +35,14 @@ guardrails:
       type: function
       on: [tool_call]
       function:
-        path: omnigent.inner.nessie.policies.blast_radius
+        path: triune.inner.nessie.policies.blast_radius
         arguments:
           gate_pushes: false
     read_only_os:
       type: function
       on: [tool_call]
       function:
-        path: omnigent.inner.nessie.policies.read_only_os
+        path: triune.inner.nessie.policies.read_only_os
 
 prompt: |
   You are Sentinel's reviewer: an independent security fact-checker on a

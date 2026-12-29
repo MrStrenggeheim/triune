@@ -30,7 +30,9 @@ import pytest
 import pytest_asyncio
 from fastapi import FastAPI
 
-from omnigent.host.frames import (
+from tests.debug_log_helpers import capture_debug_rows
+from tests.server.helpers import build_agent_bundle
+from triune.host.frames import (
     CAP_HARNESS_ACCOUNTS,
     HostHelloFrame,
     HostLaunchRunnerFrame,
@@ -39,21 +41,19 @@ from omnigent.host.frames import (
     HostTerminalResultFrame,
     decode_host_frame,
 )
-from omnigent.runtime.agent_cache import AgentCache
-from omnigent.server.app import create_app
-from omnigent.server.auth import RESERVED_USER_LOCAL
-from omnigent.server.host_registry import HostConnection
-from omnigent.server.session_harness_accounts import HARNESS_ACCOUNT_LABEL
-from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
-from omnigent.stores.artifact_store.local import LocalArtifactStore
-from omnigent.stores.comment_store.sqlalchemy_store import SqlAlchemyCommentStore
-from omnigent.stores.conversation_store.sqlalchemy_store import (
+from triune.runtime.agent_cache import AgentCache
+from triune.server.app import create_app
+from triune.server.auth import RESERVED_USER_LOCAL
+from triune.server.host_registry import HostConnection
+from triune.server.session_harness_accounts import HARNESS_ACCOUNT_LABEL
+from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
+from triune.stores.artifact_store.local import LocalArtifactStore
+from triune.stores.comment_store.sqlalchemy_store import SqlAlchemyCommentStore
+from triune.stores.conversation_store.sqlalchemy_store import (
     SqlAlchemyConversationStore,
 )
-from omnigent.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
-from omnigent.stores.host_store import HostStore
-from tests.debug_log_helpers import capture_debug_rows
-from tests.server.helpers import build_agent_bundle
+from triune.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
+from triune.stores.host_store import HostStore
 
 pytestmark = pytest.mark.asyncio
 
@@ -71,7 +71,7 @@ async def test_named_account_for_bundle_and_json_create(
     app.state.host_store.update_harness_readiness(_HOST_ID, {"codex-native": "needs-auth"})
     bundle = build_agent_bundle(
         name="profile-test-agent",
-        executor={"type": "omnigent", "config": {"harness": "codex-native"}},
+        executor={"type": "triune", "config": {"harness": "codex-native"}},
         include_llm=False,
     )
     metadata = {"host_id": _HOST_ID, "workspace": _WORKSPACE, "harness_account_id": _ACCOUNT_ID}

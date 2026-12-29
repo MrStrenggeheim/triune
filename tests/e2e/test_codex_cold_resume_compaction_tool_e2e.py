@@ -2,7 +2,7 @@
 
 This reproduces the production failure with the real native Codex harness:
 
-1. Omnigent history contains a function call, a compaction captured while the
+1. Triune history contains a function call, a compaction captured while the
    tool is still running, and the matching function output after compaction.
 2. The production cold-resume path rebuilds the local Codex rollout from that
    server history.
@@ -31,14 +31,14 @@ from typing import Any
 import httpx
 import pytest
 
-from omnigent.harnesses.codex_native.bridge import CodexNativeBridgeState, write_bridge_state
-from omnigent.harnesses.codex_native.forwarder import _checkpoint_completed_turn
 from tests.e2e._codex_loopback_resume import (
     CANARY_REPLY,
     run_cold_resume_turn,
     write_cold_resume_rollout,
 )
 from tests.e2e._harness_probes import cli_unavailable_reason
+from triune.harnesses.codex_native.bridge import CodexNativeBridgeState, write_bridge_state
+from triune.harnesses.codex_native.forwarder import _checkpoint_completed_turn
 
 _THREAD_ID = "019e96aa-0be2-7343-8d3b-6f914d60936b"
 _SESSION_ID = "conv_cold_resume_inflight_tool"

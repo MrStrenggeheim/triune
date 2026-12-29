@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Click handling for external links in chat and file previews. On the desktop,
 // an opted-in click routes into the conversation's embedded browser: AppShell
 // listens via `onInAppLinkOpen` to surface a Browser soft tab, and if the view
@@ -30,9 +31,8 @@ async function openInApp(
   url: string,
   sourceViewId?: string,
 ): Promise<void> {
-  const bridge = (
-    window as unknown as { omnigentDesktop: { browserOpenOrNavigate: OpenOrNavigate } }
-  ).omnigentDesktop;
+  const bridge = (window as unknown as { triuneDesktop: { browserOpenOrNavigate: OpenOrNavigate } })
+    .triuneDesktop;
   let error: string | undefined;
   try {
     // Chat and workspace-file links are agent- or repo-authored and the agent can

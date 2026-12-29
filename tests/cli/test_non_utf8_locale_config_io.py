@@ -1,6 +1,7 @@
-"""Tests for omnigent.cli's locale-independent config I/O.
+# Modified for Triune.
+"""Tests for triune.cli's locale-independent config I/O.
 
-omnigent-authored files (bundled agent configs, agent specs, daemon
+triune-authored files (bundled agent configs, agent specs, daemon
 records, the global config) are UTF-8 on disk. Reading them must not
 depend on ``locale.getpreferredencoding()`` — a non-UTF-8 console locale
 (e.g. cp936/GBK on Chinese Windows) must not crash the read — and the
@@ -17,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.cli import (
+from triune.cli import (
     _bundled_agent_brain_harness,
     _load_existing_host_id,
     _peek_default_agent_harness,
@@ -45,7 +46,7 @@ def test_bundled_and_user_config_reads_survive_non_utf8_locale(tmp_path: Path) -
     home = tmp_path / "home"
     home.mkdir()
 
-    env = {k: v for k, v in os.environ.items() if not k.startswith("OMNIGENT_")}
+    env = {k: v for k, v in os.environ.items() if not k.startswith("TRIUNE_")}
     env.pop("RUNNER_SERVER_URL", None)
     env["HOME"] = str(home)
     env["XDG_CONFIG_HOME"] = str(home / ".config")
@@ -61,7 +62,7 @@ def test_bundled_and_user_config_reads_survive_non_utf8_locale(tmp_path: Path) -
         "if 'utf' in enc.replace('-', '').lower():\n"
         "    print('SKIP:' + enc)\n"
         "    sys.exit(0)\n"
-        "from omnigent.cli import _bundled_agent_brain_harness, _load_config\n"
+        "from triune.cli import _bundled_agent_brain_harness, _load_config\n"
         "print('HARNESS:' + str(_bundled_agent_brain_harness('debby')))\n"
         # stdout is ASCII under this locale, so compare in-process and
         # print only ASCII markers.
@@ -93,7 +94,7 @@ def test_bundled_agent_brain_harness_treats_undecodable_config_as_unreadable(
 ) -> None:
     """An undecodable bundled config yields ``None``, not a decode crash."""
     (tmp_path / "config.yaml").write_bytes(_UNDECODABLE_YAML)
-    monkeypatch.setattr("omnigent.cli._bundled_example_path", lambda name: str(tmp_path))
+    monkeypatch.setattr("triune.cli._bundled_example_path", lambda name: str(tmp_path))
     assert _bundled_agent_brain_harness("debby") is None
 
 
@@ -119,11 +120,11 @@ def test_load_existing_host_id_skips_undecodable_config(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """An undecodable global config is skipped, not a decode crash."""
-    from omnigent.host.identity import HOST_ID_ENV_VAR, HOST_NAME_ENV_VAR
+    from triune.host.identity import HOST_ID_ENV_VAR, HOST_NAME_ENV_VAR
 
     bad_config = tmp_path / "config.yaml"
     bad_config.write_bytes(_UNDECODABLE_YAML)
     monkeypatch.delenv(HOST_ID_ENV_VAR, raising=False)
     monkeypatch.delenv(HOST_NAME_ENV_VAR, raising=False)
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
     assert _load_existing_host_id() is None

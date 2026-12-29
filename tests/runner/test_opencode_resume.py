@@ -10,12 +10,12 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-import omnigent.runner.app as app
-from omnigent.harnesses.replay_budget import ReplayBudgetExceeded
-from omnigent.harnesses.resume_policy import ResumeUnavailable
-from omnigent.harnesses.resume_text import matches_history, render_history
-from omnigent.runner.native.orchestration import _rehydrate_opencode_session_from_transcript
-from omnigent.runner.native.text_resume import prior_history, verified_opencode
+import triune.runner.app as app
+from triune.harnesses.replay_budget import ReplayBudgetExceeded
+from triune.harnesses.resume_policy import ResumeUnavailable
+from triune.harnesses.resume_text import matches_history, render_history
+from triune.runner.native.orchestration import _rehydrate_opencode_session_from_transcript
+from triune.runner.native.text_resume import prior_history, verified_opencode
 
 _ITEMS: list[dict[str, Any]] = [
     {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "hi"}]},
@@ -84,7 +84,7 @@ async def test_rehydrate_seeds_transcript_with_model() -> None:
     ok = await app._rehydrate_opencode_session_from_transcript(
         opencode_client=oc,
         opencode_session_id="ses_1",
-        omnigent_session_id="conv_1",
+        triune_session_id="conv_1",
         server_client=_FakeServerClient(_ITEMS),
         model_override="anthropic/claude-sonnet-4-5",
     )
@@ -114,8 +114,8 @@ async def test_rehydrate_seeds_transcript_with_model() -> None:
 async def test_rehydrate_budgets_seed_including_header(
     monkeypatch: pytest.MonkeyPatch, compacted: bool
 ) -> None:
-    from omnigent.harnesses.replay_budget import budget_text
-    from omnigent.runner.native.text_resume import OPENCODE_HISTORY_HEADER
+    from triune.harnesses.replay_budget import budget_text
+    from triune.runner.native.text_resume import OPENCODE_HISTORY_HEADER
 
     monkeypatch.setenv("AP_CONTEXT_WINDOW_OVERRIDE", "512")
     client = AsyncMock()
@@ -127,7 +127,7 @@ async def test_rehydrate_budgets_seed_including_header(
     assert await _rehydrate_opencode_session_from_transcript(
         opencode_client=client,
         opencode_session_id="ses_1",
-        omnigent_session_id="conv_1",
+        triune_session_id="conv_1",
         server_client=None,
         items=items,
         model_override="provider/model",
@@ -150,7 +150,7 @@ async def test_rehydrate_budgets_seed_including_header(
 async def test_opencode_rebuilds_when_matching_native_tail_outgrows_window(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from omnigent.runner.native.text_resume import OPENCODE_HISTORY_HEADER
+    from triune.runner.native.text_resume import OPENCODE_HISTORY_HEADER
 
     monkeypatch.setenv("AP_CONTEXT_WINDOW_OVERRIDE", "512")
     seed = OPENCODE_HISTORY_HEADER + render_history(_ITEMS)
@@ -173,7 +173,7 @@ async def test_rehydrate_preserves_protected_text_on_overflow() -> None:
         await _rehydrate_opencode_session_from_transcript(
             opencode_client=client,
             opencode_session_id="ses_1",
-            omnigent_session_id="conv_1",
+            triune_session_id="conv_1",
             server_client=None,
             items=[
                 dict(_ITEMS[0], response_id="branch_reference_boundary", content="x" * 150_000)
@@ -189,7 +189,7 @@ async def test_rehydrate_no_server_client_rejects_unverified_history() -> None:
         await app._rehydrate_opencode_session_from_transcript(
             opencode_client=oc,
             opencode_session_id="s",
-            omnigent_session_id="c",
+            triune_session_id="c",
             server_client=None,
             model_override=None,
         )
@@ -201,7 +201,7 @@ async def test_rehydrate_empty_transcript_returns_false() -> None:
     ok = await app._rehydrate_opencode_session_from_transcript(
         opencode_client=oc,
         opencode_session_id="s",
-        omnigent_session_id="c",
+        triune_session_id="c",
         server_client=_FakeServerClient([]),
         model_override=None,
     )
@@ -260,7 +260,7 @@ async def test_opencode_rejected_seed_stops_recovery() -> None:
         await app._rehydrate_opencode_session_from_transcript(
             opencode_client=client,
             opencode_session_id="s",
-            omnigent_session_id="c",
+            triune_session_id="c",
             server_client=_FakeServerClient(_ITEMS),
             model_override=None,
         )

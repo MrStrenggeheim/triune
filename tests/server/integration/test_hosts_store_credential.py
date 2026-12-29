@@ -1,3 +1,4 @@
+# Modified for Triune.
 """
 Integration tests for ``POST /v1/hosts/{id}/harnesses/{harness}/credential``.
 
@@ -26,8 +27,9 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from httpx import ASGITransport, AsyncClient
 
-from omnigent.errors import OmnigentError
-from omnigent.host.frames import (
+from tests.server.helpers import websocket_scope as _websocket_scope
+from triune.errors import TriuneError
+from triune.host.frames import (
     HostDetectCredentialsFrame,
     HostDetectCredentialsResultFrame,
     HostHelloFrame,
@@ -36,16 +38,15 @@ from omnigent.host.frames import (
     decode_host_frame,
     encode_host_frame,
 )
-from omnigent.server.feature_flags import FeatureFlags
-from omnigent.server.host_registry import HostRegistry
-from omnigent.server.routes.host_tunnel import create_host_tunnel_router
-from omnigent.server.routes.hosts import create_hosts_router
-from omnigent.stores.conversation_store.sqlalchemy_store import (
+from triune.server.feature_flags import FeatureFlags
+from triune.server.host_registry import HostRegistry
+from triune.server.routes.host_tunnel import create_host_tunnel_router
+from triune.server.routes.hosts import create_hosts_router
+from triune.stores.conversation_store.sqlalchemy_store import (
     SqlAlchemyConversationStore,
 )
-from omnigent.stores.host_store import HostStore
-from omnigent.version import VERSION
-from tests.server.helpers import websocket_scope as _websocket_scope
+from triune.stores.host_store import HostStore
+from triune.version import VERSION
 
 pytestmark = [
     pytest.mark.asyncio,
@@ -59,7 +60,7 @@ _HOST_NAME = "credential-test-laptop"
 @pytest.fixture(autouse=True)
 def _enable_flag(monkeypatch: pytest.MonkeyPatch) -> None:
     """Enable the feature flag for every test except the flag-off case."""
-    monkeypatch.setenv("OMNIGENT_FEATURES", "harness_install")
+    monkeypatch.setenv("TRIUNE_FEATURES", "harness_install")
 
 
 def _hello_text(
@@ -109,10 +110,10 @@ def cred_app(
     app.include_router(create_host_tunnel_router(registry, host_store), prefix="/v1")
     app.include_router(create_hosts_router(registry, host_store, conv_store), prefix="/v1")
 
-    @app.exception_handler(OmnigentError)
-    async def _handle_omnigent_error(
+    @app.exception_handler(TriuneError)
+    async def _handle_triune_error(
         request: Request,
-        exc: OmnigentError,
+        exc: TriuneError,
     ) -> JSONResponse:
         """Convert application errors to structured JSON responses."""
         return JSONResponse(
@@ -255,7 +256,7 @@ async def test_store_credential_tolerates_a_garbled_gateway_inference(
         }
 
     monkeypatch.setattr(
-        "omnigent.server.routes.hosts._proxy_store_secret",
+        "triune.server.routes.hosts._proxy_store_secret",
         _garbled_reply,
     )
 
@@ -580,7 +581,7 @@ async def test_non_owner_returns_403(
     """A host owned by another user returns 403 — not configurable by non-owners."""
     from typing import Any as _Any
 
-    from omnigent.server.auth import AuthProvider
+    from triune.server.auth import AuthProvider
 
     _app, _reg, host_store, conv_store = cred_app
 

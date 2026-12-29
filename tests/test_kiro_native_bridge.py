@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for Kiro native tmux bridge helpers."""
 
 from __future__ import annotations
@@ -11,8 +12,8 @@ from typing import Any
 
 import pytest
 
-import omnigent.harnesses.kiro_native.bridge as bridge
-from omnigent.harnesses.kiro_native.bridge import (
+import triune.harnesses.kiro_native.bridge as bridge
+from triune.harnesses.kiro_native.bridge import (
     KIRO_ACP_RECORD_PATH_ENV_VAR,
     KIRO_NATIVE_BRIDGE_DIR_ENV_VAR,
     acp_record_path,
@@ -59,7 +60,7 @@ _WRITE_PERMISSION_PANE = _PERMISSION_PANE.replace(
 @pytest.fixture
 def secure_bridge_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Mirror the Kiro directory layout, with tmp_path as the trusted parent."""
-    monkeypatch.setattr(bridge, "_BRIDGE_ROOT", tmp_path / "omnigent-test" / "kiro-native")
+    monkeypatch.setattr(bridge, "_BRIDGE_ROOT", tmp_path / "triune-test" / "kiro-native")
     return bridge.bridge_dir_for_session_id("conv_kiro")
 
 
@@ -451,17 +452,17 @@ def test_draft_in_input_region_ignores_matching_history_and_baseline() -> None:
 def test_draft_in_input_region_ignores_kiro_chrome_for_short_messages() -> None:
     """One-character prompts must not match cwd, branch, or placeholder chrome."""
     baseline = (
-        "kiro_default · auto · ◔ 3%             ~/Work/omnigent · "
+        "kiro_default · auto · ◔ 3%             ~/Work/triune · "
         "(feat/kiro-cli-harness)\n\n ask a question or describe a task ↵"
     )
     pane_after_submit = (
         "c\n\n🙂\n────────────────\nkiro_default · auto · ◔ 4%             "
-        "~/Work/omnigent · (feat/kiro-cli-harness)\n\n "
+        "~/Work/triune · (feat/kiro-cli-harness)\n\n "
         "ask a question or describe a task ↵\n/copy to clipboard"
     )
     pane_with_draft = (
         "old answer\n────────────────\nkiro_default · auto · ◔ 3%             "
-        "~/Work/omnigent · (feat/kiro-cli-harness)\n\n c"
+        "~/Work/triune · (feat/kiro-cli-harness)\n\n c"
     )
 
     assert not bridge._draft_in_input_region(pane_after_submit, "c", baseline)
@@ -522,25 +523,25 @@ def test_build_kiro_mcp_config_targets_serve_mcp(tmp_path: Path) -> None:
     bridge_dir = tmp_path / "bridge"
     server = bridge.build_kiro_mcp_config(bridge_dir, python_executable="/usr/bin/python3")[
         "mcpServers"
-    ]["omnigent"]
+    ]["triune"]
     assert server["command"] == "/usr/bin/python3"
     assert server["args"] == [
         "-I",
         "-m",
-        "omnigent.harnesses.claude_native.bridge",
+        "triune.harnesses.claude_native.bridge",
         "serve-mcp",
         "--bridge-dir",
         str(bridge_dir),
     ]
     # Defaults to the running interpreter when no executable is given.
-    default_cmd = bridge.build_kiro_mcp_config(bridge_dir)["mcpServers"]["omnigent"]["command"]
+    default_cmd = bridge.build_kiro_mcp_config(bridge_dir)["mcpServers"]["triune"]["command"]
     assert default_cmd == sys.executable
 
 
 def test_write_kiro_workspace_mcp_config_merges_preserving_user_servers(
     tmp_path: Path, secure_bridge_dir: Path
 ) -> None:
-    """The Omnigent server is merged into <workspace>/.kiro/settings/mcp.json
+    """The Triune server is merged into <workspace>/.kiro/settings/mcp.json
     without clobbering a user's pre-existing workspace servers."""
     workspace = tmp_path / "repo"
     settings = workspace / ".kiro" / "settings"
@@ -555,8 +556,8 @@ def test_write_kiro_workspace_mcp_config_merges_preserving_user_servers(
 
     assert path == workspace / ".kiro" / "settings" / "mcp.json"
     written = json.loads(path.read_text())
-    assert set(written["mcpServers"]) == {"user_server", "omnigent"}
-    assert "serve-mcp" in written["mcpServers"]["omnigent"]["args"]
+    assert set(written["mcpServers"]) == {"user_server", "triune"}
+    assert "serve-mcp" in written["mcpServers"]["triune"]["args"]
     # serve-mcp's token file is written alongside.
     assert (bridge_dir / "bridge.json").exists()
 
@@ -662,7 +663,7 @@ def test_write_mcp_bridge_config_rejects_symlinked_ancestor(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Reject symlinked ancestors before writing the relay token."""
-    real_root = tmp_path / "omnigent-test"
+    real_root = tmp_path / "triune-test"
     monkeypatch.setattr(bridge, "_BRIDGE_ROOT", real_root / "kiro-native")
     bridge_dir = bridge.bridge_dir_for_session_id("conv_kiro")
 
@@ -682,7 +683,7 @@ def test_prepare_bridge_dir_rejects_symlinked_ancestor(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """``prepare_bridge_dir`` feeds the same token tree, so it validates too."""
-    real_root = tmp_path / "omnigent-test"
+    real_root = tmp_path / "triune-test"
     monkeypatch.setattr(bridge, "_BRIDGE_ROOT", real_root / "kiro-native")
     elsewhere = tmp_path / "attacker"
     elsewhere.mkdir()

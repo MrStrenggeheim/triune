@@ -1,3 +1,4 @@
+# Modified for Triune.
 """
 Tests for the ``harness: antigravity`` wrap shape.
 
@@ -15,8 +16,8 @@ from typing import Any
 
 import pytest
 
-from omnigent.inner import antigravity_harness
-from omnigent.runtime.harnesses import _HARNESS_MODULES
+from triune.inner import antigravity_harness
+from triune.runtime.harnesses import _HARNESS_MODULES
 
 
 @pytest.mark.skipif(
@@ -29,7 +30,7 @@ def test_harness_module_registered_in_module_registry() -> None:
     parent tries to spawn it for an ``executor.harness == "antigravity"``
     spec.
     """
-    assert _HARNESS_MODULES.get("antigravity") == "omnigent.inner.antigravity_harness"
+    assert _HARNESS_MODULES.get("antigravity") == "triune.inner.antigravity_harness"
 
 
 @pytest.mark.skipif(
@@ -71,7 +72,7 @@ def _capture_factory_kwargs(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         captured.update(kwargs)
 
     monkeypatch.setattr(
-        "omnigent.inner.antigravity_harness.AntigravityExecutor.__init__", _fake_init
+        "triune.inner.antigravity_harness.AntigravityExecutor.__init__", _fake_init
     )
     antigravity_harness._build_antigravity_executor()
     return captured

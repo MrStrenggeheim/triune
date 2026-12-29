@@ -1,3 +1,4 @@
+# Modified for Triune.
 name: e2e-output-gate
 description: |
   E2E fixture: OUTPUT-phase policy enforcement.
@@ -17,7 +18,7 @@ policies:
     type: function
     on: [response]
     function:
-      path: omnigent.policies.function.make_fixed_action_callable
+      path: triune.policies.function.make_fixed_action_callable
       arguments:
         action: ask
         reason: Review assistant reply before releasing.

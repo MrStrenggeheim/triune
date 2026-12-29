@@ -1,3 +1,4 @@
+// Modified for Triune.
 /**
  * Unit tests for the workspace-aware TipTap Image extension:
  *   - resolveWorkspacePath / isWorkspaceRelativeSrc helpers

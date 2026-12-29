@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: the shared composer's highlighted model label opens configuration."""
 
 from __future__ import annotations

@@ -1,7 +1,8 @@
+# Modified for Triune.
 """Unit tests for Codex ``/side`` ephemeral side-chat support.
 
 Each test verifies one piece of the mechanism against the real forwarder code
-and the real ``side_chat`` helpers, with the app-server and Omnigent HTTP calls
+and the real ``side_chat`` helpers, with the app-server and Triune HTTP calls
 faked. No live Codex is needed.
 """
 
@@ -18,11 +19,11 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 
-from omnigent.harnesses.codex_native import app_server as codex_app_server
-from omnigent.harnesses.codex_native import forwarder as fwd
-from omnigent.harnesses.codex_native import side_chat, tui_relay
-from omnigent.harnesses.codex_native.app_server import CodexAppServerResponseError
-from omnigent.harnesses.codex_native.bridge import (
+from triune.harnesses.codex_native import app_server as codex_app_server
+from triune.harnesses.codex_native import forwarder as fwd
+from triune.harnesses.codex_native import side_chat, tui_relay
+from triune.harnesses.codex_native.app_server import CodexAppServerResponseError
+from triune.harnesses.codex_native.bridge import (
     CodexNativeBridgeState,
     codex_home_for_bridge_dir,
     write_bridge_state,
@@ -384,16 +385,14 @@ async def test_open_side_chat_aborts_when_fork_fails() -> None:
 
 
 # --------------------------------------------------------------------------- #
-# is_omnigent_side_fork — discriminator
+# is_triune_side_fork — discriminator
 # --------------------------------------------------------------------------- #
-def test_is_omnigent_side_fork_discriminates_fork_from_system_ephemeral() -> None:
-    assert side_chat.is_omnigent_side_fork(
-        _fork_started(thread_id="s", forked_from="thread_parent")
-    )
+def test_is_triune_side_fork_discriminates_fork_from_system_ephemeral() -> None:
+    assert side_chat.is_triune_side_fork(_fork_started(thread_id="s", forked_from="thread_parent"))
     # system/housekeeping ephemeral (no forkedFromId) must NOT match
-    assert not side_chat.is_omnigent_side_fork(_fork_started(thread_id="sys", forked_from=None))
+    assert not side_chat.is_triune_side_fork(_fork_started(thread_id="sys", forked_from=None))
     # non-thread/started
-    assert not side_chat.is_omnigent_side_fork({"method": "turn/started", "params": {}})
+    assert not side_chat.is_triune_side_fork({"method": "turn/started", "params": {}})
 
 
 # --------------------------------------------------------------------------- #
@@ -893,7 +892,7 @@ def test_codex_native_subagent_wrapper_is_recognized() -> None:
     wake would inject "[System: sub-agent … finished …]" into the chat the user
     is reading.
     """
-    from omnigent.runner.subagent_work import (
+    from triune.runner.subagent_work import (
         is_codex_native_subagent_wrapper,
     )
 

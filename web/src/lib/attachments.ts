@@ -1,3 +1,4 @@
+// Modified for Triune.
 /** Browser upload limits are independent of model delivery. The server validates stored bytes. */
 
 import type { FilesystemAttachmentsInfo } from "@/lib/capabilities";
@@ -123,7 +124,7 @@ const TEXT_CODE_EXTENSIONS = new Set([
 
 // Archives, Office documents, and databases require filesystem tools unless the
 // server reports its own policy. Mirrors DEFAULT_FILESYSTEM_ATTACHMENT_EXTENSIONS
-// in omnigent/inner/native_attachments.py.
+// in triune/inner/native_attachments.py.
 const DEFAULT_FILESYSTEM_ATTACHMENT_EXTENSIONS = new Set([
   ".zip",
   ".docx",

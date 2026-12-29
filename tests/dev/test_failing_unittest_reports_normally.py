@@ -1,3 +1,4 @@
+# Modified for Triune.
 """A failing unittest.TestCase must produce a normal pytest failure report."""
 
 from __future__ import annotations

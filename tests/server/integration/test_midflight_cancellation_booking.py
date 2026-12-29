@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Mid-flight request cancellation must not book as an unhandled 500.
 
 **Scenario:** a request handler is cancelled mid-flight (the shape a client
@@ -42,14 +43,14 @@ import httpx
 import pytest
 from fastapi import APIRouter, Request
 
-from omnigent.runtime.agent_cache import AgentCache
-from omnigent.server import app as app_module
-from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
-from omnigent.stores.artifact_store.local import LocalArtifactStore
-from omnigent.stores.conversation_store.sqlalchemy_store import (
+from triune.runtime.agent_cache import AgentCache
+from triune.server import app as app_module
+from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
+from triune.stores.artifact_store.local import LocalArtifactStore
+from triune.stores.conversation_store.sqlalchemy_store import (
     SqlAlchemyConversationStore,
 )
-from omnigent.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
+from triune.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
 
 pytestmark = pytest.mark.asyncio
 
@@ -114,7 +115,7 @@ def _unhandled_exception_records(
     return [
         rec
         for rec in caplog.records
-        if rec.name == "omnigent.server.app"
+        if rec.name == "triune.server.app"
         and rec.funcName == "_handle_unhandled_exception"
         and rec.getMessage().startswith("Unhandled exception:")
     ]
@@ -140,7 +141,7 @@ async def test_midflight_cancellation_books_as_client_disconnect(
     # transport suppresses that re-raise the same way so we observe the
     # response the wire client would see.
     transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
-    with caplog.at_level(logging.INFO, logger="omnigent.server.app"):
+    with caplog.at_level(logging.INFO, logger="triune.server.app"):
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
             resp = await client.get(_CANCELLED_PATH)
 
@@ -161,7 +162,7 @@ async def test_midflight_cancellation_books_as_client_disconnect(
 
     # The teardown stays observable as a benign informational record.
     assert any(
-        rec.name == "omnigent.server.app"
+        rec.name == "triune.server.app"
         and rec.levelno == logging.INFO
         and "Request cancelled before a response was sent" in rec.getMessage()
         for rec in caplog.records
@@ -183,7 +184,7 @@ async def test_genuine_handler_error_still_books_as_unhandled_500(
     app = _make_app(db_uri, tmp_path)
 
     transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
-    with caplog.at_level(logging.ERROR, logger="omnigent.server.app"):
+    with caplog.at_level(logging.ERROR, logger="triune.server.app"):
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
             resp = await client.get(_BOOM_PATH)
 

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the dictation stream WS and its ``/v1/info`` capability bit.
 
 The WebSocket tests drive the real route against the deterministic
@@ -19,9 +20,9 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from omnigent.server import dictation as dictation_engine
-from omnigent.server.dictation import FAKE_SCRIPT, MAX_STREAMS_ENV, FakeDictationEngine
-from omnigent.server.routes.dictation import create_dictation_router
+from triune.server import dictation as dictation_engine
+from triune.server.dictation import FAKE_SCRIPT, MAX_STREAMS_ENV, FakeDictationEngine
+from triune.server.routes.dictation import create_dictation_router
 
 # One fake-engine "word" of audio: 100 ms of 16 kHz mono s16le.
 _WORD_BYTES = b"\x00" * (16000 * 2 // 10)

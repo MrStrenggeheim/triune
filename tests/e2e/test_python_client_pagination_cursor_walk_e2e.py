@@ -1,3 +1,4 @@
+# Modified for Triune.
 """The Python client must surface listing truncation instead of swallowing it.
 
 Drives ``SessionsNamespace`` against a LIVE server holding a transcript longer
@@ -16,10 +17,10 @@ import uuid
 from typing import Any
 
 import httpx
-from omnigent_client._sessions import SessionsNamespace
+from triune_client._sessions import SessionsNamespace
 
-from omnigent.runner.identity import OMNIGENT_INTERNAL_WS_ORIGIN
 from tests.e2e.conftest import lookup_agent_id
+from triune.runner.identity import TRIUNE_INTERNAL_WS_ORIGIN
 
 
 def _page(result: object) -> tuple[builtins.list[dict[str, Any]], Any, Any]:
@@ -74,7 +75,7 @@ def _create_session(client: httpx.Client, *, agent_id: str, parent_id: str | Non
     body: dict[str, Any] = {"agent_id": agent_id}
     if parent_id is not None:
         body["parent_session_id"] = parent_id
-    resp = client.post("/v1/sessions", json=body, headers={"Origin": OMNIGENT_INTERNAL_WS_ORIGIN})
+    resp = client.post("/v1/sessions", json=body, headers={"Origin": TRIUNE_INTERNAL_WS_ORIGIN})
     resp.raise_for_status()
     return str(resp.json()["id"])
 

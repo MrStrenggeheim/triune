@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Shallow integration test for the auto-save WIRING in MonacoCodeEditor:
 //   onChange (edit) → debounced save, blur → flush, unmount → flush,
 //   ⌘S → single-flight flush, and runner-reconnect → flush.

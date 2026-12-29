@@ -1,4 +1,5 @@
 # Reporting MCP account state to a host
+<!-- Modified for Triune. -->
 
 `/mcp` shows whether each MCP server a session can use is connected. For servers the
 host owns (Claude Code, Codex and Cursor configs, including an organization's
@@ -7,8 +8,8 @@ sign-ins does. This file is how that manager tells Triune.
 
 ## Where it lives
 
-`~/.omnigent/mcp-auth-status.json`, or the absolute path in
-`OMNIGENT_MCP_AUTH_STATUS_FILE` when `$HOME` is read-only or sandboxed. The path is
+`~/.triune/mcp-auth-status.json`, or the absolute path in
+`TRIUNE_MCP_AUTH_STATUS_FILE` when `$HOME` is read-only or sandboxed. The path is
 used as given, so a relative value resolves against the host process's working
 directory.
 

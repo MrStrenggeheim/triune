@@ -6,14 +6,6 @@ from uuid import uuid4
 
 import pytest
 
-from omnigent.host.frames import HostLaunchRunnerFrame, HostStatFrame, decode_host_frame
-from omnigent.runner.identity import ORCHESTRATION_SOURCE_HEADER
-from omnigent.runner.tool_dispatch import execute_tool
-from omnigent.server.auth import LEVEL_READ
-from omnigent.server.session_harness_accounts import HARNESS_ACCOUNT_LABEL
-from omnigent.stores.conversation_store import CODEX_NATIVE_BYPASS_SANDBOX_LABEL_KEY
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
-from omnigent.stores.harness_identity_store import Profile
 from tests.server.helpers import create_test_agent
 from tests.server.integration.test_session_orchestration import (
     auth_app as auth_app,
@@ -25,6 +17,14 @@ from tests.server.integration.test_session_orchestration import (
     startup_permissions as startup_permissions,
 )
 from tests.server.integration.test_sessions_permissions import _register_online_host
+from triune.host.frames import HostLaunchRunnerFrame, HostStatFrame, decode_host_frame
+from triune.runner.identity import ORCHESTRATION_SOURCE_HEADER
+from triune.runner.tool_dispatch import execute_tool
+from triune.server.auth import LEVEL_READ
+from triune.server.session_harness_accounts import HARNESS_ACCOUNT_LABEL
+from triune.stores.conversation_store import CODEX_NATIVE_BYPASS_SANDBOX_LABEL_KEY
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.stores.harness_identity_store import Profile
 
 pytestmark = pytest.mark.asyncio
 _DEFAULTS = "/v1/execution-defaults"
@@ -52,7 +52,7 @@ async def reviewer(auth_client, auth_app, peers, db_uri, monkeypatch):
         auth_client,
         name="reviewer",
         user="alice",
-        executor={"type": "omnigent", "config": {"harness": "claude-sdk"}},
+        executor={"type": "triune", "config": {"harness": "claude-sdk"}},
         include_llm=False,
     )
     identities = auth_app.state.host_store.harness_identities
@@ -194,7 +194,7 @@ async def test_custom_worker_cannot_fall_back_to_bundle_bypass(
         auth_client,
         name="unattended",
         user="alice",
-        executor={"type": "omnigent", "config": config},
+        executor={"type": "triune", "config": config},
         include_llm=False,
     )
     delegated = await auth_client.post(

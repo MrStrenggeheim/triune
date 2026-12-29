@@ -324,7 +324,7 @@ describe("Codex native MCP receipts", () => {
     status: "completed",
     model: "codex-native-ui",
     response_id: "codex_turn",
-    name: "mcp__omnigent__sys_session_create",
+    name: "mcp__triune__sys_session_create",
     arguments: "{}",
     call_id: "create",
   };
@@ -499,7 +499,7 @@ describe("captured human prompt ownership", () => {
       type: "tool_group",
       ctx: context,
       iteration: 0,
-      executions: [mkExec("mcp__omnigent__sys_os_edit", callId)],
+      executions: [mkExec("mcp__triune__sys_os_edit", callId)],
     };
     const answer: AnyBlock = {
       type: "text_done",

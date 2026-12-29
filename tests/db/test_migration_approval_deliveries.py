@@ -7,9 +7,9 @@ import sqlalchemy as sa
 from alembic import command
 from alembic.script import ScriptDirectory
 
-from omnigent.db.utils import _build_alembic_config, get_or_create_engine
-from omnigent.server.approval_delivery_store import ApprovalDeliveryStore
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.db.utils import _build_alembic_config, get_or_create_engine
+from triune.server.approval_delivery_store import ApprovalDeliveryStore
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 
 
 def test_approval_migration_roundtrip_preserves_parent_data_and_single_head(tmp_path: Path):
@@ -23,7 +23,7 @@ def test_approval_migration_roundtrip_preserves_parent_data_and_single_head(tmp_
     with engine.begin() as connection:
         config.attributes["connection"] = connection
         command.downgrade(config, "bq1a2b3c4d5e")
-        assert "omnigent_approval_deliveries" not in sa.inspect(connection).get_table_names()
+        assert "triune_approval_deliveries" not in sa.inspect(connection).get_table_names()
         assert "ix_conversation_labels_key_value" in {
             index["name"] for index in sa.inspect(connection).get_indexes("conversation_labels")
         }
@@ -59,7 +59,7 @@ def test_approval_migration_roundtrip_preserves_parent_data_and_single_head(tmp_
     with engine.begin() as connection:
         assert connection.scalar(sa.text("SELECT version_num FROM alembic_version")) == head
         assert "_alembic_tmp_scheduled_tasks" not in sa.inspect(connection).get_table_names()
-        connection.execute(sa.text("DELETE FROM omnigent_approval_deliveries"))
+        connection.execute(sa.text("DELETE FROM triune_approval_deliveries"))
         config.attributes["connection"] = connection
         command.downgrade(config, "bq1a2b3c4d5e")
         command.upgrade(config, "head")

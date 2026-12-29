@@ -1,4 +1,5 @@
-"""Tests for the generic ACP executor (:mod:`omnigent.inner.acp_executor`).
+# Modified for Triune.
+"""Tests for the generic ACP executor (:mod:`triune.inner.acp_executor`).
 
 Two layers:
 
@@ -24,18 +25,18 @@ from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 
-from omnigent.inner import _proc
-from omnigent.inner import acp_executor as acp_executor_module
-from omnigent.inner._acp_omnigent_mcp import OmnigentAcpMcp, _to_acp_mcp_servers
-from omnigent.inner.acp_executor import (
+from triune.inner import _proc
+from triune.inner import acp_executor as acp_executor_module
+from triune.inner._acp_triune_mcp import TriuneAcpMcp, _to_acp_mcp_servers
+from triune.inner.acp_executor import (
     AcpAgentConfig,
     AcpExecutor,
     _is_auth_required_error,
     _resolve_cwd,
     _unattended_auth_method_id,
 )
-from omnigent.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
-from omnigent.inner.executor import (
+from triune.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
+from triune.inner.executor import (
     ExecutorConfig,
     ExecutorError,
     ReasoningChunk,
@@ -322,8 +323,8 @@ async def test_session_new_server_mode_adopts_returned_id() -> None:
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-43e84caa6d1188"
 )
-async def test_session_new_sends_empty_mcp_servers_when_omnigent_mcp_disabled() -> None:
-    ex = AcpExecutor(AcpAgentConfig(command="x", omnigent_mcp=False))
+async def test_session_new_sends_empty_mcp_servers_when_triune_mcp_disabled() -> None:
+    ex = AcpExecutor(AcpAgentConfig(command="x", triune_mcp=False))
     captured: dict = {}
 
     async def fake_rpc(method, params, timeout=30.0):
@@ -687,7 +688,7 @@ class _FakeSubAgentDialect:
 
     def read(self, update: dict[str, object]) -> tuple[object, ...]:
         """Return start / activity / end for ``acme.dev/{spawn,work,done}``."""
-        from omnigent.inner.acp_subagents import SubAgentActivity, SubAgentEnd, SubAgentStart
+        from triune.inner.acp_subagents import SubAgentActivity, SubAgentEnd, SubAgentStart
 
         if isinstance(update.get("acme.dev/spawn"), dict):
             return (SubAgentStart(child_key="w1", title="worker", task="do a thing"),)
@@ -704,7 +705,7 @@ class _FakeSubAgentDialect:
 
 def _extended_executor() -> AcpExecutor:
     """An executor whose extension supplies one dialect (a vendor's wrap does this)."""
-    from omnigent.inner.acp_extension import AcpExtension
+    from triune.inner.acp_extension import AcpExtension
 
     return AcpExecutor(
         AcpAgentConfig(command="x"),
@@ -805,18 +806,18 @@ def test_claimed_completion_frame_emits_no_spurious_parent_card() -> None:
     [
         ({"title": "sys_session_get_info", "rawInput": {}}, True),
         (
-            {"title": "Session info", "rawInput": {"tool": "mcp_omnigent_sys_session_get_info"}},
+            {"title": "Session info", "rawInput": {"tool": "mcp_triune_sys_session_get_info"}},
             True,
         ),
         (
-            {"title": "Session info", "rawInput": {"tool": "mcp__omnigent__sys_session_get_info"}},
+            {"title": "Session info", "rawInput": {"tool": "mcp__triune__sys_session_get_info"}},
             True,
         ),
         (
             {
-                "title": "omnigent: sys session get info",
+                "title": "triune: sys session get info",
                 "rawInput": {"session_id": ""},
-                "_meta": {"goose": {"toolCall": {"toolName": "omnigent__sys_session_get_info"}}},
+                "_meta": {"goose": {"toolCall": {"toolName": "triune__sys_session_get_info"}}},
             },
             True,
         ),
@@ -832,9 +833,9 @@ def test_only_advertised_bridge_aliases_enter_dispatch_correlation(
     ex._bridge_tool_aliases = frozenset(
         {
             "sys_session_get_info",
-            "mcp_omnigent_sys_session_get_info",
-            "mcp__omnigent__sys_session_get_info",
-            "omnigent__sys_session_get_info",
+            "mcp_triune_sys_session_get_info",
+            "mcp__triune__sys_session_get_info",
+            "triune__sys_session_get_info",
         }
     )
 
@@ -849,7 +850,7 @@ def test_only_advertised_bridge_aliases_enter_dispatch_correlation(
 def test_no_advertised_bridge_classifies_every_call_as_native() -> None:
     """Tools alone are not enough: without a served relay there is no bridge."""
     ex = AcpExecutor(AcpAgentConfig(command="x"))
-    ex._omnigent_tools = [{"name": "sys_session_get_info"}]
+    ex._triune_tools = [{"name": "sys_session_get_info"}]
 
     event = ex._handle_session_update(
         {"sessionUpdate": "tool_call", "toolCallId": "c1", "title": "sys_session_get_info"}
@@ -866,11 +867,11 @@ async def test_bridge_aliases_hold_until_the_session_resets(
     """The agent keeps the tools sent at session/new, so classify against those."""
     ex = AcpExecutor(AcpAgentConfig(command="x"))
     ex._rpc = AsyncMock(return_value={"result": {"sessionId": "s1"}})  # type: ignore[method-assign]
-    monkeypatch.setattr(ex._mcp, "session_new_servers", lambda **_: [{"name": "omnigent"}])
+    monkeypatch.setattr(ex._mcp, "session_new_servers", lambda **_: [{"name": "triune"}])
 
-    ex._omnigent_tools = [{"name": "sys_session_get_info"}]
+    ex._triune_tools = [{"name": "sys_session_get_info"}]
     await ex._ensure_session()
-    ex._omnigent_tools = [{"name": "web_search"}]
+    ex._triune_tools = [{"name": "web_search"}]
 
     assert "sys_session_get_info" in ex._bridge_tool_aliases
     assert "web_search" not in ex._bridge_tool_aliases
@@ -921,8 +922,8 @@ async def test_native_call_before_a_bridge_call_keeps_each_call_id(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The reported defect: a native call ahead of a bridge call stole its id."""
-    import omnigent.runtime.harnesses._executor_adapter as adapter_module
-    from omnigent.runtime.harnesses._executor_adapter import ExecutorAdapter
+    import triune.runtime.harnesses._executor_adapter as adapter_module
+    from triune.runtime.harnesses._executor_adapter import ExecutorAdapter
 
     ex = AcpExecutor(AcpAgentConfig(command="x"))
     ex._bridge_tool_aliases = frozenset({"sys_session_get_info"})
@@ -1326,7 +1327,7 @@ async def test_bypass_never_sends_the_agents_own_bypass_option() -> None:
     """Bypass answers each request; it never tells the agent to stop asking.
 
     Devin offers ``switch_bypass`` ("switch to bypass mode"). Selecting it would
-    end the request stream, so omnigent would no longer see the agent's tool
+    end the request stream, so triune would no longer see the agent's tool
     calls and the TOOL_CALL policy could not gate them. The narrow
     ``allow_once`` grant keeps every later call visible.
     """
@@ -1353,7 +1354,7 @@ async def test_bypass_never_sends_the_agents_own_bypass_option() -> None:
 
 def test_harness_wrap_reads_permission_mode(monkeypatch: pytest.MonkeyPatch) -> None:
     """The wrap decodes the forwarded mode, closing spawn env → child config."""
-    from omnigent.inner import acp_harness
+    from triune.inner import acp_harness
 
     monkeypatch.setenv("HARNESS_ACP_COMMAND", "devin acp")
     monkeypatch.setenv("HARNESS_ACP_PERMISSION_MODE", "bypassPermissions")
@@ -1365,7 +1366,7 @@ def test_harness_wrap_reads_permission_mode(monkeypatch: pytest.MonkeyPatch) -> 
 
 def test_harness_wrap_permission_mode_defaults_to_auto(monkeypatch: pytest.MonkeyPatch) -> None:
     """An unset (or blank) var leaves the wrap prompting, as before this option."""
-    from omnigent.inner import acp_harness
+    from triune.inner import acp_harness
 
     monkeypatch.setenv("HARNESS_ACP_COMMAND", "devin acp")
     monkeypatch.delenv("HARNESS_ACP_PERMISSION_MODE", raising=False)
@@ -1427,7 +1428,7 @@ async def test_session_new_captures_advertised_model() -> None:
     **What breaks if this fails**: an ACP agent that only advertises its model in
     ``session/new`` records no model → token counts don't render for the session.
     """
-    ex = AcpExecutor(AcpAgentConfig(command="x", omnigent_mcp=False))
+    ex = AcpExecutor(AcpAgentConfig(command="x", triune_mcp=False))
 
     async def fake_rpc(method: str, params: dict, timeout: float | None = None) -> dict:
         return {
@@ -1775,7 +1776,7 @@ async def test_model_override_falls_back_to_request_when_no_option_echoed() -> N
 @pytest.mark.asyncio
 @pytest.mark.parametrize("outcome", ["end_turn", "cancelled", "error"])
 async def test_opencode_acp_retry_uses_the_active_prompt_and_clears(outcome: str) -> None:
-    ex = AcpExecutor(AcpAgentConfig(command="opencode acp", omnigent_mcp=False))
+    ex = AcpExecutor(AcpAgentConfig(command="opencode acp", triune_mcp=False))
     ex._proc = Mock(returncode=None)
     ex._ensure_initialized = AsyncMock()
     ex._ensure_session = AsyncMock(return_value="s1")
@@ -1859,7 +1860,7 @@ async def test_interrupt_noop_without_session() -> None:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c6177dca680bf0"
 )
 def test_harness_wrap_requires_command(monkeypatch: pytest.MonkeyPatch) -> None:
-    from omnigent.inner import acp_harness
+    from triune.inner import acp_harness
 
     monkeypatch.delenv("HARNESS_ACP_COMMAND", raising=False)
     with pytest.raises(RuntimeError, match="HARNESS_ACP_COMMAND"):
@@ -1870,13 +1871,13 @@ def test_harness_wrap_requires_command(monkeypatch: pytest.MonkeyPatch) -> None:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6ba75c37494bbc"
 )
 def test_harness_wrap_builds_executor(monkeypatch: pytest.MonkeyPatch) -> None:
-    from omnigent.inner import acp_harness
+    from triune.inner import acp_harness
 
     monkeypatch.setenv("HARNESS_ACP_COMMAND", "goose acp")
     monkeypatch.setenv("HARNESS_ACP_NAME", "Goose")
     monkeypatch.setenv("HARNESS_ACP_SESSION_ID_MODE", "client")
     monkeypatch.setenv("HARNESS_ACP_SEND_MODEL", "1")
-    monkeypatch.setenv("HARNESS_ACP_OMNIGENT_MCP", "0")
+    monkeypatch.setenv("HARNESS_ACP_TRIUNE_MCP", "0")
     monkeypatch.setenv("HARNESS_ACP_MODEL", "gpt-5.3")
     ex = acp_harness._build_acp_executor()
     assert isinstance(ex, AcpExecutor)
@@ -1884,7 +1885,7 @@ def test_harness_wrap_builds_executor(monkeypatch: pytest.MonkeyPatch) -> None:
     assert ex._config.name == "Goose"
     assert ex._config.session_id_mode == "client"
     assert ex._config.send_model_in_session_new is True
-    assert ex._config.omnigent_mcp is False
+    assert ex._config.triune_mcp is False
     assert ex._config.model == "gpt-5.3"
 
 
@@ -1893,7 +1894,7 @@ def test_harness_wrap_builds_executor(monkeypatch: pytest.MonkeyPatch) -> None:
 )
 def test_harness_wrap_reads_inject_system_prompt(monkeypatch: pytest.MonkeyPatch) -> None:
     """HARNESS_ACP_INJECT_SYSTEM_PROMPT=0 sets inject_system_prompt=False (#4917)."""
-    from omnigent.inner import acp_harness
+    from triune.inner import acp_harness
 
     monkeypatch.setenv("HARNESS_ACP_COMMAND", "omp acp")
     monkeypatch.setenv("HARNESS_ACP_INJECT_SYSTEM_PROMPT", "0")
@@ -1909,7 +1910,7 @@ def test_harness_wrap_inject_system_prompt_defaults_to_true(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """inject_system_prompt defaults to True when env var is absent."""
-    from omnigent.inner import acp_harness
+    from triune.inner import acp_harness
 
     monkeypatch.setenv("HARNESS_ACP_COMMAND", "goose acp")
     monkeypatch.delenv("HARNESS_ACP_INJECT_SYSTEM_PROMPT", raising=False)
@@ -1920,7 +1921,7 @@ def test_harness_wrap_inject_system_prompt_defaults_to_true(
 
 def test_harness_wrap_reads_env_passthrough_names(monkeypatch: pytest.MonkeyPatch) -> None:
     """The wrap decodes the forwarded names, closing parent → child → spawn env."""
-    from omnigent.inner import acp_harness
+    from triune.inner import acp_harness
 
     monkeypatch.setenv("HARNESS_ACP_COMMAND", "grok agent stdio")
     monkeypatch.setenv("HARNESS_ACP_ENV_PASSTHROUGH", "XAI_API_KEY, GROK_TOKEN ,")
@@ -2038,7 +2039,7 @@ async def test_end_to_end_against_fake_acp_agent(tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Omnigent MCP bridge (session/new.mcpServers via the shared serve-mcp relay)
+# Triune MCP bridge (session/new.mcpServers via the shared serve-mcp relay)
 # ---------------------------------------------------------------------------
 
 
@@ -2048,11 +2049,11 @@ async def test_end_to_end_against_fake_acp_agent(tmp_path: Path) -> None:
 def test_mcp_to_acp_servers_flattens_env_to_array() -> None:
     """ACP wants env as [{name,value}], not a dict; command/args pass through."""
     out = _to_acp_mcp_servers(
-        {"mcpServers": {"omnigent": {"command": "/py", "args": ["-Im", "x"], "env": {"A": "1"}}}}
+        {"mcpServers": {"triune": {"command": "/py", "args": ["-Im", "x"], "env": {"A": "1"}}}}
     )
     assert out == [
         {
-            "name": "omnigent",
+            "name": "triune",
             "command": "/py",
             "args": ["-Im", "x"],
             "env": [{"name": "A", "value": "1"}],
@@ -2061,7 +2062,7 @@ def test_mcp_to_acp_servers_flattens_env_to_array() -> None:
 
 
 def test_mcp_disabled_returns_empty() -> None:
-    m = OmnigentAcpMcp("t")
+    m = TriuneAcpMcp("t")
     assert (
         m.session_new_servers(
             tools=[{"name": "x"}], tool_executor=lambda *a: None, loop=None, enabled=False
@@ -2071,13 +2072,13 @@ def test_mcp_disabled_returns_empty() -> None:
 
 
 def test_mcp_no_executor_returns_empty() -> None:
-    m = OmnigentAcpMcp("t")
+    m = TriuneAcpMcp("t")
     assert m.session_new_servers(tools=[{"name": "x"}], tool_executor=None, loop=None) == []
 
 
 def test_mcp_kill_switch(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("OMNIGENT_ACP_MCP", "0")
-    m = OmnigentAcpMcp("t")
+    monkeypatch.setenv("TRIUNE_ACP_MCP", "0")
+    m = TriuneAcpMcp("t")
     assert (
         m.session_new_servers(tools=[{"name": "x"}], tool_executor=lambda *a: None, loop=None)
         == []
@@ -2091,7 +2092,7 @@ def test_mcp_kill_switch(monkeypatch: pytest.MonkeyPatch) -> None:
 async def test_mcp_relay_starts_and_builds_serve_mcp_entry() -> None:
     """A real relay boots (writes bridge.json + tool_relay.json + HTTP server)
     and yields one ACP stdio server pointing at the shared serve-mcp."""
-    m = OmnigentAcpMcp("t")
+    m = TriuneAcpMcp("t")
 
     async def fake_exec(name: str, args: dict) -> dict:
         return {"ok": True}
@@ -2105,9 +2106,9 @@ async def test_mcp_relay_starts_and_builds_serve_mcp_entry() -> None:
     try:
         assert len(servers) == 1
         entry = servers[0]
-        assert entry["name"] == "omnigent"
+        assert entry["name"] == "triune"
         assert "serve-mcp" in entry["args"]
-        assert "omnigent.harnesses.claude_native.bridge" in entry["args"]
+        assert "triune.harnesses.claude_native.bridge" in entry["args"]
         assert all("name" in e and "value" in e for e in entry["env"])
         # Idempotent: a second call returns the cached relay, not a new one.
         assert m.session_new_servers(tools=[], tool_executor=fake_exec, loop=loop) is servers
@@ -2123,8 +2124,8 @@ async def test_acp_session_new_carries_mcp_servers() -> None:
     """When a tool executor + tools are present, session/new carries mcpServers."""
     ex = AcpExecutor(AcpAgentConfig(command="x"))
     ex._tool_executor = lambda n, a: None  # type: ignore[assignment]
-    ex._omnigent_tools = [{"name": "sys_agent_list"}]
-    sentinel = [{"name": "omnigent", "command": "/py", "args": [], "env": []}]
+    ex._triune_tools = [{"name": "sys_agent_list"}]
+    sentinel = [{"name": "triune", "command": "/py", "args": [], "env": []}]
     ex._mcp.session_new_servers = lambda **kw: sentinel  # type: ignore[method-assign]
     captured: dict = {}
 
@@ -2138,11 +2139,11 @@ async def test_acp_session_new_carries_mcp_servers() -> None:
 
 
 @pytest.mark.asyncio
-async def test_acp_session_new_omnigent_mcp_disabled_per_agent() -> None:
-    """`omnigent_mcp=False` disables relay setup but preserves ACP's field."""
-    ex = AcpExecutor(AcpAgentConfig(command="x", omnigent_mcp=False))
+async def test_acp_session_new_triune_mcp_disabled_per_agent() -> None:
+    """`triune_mcp=False` disables relay setup but preserves ACP's field."""
+    ex = AcpExecutor(AcpAgentConfig(command="x", triune_mcp=False))
     ex._tool_executor = lambda n, a: None  # type: ignore[assignment]
-    ex._omnigent_tools = [{"name": "sys_agent_list"}]
+    ex._triune_tools = [{"name": "sys_agent_list"}]
     captured: dict = {}
 
     async def fake_rpc(method, params, timeout=30.0):
@@ -2157,32 +2158,32 @@ async def test_acp_session_new_omnigent_mcp_disabled_per_agent() -> None:
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bcb3d59ba91445"
 )
-def test_omnigent_tools_cleared_when_mcp_disabled() -> None:
-    """run_turn discards builtin tools when omnigent_mcp=False (#4917).
+def test_triune_tools_cleared_when_mcp_disabled() -> None:
+    """run_turn discards builtin tools when triune_mcp=False (#4917).
 
     With the relay disabled, the tool schemas serve no purpose and must not be
     stored — they could otherwise accidentally reach the session/prompt path.
-    Verified by pre-populating _omnigent_tools and running the capture logic
+    Verified by pre-populating _triune_tools and running the capture logic
     from the start of run_turn in isolation.
     """
-    ex = AcpExecutor(AcpAgentConfig(command="x", omnigent_mcp=False))
+    ex = AcpExecutor(AcpAgentConfig(command="x", triune_mcp=False))
     tools = [{"name": "load_skill"}, {"name": "sys_session_rename"}]
 
-    # Simulate the first few lines of run_turn: capture _omnigent_tools.
-    # When omnigent_mcp is False the assignment must yield an empty list.
-    ex._omnigent_tools = (tools or []) if ex._config.omnigent_mcp else []
-    assert ex._omnigent_tools == [], "tools must be discarded when omnigent_mcp=False"
+    # Simulate the first few lines of run_turn: capture _triune_tools.
+    # When triune_mcp is False the assignment must yield an empty list.
+    ex._triune_tools = (tools or []) if ex._config.triune_mcp else []
+    assert ex._triune_tools == [], "tools must be discarded when triune_mcp=False"
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1f66ace0c47718"
 )
-def test_omnigent_tools_kept_when_mcp_enabled() -> None:
-    """Sanity: _omnigent_tools is populated when omnigent_mcp=True."""
-    ex = AcpExecutor(AcpAgentConfig(command="x", omnigent_mcp=True))
+def test_triune_tools_kept_when_mcp_enabled() -> None:
+    """Sanity: _triune_tools is populated when triune_mcp=True."""
+    ex = AcpExecutor(AcpAgentConfig(command="x", triune_mcp=True))
     tools = [{"name": "load_skill"}, {"name": "sys_session_rename"}]
-    ex._omnigent_tools = (tools or []) if ex._config.omnigent_mcp else []
-    assert ex._omnigent_tools == tools, "tools must be stored when omnigent_mcp=True"
+    ex._triune_tools = (tools or []) if ex._config.triune_mcp else []
+    assert ex._triune_tools == tools, "tools must be stored when triune_mcp=True"
 
 
 @pytest.mark.asyncio
@@ -2193,7 +2194,7 @@ async def test_inject_system_prompt_false_skips_prepend(tmp_path: Path) -> None:
     """inject_system_prompt=False prevents the spec's system prompt from being
     folded into the first ACP user turn (#4917 — Pi-fork agents like omp).
 
-    Without this fix, Omnigent's system prompt is prepended to the user message
+    Without this fix, Triune's system prompt is prepended to the user message
     on the first turn.  For agents that fully own their own system prompt (Pi
     forks), this confuses the internal Claude model into emitting XML tool-call
     fragments (``</function></tool_call>``) when there is no MCP relay backing
@@ -2660,7 +2661,7 @@ async def test_curated_model_failure_stops_before_prompt_and_remains_retryable(
 ) -> None:
     """An unsuccessful selection must never send the turn on the previous model."""
     ex = AcpExecutor(
-        AcpAgentConfig(command="x", available_models=("model-a", "model-b"), omnigent_mcp=False)
+        AcpAgentConfig(command="x", available_models=("model-a", "model-b"), triune_mcp=False)
     )
     ex._proc = type("P", (), {"returncode": None})()  # type: ignore[assignment]
     ex._reader_task = Mock(spec=asyncio.Task)
@@ -2720,7 +2721,7 @@ async def test_curated_model_failure_stops_before_prompt_and_remains_retryable(
 async def test_curated_model_failure_does_not_preserve_dead_transport(failure: str) -> None:
     """A failed transport must be torn down before another turn can create a session."""
     ex = AcpExecutor(
-        AcpAgentConfig(command="x", available_models=("model-a", "model-b"), omnigent_mcp=False)
+        AcpAgentConfig(command="x", available_models=("model-a", "model-b"), triune_mcp=False)
     )
     ex._proc = Mock(returncode=None)
     ex._reader_task = Mock(spec=asyncio.Task)
@@ -2783,7 +2784,7 @@ async def test_model_override_uncurated_sessions_are_ungated() -> None:
 async def test_model_reset_without_configured_default_restores_initial_agent_model() -> None:
     """A launch override does not become the fallback when the agent owns its default."""
     ex = AcpExecutor(
-        AcpAgentConfig(command="x", model="model-b", default_model="", omnigent_mcp=False)
+        AcpAgentConfig(command="x", model="model-b", default_model="", triune_mcp=False)
     )
     calls: list[tuple[str, dict]] = []
 
@@ -2848,7 +2849,7 @@ def test_resolve_cwd_explicit_valid_returns_unchanged(tmp_path: Path) -> None:
 )
 def test_resolve_cwd_none_returns_process_cwd(tmp_path: Path) -> None:
     """No explicit cwd returns the current process working directory."""
-    with patch("omnigent.inner.acp_executor.os.getcwd", return_value=str(tmp_path)):
+    with patch("triune.inner.acp_executor.os.getcwd", return_value=str(tmp_path)):
         result = _resolve_cwd(None)
     assert result == str(tmp_path)
 
@@ -2859,11 +2860,11 @@ def test_resolve_cwd_none_returns_process_cwd(tmp_path: Path) -> None:
 def test_resolve_cwd_deleted_process_cwd_raises_clear_error() -> None:
     """No explicit cwd and a deleted process cwd raises RuntimeError with a message."""
     with patch(
-        "omnigent.inner.acp_executor.os.getcwd",
+        "triune.inner.acp_executor.os.getcwd",
         side_effect=FileNotFoundError(2, "No such file or directory"),
     ):
         with patch(
-            "omnigent.inner.acp_executor.os.readlink", return_value="/deleted/path (deleted)"
+            "triune.inner.acp_executor.os.readlink", return_value="/deleted/path (deleted)"
         ):
             with pytest.raises(RuntimeError, match="deleted"):
                 _resolve_cwd(None)
@@ -2875,11 +2876,11 @@ def test_resolve_cwd_deleted_process_cwd_raises_clear_error() -> None:
 def test_resolve_cwd_deleted_process_cwd_includes_proc_path() -> None:
     """/proc/self/cwd path is included in the error when readable."""
     with patch(
-        "omnigent.inner.acp_executor.os.getcwd",
+        "triune.inner.acp_executor.os.getcwd",
         side_effect=FileNotFoundError(2, "No such file or directory"),
     ):
         with patch(
-            "omnigent.inner.acp_executor.os.readlink",
+            "triune.inner.acp_executor.os.readlink",
             return_value="/workspace/project (deleted)",
         ):
             with pytest.raises(RuntimeError, match=r"was deleted \(/workspace/project\);"):
@@ -2892,12 +2893,10 @@ def test_resolve_cwd_deleted_process_cwd_includes_proc_path() -> None:
 def test_resolve_cwd_deleted_process_cwd_readlink_failure_still_raises() -> None:
     """RuntimeError is raised even when /proc/self/cwd readlink fails."""
     with patch(
-        "omnigent.inner.acp_executor.os.getcwd",
+        "triune.inner.acp_executor.os.getcwd",
         side_effect=FileNotFoundError(2, "No such file or directory"),
     ):
-        with patch(
-            "omnigent.inner.acp_executor.os.readlink", side_effect=OSError("not available")
-        ):
+        with patch("triune.inner.acp_executor.os.readlink", side_effect=OSError("not available")):
             with pytest.raises(RuntimeError, match="deleted"):
                 _resolve_cwd(None)
 
@@ -2947,9 +2946,9 @@ async def test_start_process_guard_deleted_process_cwd_relative_cwd() -> None:
     ex = AcpExecutor(AcpAgentConfig(command="agent --acp"), cwd=".")
 
     fnfe = FileNotFoundError(2, "No such file or directory")
-    with patch("omnigent.inner.acp_executor.os.getcwd", side_effect=fnfe):
+    with patch("triune.inner.acp_executor.os.getcwd", side_effect=fnfe):
         with patch(
-            "omnigent.inner.acp_executor.os.readlink",
+            "triune.inner.acp_executor.os.readlink",
             return_value="/workspace/project (deleted)",
         ):
             events = []

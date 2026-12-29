@@ -5,7 +5,7 @@
   "version": "0.1.0",
   "publisher": "MrStrenggeheim",
   "license": "Apache-2.0",
-  "icon": "media/omnigent-icon.png",
+  "icon": "media/triune-icon.png",
   "repository": {
     "type": "git",
     "url": "https://github.com/MrStrenggeheim/triune.git",
@@ -20,7 +20,7 @@
     "configuration": {
       "title": "Triune",
       "properties": {
-        "omnigent.serverUrl": {
+        "triune.serverUrl": {
           "type": "string",
           "default": "",
           "markdownDescription": "Manual Triune server URL override for a **localhost** server (e.g. `http://127.0.0.1:6767`). Leave empty to auto-discover a locally running Triune server. Non-localhost URLs are not supported in this build."
@@ -30,44 +30,44 @@
     "viewsContainers": {
       "activitybar": [
         {
-          "id": "omnigent-container",
+          "id": "triune-container",
           "title": "Triune",
-          "icon": "media/omnigent-icon.svg"
+          "icon": "media/triune-icon.svg"
         }
       ]
     },
     "views": {
-      "omnigent-container": [
+      "triune-container": [
         {
           "type": "tree",
-          "id": "omnigent.home",
+          "id": "triune.home",
           "name": "Triune"
         }
       ]
     },
     "viewsWelcome": [
       {
-        "view": "omnigent.home",
-        "contents": "Open the running Triune server UI in an editor tab.\n[Open Triune](command:omnigent.open)\nStart a local server with `triune server`, or set `omnigent.serverUrl` to a localhost URL."
+        "view": "triune.home",
+        "contents": "Open the running Triune server UI in an editor tab.\n[Open Triune](command:triune.open)\nStart a local server with `triune server`, or set `triune.serverUrl` to a localhost URL."
       }
     ],
     "commands": [
       {
-        "command": "omnigent.open",
+        "command": "triune.open",
         "title": "Triune: Open",
-        "icon": "media/omnigent-icon.svg"
+        "icon": "media/triune-icon.svg"
       }
     ],
     "menus": {
       "editor/title": [
         {
-          "command": "omnigent.open",
+          "command": "triune.open",
           "group": "navigation@99"
         }
       ],
       "commandPalette": [
         {
-          "command": "omnigent.open"
+          "command": "triune.open"
         }
       ]
     }

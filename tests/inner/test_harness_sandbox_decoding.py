@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Harness startup must restore typed credential policies after JSON transport."""
 
 from __future__ import annotations
@@ -10,9 +11,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from omnigent.inner import bwrap_sandbox
-from omnigent.inner.credential_proxy import prepare_credential_proxy_runtime
-from omnigent.inner.datamodel import (
+from triune.inner import bwrap_sandbox
+from triune.inner.credential_proxy import prepare_credential_proxy_runtime
+from triune.inner.datamodel import (
     CredentialProxyEntry,
     CredentialProxySpec,
     CredentialSourceSpec,
@@ -22,9 +23,9 @@ from omnigent.inner.datamodel import (
     OSEnvSandboxSpec,
     OSEnvSpec,
 )
-from omnigent.inner.os_env import _build_credential_proxy_parent_env
-from omnigent.inner.sandbox import resolve_sandbox
-from omnigent.runtime.workflow import _serialize_os_env
+from triune.inner.os_env import _build_credential_proxy_parent_env
+from triune.inner.sandbox import resolve_sandbox
+from triune.runtime.workflow import _serialize_os_env
 
 _HARNESSES = [
     "acp",
@@ -44,7 +45,7 @@ _HARNESSES = [
 def decode_sandbox(
     request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
 ) -> Callable[[OSEnvSandboxSpec], OSEnvSandboxSpec]:
-    harness = importlib.import_module(f"omnigent.inner.{request.param}_harness")
+    harness = importlib.import_module(f"triune.inner.{request.param}_harness")
 
     def decode(sandbox: OSEnvSandboxSpec) -> OSEnvSandboxSpec:
         payload = _serialize_os_env(OSEnvSpec(sandbox=sandbox))
@@ -158,7 +159,7 @@ def test_harness_preserves_git_ssh_binding(
 def test_harness_rejects_invalid_nested_credential_policy(
     harness_name: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    harness = importlib.import_module(f"omnigent.inner.{harness_name}_harness")
+    harness = importlib.import_module(f"triune.inner.{harness_name}_harness")
     monkeypatch.setenv(
         harness._ENV_OS_ENV,
         '{"sandbox": {"type": "linux_bwrap", "credential_proxy": {"entries": "invalid"}}}',

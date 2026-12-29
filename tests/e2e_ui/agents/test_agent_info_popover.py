@@ -1,3 +1,4 @@
+# Modified for Triune.
 """UI journey: the header "Agent tools & policies" popover (AgentInfo).
 
 The chat header carries an info button (``components/AgentInfo.tsx`` →
@@ -318,7 +319,7 @@ def test_agent_info_policy_integer_params_validate_and_submit(
     base_url, session_id = seeded_session
     entry = _registry_policy_by_handler(
         base_url,
-        "omnigent.policies.builtins.safety.max_tool_calls_per_session",
+        "triune.policies.builtins.safety.max_tool_calls_per_session",
     )
     registry_name = entry["name"]
     stored_name = re.sub(r"\s+", "_", registry_name.lower())
@@ -454,7 +455,7 @@ def test_agent_info_mcp_controls_require_owner(
     for permission_level in (4, 1, 2, 3):
         with _permission_page(new_context, viewport_width, permission_level) as page:
             page.add_init_script(
-                "window.localStorage.setItem('omnigent:default-workspace-panel', 'open')"
+                "window.localStorage.setItem('triune:default-workspace-panel', 'open')"
             )
 
             snapshot_url = re.compile(rf"{re.escape(base_url)}/v1/sessions/{session_id}(?:\?.*)?$")

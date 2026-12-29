@@ -1,3 +1,4 @@
+# Modified for Triune.
 """
 Unit tests for ``scripts/update_versions.py`` (the lockstep version bumper).
 
@@ -40,7 +41,7 @@ _PYPROJECTS = [
     "integrations/slack/pyproject.toml",
 ]
 # The runtime version constant is stamped/verified alongside the pyprojects.
-_VERSION_PY = "omnigent/version.py"
+_VERSION_PY = "triune/version.py"
 
 
 @pytest.fixture
@@ -59,7 +60,7 @@ def repo_copy(tmp_path: Path) -> Path:
 )
 def test_set_version_rewrites_every_location(repo_copy: Path) -> None:
     changed = update_versions.set_version(repo_copy, "9.9.9")
-    # Four pyprojects and omnigent/version.py.
+    # Four pyprojects and triune/version.py.
     assert len(changed) == 5
     # root: version line + three sibling pins (client, ui-sdk, slack);
     # client/ui SDKs: version line + one pin; slack: version line only.
@@ -77,7 +78,7 @@ def test_set_version_rewrites_every_location(repo_copy: Path) -> None:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-929c02bf96c632"
 )
 def test_set_version_updates_runtime_constant(repo_copy: Path) -> None:
-    """The bump path keeps omnigent/version.py's VERSION in lockstep.
+    """The bump path keeps triune/version.py's VERSION in lockstep.
 
     This is the gap that would otherwise make the automated bot bump commit a
     stale constant and trip the ``test_version_matches_pyproject`` backstop.
@@ -97,7 +98,7 @@ def test_check_detects_version_py_drift(repo_copy: Path) -> None:
     update_versions.set_version(repo_copy, "9.9.9")
     version_py = repo_copy / _VERSION_PY
     version_py.write_text(version_py.read_text().replace('VERSION = "9.9.9"', 'VERSION = "9.9.8"'))
-    with pytest.raises(ValueError, match=r"omnigent/version\.py VERSION"):
+    with pytest.raises(ValueError, match=r"triune/version\.py VERSION"):
         update_versions.check(repo_copy)
 
 
@@ -160,7 +161,7 @@ def test_set_version_fails_loud_when_line_absent(tmp_path: Path) -> None:
     (root / "sdks/python-client").mkdir(parents=True)
     (root / "sdks/ui").mkdir(parents=True)
     (root / "integrations/slack").mkdir(parents=True)
-    (root / "pyproject.toml").write_text('[project]\nname = "omnigent"\n')
+    (root / "pyproject.toml").write_text('[project]\nname = "triune"\n')
     (root / "sdks/python-client/pyproject.toml").write_text("[project]\n")
     (root / "sdks/ui/pyproject.toml").write_text("[project]\n")
     (root / "integrations/slack/pyproject.toml").write_text("[project]\n")

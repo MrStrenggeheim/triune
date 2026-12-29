@@ -1,4 +1,5 @@
 # Tracing a native web message
+<!-- Modified for Triune. -->
 
 Triune saves each web message with a stable ID before handing it over and shows
 it as waiting until the agent reads it. When a later native transcript message
@@ -142,7 +143,7 @@ It queues two messages, mirrors only the second, and checks that the first
 message's saved error is joined to its own input and to the later match. It
 also covers append failure, forwarder replay, and FIFO uncertainty.
 
-For a manual check, run `omnidev`, open a Claude Native or Codex Native
+For a manual check, run `triunedev`, open a Claude Native or Codex Native
 session in the displayed UI, and send a short message. In structured server
 and harness logs, search for that session's `native_input_enqueued` event.
 Follow its `pending_id` through dispatch, the harness delivery event, and

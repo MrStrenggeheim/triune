@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Real HTTP MCP and OAuth refresh through the policy adapter and runner client."""
 
 from urllib.parse import parse_qs, urlsplit
@@ -5,26 +6,26 @@ from urllib.parse import parse_qs, urlsplit
 import httpx
 import pytest
 
-from omnigent.runner.proxy_mcp_manager import ProxyMcpManager
-from omnigent.server.mcp_registry import McpRegistry, McpRegistryConfig, McpService
-from omnigent.server.routes.connections_base import ConnectionError
-from omnigent.spec.types import AgentSpec, MCPServerConfig
-from omnigent.stores.credential_store.sqlalchemy_store import CredentialStore
 from tests.e2e.test_mcp_registry import demo_mcp as demo_mcp
 from tests.server.helpers import create_test_session
 from tests.server.test_credential_store import _FakeCipher
+from triune.runner.proxy_mcp_manager import ProxyMcpManager
+from triune.server.mcp_registry import McpRegistry, McpRegistryConfig, McpService
+from triune.server.routes.connections_base import ConnectionError
+from triune.spec.types import AgentSpec, MCPServerConfig
+from triune.stores.credential_store.sqlalchemy_store import CredentialStore
 
 
 @pytest.fixture
 def app(runtime_init, db_uri, tmp_path, demo_mcp, monkeypatch):
-    from omnigent.runtime import get_agent_cache, get_agent_store, get_conversation_store
-    from omnigent.server.app import create_app
-    from omnigent.stores.artifact_store.local import LocalArtifactStore
-    from omnigent.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
+    from triune.runtime import get_agent_cache, get_agent_store, get_conversation_store
+    from triune.server.app import create_app
+    from triune.stores.artifact_store.local import LocalArtifactStore
+    from triune.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
 
-    monkeypatch.setenv("OMNIGENT_LOCAL_SINGLE_USER", "1")
+    monkeypatch.setenv("TRIUNE_LOCAL_SINGLE_USER", "1")
     monkeypatch.setenv(
-        "OMNIGENT_MCP_OAUTH_STATE_SECRET", "local-test-signing-key-32-characters-long"
+        "TRIUNE_MCP_OAUTH_STATE_SECRET", "local-test-signing-key-32-characters-long"
     )
     entry = McpService(
         id="tracker",

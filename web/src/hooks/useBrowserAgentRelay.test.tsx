@@ -25,7 +25,6 @@ import { setSessionHost, setSessionParent } from "@/lib/sessionHost";
 import { emitBrowserActionRequest } from "@/lib/browserActionBus";
 import type { BrowserActionRequestEvent } from "@/lib/events";
 import { useBrowserAgentRelay } from "./useBrowserAgentRelay";
-import legacyActions from "../../electron/test/fixtures/browserActions-v0.18.json";
 
 const CONV = "conv_relay";
 const renderRelay = (
@@ -58,7 +57,7 @@ function jsonResponse(body: unknown, ok = true): Response {
   } as unknown as Response;
 }
 
-/** Install a `window.omnigentDesktop` bridge; returns the mock so tests assert
+/** Install a `window.triuneDesktop` bridge; returns the mock so tests assert
  *  on the exact calls / scripted JS. */
 function installBridge(overrides: Record<string, unknown> = {}) {
   const bridge = {
@@ -69,7 +68,7 @@ function installBridge(overrides: Record<string, unknown> = {}) {
     browserPerformAction: vi.fn().mockResolvedValue({ ok: true, result: "ok" }),
     ...overrides,
   };
-  (window as unknown as { omnigentDesktop?: unknown }).omnigentDesktop = bridge;
+  (window as unknown as { triuneDesktop?: unknown }).triuneDesktop = bridge;
   return bridge;
 }
 
@@ -125,7 +124,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.clearAllMocks();
-  (window as unknown as { omnigentDesktop?: unknown }).omnigentDesktop = undefined;
+  (window as unknown as { triuneDesktop?: unknown }).triuneDesktop = undefined;
 });
 
 describe("useBrowserAgentRelay — claim-first protocol", () => {
@@ -636,23 +635,10 @@ describe("useBrowserAgentRelay — action dispatch", () => {
     expect((postedResult().result as { error: string }).error).toMatch(/snapshot parse failed/);
   });
 
-  it.each(legacyActions.requests)(
-    "supports an older desktop's $action transport with its frozen template",
-    async ({ action, args, script }) => {
-      const browserExecute = vi.fn().mockResolvedValue({ ok: true, result: "{}" });
-      installBridge({ browserPerformAction: undefined, browserExecute });
-      await runAction(actionEvent(action, args));
-      expect(browserExecute).toHaveBeenCalledWith(CONV, script);
-      expect(postedResult().result).toMatchObject({ ok: true });
-    },
-  );
-
-  it("prefers typed actions when a desktop also offers legacy compatibility", async () => {
-    const browserExecute = vi.fn();
-    const bridge = installBridge({ browserExecute });
+  it("reports an unsupported shell when typed actions are unavailable", async () => {
+    installBridge({ browserPerformAction: undefined });
     await runAction(actionEvent("click", { ref: 1 }));
-    expect(bridge.browserPerformAction).toHaveBeenCalledWith(CONV, "click", { ref: 1 });
-    expect(browserExecute).not.toHaveBeenCalled();
+    expect(postedResult().result).toMatchObject({ ok: false });
   });
 
   it.each([
@@ -731,9 +717,9 @@ describe("useBrowserAgentRelay — result POST resilience", () => {
   });
 
   it("does nothing when the shell exposes no bridge at handler time", async () => {
-    // isElectronShell() is mocked true (hook registers), but omnigentDesktop is
+    // isElectronShell() is mocked true (hook registers), but triuneDesktop is
     // absent — getBrowserDesktop() returns null, so the handler bails before claim.
-    (window as unknown as { omnigentDesktop?: unknown }).omnigentDesktop = undefined;
+    (window as unknown as { triuneDesktop?: unknown }).triuneDesktop = undefined;
 
     renderRelay();
     emitBrowserActionRequest(actionEvent("screenshot"), CONV);

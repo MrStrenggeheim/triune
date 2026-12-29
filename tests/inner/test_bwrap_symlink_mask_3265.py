@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Escaping-symlink masks must not emit a mount onto the symlink path.
 
 bwrap refuses a mount whose final destination is a symlink, so masking a
@@ -16,8 +17,8 @@ import subprocess
 
 import pytest
 
-from omnigent.inner.bwrap_sandbox import _dotfile_and_symlink_mask_args
-from omnigent.inner.sandbox import SandboxPolicy
+from triune.inner.bwrap_sandbox import _dotfile_and_symlink_mask_args
+from triune.inner.sandbox import SandboxPolicy
 
 _BWRAP = shutil.which("bwrap")
 

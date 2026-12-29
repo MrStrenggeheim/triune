@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E for the data contract behind the REPL's live sub-agent display.
 
 The CLI's ``state: N agents running`` badge and ``↓`` sub-agents menu are
@@ -38,9 +39,8 @@ from typing import Any
 
 import httpx
 import pytest
-from omnigent_client._sessions import SessionsNamespace
+from triune_client._sessions import SessionsNamespace
 
-from omnigent.runner.identity import OMNIGENT_INTERNAL_WS_ORIGIN
 from tests.e2e.conftest import (
     configure_mock_llm,
     create_runner_bound_session,
@@ -50,6 +50,7 @@ from tests.e2e.conftest import (
     reset_mock_llm,
     send_user_message_to_session,
 )
+from triune.runner.identity import TRIUNE_INTERNAL_WS_ORIGIN
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 # Wide enough that the right-aligned ``state:`` badge fits after the hint
@@ -227,7 +228,7 @@ def test_parent_stream_and_child_sessions_expose_subagents(
 
 
 def _attach_repl_env(tmp_home: Path) -> dict[str, str]:
-    """Build the env for spawning ``omnigent attach`` under a PTY.
+    """Build the env for spawning ``triune attach`` under a PTY.
 
     An isolated ``HOME`` / config home keeps the developer's real config out
     of the run, and the persisted theme skips the interactive theme picker
@@ -236,9 +237,9 @@ def _attach_repl_env(tmp_home: Path) -> dict[str, str]:
     :param tmp_home: Per-test directory to use as ``HOME``.
     :returns: The subprocess environment.
     """
-    from tests.e2e.omnigent._pexpect_harness import ensure_repl_test_theme_env
+    from tests.e2e.triune._pexpect_harness import ensure_repl_test_theme_env
 
-    config_home = tmp_home / ".omnigent"
+    config_home = tmp_home / ".triune"
     config_home.mkdir(parents=True, exist_ok=True)
     (config_home / "config.yaml").write_text(
         "auto_open_conversation: false\ntui:\n  theme: dark\n",
@@ -251,9 +252,9 @@ def _attach_repl_env(tmp_home: Path) -> dict[str, str]:
     env = {
         **os.environ,
         "HOME": str(tmp_home),
-        "OMNIGENT_CONFIG_HOME": str(config_home),
-        "OMNIGENT_SKIP_ONBOARD": "1",
-        "OMNIGENT_NO_UPDATE_CHECK": "1",
+        "TRIUNE_CONFIG_HOME": str(config_home),
+        "TRIUNE_SKIP_ONBOARD": "1",
+        "TRIUNE_NO_UPDATE_CHECK": "1",
         "PYTHONPATH": os.pathsep.join([*sdk_paths, existing_pp] if existing_pp else sdk_paths),
         "TERM": "xterm-256color",
         "LINES": str(_REPL_DIMENSIONS[0]),
@@ -282,8 +283,8 @@ def _wait_for_toolbar(repl: Any, pattern: re.Pattern[str], timeout: float) -> st
     :returns: The last full frame, ANSI-stripped, whether or not it matched;
         callers assert on it so a miss shows the real screen.
     """
-    from tests.e2e.omnigent._pexpect_harness import strip_ansi
-    from tests.e2e.omnigent._repl_test_helpers import drain_for
+    from tests.e2e.triune._pexpect_harness import strip_ansi
+    from tests.e2e.triune._repl_test_helpers import drain_for
 
     frame = ""
     deadline = time.monotonic() + timeout
@@ -349,14 +350,14 @@ def test_repl_toolbar_shows_child_driven_outside_parent_runner(
             "parent_session_id": parent_id,
             "title": "probe:worker",
         },
-        headers={"Origin": OMNIGENT_INTERNAL_WS_ORIGIN},
+        headers={"Origin": TRIUNE_INTERNAL_WS_ORIGIN},
     )
     resp.raise_for_status()
     child_id = str(resp.json()["id"])
 
     repl = pexpect.spawn(
         sys.executable,
-        ["-m", "omnigent", "attach", parent_id, "--server", live_server],
+        ["-m", "triune", "attach", parent_id, "--server", live_server],
         env=_attach_repl_env(tmp_path / "home"),
         cwd=str(_REPO_ROOT),
         encoding="utf-8",

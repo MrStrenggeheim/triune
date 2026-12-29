@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { useConversationChatStore, useConversationChatRoot } from "@/workbench/ScopedChatStore";
 // Cursor for stepping through past user messages.
 //

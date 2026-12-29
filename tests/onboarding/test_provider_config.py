@@ -1,4 +1,5 @@
-"""Tests for omnigent.onboarding.provider_config."""
+# Modified for Triune.
+"""Tests for triune.onboarding.provider_config."""
 
 from __future__ import annotations
 
@@ -7,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.errors import OmnigentError
-from omnigent.onboarding.provider_config import (
+from triune.errors import TriuneError
+from triune.onboarding.provider_config import (
     ANTHROPIC_FAMILY,
     GEMINI_FAMILY,
     OPENAI_FAMILY,
@@ -115,12 +116,12 @@ def test_provider_family_for_harness_accepts_executor_type_spellings(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0aa87a32eb27bc"
 )
-def test_resolve_secret_env_ref_accepts_omnigent_prefixed_alias(
+def test_resolve_secret_env_ref_accepts_triune_prefixed_alias(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """``env:ANTHROPIC_API_KEY`` falls back to ``OMNIGENT_ANTHROPIC_API_KEY``."""
+    """``env:ANTHROPIC_API_KEY`` falls back to ``TRIUNE_ANTHROPIC_API_KEY``."""
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    monkeypatch.setenv("OMNIGENT_ANTHROPIC_API_KEY", "sk-ant-prefixed")
+    monkeypatch.setenv("TRIUNE_ANTHROPIC_API_KEY", "sk-ant-prefixed")
 
     assert resolve_secret("env:ANTHROPIC_API_KEY") == "sk-ant-prefixed"
     assert resolve_secret("$ANTHROPIC_API_KEY") == "sk-ant-prefixed"
@@ -180,7 +181,7 @@ model_provider = "Databricks"
 
 [model_providers.Databricks]
 name = "Databricks Unity Gateway"
-base_url = "https://1965859176160743.ai-gateway.cloud.databricks.com/codex/v1"
+base_url = "https://3000000000000003.ai-gateway.cloud.databricks.com/codex/v1"
 wire_api = "responses"
 
 [model_providers.Databricks.auth]
@@ -398,7 +399,7 @@ def test_gemini_key_not_pi_capable_surface() -> None:
     assert provider_families(entry) == frozenset({GEMINI_FAMILY})
     # set_default_provider refuses to scope a gemini key to pi.
     block = {"gemini": _key_entry(GEMINI_FAMILY)}
-    with pytest.raises(OmnigentError):
+    with pytest.raises(TriuneError):
         set_default_provider(block, "gemini", PI_SURFACE)
 
 
@@ -421,7 +422,7 @@ def test_gemini_key_cannot_claim_pi_scope_at_parse() -> None:
             "gemini": {"base_url": "https://x/v1", "api_key_ref": "env:K"},
             "default": bad,
         }
-        with pytest.raises(OmnigentError):
+        with pytest.raises(TriuneError):
             load_providers({"providers": {"gemini": raw}})
 
 
@@ -438,7 +439,7 @@ def test_databricks_does_not_serve_gemini_surface() -> None:
     assert default_provider_for_harness(config, "antigravity-native") is None
     # And a databricks profile cannot name the gemini scope at parse.
     bad = {"providers": {"dbx": {"kind": "databricks", "profile": "ws", "default": ["gemini"]}}}
-    with pytest.raises(OmnigentError):
+    with pytest.raises(TriuneError):
         load_providers(bad)
 
 
@@ -455,9 +456,7 @@ def test_managed_databricks_connection_native_gemini_support(native_gemini: bool
         }
     }
     if native_gemini:
-        with pytest.raises(
-            OmnigentError, match="native Gemini requires a local Databricks profile"
-        ):
+        with pytest.raises(TriuneError, match="native Gemini requires a local Databricks profile"):
             load_providers(config)
     else:
         entry = load_providers(config)["dbx"]
@@ -508,7 +507,7 @@ def test_gemini_only_gateway_local_defaults_native_agy_only(kind: str) -> None:
     assert default_provider_for_harness(config, "antigravity-native") == entry
     for other in ("pi", "claude-native", "codex-native", "antigravity"):
         assert default_provider_for_harness(config, other) is None
-    with pytest.raises(OmnigentError):
+    with pytest.raises(TriuneError):
         set_default_provider(config["providers"], "gw", PI_SURFACE)
 
 
@@ -525,7 +524,7 @@ def test_gemini_auth_command_rejected_at_parse() -> None:
     configure-harness readiness path while spawn rejects it.
     """
     raw = {"kind": "key", "gemini": {"base_url": "https://x/v1beta", "auth_command": "echo tok"}}
-    with pytest.raises(OmnigentError, match="auth_command is not allowed on a 'gemini' family"):
+    with pytest.raises(TriuneError, match="auth_command is not allowed on a 'gemini' family"):
         load_providers({"providers": {"google": raw}})
 
 
@@ -588,10 +587,10 @@ def test_subscription_cannot_claim_pi_scope() -> None:
     persisting the scope would wedge pi on an unusable credential.
     """
     raw = {"kind": "subscription", "cli": "claude", "default": ["pi"]}
-    with pytest.raises(OmnigentError):
+    with pytest.raises(TriuneError):
         load_providers({"providers": {"claude-subscription": raw}})
     block = {"claude-subscription": {"kind": "subscription", "cli": "claude"}}
-    with pytest.raises(OmnigentError):
+    with pytest.raises(TriuneError):
         set_default_provider(block, "claude-subscription", PI_SURFACE)
 
 
@@ -663,7 +662,7 @@ def test_set_default_provider_pi_scope_round_trips_and_moves() -> None:
             True,
         ),
         ({"kind": "databricks", "profile": "my-ws"}, True),
-        # Bedrock mode is native-`omnigent claude` only — pi cannot use it.
+        # Bedrock mode is native-`triune claude` only — pi cannot use it.
         (
             {"kind": "bedrock", "anthropic": {"base_url": "https://x", "api_key_ref": "env:K"}},
             False,
@@ -761,7 +760,7 @@ def test_parse_cli_config_entry() -> None:
     Failure means adoption-written entries stop loading (every configure
     open would crash) or the entry loses its harness surface.
     """
-    from omnigent.onboarding.provider_config import load_providers, provider_families
+    from triune.onboarding.provider_config import load_providers, provider_families
 
     entry = load_providers(
         {
@@ -810,14 +809,14 @@ def test_parse_cli_config_entry_invalid(body: dict[str, object], message_fragmen
     Failure means a broken entry would parse into a launch that pins
     nothing (or the wrong CLI) at run time.
     """
-    from omnigent.errors import OmnigentError
-    from omnigent.onboarding.provider_config import load_providers
+    from triune.errors import TriuneError
+    from triune.onboarding.provider_config import load_providers
 
-    with pytest.raises(OmnigentError, match=r"cli-config|model_provider|cli"):
+    with pytest.raises(TriuneError, match=r"cli-config|model_provider|cli"):
         load_providers({"providers": {"bad": body}})
     try:
         load_providers({"providers": {"bad": body}})
-    except OmnigentError as exc:
+    except TriuneError as exc:
         # The message names the missing/wrong field so the user can fix
         # config.yaml without reading source.
         assert message_fragment in str(exc)
@@ -829,7 +828,7 @@ def test_describe_active_credential_cli_config() -> None:
     Failure means the readout would crash on (or misname) an adopted
     isaac-style provider.
     """
-    from omnigent.onboarding.provider_config import describe_active_credential
+    from triune.onboarding.provider_config import describe_active_credential
 
     config = {
         "providers": {
@@ -854,15 +853,15 @@ def test_describe_active_credential_cli_config() -> None:
 
 
 def test_bedrock_kind_rejected_for_non_native_harnesses() -> None:
-    """`kind: bedrock` is native-`omnigent claude` only; in-process harnesses fail loud.
+    """`kind: bedrock` is native-`triune claude` only; in-process harnesses fail loud.
 
     ``configure_agent_harness_with_provider`` has no Bedrock path — emitting the
     generic ``HARNESS_*_GATEWAY_*`` vars would silently point claude-sdk / pi at
     the Bedrock endpoint as if it were the Anthropic Messages API. Each non-native
     harness must raise rather than mis-configure.
     """
-    from omnigent.errors import ErrorCode
-    from omnigent.runtime.workflow import configure_agent_harness_with_provider
+    from triune.errors import ErrorCode
+    from triune.runtime.workflow import configure_agent_harness_with_provider
 
     entry = load_providers(
         {
@@ -880,7 +879,7 @@ def test_bedrock_kind_rejected_for_non_native_harnesses() -> None:
     )["b"]
     for harness in ("claude-sdk", "pi"):
         env: dict[str, str] = {}
-        with pytest.raises(OmnigentError) as exc:
+        with pytest.raises(TriuneError) as exc:
             configure_agent_harness_with_provider(env, entry, harness_type=harness)
         assert exc.value.code == ErrorCode.INVALID_INPUT
         assert env == {}  # nothing written before the raise
@@ -950,10 +949,10 @@ def test_provider_credential_env_vars_collects_api_key_ref() -> None:
     """``provider_credential_env_vars`` collects ``api_key_ref: env:VAR`` names.
 
     When a gateway provider uses ``api_key_ref: env:MY_TOKEN``, both
-    ``MY_TOKEN`` and its ``OMNIGENT_MY_TOKEN`` alias must be returned so the
+    ``MY_TOKEN`` and its ``TRIUNE_MY_TOKEN`` alias must be returned so the
     runner-spawn layer can forward them into the runner subprocess.
     """
-    from omnigent.onboarding.provider_config import provider_credential_env_vars
+    from triune.onboarding.provider_config import provider_credential_env_vars
 
     config = {
         "providers": {
@@ -969,7 +968,7 @@ def test_provider_credential_env_vars_collects_api_key_ref() -> None:
     }
     result = provider_credential_env_vars(config)
     assert "MY_TOKEN" in result
-    assert "OMNIGENT_MY_TOKEN" in result
+    assert "TRIUNE_MY_TOKEN" in result
 
 
 def test_provider_credential_env_vars_collects_inline_dollar_ref() -> None:
@@ -978,7 +977,7 @@ def test_provider_credential_env_vars_collects_inline_dollar_ref() -> None:
     An inline ``$VAR`` reference in ``api_key`` must also be returned, since
     it is resolved lazily from the environment just like ``api_key_ref: env:VAR``.
     """
-    from omnigent.onboarding.provider_config import provider_credential_env_vars
+    from triune.onboarding.provider_config import provider_credential_env_vars
 
     config = {
         "providers": {
@@ -994,7 +993,7 @@ def test_provider_credential_env_vars_collects_inline_dollar_ref() -> None:
     }
     result = provider_credential_env_vars(config)
     assert "CUSTOM_KEY" in result
-    assert "OMNIGENT_CUSTOM_KEY" in result
+    assert "TRIUNE_CUSTOM_KEY" in result
 
 
 def test_provider_credential_env_vars_empty_for_keychain_and_auth_command() -> None:
@@ -1003,7 +1002,7 @@ def test_provider_credential_env_vars_empty_for_keychain_and_auth_command() -> N
     Neither ``keychain:`` refs nor ``auth_command`` fields resolve from the
     environment, so they must not appear in the returned set.
     """
-    from omnigent.onboarding.provider_config import provider_credential_env_vars
+    from triune.onboarding.provider_config import provider_credential_env_vars
 
     config = {
         "providers": {
@@ -1032,7 +1031,7 @@ def test_load_providers_skips_unrecognized_cli_config_cli_without_raising() -> N
     raised and crashed turn setup for EVERY harness. Now such an entry is
     dropped with a warning and the rest of the config still loads.
     """
-    from omnigent.onboarding.provider_config import load_providers
+    from triune.onboarding.provider_config import load_providers
 
     config = {
         "providers": {
@@ -1060,7 +1059,7 @@ def test_load_providers_skips_unrecognized_cli_config_cli_without_raising() -> N
 )
 def test_load_providers_still_accepts_codex_cli_config() -> None:
     """The recognized `cli: codex` cli-config still parses (no over-broad skip)."""
-    from omnigent.onboarding.provider_config import load_providers
+    from triune.onboarding.provider_config import load_providers
 
     parsed = load_providers(
         {
@@ -1087,10 +1086,10 @@ def test_load_providers_still_raises_on_malformed_known_shape() -> None:
     A recognized shape with a real error (a `key` provider configuring no
     family) must still raise so user typos aren't silently dropped.
     """
-    from omnigent.errors import OmnigentError
-    from omnigent.onboarding.provider_config import load_providers
+    from triune.errors import TriuneError
+    from triune.onboarding.provider_config import load_providers
 
-    with pytest.raises(OmnigentError):
+    with pytest.raises(TriuneError):
         load_providers({"providers": {"bad": {"kind": "key"}}})
 
 
@@ -1106,7 +1105,7 @@ def test_claude_sdk_resolution_survives_stray_cli_config_claude_entry() -> None:
     resolution returns the next usable anthropic default (or None) instead of
     crashing every claude-sdk turn.
     """
-    from omnigent.onboarding.provider_config import default_provider_for_harness
+    from triune.onboarding.provider_config import default_provider_for_harness
 
     config = {
         "providers": {

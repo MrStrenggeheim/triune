@@ -27,30 +27,30 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
-from omnigent.entities import MessageData, NewConversationItem
-from omnigent.errors import OmnigentError
-from omnigent.server.auth import LEVEL_OWNER, LEVEL_READ, UnifiedAuthProvider
-from omnigent.server.routes.sessions import create_sessions_router
-from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
-from omnigent.stores.conversation_store import SIDE_CHAT_LABEL_KEY
-from omnigent.stores.conversation_store.sqlalchemy_store import (
+from triune.entities import MessageData, NewConversationItem
+from triune.errors import TriuneError
+from triune.server.auth import LEVEL_OWNER, LEVEL_READ, UnifiedAuthProvider
+from triune.server.routes.sessions import create_sessions_router
+from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
+from triune.stores.conversation_store import SIDE_CHAT_LABEL_KEY
+from triune.stores.conversation_store.sqlalchemy_store import (
     SqlAlchemyConversationStore,
 )
-from omnigent.stores.permission_store.sqlalchemy_store import (
+from triune.stores.permission_store.sqlalchemy_store import (
     SqlAlchemyPermissionStore,
 )
 
 ALICE = "alice@example.com"
 BOB = "bob@example.com"
-PROJECT_LABEL_KEY = "omni_project"
+PROJECT_LABEL_KEY = "triune_project"
 
 
 def _multi_user_app(db_uri: str) -> FastAPI:
     """Build a header-auth app mounting the sessions router at ``/v1``."""
     app = FastAPI()
 
-    @app.exception_handler(OmnigentError)
-    async def _handle(request: Request, exc: OmnigentError) -> JSONResponse:
+    @app.exception_handler(TriuneError)
+    async def _handle(request: Request, exc: TriuneError) -> JSONResponse:
         del request
         return JSONResponse(
             status_code=exc.http_status,
@@ -311,7 +311,7 @@ def test_message_search_authorized_paging_and_visibility(db_uri, params, expecte
 
 
 def test_message_search_authentication_validation_and_empty_query(db_uri, monkeypatch) -> None:
-    monkeypatch.delenv("OMNIGENT_LOCAL_SINGLE_USER", raising=False)
+    monkeypatch.delenv("TRIUNE_LOCAL_SINGLE_USER", raising=False)
     with TestClient(_multi_user_app(db_uri)) as client:
         assert (
             client.get("/v1/sessions/search/messages", params={"query": "secret"}).status_code
@@ -483,7 +483,7 @@ def test_all_chat_message_search_includes_only_authorized_branches_and_delegates
 def test_unified_search_title_previews_trusted_filters_and_captured_scope(db_uri, monkeypatch):
     clock = [100]
     monkeypatch.setattr(
-        "omnigent.stores.conversation_store.sqlalchemy_store.now_epoch", lambda: clock[0]
+        "triune.stores.conversation_store.sqlalchemy_store.now_epoch", lambda: clock[0]
     )
     shared_id = _seed_shared_project_session(db_uri)
     store = SqlAlchemyConversationStore(db_uri)

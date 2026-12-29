@@ -1,3 +1,4 @@
+// Modified for Triune.
 "use strict";
 
 const path = require("node:path");
@@ -81,7 +82,7 @@ function createConnectionLoading({ BrowserWindow, platform = process.platform })
       window.webContents.on("did-finish-load", () => {
         if (window.isDestroyed() || entries.get(parent) !== entry) return;
         entry.ready = true;
-        window.webContents.send("omnigent:connection-loading", entry.label);
+        window.webContents.send("triune:connection-loading", entry.label);
         reveal();
       });
       position();
@@ -91,7 +92,7 @@ function createConnectionLoading({ BrowserWindow, platform = process.platform })
     }
     entry.attempt = attempt;
     entry.label = label;
-    if (entry.ready) entry.window.webContents.send("omnigent:connection-loading", label);
+    if (entry.ready) entry.window.webContents.send("triune:connection-loading", label);
   }
 
   function hide(parent, attempt) {

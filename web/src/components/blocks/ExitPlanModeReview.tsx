@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Plan-review body rendered inside `ApprovalCard` when the gated tool
 // is Claude Code's built-in ExitPlanMode (claude-native sessions).
 //

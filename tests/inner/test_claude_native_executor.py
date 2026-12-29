@@ -14,8 +14,8 @@ from typing import Any
 
 import pytest
 
-from omnigent.harnesses.claude_native import bridge as claude_bridge
-from omnigent.harnesses.claude_native.bridge import (
+from triune.harnesses.claude_native import bridge as claude_bridge
+from triune.harnesses.claude_native.bridge import (
     REQUEST_SESSION_ID_ENV_VAR,
     ClaudePromptTimeout,
     ClaudeSignInPending,
@@ -23,10 +23,10 @@ from omnigent.harnesses.claude_native.bridge import (
     ClaudeTerminalExited,
     TmuxSessionNotAdvertised,
 )
-from omnigent.inner import claude_native_executor
-from omnigent.inner.claude_native_executor import ClaudeNativeExecutor
-from omnigent.inner.executor import ExecutorConfig, ExecutorError, TurnComplete
-from omnigent.inner.native_attachments import attachment_cache_dir
+from triune.inner import claude_native_executor
+from triune.inner.claude_native_executor import ClaudeNativeExecutor
+from triune.inner.executor import ExecutorConfig, ExecutorError, TurnComplete
+from triune.inner.native_attachments import attachment_cache_dir
 
 # Minimal valid 1x1 white PNG used for multimodal attachment tests.
 _TINY_PNG_B64 = (
@@ -46,7 +46,7 @@ async def test_run_turn_injects_user_message_without_streaming_transcript(
     Web UI turns are typed into Claude's tmux pane only.
 
     The background transcript forwarder is the only path allowed to
-    produce visible Omnigent chat items. This fails if the executor
+    produce visible Triune chat items. This fails if the executor
     regresses to tailing JSONL and producing duplicate assistant text.
     """
     bridge_dir = tmp_path / "bridge"
@@ -108,7 +108,7 @@ async def test_run_turn_injects_user_message_without_streaming_transcript(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c4d06178de11ac"
 )
-async def test_run_turn_does_not_advertise_active_omnigent_tools(
+async def test_run_turn_does_not_advertise_active_triune_tools(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
@@ -117,7 +117,7 @@ async def test_run_turn_does_not_advertise_active_omnigent_tools(
 
     Claude-native chat visibility is terminal-originated. Web-chat
     submission is an input adapter, so tool activity must come back
-    from Claude's transcript rather than from a transient Omnigent turn.
+    from Claude's transcript rather than from a transient Triune turn.
     """
     bridge_dir = tmp_path / "bridge"
     sent_messages: list[dict[str, Any]] = []
@@ -220,7 +220,7 @@ async def test_run_turn_rejects_stale_session_after_clear(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("command", ["/login", "/logout"])
-async def test_run_turn_points_auth_commands_at_omni_setup(
+async def test_run_turn_points_auth_commands_at_triune_setup(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     command: str,
@@ -271,7 +271,7 @@ async def test_run_turn_points_auth_commands_at_omni_setup(
 
     assert len(events) == 1
     assert isinstance(events[0], ExecutorError)
-    assert "omni setup" in events[0].message
+    assert "triune setup" in events[0].message
     assert events[0].undelivered is True
 
 
@@ -289,7 +289,7 @@ async def test_enqueue_session_message_refuses_auth_commands(
     sent while a turn is active. Refusing it (``False``) leaves the
     runner's buffered copy undelivered, so the message arrives as the
     next turn and ``run_turn``'s short-circuit answers it with the
-    ``omni setup`` guidance. The monkeypatched injector raises, so this
+    ``triune setup`` guidance. The monkeypatched injector raises, so this
     test fails if anything reaches tmux.
     """
 
@@ -628,7 +628,7 @@ async def test_resize_notice_uses_hidden_hook_context(
     tmp_path: Path,
 ) -> None:
     """Claude terminal input excludes the framework notice."""
-    from omnigent.inner.native_attachments import framework_notice_block, resize_notice
+    from triune.inner.native_attachments import framework_notice_block, resize_notice
 
     dimensions = {"width": 6000, "height": 4000}
     sent: list[dict[str, Any]] = []
@@ -662,7 +662,7 @@ async def test_resize_notice_uses_hidden_hook_context(
 async def test_failed_injection_clears_framework_context(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, error: Exception
 ) -> None:
-    from omnigent.inner.native_attachments import framework_notice_block
+    from triune.inner.native_attachments import framework_notice_block
 
     def fail_inject(*args: Any, **kwargs: Any) -> None:
         assert (tmp_path / "pending_framework_context.txt").exists()
@@ -986,8 +986,8 @@ async def test_enqueue_session_message_materializes_image(
     Steering messages with multimodal content blocks also materialize
     attachments (same path as ``run_turn``).
     """
-    from omnigent.harnesses.claude_native.bridge import CLAUDE_FRAMEWORK_CONTEXT_FILE
-    from omnigent.inner.native_attachments import framework_notice_block, resize_notice
+    from triune.harnesses.claude_native.bridge import CLAUDE_FRAMEWORK_CONTEXT_FILE
+    from triune.inner.native_attachments import framework_notice_block, resize_notice
 
     dimensions = {"width": 6000, "height": 4000}
     sent: list[dict[str, Any]] = []
@@ -1929,7 +1929,7 @@ async def test_run_turn_logs_a_closed_terminal_below_error(
     expect_error_level: bool,
 ) -> None:
     """
-    Closing Claude Code is not an Omnigent defect, so it is not an ERROR.
+    Closing Claude Code is not a Triune defect, so it is not an ERROR.
 
     Claude Code exits 0 on ``/quit`` or a closed window. Every turn sent
     afterwards must still fail — the pane is gone — but logging that as an
@@ -1951,7 +1951,7 @@ async def test_run_turn_logs_a_closed_terminal_below_error(
         claude_native_executor, "kill_session", lambda bridge_dir_arg, *, timeout_s: None
     )
 
-    with caplog.at_level(logging.WARNING, logger="omnigent.inner.claude_native_executor"):
+    with caplog.at_level(logging.WARNING, logger="triune.inner.claude_native_executor"):
         events = [
             event
             async for event in ClaudeNativeExecutor(bridge_dir).run_turn(

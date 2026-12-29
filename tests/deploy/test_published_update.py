@@ -11,17 +11,18 @@ import threading
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest.mock import Mock
 from urllib.error import URLError
 from zipfile import ZipFile
 
 import pytest
 
-from omnigent.server.feature_flags import resolve_feature_flags
+from triune.server.feature_flags import resolve_feature_flags
 
 VERSION = "0.20.0"
 COMMIT = "b" * 40
 RELEASE = VERSION + "-" + COMMIT[:12]
-PACKAGES = ("triune", "omnigent_client", "omnigent_ui_sdk")
+PACKAGES = ("triune", "triune_client", "triune_ui_sdk")
 
 
 def wheel(package):
@@ -37,18 +38,18 @@ def wheel(package):
         )
         archive.writestr(f"{info}/RECORD", "")
         if package == "triune":
-            archive.writestr("omnigent/__init__.py", "")
-            archive.writestr("omnigent/_build_info.py", f"COMMIT_SHA={COMMIT!r}")
+            archive.writestr("triune/__init__.py", "")
+            archive.writestr("triune/_build_info.py", f"COMMIT_SHA={COMMIT!r}")
             archive.writestr(
                 f"{info}/entry_points.txt",
-                "[console_scripts]\nomnigent = omnigent.fixture_preview:serve\n",
+                "[console_scripts]\ntriune = triune.fixture_preview:serve\n",
             )
             archive.writestr(
-                "omnigent/fixture_preview.py",
+                "triune/fixture_preview.py",
                 "import os, sqlite3, sys\nfrom pathlib import Path\n"
                 "from http.server import HTTPServer, SimpleHTTPRequestHandler\n"
                 "def serve():\n"
-                "    state = Path(os.environ['OMNIGENT_DATA_DIR'])\n"
+                "    state = Path(os.environ['TRIUNE_DATA_DIR'])\n"
                 "    assert Path.home() == state and Path.cwd() == state\n"
                 "    db = state / 'chat.db'\n"
                 "    assert not db.exists()\n"
@@ -61,19 +62,19 @@ def wheel(package):
                 "    port = int(sys.argv[sys.argv.index('--port') + 1])\n"
                 "    HTTPServer(('127.0.0.1', port), SimpleHTTPRequestHandler).serve_forever()\n",
             )
-            archive.writestr("omnigent/static/health", '{"status":"ok"}')
+            archive.writestr("triune/static/health", '{"status":"ok"}')
             archive.writestr(
-                "omnigent/static/api/version",
+                "triune/static/api/version",
                 json.dumps({"version": VERSION, "release_admission": "draining"}),
             )
             archive.writestr(
-                "omnigent/static/v1/info",
+                "triune/static/v1/info",
                 json.dumps(
                     {"agent_install": True, "features": resolve_feature_flags({}).frontend_dict()}
                 ),
             )
-            archive.writestr("omnigent/static/index.html", '<link href="/assets/style.css">')
-            archive.writestr("omnigent/static/assets/style.css", ":root{--chat-prose-width:100%}")
+            archive.writestr("triune/static/index.html", '<link href="/assets/style.css">')
+            archive.writestr("triune/static/assets/style.css", ":root{--chat-prose-width:100%}")
     return data.getvalue()
 
 
@@ -126,21 +127,22 @@ def downstream(tmp_path, monkeypatch, published_updater):
     monkeypatch.setattr(updater, "prerequisites", lambda: None)
     monkeypatch.setattr(updater, "require_admission", lambda expected: None)
     monkeypatch.setattr(updater, "unit_state", lambda: "inactive")
+    monkeypatch.setattr(updater, "command", lambda *a, **kw: pytest.fail("host command"))
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("UV_OFFLINE", "true")
     monkeypatch.setenv("UV_CACHE_DIR", str(tmp_path / "cache"))
     # A routine preview that tries to back up operator state will fail.
-    (tmp_path / ".omnigent").mkdir()
-    (tmp_path / ".omnigent/chat.db").write_bytes(b"synthetic invalid operator database")
+    (tmp_path / ".triune").mkdir()
+    (tmp_path / ".triune/chat.db").write_bytes(b"synthetic invalid operator database")
     with sqlite3.connect(tmp_path / "chat.db") as db:
         db.execute("CREATE TABLE conversations(workspace_id, id)")
         db.execute(
-            "CREATE TABLE omnigent_conversation_metadata(live_status, pending_elicitation_count, "
+            "CREATE TABLE triune_conversation_metadata(live_status, pending_elicitation_count, "
             "runner_id, host_id, terminal_launch_args, workspace_transition, workspace_id, id)"
         )
         db.execute("CREATE TABLE scheduled_task_runs(status)")
         db.execute("CREATE TABLE conversation_items(response_id)")
-        db.execute("CREATE TABLE omnigent_message_queues(payload)")
+        db.execute("CREATE TABLE triune_message_queues(payload)")
     public = tmp_path / "origin"
     tag = "triune-v" + VERSION
     for directory in ("releases/assets", "git/ref/tags", "git/tags", "compare"):
@@ -265,6 +267,33 @@ def test_unverified_metadata_cannot_offer_install(downstream, change):
     assert not (updater.manage.INSTALL / "pending").exists()
 
 
+@pytest.mark.parametrize(
+    ("response", "expected"),
+    [
+        (b'{"status":"ahead","commits":[]}', "available"),
+        (b'{"status":"behind","commits":[]}', "up_to_date"),
+        (b'{"status":"diverged"}', ValueError),
+        (b'{"commits":[]}', KeyError),
+        (b"{", json.JSONDecodeError),
+    ],
+)
+def test_compare_uses_status_without_first_page_patches(
+    published_updater, monkeypatch, response, expected
+):
+    import release_origin as origin
+
+    fetch = Mock(return_value=response)
+    monkeypatch.setattr(origin, "fetch", fetch)
+    current = {"commit": "a" * 40, "version": "0.19.0"}
+    published = origin.Published(RELEASE, VERSION, COMMIT, "", {})
+    if isinstance(expected, str):
+        assert published_updater.update_status(current, published) == expected
+    else:
+        with pytest.raises(expected):
+            published_updater.update_status(current, published)
+    fetch.assert_called_once_with(f"/compare/{current['commit']}...{COMMIT}?per_page=1&page=2")
+
+
 def test_current_missing_offline_busy_and_changed_request(downstream, monkeypatch, admission_fd):
     updater, public = downstream
     manage = updater.manage
@@ -280,7 +309,7 @@ def test_current_missing_offline_busy_and_changed_request(downstream, monkeypatc
             updater.apply(lock, admission_fd)
         with sqlite3.connect(updater.STATE / "chat.db") as db:
             db.execute(
-                "INSERT INTO omnigent_conversation_metadata "
+                "INSERT INTO triune_conversation_metadata "
                 "(live_status, pending_elicitation_count) VALUES (2, 0)"
             )
         result = updater.check()
@@ -355,13 +384,13 @@ def test_prerequisites_and_automatic_mode_fail_closed(downstream, monkeypatch, a
     "sql",
     [
         "INSERT INTO conversations VALUES (0, 'missing-metadata')",
-        "INSERT INTO omnigent_conversation_metadata "
+        "INSERT INTO triune_conversation_metadata "
         "(live_status, pending_elicitation_count, runner_id) VALUES (1, 0, 'offline-runner')",
-        "INSERT INTO omnigent_conversation_metadata "
+        "INSERT INTO triune_conversation_metadata "
         "(live_status, pending_elicitation_count) VALUES (NULL, 0)",
         "INSERT INTO conversation_items VALUES ('pending_input')",
         "INSERT INTO scheduled_task_runs VALUES (6)",
-        """INSERT INTO omnigent_message_queues VALUES ('{"messages":[],"inflight":"turn"}')""",
+        """INSERT INTO triune_message_queues VALUES ('{"messages":[],"inflight":"turn"}')""",
     ],
 )
 def test_uncertain_or_pending_work_blocks_install(downstream, sql):
@@ -416,9 +445,9 @@ def test_unsettled_or_unknown_queue_blocks_install(published_updater, payload):
 
 @pytest.fixture
 def suspended_draft():
-    from omnigent.entities.conversation import Conversation
-    from omnigent.server.message_queue import execution_scope
-    from omnigent.server.routes.message_queue import QueuedInput
+    from triune.entities.conversation import Conversation
+    from triune.server.message_queue import execution_scope
+    from triune.server.routes.message_queue import QueuedInput
 
     stable = "a" * 32
     draft = QueuedInput.model_validate(
@@ -445,7 +474,7 @@ def suspended_draft():
         "scope": execution_scope(
             Conversation(id="b" * 32, created_at=1, updated_at=1, root_conversation_id="b" * 32)
         ),
-        "headers": {"x-omnigent-background-session-titles": "off"},
+        "headers": {"x-triune-background-session-titles": "off"},
         "error": "Send permission was revoked. Review this saved draft.",
     }
 
@@ -480,6 +509,34 @@ def test_suspension_requires_an_unsent_private_draft(published_updater, suspende
 
 
 @pytest.mark.parametrize(
+    "fields",
+    [
+        {"sub_agent_name": "reviewer"},
+        {"labels": {"triune.sandbox.requested_host_id": "c" * 32}},
+    ],
+)
+def test_suspended_draft_allows_inert_execution_scope(published_updater, suspended_draft, fields):
+    from triune.entities.conversation import Conversation
+    from triune.server.message_queue import execution_scope
+
+    conversation = Conversation(
+        id="b" * 32, created_at=1, updated_at=1, root_conversation_id="b" * 32, **fields
+    )
+    scope = execution_scope(conversation)
+    row = {**suspended_draft, "scope": scope}
+    payload = {"messages": [], "inflight": None, "suspended": [row]}
+    assert scope.get("sub_agent_name") or scope.get("requested_host_id")
+    assert published_updater._queue_is_idle(json.dumps(payload))
+    for invalid in (
+        {"dispatching": True},
+        {"sub_agent_name": " "},
+        {"host_id": "a", "requested_host_id": "b"},
+    ):
+        row["scope"] = {**scope, **invalid}
+        assert not published_updater._queue_is_idle(json.dumps(payload))
+
+
+@pytest.mark.parametrize(
     "active",
     [
         {"messages": [{"author": "disabled", "error": "Review this message."}]},
@@ -502,8 +559,8 @@ def test_suspension_never_masks_work(published_updater, suspended_draft, active)
 async def test_durable_suspended_draft_survives_idle_checks_and_recovery(
     downstream, suspended_draft, monkeypatch, tmp_path
 ):
-    from omnigent.server.message_queue import QueuedStartupInputs
-    from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+    from triune.server.message_queue import QueuedStartupInputs
+    from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 
     updater, _ = downstream
     state = tmp_path / "durable"
@@ -553,9 +610,9 @@ def test_queue_rechecked_after_review_before_staging(downstream, admission_fd, m
         "claude_questions": {"question": {"event": {}, "resolved": "a" * 64}},
     }
     with sqlite3.connect(updater.STATE / "chat.db") as db:
-        db.execute("INSERT INTO omnigent_message_queues VALUES (?)", (json.dumps(settled),))
+        db.execute("INSERT INTO triune_message_queues VALUES (?)", (json.dumps(settled),))
         db.execute(
-            """INSERT INTO omnigent_message_queues VALUES ('{"messages":[],"inflight":null}')"""
+            """INSERT INTO triune_message_queues VALUES ('{"messages":[],"inflight":null}')"""
         )
     reviewed = updater.check()
     assert reviewed["can_install"]
@@ -565,7 +622,7 @@ def test_queue_rechecked_after_review_before_staging(downstream, admission_fd, m
     )
     with sqlite3.connect(updater.STATE / "chat.db") as db:
         db.execute(
-            "INSERT INTO omnigent_message_queues VALUES (?)",
+            "INSERT INTO triune_message_queues VALUES (?)",
             (json.dumps({**settled, "followups": {"late": {"state": "waiting"}}}),),
         )
     assert not updater.check()["can_install"]
@@ -580,9 +637,9 @@ def test_queue_rechecked_after_review_before_staging(downstream, admission_fd, m
 async def test_request_handoff_excludes_work_until_unit_exits(downstream, monkeypatch):
     import asyncio
 
-    from omnigent import release_admission
-    from omnigent.server.message_queue import QueuedStartupInputs
-    from omnigent.server.scheduled.dispatch_scheduler import PersistentTaskScheduler
+    from triune import release_admission
+    from triune.server.message_queue import QueuedStartupInputs
+    from triune.server.scheduled.dispatch_scheduler import PersistentTaskScheduler
 
     updater, _ = downstream
     monkeypatch.setattr(release_admission, "MANAGED", True)
@@ -731,8 +788,11 @@ def test_shell_holds_admission_through_health_or_rollback(tmp_path, healthy):
         (commands / command).symlink_to(stub)
     script = (local / "triune-stable-update").read_text()
     script = script.replace("export PATH=", f"export PATH={commands}:")
-    script = script.replace("app=/home/agent/apps/omnigent", f"app={app}")
+    script = script.replace("app=/home/agent/apps/triune", f"app={app}")
     script = script.replace("source=/home/agent/projects/triune", f"source={tmp_path}")
+    script = script.replace("/home/agent", str(tmp_path / "home"))
+    assert "/home/agent" not in script
+    assert f"app={app}\n" in script and f"source={tmp_path}\n" in script
     script = script.replace("/run/lock/stable-updates.lock", str(lock))
     script = script.replace("/etc/triune-retention-prune", str(tmp_path / "retention-prune"))
     script = script.replace('proc = Path("/proc")', f"proc = Path({str(proc)!r})")
@@ -761,15 +821,13 @@ def test_native_runner_wins_or_defers_before_harness_start(downstream, monkeypat
     import fcntl
     from concurrent.futures import ThreadPoolExecutor
 
-    from omnigent import release_admission
-    from omnigent.runner import _entry
+    from triune import release_admission
+    from triune.runner import _entry
 
     updater, _ = downstream
     monkeypatch.setattr(release_admission, "MANAGED", True)
     monkeypatch.setattr(release_admission, "INSTALL", updater.manage.INSTALL)
-    monkeypatch.setattr(
-        "omnigent.process_logging.configure_process_logging", lambda *a, **kw: None
-    )
+    monkeypatch.setattr("triune.process_logging.configure_process_logging", lambda *a, **kw: None)
     monkeypatch.setattr(_entry, "_install_crash_logging", lambda: None)
     monkeypatch.setattr(_entry, "_maybe_prewarm_ambient_detection", lambda: None)
     entered, finish = threading.Event(), threading.Event()
@@ -805,8 +863,8 @@ async def test_queue_worker_already_reading_holds_request_fence(downstream, monk
     import asyncio
     from types import SimpleNamespace
 
-    from omnigent import release_admission
-    from omnigent.server.message_queue import DurableMessageQueue
+    from triune import release_admission
+    from triune.server.message_queue import DurableMessageQueue
 
     updater, _ = downstream
     monkeypatch.setattr(release_admission, "MANAGED", True)
@@ -835,7 +893,7 @@ async def test_queue_worker_already_reading_holds_request_fence(downstream, monk
 
 
 def test_failed_control_request_reopens_runtime(downstream, monkeypatch):
-    from omnigent import release_admission
+    from triune import release_admission
 
     updater, _ = downstream
     monkeypatch.setattr(release_admission, "MANAGED", True)

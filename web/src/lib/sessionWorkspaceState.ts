@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Per-session UI state for the right "Workspace" rail, keyed by conversationId
 // so each session restores its own layout: whether the rail is open, its width,
 // the selected rail tab, the set of open file tabs, and the set of open shell
@@ -46,7 +47,7 @@ export interface SessionWorkspaceState {
   terminalSplit?: TerminalSplitState;
 }
 
-export const SESSION_WORKSPACE_STATE_KEY = "omnigent:session-workspace-state";
+export const SESSION_WORKSPACE_STATE_KEY = "triune:session-workspace-state";
 // Cap stored sessions so the store can't grow without bound. The
 // least-recently-touched entries (front of the array) are pruned first once the
 // cap is exceeded.

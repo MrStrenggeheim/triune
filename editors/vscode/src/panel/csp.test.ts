@@ -1,3 +1,4 @@
+// Modified for Triune.
 /**
  * CSP unit tests for the iframe host page. The host page needs exactly three
  * directives; everything Monaco/embed-related (script-src/connect-src/worker-src/

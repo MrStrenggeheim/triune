@@ -48,7 +48,7 @@ const NotificationLayout = createContext<{
   closeFor: (id: string) => void;
 }>({
   width: 320,
-  bottom: "calc(1rem + var(--omnigent-inset-bottom, 0px))",
+  bottom: "calc(1rem + var(--triune-inset-bottom, 0px))",
   registerBell: () => {},
   openFor: () => setNotificationCenterOpen(true),
   closeFor: collapseCenter,
@@ -164,10 +164,10 @@ export function NotificationLayoutProvider({
         data-notification-boundary
         className="pointer-events-none fixed invisible"
         style={{
-          top: "max(16px, var(--omnigent-inset-top, 0px))",
-          right: "max(16px, var(--omnigent-safe-right, 0px))",
-          bottom: "max(16px, var(--omnigent-inset-bottom, 0px))",
-          left: "max(16px, var(--omnigent-safe-left, 0px))",
+          top: "max(16px, var(--triune-inset-top, 0px))",
+          right: "max(16px, var(--triune-safe-right, 0px))",
+          bottom: "max(16px, var(--triune-inset-bottom, 0px))",
+          left: "max(16px, var(--triune-safe-left, 0px))",
         }}
       />
       {children}
@@ -180,7 +180,7 @@ function useNotificationLayout(): CSSProperties {
   return {
     width: Math.round(width),
     maxWidth:
-      "calc(100vw - max(16px, var(--omnigent-safe-left, 0px)) - max(16px, var(--omnigent-safe-right, 0px)))",
+      "calc(100vw - max(16px, var(--triune-safe-left, 0px)) - max(16px, var(--triune-safe-right, 0px)))",
   };
 }
 
@@ -385,11 +385,11 @@ export function NotificationToasts(_props: ToasterProps) {
   const { anchorBounds } = useContext(NotificationLayout);
   const style = useNotificationLayout();
   const bounds = useAnchoredPopupBounds(16, style);
-  const left = `max(${bounds.collisionPadding.left}px, var(--omnigent-safe-left, 0px))`;
-  const right = `max(${bounds.collisionPadding.right}px, var(--omnigent-safe-right, 0px))`;
+  const left = `max(${bounds.collisionPadding.left}px, var(--triune-safe-left, 0px))`;
+  const right = `max(${bounds.collisionPadding.right}px, var(--triune-safe-right, 0px))`;
   const top = anchorBounds
-    ? `max(${bounds.collisionPadding.top}px, var(--omnigent-inset-top, 0px), ${anchorBounds.top}px)`
-    : "calc(max(16px, var(--omnigent-inset-top, 0px)) + var(--density-header-height, 48px) + 12px)";
+    ? `max(${bounds.collisionPadding.top}px, var(--triune-inset-top, 0px), ${anchorBounds.top}px)`
+    : "calc(max(16px, var(--triune-inset-top, 0px)) + var(--density-header-height, 48px) + 12px)";
   const required = entries.filter((entry) => entry.dismissible === false && entry.visible);
   const ordinary = entries
     .filter((entry) => entry.dismissible !== false && entry.visible && !entry.previewSuppressed)
@@ -410,7 +410,7 @@ export function NotificationToasts(_props: ToasterProps) {
             ? `clamp(${right}, ${anchorBounds.right}px, calc(100vw - ${style.width}px - ${left}))`
             : right,
           "--notification-card-width": `min(${style.width}px, ${bounds.style.maxWidth})`,
-          "--notification-available-height": `max(0px, calc(var(--omnigent-viewport-height, 100dvh) - ${top} - max(${bounds.collisionPadding.bottom}px, var(--omnigent-inset-bottom, 0px))))`,
+          "--notification-available-height": `max(0px, calc(var(--triune-viewport-height, 100dvh) - ${top} - max(${bounds.collisionPadding.bottom}px, var(--triune-inset-bottom, 0px))))`,
         } as CSSProperties
       }
     >

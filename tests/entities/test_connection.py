@@ -1,8 +1,9 @@
+# Modified for Triune.
 """Tests for the ProviderConnection entity."""
 
 from __future__ import annotations
 
-from omnigent.entities import ProviderConnection
+from triune.entities import ProviderConnection
 
 
 def test_repr_redacts_secret() -> None:

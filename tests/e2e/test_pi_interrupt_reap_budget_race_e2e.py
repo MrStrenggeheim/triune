@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Regression e2e for the Pi harness interrupt/reap budget race.
 
 Pi harness interrupt/reap budget race: interrupting a busy Pi session and then
@@ -9,7 +10,7 @@ re-prompting exposes two coupled defects that live in real product code:
    fires first it injects a ``CancelledError`` into ``close()``'s inner
    ``wait_for`` -- not the ``TimeoutError`` its ``except`` catches -- so the
    ``SIGKILL`` fallback never runs and the Pi subprocess is left ALIVE while
-   omnigent believes the session was torn down.
+   triune believes the session was torn down.
 
 2. ``PiExecutor.run_turn`` builds the RPC ``prompt`` command with no
    ``streamingBehavior`` key. Against the still-alive (unconfirmed-dead)
@@ -34,13 +35,13 @@ import sys
 import textwrap
 from typing import Any
 
-from omnigent.inner.executor import TurnComplete
-from omnigent.inner.pi_executor import (
+from triune.inner.executor import TurnComplete
+from triune.inner.pi_executor import (
     PiExecutor,
     _PiRpcSession,
     _PiSessionState,
 )
-from omnigent.runtime.harnesses._executor_adapter import ExecutorAdapter
+from triune.runtime.harnesses._executor_adapter import ExecutorAdapter
 
 # A child process that arms a SIGTERM-ignoring handler, prints ``READY`` once
 # the handler is live, then sleeps. Models a wedged Pi subprocess that will NOT
@@ -170,7 +171,7 @@ async def test_rpc_prompt_command_sets_streaming_behavior() -> None:
         captured["proc"] = proc
         return proc
 
-    import omnigent.inner.pi_executor as pi_mod
+    import triune.inner.pi_executor as pi_mod
 
     original_spawn = pi_mod._create_subprocess_exec
     pi_mod._create_subprocess_exec = _fake_spawn  # type: ignore[assignment]

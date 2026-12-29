@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Modified for Triune.
 # Emit the backwards-compat (server, runner) matrices on $GITHUB_OUTPUT as
 # `e2e_matrix` and `integration_matrix`.
 #
@@ -62,8 +63,8 @@ if [ -n "${VERSIONS:-}" ]; then
   IFS=',' read -ra raw <<<"$VERSIONS"
 else
   raw=("main")
-  # Drop pre-release tags (vX.Y.ZrcN / .devN / preN — same trio github-release.yml
-  # skips): they are snapshots of main, so main-vs-them is not a compat signal, and
+  # Drop pre-release tags (vX.Y.ZrcN / .devN / preN). They are snapshots of
+  # main, so main-vs-them is not a compatibility signal, and
   # under the 256-job cap they would evict the oldest FINAL releases from coverage.
   # `[^a-z]` guards against over-excluding tags that merely contain the substring
   # (e.g. a hypothetical "...march"). An explicit VERSIONS override still accepts them.

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """HTTP failures must enter relay recovery rather than look like clean streams."""
 
 from __future__ import annotations
@@ -10,9 +11,9 @@ from unittest.mock import Mock
 import httpx
 import pytest
 
-from omnigent.server.routes._sessions import orchestration
-from omnigent.stores.conversation_store import ConversationStore
 from tests.debug_log_helpers import capture_debug_rows
+from triune.server.routes._sessions import orchestration
+from triune.stores.conversation_store import ConversationStore
 
 
 @pytest.mark.asyncio
@@ -36,7 +37,7 @@ async def test_relay_recovers_after_http_503(
     async with httpx.AsyncClient(
         base_url="http://runner", transport=httpx.MockTransport(handle)
     ) as client:
-        with caplog.at_level(logging.INFO, logger="omnigent.server.routes.sessions"):
+        with caplog.at_level(logging.INFO, logger="triune.server.routes.sessions"):
             await asyncio.wait_for(
                 orchestration._relay_runner_stream(
                     "conv_http_retry", client, Mock(spec=ConversationStore), ready
@@ -69,7 +70,7 @@ async def test_rejected_http_stream_does_not_report_connected(
         base_url="http://runner",
         transport=httpx.MockTransport(lambda _: httpx.Response(status_code, text="upstream")),
     ) as client:
-        with caplog.at_level(logging.INFO, logger="omnigent.server.routes.sessions"):
+        with caplog.at_level(logging.INFO, logger="triune.server.routes.sessions"):
             with pytest.raises(orchestration._RelayTransportLost) as caught:
                 await orchestration._relay_runner_stream_once(
                     "conv_http_error", client, Mock(spec=ConversationStore), ready
@@ -103,7 +104,7 @@ async def test_ready_diagnostic_requires_a_heartbeat_and_emits_once(
             )
         ),
     ) as client:
-        with caplog.at_level(logging.INFO, logger="omnigent.server.routes.sessions"):
+        with caplog.at_level(logging.INFO, logger="triune.server.routes.sessions"):
             await orchestration._relay_runner_stream_once(
                 "conv_http_ready", client, Mock(spec=ConversationStore)
             )

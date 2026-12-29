@@ -1,3 +1,4 @@
+// Modified for Triune.
 /** Safely interpolate a string into a browser action JS payload — always
  *  `JSON.stringify` (handles the full escape table); never hand-roll. */
 function jsString(s) {
@@ -11,8 +12,8 @@ function jsNumber(n) {
 }
 
 /** In-page JS producing an a11y-style tree with stable `[ref=N]` ids. Refs live
- *  in `window.__omni_refs__` (resolved by click/type) under a per-snapshot
- *  `__omni_snapshot_id__`, so a stale ref is rejected with a precise error.
+ *  in `window.__triune_refs__` (resolved by click/type) under a per-snapshot
+ *  `__triune_snapshot_id__`, so a stale ref is rejected with a precise error.
  *  Picks interactive/landmark/heading/list elements (skips hidden/zero-area);
  *  accessible name = aria-label > alt > placeholder > title > text, ≤80 chars.
  *  Snapshot REPLACES the ref map — two agents on one page collide (known limit,
@@ -20,8 +21,8 @@ function jsNumber(n) {
  *  Returns JSON: `{ snapshot_id, url, title, tree }`. */
 const SNAPSHOT_JS = `(() => {
   const snapshotId = (crypto && crypto.randomUUID) ? crypto.randomUUID() : ('snap-' + Date.now() + '-' + Math.random().toString(36).slice(2, 10));
-  window.__omni_refs__ = new Map();
-  window.__omni_snapshot_id__ = snapshotId;
+  window.__triune_refs__ = new Map();
+  window.__triune_snapshot_id__ = snapshotId;
   let nextRef = 0;
   const lines = [];
 
@@ -103,7 +104,7 @@ const SNAPSHOT_JS = `(() => {
     let childDepth = depth;
     if (picked) {
       const ref = ++nextRef;
-      window.__omni_refs__.set(ref, new WeakRef(el));
+      window.__triune_refs__.set(ref, new WeakRef(el));
       const name = getName(el);
       const indent = '  '.repeat(depth);
       let line = indent + '- ' + role;
@@ -131,7 +132,7 @@ const SNAPSHOT_JS = `(() => {
  *  selector. Sets `el` in the in-page scope; throws on miss.
  *
  *  When `snapshot_id` is provided (recommended), the resolver validates it
- *  matches `window.__omni_snapshot_id__` BEFORE looking up the ref — gives the
+ *  matches `window.__triune_snapshot_id__` BEFORE looking up the ref — gives the
  *  agent a precise "snapshot superseded" error instead of a generic "ref is
  *  stale". */
 function findElJs(args) {
@@ -140,15 +141,15 @@ function findElJs(args) {
   const selector = typeof args.selector === "string" ? args.selector : "";
   if (ref !== undefined) {
     const idCheck = snapshotId
-      ? `if (window.__omni_snapshot_id__ !== ${jsString(snapshotId)}) ` +
-        `throw new Error('snapshot ' + ${jsString(snapshotId)} + ' was superseded by ' + (window.__omni_snapshot_id__ || '(none)') + ' — call browser_snapshot again'); `
+      ? `if (window.__triune_snapshot_id__ !== ${jsString(snapshotId)}) ` +
+        `throw new Error('snapshot ' + ${jsString(snapshotId)} + ' was superseded by ' + (window.__triune_snapshot_id__ || '(none)') + ' — call browser_snapshot again'); `
       : "";
     return (
       idCheck +
-      `const el = (window.__omni_refs__ && window.__omni_refs__.get(${jsNumber(ref)}))?.deref(); ` +
+      `const el = (window.__triune_refs__ && window.__triune_refs__.get(${jsNumber(ref)}))?.deref(); ` +
       // Distinguish no-snapshot / ref-missing / GC'd so the agent's retry is specific.
-      `if (!window.__omni_refs__) throw new Error('no snapshot in this page — call browser_snapshot first'); ` +
-      `if (!window.__omni_refs__.has(${jsNumber(ref)})) throw new Error('ref ' + ${jsNumber(ref)} + ' not in snapshot — call browser_snapshot again'); ` +
+      `if (!window.__triune_refs__) throw new Error('no snapshot in this page — call browser_snapshot first'); ` +
+      `if (!window.__triune_refs__.has(${jsNumber(ref)})) throw new Error('ref ' + ${jsNumber(ref)} + ' not in snapshot — call browser_snapshot again'); ` +
       `if (!el) throw new Error('ref ' + ${jsNumber(ref)} + ' was garbage-collected — call browser_snapshot again'); `
     );
   }

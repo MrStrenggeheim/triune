@@ -10,9 +10,9 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from omnigent.db.db_models import workspace_scope
-from omnigent.entities import ConversationItem
-from omnigent.server.routes._question_receipts import (
+from triune.db.db_models import workspace_scope
+from triune.entities import ConversationItem
+from triune.server.routes._question_receipts import (
     build_question_receipt_payload,
     question_resolution_lock,
     record_question_receipt,
@@ -33,9 +33,9 @@ def test_resolution_locks_separate_imported_request_ids_between_workspaces():
 
 @pytest.mark.asyncio
 async def test_resolver_persists_before_native_wakeup_and_preserves_provider_schema(monkeypatch):
-    from omnigent.runtime import pending_elicitations, session_stream
-    from omnigent.server.routes._codex_elicitation import parse_codex_elicitation_request
-    from omnigent.server.routes._sessions import orchestration as routes
+    from triune.runtime import pending_elicitations, session_stream
+    from triune.server.routes._codex_elicitation import parse_codex_elicitation_request
+    from triune.server.routes._sessions import orchestration as routes
 
     request = parse_codex_elicitation_request(
         {

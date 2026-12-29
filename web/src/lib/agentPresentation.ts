@@ -37,7 +37,7 @@ export function agentPresentation(input: AgentPresentationInput) {
   const nativeName = nativeSubagentName(child?.labels) ?? nativeSubagentName(session?.labels);
   const native =
     !!nativeName ||
-    (child?.labels?.["omnigent.wrapper"] ?? session?.labels?.["omnigent.wrapper"])?.endsWith(
+    (child?.labels?.["triune.wrapper"] ?? session?.labels?.["triune.wrapper"])?.endsWith(
       "-native-ui-subagent",
     ) === true;
   const name =
@@ -54,11 +54,11 @@ export function agentPresentation(input: AgentPresentationInput) {
     clean(session?.agentName) ??
     "Agent";
   const summary =
-    meaningfulTaskSummary(child?.labels?.["omnigent.subagent.card_summary"]) ??
+    meaningfulTaskSummary(child?.labels?.["triune.subagent.card_summary"]) ??
     (child ? subagentTaskDescription(child) : null) ??
-    meaningfulTaskSummary(session?.labels?.["omnigent.subagent.card_summary"]) ??
-    meaningfulTaskSummary(session?.labels?.["omnigent.subagent.task_summary"]) ??
-    meaningfulTaskSummary(session?.labels?.["omnigent.codex_native.task_name"]) ??
+    meaningfulTaskSummary(session?.labels?.["triune.subagent.card_summary"]) ??
+    meaningfulTaskSummary(session?.labels?.["triune.subagent.task_summary"]) ??
+    meaningfulTaskSummary(session?.labels?.["triune.codex_native.task_name"]) ??
     meaningfulTaskSummary(activity?.taskDescription);
   const latest = data ? latestSubagentCardMessage(subagentCardMessages(data)) : undefined;
   const preview = latest

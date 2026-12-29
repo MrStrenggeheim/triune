@@ -19,9 +19,10 @@ from pathlib import Path
 import httpx
 import pytest
 
-from omnigent._platform import stable_user_id
-from omnigent.harnesses.claude_native import hook as claude_native_hook
-from omnigent.harnesses.claude_native.bridge import (
+from tests.native_hook_helpers import make_failing_client
+from triune._platform import stable_user_id
+from triune.harnesses.claude_native import hook as claude_native_hook
+from triune.harnesses.claude_native.bridge import (
     OBSERVER_HOOK_STDERR_FILE,
     ClaudeNativeHookInterpreterMismatchError,
     approval_wait_is_fresh,
@@ -33,8 +34,7 @@ from omnigent.harnesses.claude_native.bridge import (
     validate_claude_hook_interpreter_compatibility,
     write_active_session_id,
 )
-from omnigent.native import native_policy_hook
-from tests.native_hook_helpers import make_failing_client
+from triune.native import native_policy_hook
 
 
 @pytest.fixture(autouse=True)
@@ -46,8 +46,8 @@ def _trust_tmp_bridge_root(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> N
     :param tmp_path: Per-test temp directory.
     :returns: None.
     """
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path)
 
 
 @pytest.mark.skipif(
@@ -142,7 +142,7 @@ def test_session_start_hook_records_transcript_state_without_output(
     """
     SessionStart records Claude state without printing hook output.
 
-    This fails if the ``omnigent claude`` hook reintroduces
+    This fails if the ``triune claude`` hook reintroduces
     ``systemMessage`` output, which Claude renders with the noisy
     ``SessionStart:startup says:`` prefix.
     """
@@ -152,7 +152,7 @@ def test_session_start_hook_records_transcript_state_without_output(
         "hook_event_name": "SessionStart",
         "transcript_path": str(transcript_path),
     }
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
     monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(payload)))
 
     exit_code = claude_native_hook.main(
@@ -180,12 +180,12 @@ def test_session_start_hook_emits_conversation_url_system_message(
     """
     SessionStart emits Claude hook output when a conversation URL exists.
 
-    This fails if ``omnigent claude`` stops routing the web URL
+    This fails if ``triune claude`` stops routing the web URL
     through Claude's hook output path, leaving users with no startup
-    pointer back to the Omnigent conversation.
+    pointer back to the Triune conversation.
     """
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "root")
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "root")
     bridge_dir = prepare_bridge_dir(
         "conv_abc",
         bridge_id="bridge_shared",
@@ -226,25 +226,25 @@ def test_session_start_hook_maps_workspace_hosted_server_to_ui_mount(
     """
     SessionStart links to the SPA mount for workspace-hosted servers.
 
-    ``ap_server_url`` is the API proxy base (``/api/2.0/omnigent``);
+    ``ap_server_url`` is the API proxy base (``/api/2.0/triune``);
     pointing the "Open this session" message there returns JSON, not
-    the web UI. The message must land on the ``/omnigent`` SPA mount
+    the web UI. The message must land on the ``/triune`` SPA mount
     with the ``?o=<org>`` selector — matching the CLI's ``Web UI:``
     line and the tmux status bar.
     """
-    from omnigent.cli_auth import store_databricks_auth
+    from triune.cli_auth import store_databricks_auth
 
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "root")
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "root")
     monkeypatch.setattr(
-        "omnigent.cli_auth._token_file_path",
+        "triune.cli_auth._token_file_path",
         lambda: tmp_path / "auth_tokens.json",
     )
-    server = "https://example.databricks.com/api/2.0/omnigent"
+    server = "https://example.databricks.com/api/2.0/triune"
     store_databricks_auth(
         server,
         "https://example.databricks.com",
-        org_id="2850744067564480",
+        org_id="4000000000000040",
     )
     bridge_dir = prepare_bridge_dir(
         "conv_abc",
@@ -265,7 +265,7 @@ def test_session_start_hook_maps_workspace_hosted_server_to_ui_mount(
     assert json.loads(captured.out) == {
         "systemMessage": (
             "Open this session in Triune: "
-            "https://example.databricks.com/omnigent/c/conv_abc?o=2850744067564480"
+            "https://example.databricks.com/triune/c/conv_abc?o=4000000000000040"
         )
     }
 
@@ -279,7 +279,7 @@ def test_clear_session_start_hook_rotates_before_printing_conversation_url(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """
-    ``/clear`` SessionStart prints the URL for the replacement Omnigent session.
+    ``/clear`` SessionStart prints the URL for the replacement Triune session.
 
     Claude renders hook stdout immediately, before the background
     forwarder can poll the hook log. This test fails if the banner
@@ -329,7 +329,7 @@ def test_clear_session_start_hook_rotates_before_printing_conversation_url(
             """
             Return the old session snapshot.
 
-            :param url: Target Omnigent URL.
+            :param url: Target Triune URL.
             :returns: HTTP response object.
             """
             import httpx
@@ -342,7 +342,7 @@ def test_clear_session_start_hook_rotates_before_printing_conversation_url(
                     "agent_id": "ag_claude",
                     "host_id": "host_one",
                     "runner_id": "runner_one",
-                    "labels": {"omnigent.claude_native.bridge_id": "bridge_shared"},
+                    "labels": {"triune.claude_native.bridge_id": "bridge_shared"},
                 },
                 request=httpx.Request("GET", url),
             )
@@ -353,7 +353,7 @@ def test_clear_session_start_hook_rotates_before_printing_conversation_url(
             """
             Create the replacement session or transfer the terminal.
 
-            :param url: Target Omnigent URL.
+            :param url: Target Triune URL.
             :param json: Request JSON body.
             :returns: HTTP response object.
             """
@@ -379,7 +379,7 @@ def test_clear_session_start_hook_rotates_before_printing_conversation_url(
             """
             Bind the new session or clear the old runner binding.
 
-            :param url: Target Omnigent URL.
+            :param url: Target Triune URL.
             :param json: Request JSON body.
             :returns: HTTP response object.
             """
@@ -394,8 +394,8 @@ def test_clear_session_start_hook_rotates_before_printing_conversation_url(
                 request=httpx.Request("PATCH", url),
             )
 
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "root")
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "root")
     monkeypatch.setattr(native_policy_hook.httpx, "Client", _FakeHttpxClient)
     bridge_dir = prepare_bridge_dir(
         "conv_old",
@@ -429,7 +429,7 @@ def test_clear_session_start_hook_rotates_before_printing_conversation_url(
             "http://127.0.0.1:8787/v1/sessions",
             {
                 "agent_id": "ag_claude",
-                "labels": {"omnigent.claude_native.bridge_id": "bridge_shared"},
+                "labels": {"triune.claude_native.bridge_id": "bridge_shared"},
             },
         ),
         ("PATCH", "http://127.0.0.1:8787/v1/sessions/conv_new", {"runner_id": "runner_one"}),
@@ -446,16 +446,16 @@ def test_clear_session_start_hook_rotates_before_printing_conversation_url(
             "http://127.0.0.1:8787/v1/sessions/conv_old",
             {
                 "runner_id": "",
-                "labels": {"omnigent.claude_native.bridge_id": "conv_old-cleared"},
+                "labels": {"triune.claude_native.bridge_id": "conv_old-cleared"},
             },
         ),
     ]
     recorded = (bridge_dir / "hooks.jsonl").read_text(encoding="utf-8")
-    assert '"omnigent_clear_rotated_to":"conv_new"' in recorded
+    assert '"triune_clear_rotated_to":"conv_new"' in recorded
     # The /clear rotation gates Claude's welcome banner and must fail
     # fast — it uses _SESSION_ROTATION_TIMEOUT_S, NOT the day-long
     # permission long-poll budget. If this regresses to
-    # _PERMISSION_TIMEOUT_S (86400) an unresponsive Omnigent server would hang
+    # _PERMISSION_TIMEOUT_S (86400) an unresponsive Triune server would hang
     # the banner for a full day instead of returning None so the
     # background forwarder can rotate.
     rotation_timeout = _FakeHttpxClient.captured_timeouts[0]
@@ -469,7 +469,7 @@ def test_fork_session_start_hook_forks_before_printing_conversation_url(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """
-    Claude ``/fork`` SessionStart prints the URL for the forked Omnigent session.
+    Claude ``/fork`` SessionStart prints the URL for the forked Triune session.
 
     Claude reports ``/fork``/``/branch`` as ``SessionStart`` with
     ``source=resume``. This test fails if the hook no longer detects
@@ -520,7 +520,7 @@ def test_fork_session_start_hook_forks_before_printing_conversation_url(
             """
             Return the old session snapshot.
 
-            :param url: Target Omnigent URL.
+            :param url: Target Triune URL.
             :returns: HTTP response object.
             """
             import httpx
@@ -532,16 +532,16 @@ def test_fork_session_start_hook_forks_before_printing_conversation_url(
                     "id": "conv_old",
                     "agent_id": "ag_claude",
                     "runner_id": "runner_one",
-                    "labels": {"omnigent.claude_native.bridge_id": "bridge_shared"},
+                    "labels": {"triune.claude_native.bridge_id": "bridge_shared"},
                 },
                 request=httpx.Request("GET", url),
             )
 
         def post(self, url: str, *, json: dict[str, object]) -> object:
             """
-            Fork the Omnigent session or transfer the terminal.
+            Fork the Triune session or transfer the terminal.
 
-            :param url: Target Omnigent URL.
+            :param url: Target Triune URL.
             :param json: Request JSON body.
             :returns: HTTP response object.
             """
@@ -564,7 +564,7 @@ def test_fork_session_start_hook_forks_before_printing_conversation_url(
             """
             Bind the forked session or clear the old runner binding.
 
-            :param url: Target Omnigent URL.
+            :param url: Target Triune URL.
             :param json: Request JSON body.
             :returns: HTTP response object.
             """
@@ -577,8 +577,8 @@ def test_fork_session_start_hook_forks_before_printing_conversation_url(
                 request=httpx.Request("PATCH", url),
             )
 
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "root")
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "root")
     monkeypatch.setattr(native_policy_hook.httpx, "Client", _FakeHttpxClient)
     bridge_dir = prepare_bridge_dir(
         "conv_old",
@@ -643,14 +643,14 @@ def test_fork_session_start_hook_forks_before_printing_conversation_url(
         ("PATCH", "http://127.0.0.1:8787/v1/sessions/conv_old", {"runner_id": ""}),
     ]
     recorded = (bridge_dir / "hooks.jsonl").read_text(encoding="utf-8")
-    assert '"omnigent_previous_claude_session_id":"claude_old"' in recorded
-    assert '"omnigent_claude_session_was_seen":false' in recorded
-    assert '"omnigent_fork_detected":true' in recorded
-    assert '"omnigent_fork_rotated_to":"conv_fork"' in recorded
+    assert '"triune_previous_claude_session_id":"claude_old"' in recorded
+    assert '"triune_claude_session_was_seen":false' in recorded
+    assert '"triune_fork_detected":true' in recorded
+    assert '"triune_fork_rotated_to":"conv_fork"' in recorded
     # The /fork rotation gates Claude's welcome banner and must fail
     # fast — it uses _SESSION_ROTATION_TIMEOUT_S, NOT the day-long
     # permission long-poll budget. If this regresses to
-    # _PERMISSION_TIMEOUT_S (86400) an unresponsive Omnigent server would hang
+    # _PERMISSION_TIMEOUT_S (86400) an unresponsive Triune server would hang
     # the banner for a full day instead of returning None so the
     # background forwarder can fork.
     rotation_timeout = _FakeHttpxClient.captured_timeouts[0]
@@ -664,15 +664,15 @@ def test_resume_session_start_without_branch_marker_does_not_fork(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """
-    Ordinary Claude resumes do not create Omnigent forks.
+    Ordinary Claude resumes do not create Triune forks.
 
     This fails if every ``SessionStart source=resume`` starts forking
-    Omnigent sessions, which would break normal Claude resume flows.
+    Triune sessions, which would break normal Claude resume flows.
     """
 
     class _FailingHttpxClient:
         """
-        HTTP client stub that fails if fork detection makes Omnigent calls.
+        HTTP client stub that fails if fork detection makes Triune calls.
 
         :param headers: Headers passed to :class:`httpx.Client`.
         :param timeout: Timeout passed to :class:`httpx.Client`.
@@ -705,8 +705,8 @@ def test_resume_session_start_without_branch_marker_does_not_fork(
             """
             del args
 
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "root")
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "root")
     monkeypatch.setattr(native_policy_hook.httpx, "Client", _FailingHttpxClient)
     bridge_dir = prepare_bridge_dir(
         "conv_old",
@@ -737,8 +737,8 @@ def test_resume_session_start_without_branch_marker_does_not_fork(
         "systemMessage": "Open this session in Triune: http://127.0.0.1:8787/c/conv_old"
     }
     recorded = (bridge_dir / "hooks.jsonl").read_text(encoding="utf-8")
-    assert "omnigent_fork_detected" not in recorded
-    assert "omnigent_fork_rotated_to" not in recorded
+    assert "triune_fork_detected" not in recorded
+    assert "triune_fork_rotated_to" not in recorded
 
 
 def test_non_session_start_hook_does_not_emit_conversation_url_context(
@@ -751,11 +751,11 @@ def test_non_session_start_hook_does_not_emit_conversation_url_context(
 
     This fails if Stop/UserPromptSubmit hooks start producing stdout,
     which Claude could interpret as hook output for events that are only
-    supposed to update Omnigent bridge state.
+    supposed to update Triune bridge state.
     """
     bridge_dir = tmp_path / "bridge"
     payload = {"hook_event_name": "Stop"}
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
     monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(payload)))
 
     exit_code = claude_native_hook.main(
@@ -779,10 +779,10 @@ def test_permission_request_hook_posts_to_active_session_from_bridge_config(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """
-    Permission command hook routes to the current active Omnigent session.
+    Permission command hook routes to the current active Triune session.
 
     This fails if the hook bakes in the launch conversation id: after
-    Claude ``/clear`` rotates the bridge to a new Omnigent session, approval
+    Claude ``/clear`` rotates the bridge to a new Triune session, approval
     requests would still appear on the old conversation.
     """
     posted: dict[str, object] = {}
@@ -825,9 +825,9 @@ def test_permission_request_hook_posts_to_active_session_from_bridge_config(
 
         def post(self, url: str, *, json: dict[str, object]) -> object:
             """
-            Record the outgoing Omnigent request.
+            Record the outgoing Triune request.
 
-            :param url: Target Omnigent URL.
+            :param url: Target Triune URL.
             :param json: Request JSON body.
             :returns: HTTP response object.
             """
@@ -841,8 +841,8 @@ def test_permission_request_hook_posts_to_active_session_from_bridge_config(
                 request=httpx.Request("POST", url),
             )
 
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "root")
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "root")
     monkeypatch.setattr(native_policy_hook.httpx, "Client", _FakeHttpxClient)
     bridge_dir = prepare_bridge_dir(
         "conv_old",
@@ -873,9 +873,9 @@ def test_permission_request_hook_posts_to_active_session_from_bridge_config(
     assert isinstance(sent, dict)
     # The hook payload is forwarded verbatim, plus the minted re-attach
     # id the server uses to re-park the prompt across severed polls.
-    assert {k: v for k, v in sent.items() if k != "_omnigent_elicitation_id"} == payload
-    assert re.fullmatch(r"elicit_claude_[0-9a-f]{32}", sent["_omnigent_elicitation_id"]), (
-        f"re-attach id outside the claude-hook namespace: {sent.get('_omnigent_elicitation_id')!r}"
+    assert {k: v for k, v in sent.items() if k != "_triune_elicitation_id"} == payload
+    assert re.fullmatch(r"elicit_claude_[0-9a-f]{32}", sent["_triune_elicitation_id"]), (
+        f"re-attach id outside the claude-hook namespace: {sent.get('_triune_elicitation_id')!r}"
     )
     assert posted["headers"] == {"Authorization": "Bearer xyz"}
     assert json.loads(captured.out)["hookSpecificOutput"]["permissionDecision"] == "allow"
@@ -888,7 +888,7 @@ def _prepare_permission_bridge(tmp_path: Path, session_id: str) -> Path:
 
     :param tmp_path: Test-scoped temp directory (already patched as the
         trusted bridge parent by the caller).
-    :param session_id: Active Omnigent session id, e.g. ``"conv_x"``.
+    :param session_id: Active Triune session id, e.g. ``"conv_x"``.
     :returns: The prepared bridge directory.
     """
     bridge_dir = prepare_bridge_dir(
@@ -915,7 +915,7 @@ def test_permission_request_hook_retries_transport_cut_with_same_id(
     This is the proxy-cut path that used to fail-ask into an invisible
     terminal prompt for headless sub-agents: one transport error ended
     the hook. The retry must reuse the minted
-    ``_omnigent_elicitation_id`` — a fresh id per attempt would park a
+    ``_triune_elicitation_id`` — a fresh id per attempt would park a
     NEW elicitation and orphan the card the server kept alive through
     the re-park grace.
     """
@@ -960,7 +960,7 @@ def test_permission_request_hook_retries_transport_cut_with_same_id(
             """
             Fail the first attempt at the transport layer, then succeed.
 
-            :param url: Target Omnigent URL.
+            :param url: Target Triune URL.
             :param json: Request JSON body.
             :returns: HTTP 200 with a decision on the second attempt.
             :raises httpx.ReadError: On the first attempt.
@@ -980,8 +980,8 @@ def test_permission_request_hook_retries_transport_cut_with_same_id(
                 request=httpx.Request("POST", url),
             )
 
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "root")
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "root")
     monkeypatch.setattr(native_policy_hook.httpx, "Client", _FlakyHttpxClient)
     # Zero backoff keeps the retry loop instant in tests; production
     # waits between attempts.
@@ -998,11 +998,11 @@ def test_permission_request_hook_retries_transport_cut_with_same_id(
     # transport error fail-asked without retrying (the production bug);
     # 3+ would mean a success was retried.
     assert len(attempts) == 2, f"expected 2 attempts, got {len(attempts)}"
-    first_id = attempts[0]["_omnigent_elicitation_id"]
+    first_id = attempts[0]["_triune_elicitation_id"]
     assert re.fullmatch(r"elicit_claude_[0-9a-f]{32}", str(first_id))
     # Same id on the retry is the whole re-attach contract — a new id
     # would orphan the elicitation the server kept pending.
-    assert attempts[1]["_omnigent_elicitation_id"] == first_id
+    assert attempts[1]["_triune_elicitation_id"] == first_id
     # The verdict from the successful retry reaches Claude on stdout.
     decision = json.loads(captured.out)["hookSpecificOutput"]["decision"]
     assert decision == {"behavior": "allow"}
@@ -1014,7 +1014,7 @@ def test_permission_request_hook_does_not_retry_rejections(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """
-    A 4xx from the Omnigent server is a deliberate answer — no retry.
+    A 4xx from the Triune server is a deliberate answer — no retry.
 
     Retrying a rejection (bad payload, foreign elicitation id) would
     hammer the server with a request it already refused; the hook must
@@ -1061,7 +1061,7 @@ def test_permission_request_hook_does_not_retry_rejections(
             """
             Reject every attempt with HTTP 400.
 
-            :param url: Target Omnigent URL.
+            :param url: Target Triune URL.
             :param json: Request JSON body.
             :returns: HTTP 400 response.
             """
@@ -1073,8 +1073,8 @@ def test_permission_request_hook_does_not_retry_rejections(
                 request=httpx.Request("POST", url),
             )
 
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "root")
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "root")
     monkeypatch.setattr(native_policy_hook.httpx, "Client", _RejectingHttpxClient)
     monkeypatch.setattr(claude_native_hook, "_PERMISSION_RETRY_INITIAL_BACKOFF_S", 0.0)
     bridge_dir = _prepare_permission_bridge(tmp_path, "conv_reject")
@@ -1094,7 +1094,7 @@ def test_permission_request_hook_does_not_retry_rejections(
     assert "rejected" in captured.err
 
 
-def test_build_hook_settings_registers_policy_hooks_when_omnigent_server_url_set(
+def test_build_hook_settings_registers_policy_hooks_when_triune_server_url_set(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1106,8 +1106,8 @@ def test_build_hook_settings_registers_policy_hooks_when_omnigent_server_url_set
     be gated. This fails if the hook registration is dropped or guarded
     behind a different condition than ``ap_server_url``.
     """
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "root")
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "root")
     bridge_dir = prepare_bridge_dir(
         "conv_abc",
         bridge_id="bridge_test",
@@ -1203,8 +1203,8 @@ def test_build_hook_settings_registers_message_display_hook(
     works for local servers too). Fails if the registration is dropped
     or pointed at something heavier.
     """
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "root")
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "root")
     bridge_dir = prepare_bridge_dir("conv_abc", bridge_id="bridge_test", workspace=tmp_path)
 
     # No ap_server_url: streaming must still be registered.
@@ -1223,18 +1223,18 @@ def test_build_hook_settings_registers_message_display_hook(
     assert "permission-request" not in command
 
 
-def test_build_hook_settings_omits_policy_hooks_without_omnigent_server_url(
+def test_build_hook_settings_omits_policy_hooks_without_triune_server_url(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """
-    ``build_hook_settings`` omits policy hooks when no Omnigent URL is set.
+    ``build_hook_settings`` omits policy hooks when no Triune URL is set.
 
-    Without an Omnigent server there are no policies to evaluate; registering
+    Without a Triune server there are no policies to evaluate; registering
     the hooks would cause no-op subprocesses on every tool call.
     """
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "root")
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "root")
     bridge_dir = prepare_bridge_dir(
         "conv_abc",
         bridge_id="bridge_test",
@@ -1249,7 +1249,7 @@ def test_build_hook_settings_omits_policy_hooks_without_omnigent_server_url(
     for entry in hooks.get("PostToolUse", []):
         cmd = entry["hooks"][0]["command"]
         assert "evaluate-policy" not in cmd, (
-            "Policy evaluation hook should not be registered without Omnigent URL"
+            "Policy evaluation hook should not be registered without Triune URL"
         )
 
 
@@ -1306,9 +1306,9 @@ def test_evaluate_policy_pre_tool_use_converts_and_returns_deny(
 
         def post(self, url: str, *, json: dict[str, object]) -> object:
             """
-            Record the outgoing Omnigent request and return a DENY verdict.
+            Record the outgoing Triune request and return a DENY verdict.
 
-            :param url: Target Omnigent URL.
+            :param url: Target Triune URL.
             :param json: Request JSON body (EvaluationRequest).
             :returns: HTTP response object with EvaluationResponse.
             """
@@ -1322,8 +1322,8 @@ def test_evaluate_policy_pre_tool_use_converts_and_returns_deny(
                 request=httpx.Request("POST", url),
             )
 
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "root")
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "root")
     monkeypatch.setattr(native_policy_hook.httpx, "Client", _FakeHttpxClient)
     bridge_dir = prepare_bridge_dir(
         "conv_abc",
@@ -1414,8 +1414,8 @@ def test_evaluate_policy_stamps_live_model_from_context_json(
                 request=httpx.Request("POST", url),
             )
 
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "root")
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "root")
     monkeypatch.setattr(native_policy_hook.httpx, "Client", _FakeHttpxClient)
     bridge_dir = prepare_bridge_dir("conv_abc", bridge_id="bridge_shared", workspace=tmp_path)
     write_active_session_id(bridge_dir, "conv_active")
@@ -1488,9 +1488,9 @@ def test_evaluate_policy_post_tool_use_converts_and_returns_context(
 
         def post(self, url: str, *, json: dict[str, object]) -> object:
             """
-            Record the outgoing Omnigent request and return a DENY verdict.
+            Record the outgoing Triune request and return a DENY verdict.
 
-            :param url: Target Omnigent URL.
+            :param url: Target Triune URL.
             :param json: Request JSON body (EvaluationRequest).
             :returns: HTTP response with EvaluationResponse.
             """
@@ -1504,8 +1504,8 @@ def test_evaluate_policy_post_tool_use_converts_and_returns_context(
                 request=httpx.Request("POST", url),
             )
 
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "root")
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "root")
     monkeypatch.setattr(native_policy_hook.httpx, "Client", _FakeHttpxClient)
     bridge_dir = prepare_bridge_dir(
         "conv_abc",
@@ -1594,8 +1594,8 @@ def test_evaluate_policy_pre_tool_use_fails_closed_when_verdict_unavailable(
     so a server outage / non-2xx / empty / malformed response must fail
     CLOSED (deny) instead of "no opinion" — the bypass reported in #536.
     """
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "root")
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "root")
     monkeypatch.setattr(native_policy_hook.httpx, "Client", make_failing_client(mode))
     monkeypatch.setattr(native_policy_hook, "_EVALUATE_POLICY_RETRY_BUDGET_S", 0.0)
     bridge_dir = prepare_bridge_dir("conv_abc", bridge_id="bridge_shared", workspace=tmp_path)
@@ -1629,8 +1629,8 @@ def test_evaluate_policy_user_prompt_submit_fails_closed_on_error(
     sessions — a server outage must not let an over-budget or otherwise-
     blocked request proceed. The output must be ``decision: "block"``.
     """
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "root")
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "root")
     monkeypatch.setattr(native_policy_hook.httpx, "Client", make_failing_client("connect_error"))
     monkeypatch.setattr(native_policy_hook, "_EVALUATE_POLICY_RETRY_BUDGET_S", 0.0)
     bridge_dir = prepare_bridge_dir("conv_abc", bridge_id="bridge_shared", workspace=tmp_path)
@@ -1661,8 +1661,8 @@ def test_evaluate_policy_post_tool_use_fails_open_on_error(
 
     Mirroring the runner-side ``FAIL_CLOSED_PHASES``.
     """
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "root")
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "root")
     monkeypatch.setattr(native_policy_hook.httpx, "Client", make_failing_client("connect_error"))
     monkeypatch.setattr(native_policy_hook, "_EVALUATE_POLICY_RETRY_BUDGET_S", 0.0)
     bridge_dir = prepare_bridge_dir("conv_abc", bridge_id="bridge_shared", workspace=tmp_path)
@@ -1698,8 +1698,8 @@ def test_build_hook_settings_omits_apikeyhelper_when_none(
     never write the string ``"None"`` — a regression to an unconditional
     assignment would also corrupt the existing key/gateway/local flows.
     """
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "root")
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "root")
     bridge_dir = prepare_bridge_dir("conv_abc", bridge_id="bridge_test", workspace=tmp_path)
 
     assert "apiKeyHelper" not in build_hook_settings(bridge_dir, api_key_helper=None)
@@ -1715,8 +1715,8 @@ def test_build_hook_settings_merges_model_overrides_next_to_apikeyhelper(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Canonical-to-served rewrites land next to ``apiKeyHelper``."""
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "root")
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "root")
     bridge_dir = prepare_bridge_dir("conv_abc", bridge_id="bridge_test", workspace=tmp_path)
     overrides = {"claude-opus-4-8": "databricks-claude-opus-4-8"}
 
@@ -1738,8 +1738,8 @@ def test_build_hook_settings_omits_model_overrides_when_empty(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """An empty map leaves Claude Code as it behaves today."""
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "root")
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "root")
     bridge_dir = prepare_bridge_dir("conv_abc", bridge_id="bridge_test", workspace=tmp_path)
 
     assert "modelOverrides" not in build_hook_settings(bridge_dir)
@@ -1783,8 +1783,8 @@ def test_evaluate_policy_retries_5xx_and_succeeds(
                 request=req,
             )
 
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "root")
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "root")
     # Sleep is a no-op so retries are instant.
     monkeypatch.setattr(native_policy_hook.time, "sleep", lambda _: None)
     monkeypatch.setattr(native_policy_hook.httpx, "Client", _FlakyThenOkClient)
@@ -1847,19 +1847,19 @@ def test_evaluate_policy_reauths_on_expired_token_instead_of_failing_closed(
                 )
             return httpx.Response(200, text='{"result":"POLICY_ACTION_ALLOW"}', request=req)
 
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "root")
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "root")
     monkeypatch.setattr(native_policy_hook.httpx, "Client", _RedirectThenOkClient)
     # The hook re-mints through the runner's token factory; stub a fresh token.
     monkeypatch.setattr(
-        "omnigent.runner._entry._make_auth_token_factory",
+        "triune.runner._entry._make_auth_token_factory",
         lambda server_url=None: lambda: "fresh-token",
     )
     bridge_dir = prepare_bridge_dir("conv_abc", bridge_id="bridge_shared", workspace=tmp_path)
     write_active_session_id(bridge_dir, "conv_active")
     build_hook_settings(
         bridge_dir,
-        ap_server_url="https://omnigents.example.databricksapps.com",
+        ap_server_url="https://triune.example.databricksapps.com",
         ap_auth_headers={"Authorization": "Bearer stale-token", "X-Databricks-Org-Id": "o1"},
     )
     payload = {
@@ -1918,18 +1918,18 @@ def test_evaluate_policy_reauths_on_403_invalid_token(
                 return httpx.Response(403, text="Invalid Token", request=req)
             return httpx.Response(200, text='{"result":"POLICY_ACTION_ALLOW"}', request=req)
 
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "root")
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "root")
     monkeypatch.setattr(native_policy_hook.httpx, "Client", _ForbiddenThenOkClient)
     monkeypatch.setattr(
-        "omnigent.runner._entry._make_auth_token_factory",
+        "triune.runner._entry._make_auth_token_factory",
         lambda server_url=None: lambda: "fresh-token",
     )
     bridge_dir = prepare_bridge_dir("conv_abc", bridge_id="bridge_shared", workspace=tmp_path)
     write_active_session_id(bridge_dir, "conv_active")
     build_hook_settings(
         bridge_dir,
-        ap_server_url="https://omnigents.example.databricksapps.com",
+        ap_server_url="https://triune.example.databricksapps.com",
         ap_auth_headers={"Authorization": "Bearer stale-token", "X-Databricks-Org-Id": "o1"},
     )
     monkeypatch.setattr(
@@ -1989,18 +1989,18 @@ def test_evaluate_policy_fails_closed_when_reauth_unavailable(
                 request=httpx.Request("POST", url),
             )
 
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "root")
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "root")
     monkeypatch.setattr(native_policy_hook.httpx, "Client", _RedirectClient)
     monkeypatch.setattr(
-        "omnigent.runner._entry._make_auth_token_factory",
+        "triune.runner._entry._make_auth_token_factory",
         lambda server_url=None: None,
     )
     bridge_dir = prepare_bridge_dir("conv_abc", bridge_id="bridge_shared", workspace=tmp_path)
     write_active_session_id(bridge_dir, "conv_active")
     build_hook_settings(
         bridge_dir,
-        ap_server_url="https://omnigents.example.databricksapps.com",
+        ap_server_url="https://triune.example.databricksapps.com",
         ap_auth_headers={"Authorization": "Bearer stale-token"},
     )
     payload = {
@@ -2047,8 +2047,8 @@ def test_generated_policy_command_delivers_its_verdict_through_the_fast_exit(
     # The command runs the hook with TMPDIR set to the trusted parent, so the
     # child derives this same bridge root.
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._BRIDGE_ROOT",
-        tmp_path / f"omnigent-{stable_user_id()}" / "claude-native",
+        "triune.harnesses.claude_native.bridge._BRIDGE_ROOT",
+        tmp_path / f"triune-{stable_user_id()}" / "claude-native",
     )
     with ThreadingHTTPServer(("127.0.0.1", 0), _DenyEveryPolicyRequest) as server:
         threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -2097,7 +2097,7 @@ def test_policy_hook_fast_exit_finalizes_in_interpreter_order() -> None:
     code = "\n".join(
         (
             "import atexit, threading, time",
-            "from omnigent.harnesses.claude_native import hook",
+            "from triune.harnesses.claude_native import hook",
             "def late_writer():",
             "    time.sleep(0.1)",
             "    print('non-daemon thread finished', flush=True)",
@@ -2232,14 +2232,14 @@ def test_reattach_5xx_counts_as_hard_failure(monkeypatch: pytest.MonkeyPatch) ->
 
 
 def test_reattach_cap_is_env_overridable(monkeypatch: pytest.MonkeyPatch) -> None:
-    """``OMNIGENT_HOOK_MAX_RETRIES`` tunes the hard-failure cap.
+    """``TRIUNE_HOOK_MAX_RETRIES`` tunes the hard-failure cap.
 
     Operators fronting a flaky proxy can widen the budget. Re-import the
     module under the env override so the module-level constant is recomputed.
     """
     import importlib
 
-    monkeypatch.setenv("OMNIGENT_HOOK_MAX_RETRIES", "3")
+    monkeypatch.setenv("TRIUNE_HOOK_MAX_RETRIES", "3")
     reloaded = importlib.reload(claude_native_hook)
     try:
         client = _scripted_client(script=[("connect", 0.0)], monkeypatch=monkeypatch)
@@ -2257,7 +2257,7 @@ def test_reattach_cap_is_env_overridable(monkeypatch: pytest.MonkeyPatch) -> Non
     finally:
         # Restore the module for other tests (monkeypatch unsets the env var,
         # but the reloaded constant would persist without this).
-        monkeypatch.delenv("OMNIGENT_HOOK_MAX_RETRIES", raising=False)
+        monkeypatch.delenv("TRIUNE_HOOK_MAX_RETRIES", raising=False)
         importlib.reload(claude_native_hook)
 
 
@@ -2265,19 +2265,19 @@ def test_reattach_cap_is_env_overridable(monkeypatch: pytest.MonkeyPatch) -> Non
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f4affc9be66c6c"
 )
 def test_reattach_bad_env_max_retries_falls_back(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A non-integer ``OMNIGENT_HOOK_MAX_RETRIES`` must not crash the hook.
+    """A non-integer ``TRIUNE_HOOK_MAX_RETRIES`` must not crash the hook.
 
     ``int("banana")`` at import time would raise and defeat the terminal
     fallback; the guarded parse keeps the default instead (#1782 review note).
     """
     import importlib
 
-    monkeypatch.setenv("OMNIGENT_HOOK_MAX_RETRIES", "banana")
+    monkeypatch.setenv("TRIUNE_HOOK_MAX_RETRIES", "banana")
     reloaded = importlib.reload(claude_native_hook)
     try:
         assert reloaded._PERMISSION_MAX_CONSECUTIVE_FAILURES == 8  # default preserved
     finally:
-        monkeypatch.delenv("OMNIGENT_HOOK_MAX_RETRIES", raising=False)
+        monkeypatch.delenv("TRIUNE_HOOK_MAX_RETRIES", raising=False)
         importlib.reload(claude_native_hook)
 
 
@@ -2446,7 +2446,7 @@ def test_reattach_re_posts_a_held_poll_whose_reply_never_arrives(
     class _Handler(BaseHTTPRequestHandler):
         def do_POST(self) -> None:
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            elicitation_ids.append(body.get("_omnigent_elicitation_id"))
+            elicitation_ids.append(body.get("_triune_elicitation_id"))
             if len(elicitation_ids) == 1:
                 release.wait(10.0)  # the reply that a dead network swallows
                 return
@@ -2500,7 +2500,7 @@ def test_reattach_holds_the_approval_wait_marker_until_the_wait_ends(
     the pane returns to normal idle accounting instead of lingering.
     """
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._APPROVAL_WAIT_ROOT", tmp_path / "approval-waits"
+        "triune.harnesses.claude_native.bridge._APPROVAL_WAIT_ROOT", tmp_path / "approval-waits"
     )
     session_id = "conv_marked"
     marker = approval_wait_marker_path(session_id)
@@ -2559,12 +2559,12 @@ def test_reattach_marker_stays_fresh_through_an_unsevered_held_poll(
     idle reaper killed the parked pane an hour later. Real clock, scaled TTL.
     """
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge._APPROVAL_WAIT_ROOT", tmp_path / "approval-waits"
+        "triune.harnesses.claude_native.bridge._APPROVAL_WAIT_ROOT", tmp_path / "approval-waits"
     )
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge.APPROVAL_WAIT_MARKER_REFRESH_S", 0.05
+        "triune.harnesses.claude_native.bridge.APPROVAL_WAIT_MARKER_REFRESH_S", 0.05
     )
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge.APPROVAL_WAIT_MARKER_TTL_S", 0.5)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge.APPROVAL_WAIT_MARKER_TTL_S", 0.5)
     session_id = "conv_direct"
     marker = approval_wait_marker_path(session_id)
     marker.parent.mkdir(parents=True)
@@ -2825,7 +2825,7 @@ def test_reattach_fast_flapping_connection_is_hard_failure(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5d5fc5541184a5"
 )
 def test_held_poll_floor_is_env_overridable(monkeypatch: pytest.MonkeyPatch) -> None:
-    """``OMNIGENT_HOOK_HELD_POLL_FLOOR_S`` tunes the flap-vs-held boundary.
+    """``TRIUNE_HOOK_HELD_POLL_FLOOR_S`` tunes the flap-vs-held boundary.
 
     Operators behind an aggressive proxy whose idle timeout is under the 10s
     default can lower the floor so their legitimate slow-human severs stay
@@ -2834,26 +2834,26 @@ def test_held_poll_floor_is_env_overridable(monkeypatch: pytest.MonkeyPatch) -> 
     """
     import importlib
 
-    monkeypatch.setenv("OMNIGENT_HOOK_HELD_POLL_FLOOR_S", "3.5")
+    monkeypatch.setenv("TRIUNE_HOOK_HELD_POLL_FLOOR_S", "3.5")
     reloaded = importlib.reload(claude_native_hook)
     try:
         assert reloaded._PERMISSION_HELD_POLL_FLOOR_S == 3.5
     finally:
-        monkeypatch.delenv("OMNIGENT_HOOK_HELD_POLL_FLOOR_S", raising=False)
+        monkeypatch.delenv("TRIUNE_HOOK_HELD_POLL_FLOOR_S", raising=False)
         importlib.reload(claude_native_hook)
 
     # Malformed / non-finite overrides must not crash the hook or silently
     # disable flap detection — each falls back to the 10s default. "inf" would
     # make every sever a held poll; "nan" makes held_s < floor always False.
     for bad in ("not-a-number", "inf", "nan", "-inf"):
-        monkeypatch.setenv("OMNIGENT_HOOK_HELD_POLL_FLOOR_S", bad)
+        monkeypatch.setenv("TRIUNE_HOOK_HELD_POLL_FLOOR_S", bad)
         reloaded = importlib.reload(claude_native_hook)
         try:
             assert reloaded._PERMISSION_HELD_POLL_FLOOR_S == 10.0, (
                 f"bad floor {bad!r} not rejected"
             )
         finally:
-            monkeypatch.delenv("OMNIGENT_HOOK_HELD_POLL_FLOOR_S", raising=False)
+            monkeypatch.delenv("TRIUNE_HOOK_HELD_POLL_FLOOR_S", raising=False)
             importlib.reload(claude_native_hook)
 
 
@@ -2966,7 +2966,7 @@ def _advertise_turn_router(bridge_dir: Path, *, session_id: str | None = "conv_a
     """
     import os
 
-    from omnigent.runner.turn_routing import ADVERTISEMENT_FILE
+    from triune.runner.turn_routing import ADVERTISEMENT_FILE
 
     payload: dict[str, object] = {
         "url": "http://127.0.0.1:54321",
@@ -3006,7 +3006,7 @@ def test_route_turn_fast_skips_on_the_marker(
     This is the re-entrancy guard the replayed prompt relies on: the replay
     re-fires ``UserPromptSubmit``, and a second block would erase it.
     """
-    from omnigent.runner.turn_routing import write_turn_routing_marker
+    from triune.runner.turn_routing import write_turn_routing_marker
 
     bridge_dir = _turn_routing_bridge_dir(tmp_path)
     _advertise_turn_router(bridge_dir)
@@ -3034,7 +3034,7 @@ def test_route_turn_blocks_on_a_routed_verdict_without_touching_the_model(
     the hook's only job is the marker (its "you owe me a replay" handshake)
     and the block itself.
     """
-    from omnigent.runner.turn_routing import MARKER_FILE
+    from triune.runner.turn_routing import MARKER_FILE
 
     bridge_dir = _turn_routing_bridge_dir(tmp_path)
     _advertise_turn_router(bridge_dir)
@@ -3097,7 +3097,7 @@ def test_route_turn_marks_a_terminal_allow_so_it_stops_asking(
     That is the already-routed / already-pinned session: nothing will route
     it again, so later prompts should not pay for the round trip.
     """
-    from omnigent.runner.turn_routing import MARKER_FILE
+    from triune.runner.turn_routing import MARKER_FILE
 
     bridge_dir = _turn_routing_bridge_dir(tmp_path)
     _advertise_turn_router(bridge_dir)
@@ -3122,7 +3122,7 @@ def test_route_turn_keeps_asking_after_a_non_terminal_allow(
     Routing being off is not permanent — it can be toggled on before the
     next prompt — so the hook must keep asking.
     """
-    from omnigent.runner.turn_routing import MARKER_FILE
+    from triune.runner.turn_routing import MARKER_FILE
 
     bridge_dir = _turn_routing_bridge_dir(tmp_path)
     _advertise_turn_router(bridge_dir)
@@ -3167,7 +3167,7 @@ def test_route_turn_falls_back_to_the_bridges_active_session(
     """
     An advertisement with no session id uses the bridge's active session.
 
-    Claude's hook payload carries claude's own session id, never omnigent's,
+    Claude's hook payload carries claude's own session id, never triune's,
     so the bridge is the only other place the id can come from.
     """
     bridge_dir = _turn_routing_bridge_dir(tmp_path)
@@ -3235,7 +3235,7 @@ def test_route_turn_no_ops_when_the_endpoint_is_unreachable(
     The real ``_route_turn_post`` is exercised here (nothing is listening on
     the advertised port), so the fail-open path is the transport's own.
     """
-    from omnigent.runner.turn_routing import MARKER_FILE
+    from triune.runner.turn_routing import MARKER_FILE
 
     bridge_dir = _turn_routing_bridge_dir(tmp_path)
     _advertise_turn_router(bridge_dir)
@@ -3260,7 +3260,7 @@ def test_route_turn_falls_open_on_the_ladders_own_request_budget(
     until this expires. Asserted against the constant rather than a wall clock,
     so the test pins the ladder instead of timing the machine it runs on.
     """
-    from omnigent.runner.turn_routing import HOOK_REQUEST_TIMEOUT_S, MARKER_FILE
+    from triune.runner.turn_routing import HOOK_REQUEST_TIMEOUT_S, MARKER_FILE
 
     bridge_dir = _turn_routing_bridge_dir(tmp_path)
     _advertise_turn_router(bridge_dir)
@@ -3295,15 +3295,15 @@ def test_build_hook_settings_registers_the_route_turn_hook(
     """
     ``UserPromptSubmit`` carries the ``route-turn`` command.
 
-    Without it a bare ``omnigent claude --smart-routing`` launch never routes:
+    Without it a bare ``triune claude --smart-routing`` launch never routes:
     nothing else can see a prompt typed straight into the TUI. It must ride
     the same bridge dir the runner advertises into, name the harness, and
     carry the timeout ladder's outermost budget.
     """
-    from omnigent.runner.turn_routing import HARNESS_HOOK_TIMEOUT_S
+    from triune.runner.turn_routing import HARNESS_HOOK_TIMEOUT_S
 
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "root")
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "root")
     bridge_dir = prepare_bridge_dir("conv_abc", bridge_id="bridge_rt", workspace=tmp_path)
 
     settings = build_hook_settings(bridge_dir, turn_routing=True)
@@ -3315,7 +3315,7 @@ def test_build_hook_settings_registers_the_route_turn_hook(
     ]
     assert len(entries) == 1, "route-turn must be registered exactly once"
     command = entries[0]["command"]
-    assert "omnigent.harnesses.claude_native.hook" in command
+    assert "triune.harnesses.claude_native.hook" in command
     assert str(bridge_dir) in command
     assert "claude-native" in command
     assert entries[0]["timeout"] == HARNESS_HOOK_TIMEOUT_S
@@ -3336,7 +3336,7 @@ def test_route_turn_ignores_a_marker_another_session_left_in_the_dir(
     therefore stopped every later conversation in the pane from routing its
     first message.
     """
-    from omnigent.runner.turn_routing import turn_routing_marker_session, write_turn_routing_marker
+    from triune.runner.turn_routing import turn_routing_marker_session, write_turn_routing_marker
 
     bridge_dir = _turn_routing_bridge_dir(tmp_path)
     _advertise_turn_router(bridge_dir)
@@ -3369,8 +3369,8 @@ def test_build_hook_settings_omits_the_route_turn_hook_when_routing_is_off(
     only to be told the session does not route. The forwarder's status hook and
     the request-phase policy gate stay on ``UserPromptSubmit`` either way.
     """
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "root")
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "root")
     bridge_dir = prepare_bridge_dir("conv_off", bridge_id="bridge_off", workspace=tmp_path)
 
     settings = build_hook_settings(bridge_dir, ap_server_url="http://127.0.0.1:8787")
@@ -3400,7 +3400,7 @@ def test_route_turn_follows_a_clear_rotation_onto_the_new_session(
     conversation. The bridge's active session is the live source, exactly as
     the permission hook reads it.
     """
-    from omnigent.runner.turn_routing import turn_routing_marker_session, write_turn_routing_marker
+    from triune.runner.turn_routing import turn_routing_marker_session, write_turn_routing_marker
 
     bridge_dir = _turn_routing_bridge_dir(tmp_path)
     _advertise_turn_router(bridge_dir, session_id="conv_active")

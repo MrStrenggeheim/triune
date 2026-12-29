@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Per-harness ``input_ready_probe`` behaviour for the native terminal watcher.
 
 Each probe must stay False while the TUI is still booting and turn True on the
@@ -12,18 +13,18 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.harnesses.antigravity_native import bridge as antigravity_bridge
-from omnigent.harnesses.cursor_native import bridge as cursor_bridge
-from omnigent.harnesses.devin_native import bridge as devin_bridge
-from omnigent.harnesses.goose_native import bridge as goose_bridge
-from omnigent.harnesses.hermes_native import bridge as hermes_bridge
-from omnigent.harnesses.kimi_native import bridge as kimi_bridge
-from omnigent.harnesses.kiro_native import bridge as kiro_bridge
-from omnigent.harnesses.opencode_native import bridge as opencode_bridge
-from omnigent.harnesses.qwen_native import bridge as qwen_bridge
-from omnigent.inner.terminal import TerminalInstance
-from omnigent.native.input_ready import PaneSettledProbe
 from tests.runner.helpers import make_test_terminal_instance
+from triune.harnesses.antigravity_native import bridge as antigravity_bridge
+from triune.harnesses.cursor_native import bridge as cursor_bridge
+from triune.harnesses.devin_native import bridge as devin_bridge
+from triune.harnesses.goose_native import bridge as goose_bridge
+from triune.harnesses.hermes_native import bridge as hermes_bridge
+from triune.harnesses.kimi_native import bridge as kimi_bridge
+from triune.harnesses.kiro_native import bridge as kiro_bridge
+from triune.harnesses.opencode_native import bridge as opencode_bridge
+from triune.harnesses.qwen_native import bridge as qwen_bridge
+from triune.inner.terminal import TerminalInstance
+from triune.native.input_ready import PaneSettledProbe
 
 _KIMI_FIXTURES = Path(__file__).parents[1] / "fixtures" / "kimi_native"
 

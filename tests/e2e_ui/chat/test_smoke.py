@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Smoke test: build SPA, spawn server, send a message, see a response.
 
 This is the bootstrap test for ``tests/e2e_ui/`` — it verifies the
@@ -36,14 +37,14 @@ def test_send_message_renders_assistant_response(
     A failure here means one of:
 
     - The SPA didn't boot (build missing or static mount broken in
-      ``omnigent/server/app.py``'s ``_SPAStaticFiles``).
+      ``triune/server/app.py``'s ``_SPAStaticFiles``).
     - The composer is mis-wired (``ChatPage.tsx`` regression).
     - The agent never received the request (server / runtime
       regression — check the live_server log).
     - The LLM never responded (Databricks credentials missing or
       hello_world model unavailable).
     - The SDK reducer didn't render output (TS reducer parity drift
-      vs ``omnigent_client/_stream.py`` — see
+      vs ``triune_client/_stream.py`` — see
       ``web/README.md`` § Reducer parity).
 
     Starts from ``/c/<id>`` rather than ``/`` because the home route

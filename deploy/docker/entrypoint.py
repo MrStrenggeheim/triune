@@ -1,4 +1,5 @@
-"""OSS Docker entrypoint for the Omnigent server.
+# Modified for Triune.
+"""OSS Docker entrypoint for the Triune server.
 
 Mirrors ``deploy/databricks/src/app.py`` (the Databricks Apps entrypoint) but
 configured for a plain Postgres database and a local-filesystem
@@ -7,7 +8,7 @@ artifact store. Intended to run inside the image built by
 
 Execution mode: external runners only. The server accepts runner
 WebSocket connections at ``/v1/runner/tunnel`` and never spawns
-harness subprocesses on its own. Users run ``omnigent run … --server
+harness subprocesses on its own. Users run ``triune run … --server
 <url>`` on their own machine; that runner dials in.
 
 Importing this module has **no side effects**: configuration loading,
@@ -44,11 +45,11 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from fastapi import FastAPI
 
-    from omnigent.server.managed_hosts import ManagedSandboxDeployment
-    from omnigent.stores.artifact_store import ArtifactStore
+    from triune.server.managed_hosts import ManagedSandboxDeployment
+    from triune.stores.artifact_store import ArtifactStore
 
 logging.basicConfig(level=logging.INFO, stream=sys.stderr, force=True)
-logger = logging.getLogger("omnigent-docker")
+logger = logging.getLogger("triune-docker")
 
 # Defaults live as module-level constants — the Dockerfile and
 # docker-compose.yaml both also set these, so the values here just
@@ -102,7 +103,7 @@ def run_migrations(database_url: str) -> None:
     normal Alembic path for existing backends and uses the safe fresh-schema
     bootstrap for CockroachDB.
     """
-    from omnigent.db.utils import (
+    from triune.db.utils import (
         _create_engine,
         _initialize_or_verify_schema,
         normalize_database_url,
@@ -119,15 +120,15 @@ def run_migrations(database_url: str) -> None:
 def _resolve_config() -> _ResolvedConfig:
     """Load config and resolve startup settings before migrations run."""
 
-    from omnigent.db.utils import normalize_database_url
-    from omnigent.server.paas_env import detect_base_url, resolve_bind_host
-    from omnigent.server.server_config import load_server_config
+    from triune.db.utils import normalize_database_url
+    from triune.server.paas_env import detect_base_url, resolve_bind_host
+    from triune.server.server_config import load_server_config
 
     # ── Configuration ────────────────────────────────────────
     # Non-secret settings come from a YAML config file (default
     # <data_dir>/config.yaml, e.g. /data/config.yaml on the volume, or
-    # OMNIGENT_CONFIG) — the same experience a laptop gets from
-    # `omnigent server -c`. Secrets stay in the environment:
+    # TRIUNE_CONFIG) — the same experience a laptop gets from
+    # `triune server -c`. Secrets stay in the environment:
     # DATABASE_URL (carries the password) and the cookie / OIDC secrets.
     cfg = load_server_config()
 
@@ -138,7 +139,7 @@ def _resolve_config() -> _ResolvedConfig:
         raise RuntimeError(
             "DATABASE_URL is required (env), or set `database_uri:` in the server config. "
             "Accepted forms: "
-            "'postgresql+psycopg://user:pw@host:5432/omnigent' (explicit psycopg3), "
+            "'postgresql+psycopg://user:pw@host:5432/triune' (explicit psycopg3), "
             "or the 'postgres://' / 'postgresql://' URLs emitted by Railway, Render, etc."
         )
     # Normalize PaaS-style URLs (postgres:// or postgresql://) to the
@@ -160,10 +161,10 @@ def _resolve_config() -> _ResolvedConfig:
     # Optional remote artifact store (S3 / Cloudflare R2 / MinIO / …). When set,
     # the artifact STORE is remote and durable; artifact_dir stays local for the
     # cookie secret and on-disk cache. Mirrors how DATABASE_URL selects the DB.
-    artifact_store_uri = cfg.get("artifact_store_uri") or os.environ.get("OMNIGENT_ARTIFACT_URI")
+    artifact_store_uri = cfg.get("artifact_store_uri") or os.environ.get("TRIUNE_ARTIFACT_URI")
     if artifact_store_uri and not artifact_store_uri.startswith("s3://"):
         raise RuntimeError(
-            "OMNIGENT_ARTIFACT_URI (or `artifact_store_uri:` in config) must be an "
+            "TRIUNE_ARTIFACT_URI (or `artifact_store_uri:` in config) must be an "
             f"'s3://bucket[/prefix]' URI, got: {artifact_store_uri!r}"
         )
 
@@ -176,35 +177,35 @@ def _resolve_config() -> _ResolvedConfig:
     )
 
     # Containerized / remote deploys default to authenticated auth.
-    # The framework-wide default (a bare local `omnigent server`) is
+    # The framework-wide default (a bare local `triune server`) is
     # single-user header mode with no login, but a Docker / HF / PaaS
     # instance is typically network-exposed, so we opt it into the
     # multi-user login flow here — accounts by default, or OIDC if the
-    # operator supplied OMNIGENT_OIDC_* config. An operator can still
-    # force header/oidc/accounts via OMNIGENT_AUTH_PROVIDER, or turn
-    # auth off with OMNIGENT_AUTH_ENABLED=0.
-    os.environ.setdefault("OMNIGENT_AUTH_ENABLED", "1")
+    # operator supplied TRIUNE_OIDC_* config. An operator can still
+    # force header/oidc/accounts via TRIUNE_AUTH_PROVIDER, or turn
+    # auth off with TRIUNE_AUTH_ENABLED=0.
+    os.environ.setdefault("TRIUNE_AUTH_ENABLED", "1")
 
-    # Kill-switch ergonomics: OMNIGENT_AUTH_ENABLED=0 means "no login,
+    # Kill-switch ergonomics: TRIUNE_AUTH_ENABLED=0 means "no login,
     # single-user local container" (the documented local-dev posture).
     # Header mode now fails closed on a missing X-Forwarded-Email,
     # so without this marker a no-auth container would
     # 401 every request — nothing injects the header. Only the implicit
     # kill-switch path gets the marker: an EXPLICIT
-    # OMNIGENT_AUTH_PROVIDER=header deploy declared a header-injecting
+    # TRIUNE_AUTH_PROVIDER=header deploy declared a header-injecting
     # proxy and must stay strict.
-    from omnigent.server.auth import (
+    from triune.server.auth import (
         env_var_is_truthy,
         resolve_auth_source,
         warn_if_single_user_exposed,
     )
 
-    # Compose passes OMNIGENT_AUTH_PROVIDER as "" when unset
+    # Compose passes TRIUNE_AUTH_PROVIDER as "" when unset
     # ("${VAR:-}"): empty and missing both mean "not explicitly pinned".
-    _raw_auth_provider = os.environ.get("OMNIGENT_AUTH_PROVIDER")
+    _raw_auth_provider = os.environ.get("TRIUNE_AUTH_PROVIDER")
     _auth_provider_explicit = bool(_raw_auth_provider and _raw_auth_provider.strip())
-    if not _auth_provider_explicit and not env_var_is_truthy("OMNIGENT_AUTH_ENABLED"):
-        os.environ.setdefault("OMNIGENT_LOCAL_SINGLE_USER", "1")
+    if not _auth_provider_explicit and not env_var_is_truthy("TRIUNE_AUTH_ENABLED"):
+        os.environ.setdefault("TRIUNE_LOCAL_SINGLE_USER", "1")
 
     # Accounts mode ergonomics: when the operator hasn't set them, supply the
     # two required vars (cookie secret + base URL) so a 1-click / `docker
@@ -212,19 +213,19 @@ def _resolve_config() -> _ResolvedConfig:
     # selection so an explicit header/oidc deploy (or AUTH_ENABLED=0)
     # doesn't mint accounts secrets it never reads.
     if resolve_auth_source() == "accounts":
-        from omnigent.server.accounts_secret import load_or_generate_cookie_secret
+        from triune.server.accounts_secret import load_or_generate_cookie_secret
 
         # Empty-check, not setdefault: compose passes these as empty strings
         # ("${VAR:-}"), which setdefault would leave in place — defeating the default.
-        if not os.environ.get("OMNIGENT_ACCOUNTS_COOKIE_SECRET"):
-            os.environ["OMNIGENT_ACCOUNTS_COOKIE_SECRET"] = load_or_generate_cookie_secret(
+        if not os.environ.get("TRIUNE_ACCOUNTS_COOKIE_SECRET"):
+            os.environ["TRIUNE_ACCOUNTS_COOKIE_SECRET"] = load_or_generate_cookie_secret(
                 artifact_dir
             )
-        if not os.environ.get("OMNIGENT_ACCOUNTS_BASE_URL"):
+        if not os.environ.get("TRIUNE_ACCOUNTS_BASE_URL"):
             # Auto-detect the public URL from the PaaS env (Render / Railway /
             # Fly / HF Spaces) so a 1-click deploy needs zero manual config;
             # falls back to the bind address for local / Docker / EC2.
-            os.environ["OMNIGENT_ACCOUNTS_BASE_URL"] = detect_base_url(
+            os.environ["TRIUNE_ACCOUNTS_BASE_URL"] = detect_base_url(
                 os.environ, host=host, port=port
             )
 
@@ -248,19 +249,19 @@ def _select_artifact_store(resolved_config: _ResolvedConfig) -> ArtifactStore:
     Pick the artifact store implementation from the resolved config.
 
     An ``s3://bucket[/prefix]`` ``artifact_store_uri`` selects the remote,
-    durable :class:`~omnigent.stores.artifact_store.s3.S3ArtifactStore` (AWS S3,
+    durable :class:`~triune.stores.artifact_store.s3.S3ArtifactStore` (AWS S3,
     Cloudflare R2, MinIO, …), which survives an ephemeral or multi-replica
     deploy. Otherwise the local-filesystem store at ``artifact_dir`` is used.
     Mirrors how ``DATABASE_URL`` selects the database backend.
 
     :param resolved_config: The resolved startup configuration.
     :returns: The selected
-        :class:`~omnigent.stores.artifact_store.ArtifactStore`.
+        :class:`~triune.stores.artifact_store.ArtifactStore`.
     """
-    from omnigent.stores.artifact_store.local import LocalArtifactStore
+    from triune.stores.artifact_store.local import LocalArtifactStore
 
     if resolved_config.artifact_store_uri:
-        from omnigent.stores.artifact_store.s3 import S3ArtifactStore
+        from triune.stores.artifact_store.s3 import S3ArtifactStore
 
         return S3ArtifactStore(resolved_config.artifact_store_uri)
     return LocalArtifactStore(str(resolved_config.artifact_dir))
@@ -271,7 +272,7 @@ def _build_local_llm_routing_client(
 ) -> Any | None:  # type: ignore[explicit-any]  # LLMRoutingClient | None
     if server_llm is None:
         return None
-    from omnigent.runtime.policies.builder import (
+    from triune.runtime.policies.builder import (
         _build_policy_llm_client,
         _resolve_server_llm_connection,
     )
@@ -280,7 +281,7 @@ def _build_local_llm_routing_client(
     policy_client = _build_policy_llm_client(server_llm, conn)
     if policy_client is None:
         return None
-    from omnigent.server.smart_routing import LLMRoutingClient
+    from triune.server.smart_routing import LLMRoutingClient
 
     return LLMRoutingClient(policy_client)
 
@@ -300,7 +301,7 @@ def _build_routing(
         built-in judge when no external router is configured.
     :returns: ``(routing_client, routing_settings)`` for ``RuntimeCaps``.
     """
-    from omnigent.cli import _build_external_routing_client, parse_routing_settings
+    from triune.cli import _build_external_routing_client, parse_routing_settings
 
     routing_cfg = cfg.get("routing")
     settings = parse_routing_settings(routing_cfg)
@@ -349,8 +350,8 @@ def build_app(resolved_config: _ResolvedConfig | None = None) -> _BuiltApp:
     This function intentionally does not run migrations; ``main()`` runs
     them explicitly after config resolution and before store construction.
     """
-    from omnigent.server.app import create_app
-    from omnigent.server.server_config import config_str_list
+    from triune.server.app import create_app
+    from triune.server.server_config import config_str_list
 
     if resolved_config is None:
         resolved_config = _resolve_config()
@@ -361,26 +362,26 @@ def build_app(resolved_config: _ResolvedConfig | None = None) -> _BuiltApp:
 
     # ── Stores ───────────────────────────────────────────────
 
-    from omnigent.runtime import init as init_runtime
-    from omnigent.runtime import telemetry
-    from omnigent.runtime.agent_cache import AgentCache
-    from omnigent.runtime.caps import RuntimeCaps
-    from omnigent.server.managed_hosts import parse_sandbox_config
-    from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
-    from omnigent.stores.comment_store.sqlalchemy_store import (
+    from triune.runtime import init as init_runtime
+    from triune.runtime import telemetry
+    from triune.runtime.agent_cache import AgentCache
+    from triune.runtime.caps import RuntimeCaps
+    from triune.server.managed_hosts import parse_sandbox_config
+    from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
+    from triune.stores.comment_store.sqlalchemy_store import (
         SqlAlchemyCommentStore,
     )
-    from omnigent.stores.conversation_store.sqlalchemy_store import (
+    from triune.stores.conversation_store.sqlalchemy_store import (
         SqlAlchemyConversationStore,
     )
-    from omnigent.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
-    from omnigent.stores.host_store import HostStore
-    from omnigent.stores.permission_store.sqlalchemy_store import (
+    from triune.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
+    from triune.stores.host_store import HostStore
+    from triune.stores.permission_store.sqlalchemy_store import (
         SqlAlchemyPermissionStore,
     )
-    from omnigent.stores.policy_store.sqlalchemy_store import SqlAlchemyPolicyStore
-    from omnigent.stores.project_store.sqlalchemy_store import SqlAlchemyProjectStore
-    from omnigent.stores.scheduled_task_store.sqlalchemy_store import (
+    from triune.stores.policy_store.sqlalchemy_store import SqlAlchemyPolicyStore
+    from triune.stores.project_store.sqlalchemy_store import SqlAlchemyProjectStore
+    from triune.stores.scheduled_task_store.sqlalchemy_store import (
         SqlAlchemyScheduledTaskStore,
     )
 
@@ -406,7 +407,7 @@ def build_app(resolved_config: _ResolvedConfig | None = None) -> _BuiltApp:
         cache_dir=artifact_dir / ".cache",
     )
 
-    from omnigent.spec import parse_default_policies, parse_server_llm
+    from triune.spec import parse_default_policies, parse_server_llm
 
     server_llm = parse_server_llm(cfg.get("llm"))
 
@@ -437,53 +438,53 @@ def build_app(resolved_config: _ResolvedConfig | None = None) -> _BuiltApp:
     # so internally, so this same code path can opt out by passing
     # None for non-accounts deploys (matching the structural
     # contract used on the hosted product).
-    from omnigent.server.auth import UnifiedAuthProvider as _UAP
-    from omnigent.server.auth import create_auth_provider
+    from triune.server.auth import UnifiedAuthProvider as _UAP
+    from triune.server.auth import create_auth_provider
 
     auth_provider = create_auth_provider()
     account_store = None
     if isinstance(auth_provider, _UAP) and auth_provider._source == "accounts":
-        from omnigent.server.accounts_store import SqlAlchemyAccountStore
+        from triune.server.accounts_store import SqlAlchemyAccountStore
 
         account_store = SqlAlchemyAccountStore(database_url)
 
-    # GitHub App: same env-driven wiring as `omnigent server`
-    # (omnigent/cli.py). Without these kwargs the Docker image silently
-    # leaves Connect GitHub disabled even when the OMNIGENT_GITHUB_APP_*
+    # GitHub App: same env-driven wiring as `triune server`
+    # (triune/cli.py). Without these kwargs the Docker image silently
+    # leaves Connect GitHub disabled even when the TRIUNE_GITHUB_APP_*
     # env vars are set.
-    from omnigent.server.github_app import GitHubAppConfig
+    from triune.server.github_app import GitHubAppConfig
 
     github_config = GitHubAppConfig.from_env()
     github_store = None
     if github_config is not None:
-        from omnigent.stores.credential_store import build_secret_cipher
+        from triune.stores.credential_store import build_secret_cipher
 
         cipher = build_secret_cipher()
         if cipher is None:
             logger.error(
-                "GitHub App is configured but disabled: set OMNIGENT_CREDENTIAL_ENC_KEY "
+                "GitHub App is configured but disabled: set TRIUNE_CREDENTIAL_ENC_KEY "
                 "(the credential store's encryption key) to enable it."
             )
         else:
-            from omnigent.connections.github import GithubConnectionStore
+            from triune.connections.github import GithubConnectionStore
 
             github_store = GithubConnectionStore(database_url, cipher)
 
-    from omnigent.server.databricks_app import DatabricksConfig
+    from triune.server.databricks_app import DatabricksConfig
 
     databricks_config = DatabricksConfig.from_env()
     databricks_store = None
     if databricks_config is not None:
-        from omnigent.stores.credential_store import build_secret_cipher
+        from triune.stores.credential_store import build_secret_cipher
 
         dbx_cipher = build_secret_cipher()
         if dbx_cipher is None:
             logger.error(
                 "Databricks Connect is configured but disabled: set the credential "
-                "store's KMS key (OMNIGENT_CREDENTIAL_KMS_KEY_ID) to enable it."
+                "store's KMS key (TRIUNE_CREDENTIAL_KMS_KEY_ID) to enable it."
             )
         else:
-            from omnigent.connections.databricks import DatabricksConnectionStore
+            from triune.connections.databricks import DatabricksConnectionStore
 
             databricks_store = DatabricksConnectionStore(database_url, dbx_cipher)
 
@@ -539,10 +540,10 @@ def main() -> None:
 
         import uvicorn
 
-        from omnigent.server.graceful_shutdown import SERVER_GRACEFUL_SHUTDOWN_TIMEOUT_S, serve
-        from omnigent.util.tunnel_limits import uvicorn_tunnel_kwargs
+        from triune.server.graceful_shutdown import SERVER_GRACEFUL_SHUTDOWN_TIMEOUT_S, serve
+        from triune.util.tunnel_limits import uvicorn_tunnel_kwargs
 
-        logger.info("Starting omnigent server on %s:%d", resolved.host, resolved.port)
+        logger.info("Starting triune server on %s:%d", resolved.host, resolved.port)
         config = uvicorn.Config(
             resolved.app,
             host=resolved.host,
@@ -553,12 +554,12 @@ def main() -> None:
             **uvicorn_tunnel_kwargs(),
             # Bound the graceful wait and drain SSE streams so a held session
             # stream can't keep the container alive until the orchestrator
-            # SIGKILLs it. Matches `omnigent server`.
+            # SIGKILLs it. Matches `triune server`.
             timeout_graceful_shutdown=SERVER_GRACEFUL_SHUTDOWN_TIMEOUT_S,
         )
         serve(config)
     except Exception:  # noqa: BLE001 — startup catch-all so failures land in logs
-        logger.error("FATAL: omnigent server failed to start:\n%s", traceback.format_exc())
+        logger.error("FATAL: triune server failed to start:\n%s", traceback.format_exc())
         # Keep the process alive briefly so the container log capture has time
         # to flush before the orchestrator restarts us.
         import time  # deferred — keeps module inert

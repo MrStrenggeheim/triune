@@ -1,3 +1,4 @@
+# Modified for Triune.
 """
 Minimal TerminalHost driver for the overlay Tab-refresh regression
 test (:mod:`tests.frontends.sdk.test_overlay_tab_refresh`).
@@ -22,7 +23,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from omnigent_ui_sdk import Overlay, OverlayTarget, TerminalHost
+from triune_ui_sdk import Overlay, OverlayTarget, TerminalHost
 
 # Sentinels the pexpect test anchors on. Must be uncommon enough
 # that they can't appear incidentally anywhere in the SDK's own

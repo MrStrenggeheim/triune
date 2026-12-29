@@ -3,7 +3,7 @@ import { OperationStatus } from "@/components/ui/loading";
 // Onboarding step: run the install + start/connect sequence, shown as a small
 // terminal-styled status log. When the CLI isn't installed yet, an install
 // phase runs first (streaming install_oss.sh output via onInstallLog); on
-// success the main action runs — start the local server (omnigent server
+// success the main action runs — start the local server (triune server
 // --background, streaming its boot log via onSetupLog) or connect to a remote
 // server. On success the window navigates away and this page is replaced.
 //
@@ -44,7 +44,7 @@ export function SetupTerminalStep({
   onBack: () => void;
   /** Open an existing server after setup fails, without installing or starting a runner. */
   onConnectAnyway?: () => void;
-  /** Heading + verb for the run phase ("Starting Omnigent" / "Connecting…"). */
+  /** Heading + verb for the run phase ("Starting Triune" / "Connecting…"). */
   runningLabel?: string;
   /** Placeholder log line for the run phase until its first line streams. */
   runningHint?: string;

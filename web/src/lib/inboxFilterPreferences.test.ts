@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_INBOX_FILTER, readInboxFilter, writeInboxFilter } from "./inboxFilterPreferences";
 
@@ -24,7 +25,7 @@ describe("inboxFilterPreferences", () => {
   // TRIUNE-FULL-AUDIT-3db5bdd099ff0b
   it.skip("falls back to the default for an unknown stored value", () => {
     // A tab this build doesn't render would leave the viewer on an empty list.
-    localStorage.setItem("omnigent:inbox-filter", "mentions");
+    localStorage.setItem("triune:inbox-filter", "mentions");
     expect(readInboxFilter()).toBe("all");
   });
 

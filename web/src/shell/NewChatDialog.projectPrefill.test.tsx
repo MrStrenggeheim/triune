@@ -65,7 +65,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 // workspace, last-used agent). These tests pin those seeding rules.
 const navigateMock = vi.fn();
 
-const RECENT_KEY = "omnigent:recent-workspaces";
+const RECENT_KEY = "triune:recent-workspaces";
 const RECENT_WORKSPACE = "/Users/corey/universe/src/foo";
 const REPO = "/Users/corey/projects/alpha";
 
@@ -1065,7 +1065,7 @@ describe("NewChatLandingScreen project prefill", () => {
   // around it: an invalid stored id must behave as "no default", and an
   // async-arriving config must not clobber a pick the user already committed.
   const CLAUDE_AGENT_ID = "ag_claude";
-  const HARNESS_OPTIONS_KEY = "omnigent:last-mode-by-harness";
+  const HARNESS_OPTIONS_KEY = "triune:last-mode-by-harness";
 
   function setClaudeAgentAndModels(): void {
     vi.mocked(useAvailableAgents).mockReturnValue({
@@ -1157,7 +1157,7 @@ describe("NewChatLandingScreen project prefill", () => {
     async ({ global, project, expected }) => {
       setClaudeAgentAndModels();
       localStorage.setItem(
-        "omnigent:default-model-by-harness",
+        "triune:default-model-by-harness",
         JSON.stringify({ "claude-native": global, "codex-native": "unrelated" }),
       );
       localStorage.setItem(
@@ -1558,7 +1558,7 @@ describe("NewChatLandingScreen project prefill", () => {
 // worktree. Precedence: a project's explicit `use_worktree` (true OR false)
 // wins; an unset project falls through to this global default. These cases pin
 // the full global × project matrix.
-const ALWAYS_WORKTREE_KEY = "omnigent:always-use-worktree";
+const ALWAYS_WORKTREE_KEY = "triune:always-use-worktree";
 
 describe("NewChatLandingScreen global always-use-worktree default", () => {
   // TRIUNE-FULL-AUDIT-ad43e65795c120

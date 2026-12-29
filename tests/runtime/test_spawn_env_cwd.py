@@ -1,3 +1,4 @@
+# Modified for Triune.
 """
 Tests that every spawn-env builder threads the session workspace ``cwd`` into
 its ``HARNESS_<H>_CWD`` env var.
@@ -19,7 +20,8 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.runtime.workflow import (
+from tests._helpers.providers import isolate_provider_resolution
+from triune.runtime.workflow import (
     _build_acp_spawn_env,
     _build_claude_sdk_spawn_env,
     _build_codex_spawn_env,
@@ -29,8 +31,7 @@ from omnigent.runtime.workflow import (
     _build_hermes_spawn_env,
     _build_qwen_spawn_env,
 )
-from omnigent.spec.types import AgentSpec, ExecutorSpec
-from tests._helpers.providers import isolate_provider_resolution
+from triune.spec.types import AgentSpec, ExecutorSpec
 
 # (harness name, builder callable, HARNESS_<H>_CWD env var)
 _BUILDERS = [
@@ -56,7 +57,7 @@ def _make_spec(harness: str) -> AgentSpec:
         spec_version=1,
         name=f"test-{harness}",
         instructions="You are a test agent.",
-        executor=ExecutorSpec(type="omnigent", config={"harness": harness}),
+        executor=ExecutorSpec(type="triune", config={"harness": harness}),
     )
 
 
@@ -79,7 +80,7 @@ def test_builder_threads_session_cwd_distinct_from_bundle(
 @pytest.mark.parametrize("harness,builder,cwd_var", _BUILDERS)
 def test_builder_omits_cwd_when_none(harness: str, builder, cwd_var: str) -> None:
     """When no session workspace is provided the CWD var is absent, so the
-    harness applies its own OMNIGENT_RUNNER_WORKSPACE / inherited-cwd fallback."""
+    harness applies its own TRIUNE_RUNNER_WORKSPACE / inherited-cwd fallback."""
     env = builder(_make_spec(harness), cwd=None, workdir=None)
 
     assert cwd_var not in env

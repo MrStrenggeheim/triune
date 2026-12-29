@@ -1,4 +1,5 @@
-"""Tests for env-driven credential collection in ``omnigent.onboarding.provider_selection``.
+# Modified for Triune.
+"""Tests for env-driven credential collection in ``triune.onboarding.provider_selection``.
 
 ``test_provider_selection.py`` covers single-key providers. This module covers
 providers with multi-field auth modes (default mode selection, optional fields,
@@ -13,12 +14,12 @@ from types import SimpleNamespace
 import pytest
 from click import ClickException
 
-from omnigent.onboarding import provider_selection
-from omnigent.onboarding.provider_selection import (
+from triune.onboarding import provider_selection
+from triune.onboarding.provider_selection import (
     _collect_env_credentials,
     resolve_provider_from_model,
 )
-from omnigent.onboarding.providers import AuthField
+from triune.onboarding.providers import AuthField
 
 _ENV_NAMES = ("ZZ_KEY_ID", "ZZ_SECRET", "ZZ_REGION")
 
@@ -27,7 +28,7 @@ _ENV_NAMES = ("ZZ_KEY_ID", "ZZ_SECRET", "ZZ_REGION")
 def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in _ENV_NAMES:
         monkeypatch.delenv(name, raising=False)
-        monkeypatch.delenv(f"OMNIGENT_{name}", raising=False)
+        monkeypatch.delenv(f"TRIUNE_{name}", raising=False)
 
 
 def _fields() -> list[AuthField]:
@@ -55,12 +56,12 @@ def _stub_provider_config(
 )
 def test_collect_reads_required_fields_and_skips_optional(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ZZ_KEY_ID", "id-1")
-    monkeypatch.setenv("OMNIGENT_ZZ_SECRET", "s3cret")
+    monkeypatch.setenv("TRIUNE_ZZ_SECRET", "s3cret")
     monkeypatch.setenv("ZZ_REGION", "eu-1")
 
     creds = _collect_env_credentials("zz", _fields())
 
-    # The OMNIGENT_-prefixed spelling is accepted; the optional field is not read.
+    # The TRIUNE_-prefixed spelling is accepted; the optional field is not read.
     assert creds == {"zz_key_id": "id-1", "zz_secret": "s3cret"}
 
 

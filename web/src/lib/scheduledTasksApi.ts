@@ -1,6 +1,6 @@
 // Modified for Triune.
 // Hand-written client for the six `/v1/scheduled-tasks` endpoints, mirroring
-// `omnigent/server/routes/scheduled_tasks.py`. Follows the same conventions as
+// `triune/server/routes/scheduled_tasks.py`. Follows the same conventions as
 // the sibling `sessionsApi.ts`: requests go through the Vite `/v1` proxy, the
 // wire is snake_case while the TS surface is camelCase, and non-OK responses
 // throw a typed error carrying the server's machine-readable `code`.
@@ -240,7 +240,7 @@ export class ScheduledTaskApiError extends Error {
 
 /**
  * Build a {@link ScheduledTaskApiError} from a non-OK response, preferring the
- * server's `error.message` / `error.code` (the `OmnigentError` shape) over the
+ * server's `error.message` / `error.code` (the `TriuneError` shape) over the
  * bare status line.
  */
 async function errorFromResponse(res: Response): Promise<ScheduledTaskApiError> {

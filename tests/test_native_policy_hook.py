@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Unit tests for the shared native-harness policy hook converters."""
 
 from __future__ import annotations
@@ -5,8 +6,8 @@ from __future__ import annotations
 import httpx
 import pytest
 
-from omnigent.native import native_policy_hook
-from omnigent.native.native_policy_hook import (
+from triune.native import native_policy_hook
+from triune.native.native_policy_hook import (
     _is_login_redirect_or_unauthorized,
     evaluation_response_to_hook_output,
     fail_ask_hook_output,
@@ -66,18 +67,18 @@ def test_post_tool_use_maps_to_phase_tool_result() -> None:
 
 
 @pytest.mark.parametrize("hook_event", ["PreToolUse", "PostToolUse"])
-def test_omnigent_mcp_tools_are_skipped(hook_event: str) -> None:
+def test_triune_mcp_tools_are_skipped(hook_event: str) -> None:
     """
-    Omnigent MCP tools return None and are never sent to /policies/evaluate.
+    Triune MCP tools return None and are never sent to /policies/evaluate.
 
-    Omnigent MCP tool calls are already policy-checked by the relay path
-    (ProxyMcpManager → Omnigent /mcp endpoint → _evaluate_tool_call_policy).
+    Triune MCP tool calls are already policy-checked by the relay path
+    (ProxyMcpManager → Triune /mcp endpoint → _evaluate_tool_call_policy).
     If this guard regressed, every MCP tool call would be evaluated
     twice — once via the relay, once via this hook.
     """
     result = hook_payload_to_evaluation_request(
         hook_event,
-        {"tool_name": "mcp__omnigent__list_comments", "tool_input": {}, "tool_output": "x"},
+        {"tool_name": "mcp__triune__list_comments", "tool_input": {}, "tool_output": "x"},
     )
     # None signals the caller to skip the POST entirely.
     assert result is None
@@ -92,7 +93,7 @@ def test_connector_native_mcp_tools_are_evaluated(hook_event: str, expected_type
     Connector-native MCP tools must not be skipped by the native pre-call hook.
 
     Tools such as ``mcp__github__*`` are injected by the connector layer and
-    do not round-trip through Omnigent's MCP proxy, so this hook is their
+    do not round-trip through Triune's MCP proxy, so this hook is their
     TOOL_CALL/TOOL_RESULT policy enforcement site.
     """
     result = hook_payload_to_evaluation_request(
@@ -433,7 +434,7 @@ def _resp(status: int, location: str | None = None) -> httpx.Response:
         # Databricks Apps returns 403 "Invalid Token" for an expired bearer.
         (_resp(403), True),
         (_resp(302, "https://w.example.com/oidc/oauth2/v2.0/authorize"), True),
-        (_resp(302, "https://omnigents.example.databricksapps.com/.auth/callback"), True),
+        (_resp(302, "https://triune.example.databricksapps.com/.auth/callback"), True),
         # Unrelated redirect / success must NOT trigger a wasted token round-trip.
         (_resp(302, "https://w.example.com/some/other/page"), False),
         (_resp(302, None), False),
@@ -533,10 +534,10 @@ def test_post_evaluate_with_retry_recovers_from_429_with_stable_elicitation_id(
     assert error is None
     assert sleeps == [1.0]
     assert len(request_bodies) == 2
-    elicitation_id = request_bodies[0]["_omnigent_elicitation_id"]
+    elicitation_id = request_bodies[0]["_triune_elicitation_id"]
     assert isinstance(elicitation_id, str)
     assert elicitation_id.startswith("elicit_evaluate_")
-    assert all(body["_omnigent_elicitation_id"] == elicitation_id for body in request_bodies)
+    assert all(body["_triune_elicitation_id"] == elicitation_id for body in request_bodies)
 
 
 def test_post_evaluate_with_retry_bounds_retry_after(
@@ -595,7 +596,7 @@ def test_post_evaluate_with_retry_fails_closed_after_repeated_429(
     assert "server returned 429" in error
     assert sleeps == [1.0, 2.0, 4.0, 8.0, 10.0]
     assert len(request_bodies) == 6
-    assert len({body["_omnigent_elicitation_id"] for body in request_bodies}) == 1
+    assert len({body["_triune_elicitation_id"] for body in request_bodies}) == 1
 
 
 def test_post_evaluate_with_retry_keeps_non_429_4xx_single_attempt(
@@ -725,7 +726,7 @@ def test_post_evaluate_with_retry_reparks_a_held_ask_poll_the_gateway_severed(
     assert resp is ok
     assert error is None
     assert len(bodies) == 3
-    assert len({body["_omnigent_elicitation_id"] for body in bodies}) == 1, (
+    assert len({body["_triune_elicitation_id"] for body in bodies}) == 1, (
         "every re-POST must re-park the same elicitation"
     )
     initial = native_policy_hook._EVALUATE_POLICY_RETRY_INITIAL_BACKOFF_S
@@ -955,11 +956,11 @@ def test_policy_hook_request_headers_merges_baked_auth(
     """The reader merges the executor-baked auth + routing headers.
 
     The import-free hook subprocess can't resolve credentials in-process, so
-    the executor bakes them into ``_OMNIGENT_AUTH_HEADERS``; the reader must
+    the executor bakes them into ``_TRIUNE_AUTH_HEADERS``; the reader must
     fold them onto ``Content-Type`` for the policy POST.
     """
     monkeypatch.setenv(
-        "_OMNIGENT_AUTH_HEADERS",
+        "_TRIUNE_AUTH_HEADERS",
         '{"Authorization": "Bearer tok", "X-Databricks-Org-Id": "org123"}',
     )
     assert native_policy_hook.policy_hook_request_headers() == {
@@ -980,9 +981,9 @@ def test_policy_hook_request_headers_tolerates_missing_or_bad_env(
     none).
     """
     if raw:
-        monkeypatch.setenv("_OMNIGENT_AUTH_HEADERS", raw)
+        monkeypatch.setenv("_TRIUNE_AUTH_HEADERS", raw)
     else:
-        monkeypatch.delenv("_OMNIGENT_AUTH_HEADERS", raising=False)
+        monkeypatch.delenv("_TRIUNE_AUTH_HEADERS", raising=False)
     assert native_policy_hook.policy_hook_request_headers() == {"Content-Type": "application/json"}
 
 
@@ -995,8 +996,8 @@ def test_policy_hook_wrapper_script_bakes_auth_and_routing(
     workspace routing for free — the gap that left the cursor/hermes hooks
     posting unauthenticated and unrouted.
     """
-    import omnigent.cli_auth as cli_auth
-    import omnigent.runner._entry as entry
+    import triune.cli_auth as cli_auth
+    import triune.runner._entry as entry
 
     monkeypatch.setattr(
         entry, "_make_auth_token_factory", lambda *, server_url=None: lambda: "tok"
@@ -1004,16 +1005,14 @@ def test_policy_hook_wrapper_script_bakes_auth_and_routing(
     monkeypatch.setattr(cli_auth, "load_databricks_org_id", lambda _url: "org123")
 
     script = native_policy_hook.policy_hook_wrapper_script(
-        "https://acme.databricks.com/api/2.0/omnigent", "conv_x", "/path/hook.py"
+        "https://acme.databricks.com/api/2.0/triune", "conv_x", "/path/hook.py"
     )
 
     assert script.startswith("#!/bin/sh\n")
-    assert "_OMNIGENT_SERVER_URL=https://acme.databricks.com/api/2.0/omnigent" in script
-    assert "_OMNIGENT_SESSION_ID=conv_x" in script
+    assert "_TRIUNE_SERVER_URL=https://acme.databricks.com/api/2.0/triune" in script
+    assert "_TRIUNE_SESSION_ID=conv_x" in script
     # The baked headers carry BOTH the bearer and the routing header.
-    line = next(
-        ln for ln in script.splitlines() if ln.startswith("export _OMNIGENT_AUTH_HEADERS=")
-    )
+    line = next(ln for ln in script.splitlines() if ln.startswith("export _TRIUNE_AUTH_HEADERS="))
     assert "Bearer tok" in line
     assert "X-Databricks-Org-Id" in line and "org123" in line
 
@@ -1026,8 +1025,8 @@ def test_policy_hook_wrapper_script_omits_auth_when_unauthenticated(
     The wrapper still exports the (empty) header dict, so the reader yields
     just ``Content-Type`` — non-workspace callers are unaffected.
     """
-    import omnigent.cli_auth as cli_auth
-    import omnigent.runner._entry as entry
+    import triune.cli_auth as cli_auth
+    import triune.runner._entry as entry
 
     monkeypatch.setattr(entry, "_make_auth_token_factory", lambda *, server_url=None: None)
     monkeypatch.setattr(cli_auth, "load_databricks_org_id", lambda _url: None)
@@ -1035,9 +1034,7 @@ def test_policy_hook_wrapper_script_omits_auth_when_unauthenticated(
     script = native_policy_hook.policy_hook_wrapper_script(
         "http://127.0.0.1:6767", "conv_local", "/path/hook.py"
     )
-    line = next(
-        ln for ln in script.splitlines() if ln.startswith("export _OMNIGENT_AUTH_HEADERS=")
-    )
+    line = next(ln for ln in script.splitlines() if ln.startswith("export _TRIUNE_AUTH_HEADERS="))
     assert "Bearer" not in line
     assert "X-Databricks-Org-Id" not in line
 
@@ -1053,11 +1050,11 @@ def test_policy_hook_reauth_remints_and_preserves_routing_header(
     workspace-routing header that travels alongside it.
     """
     monkeypatch.setattr(
-        "omnigent.runner._entry._make_auth_token_factory",
+        "triune.runner._entry._make_auth_token_factory",
         lambda _server_url: lambda: "fresh-token",
     )
     reauth = native_policy_hook.policy_hook_reauth(
-        "https://acme.databricks.com/api/2.0/omnigent",
+        "https://acme.databricks.com/api/2.0/triune",
         {"Authorization": "Bearer stale", "X-Databricks-Org-Id": "o9"},
     )
     assert reauth() == {"Authorization": "Bearer fresh-token", "X-Databricks-Org-Id": "o9"}
@@ -1068,7 +1065,7 @@ def test_policy_hook_reauth_returns_none_without_factory(
 ) -> None:
     """No refresh mechanism (local/unauth) → ``None`` so the caller fails closed."""
     monkeypatch.setattr(
-        "omnigent.runner._entry._make_auth_token_factory",
+        "triune.runner._entry._make_auth_token_factory",
         lambda _server_url: None,
     )
     reauth = native_policy_hook.policy_hook_reauth(

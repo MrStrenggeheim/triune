@@ -5,7 +5,7 @@ import { serializeReplyDraft, type StoredReplyDraft } from "./replyDraft";
 
 const viewer = vi.hoisted(() => ({ user: "reader" as string | null, server: "server" }));
 vi.mock("./identity", () => ({ getCurrentUserId: () => viewer.user }));
-vi.mock("./host", () => ({ getOmnigentServerIdentity: () => viewer.server }));
+vi.mock("./host", () => ({ getTriuneServerIdentity: () => viewer.server }));
 beforeEach(() => {
   localStorage.clear();
   vi.resetModules();

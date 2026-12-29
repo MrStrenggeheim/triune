@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Public native-harness MCP result conversion boundaries."""
 
 from __future__ import annotations
@@ -8,12 +9,12 @@ import os
 
 import pytest
 
-from omnigent.harnesses.claude_native.bridge import _mcp_response_from_tool_result
-from omnigent.runtime.mcp_tool_result import (
+from tests._image_fixtures import _TINY_JPEG_BASE64, _TINY_PNG_BASE64
+from triune.harnesses.claude_native.bridge import _mcp_response_from_tool_result
+from triune.runtime.mcp_tool_result import (
     encode_mcp_image_result,
     mcp_response_from_tool_result,
 )
-from tests._image_fixtures import _TINY_JPEG_BASE64, _TINY_PNG_BASE64
 
 
 @pytest.mark.skipif(
@@ -22,7 +23,7 @@ from tests._image_fixtures import _TINY_JPEG_BASE64, _TINY_PNG_BASE64
 def test_claude_compatibility_wrapper_uses_the_shared_converter(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from omnigent.runtime import mcp_tool_result
+    from triune.runtime import mcp_tool_result
 
     result = {"result": "ok"}
     response = {"content": [{"type": "text", "text": "shared converter"}]}

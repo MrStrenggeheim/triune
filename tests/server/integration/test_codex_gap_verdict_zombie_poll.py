@@ -1,3 +1,4 @@
+# Modified for Triune.
 """A gap-landing verdict must survive to the re-park even
 when the previous chunk's disconnect was never detected (zombie waiter).
 
@@ -31,10 +32,10 @@ from typing import Any
 import httpx
 import pytest
 
-from omnigent.runtime import pending_elicitations, session_stream
-from omnigent.server.routes import sessions as sessions_route
 from tests.server.helpers import create_session_for_agent as _create_session
 from tests.server.helpers import create_test_agent
+from triune.runtime import pending_elicitations, session_stream
+from triune.server.routes import sessions as sessions_route
 
 pytestmark = pytest.mark.asyncio
 

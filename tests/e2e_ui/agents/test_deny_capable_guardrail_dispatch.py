@@ -1,3 +1,4 @@
+# Modified for Triune.
 """An allowlisted dispatch must spawn a worker despite a deny-capable guardrail."""
 
 from __future__ import annotations
@@ -36,7 +37,7 @@ guardrails:
       type: function
       "on": [tool_call]
       function:
-        path: omnigent.policies.builtins.cel.cel_policy
+        path: triune.policies.builtins.cel.cel_policy
         arguments:
           expression: >
             event.type != "tool_call"

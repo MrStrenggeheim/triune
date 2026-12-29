@@ -434,7 +434,7 @@ describe("shared notifications", () => {
     expect(normal).toHaveClass("density-row");
     expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "25");
     expect(normal.closest("aside")).toHaveStyle({ width: "320px" });
-    expect(normal.closest("aside")!.style.maxWidth).toContain("--omnigent-safe-left");
+    expect(normal.closest("aside")!.style.maxWidth).toContain("--triune-safe-left");
     fireEvent.click(screen.getByRole("button", { name: "Notifications" }));
     expect(screen.getByTestId("ordinary")).toHaveClass("density-row");
     expect(screen.getByTestId("activity")).toHaveClass("density-row");

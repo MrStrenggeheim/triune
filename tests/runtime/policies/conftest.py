@@ -1,3 +1,4 @@
+# Modified for Triune.
 """
 Fixtures for runtime policy tests.
 
@@ -13,10 +14,10 @@ from typing import Any
 
 import pytest
 
-from omnigent.policies.function import FunctionPolicy
-from omnigent.policies.types import PolicyResult
-from omnigent.spec.types import FunctionPolicySpec, FunctionRef, PhaseSelector, PolicyAction
-from omnigent.stores.conversation_store.sqlalchemy_store import (
+from triune.policies.function import FunctionPolicy
+from triune.policies.types import PolicyResult
+from triune.spec.types import FunctionPolicySpec, FunctionRef, PhaseSelector, PolicyAction
+from triune.stores.conversation_store.sqlalchemy_store import (
     SqlAlchemyConversationStore,
 )
 

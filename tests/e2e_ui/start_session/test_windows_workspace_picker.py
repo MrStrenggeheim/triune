@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: the New Chat workspace picker on a native Windows host.
 
 On native Windows the workspace picker cannot open a folder
@@ -55,7 +56,12 @@ from typing import Any
 import httpx
 from playwright.async_api import async_playwright, expect
 
-from omnigent.host.frames import (
+from tests._helpers.async_thread import run_in_fresh_loop as _run_in_fresh_loop
+from tests.e2e_ui.start_session.helpers import (
+    commit_landing_workspace_picker,
+    open_landing_workspace_picker,
+)
+from triune.host.frames import (
     HostCreateDirFrame,
     HostCreateDirResultFrame,
     HostDetectCredentialsFrame,
@@ -73,16 +79,11 @@ from omnigent.host.frames import (
     decode_host_frame,
     encode_host_frame,
 )
-from omnigent.runner.transports.ws_tunnel.frames import (
+from triune.runner.transports.ws_tunnel.frames import (
     PingFrame,
     PongFrame,
     decode_frame,
     encode_frame,
-)
-from tests._helpers.async_thread import run_in_fresh_loop as _run_in_fresh_loop
-from tests.e2e_ui.start_session.helpers import (
-    commit_landing_workspace_picker,
-    open_landing_workspace_picker,
 )
 
 _HOST_NAME = "win11-e2e"
@@ -104,8 +105,8 @@ _FS_TEMPLATE: dict[str, list[tuple[str, str]]] = {
     "C:\\Users": [("alice", "directory")],
     "C:\\Users\\alice": [("Documents", "directory"), ("work", "directory")],
     "C:\\Users\\alice\\Documents": [("notes.txt", "file")],
-    "C:\\Users\\alice\\work": [("omnigent-app", "directory")],
-    "C:\\Users\\alice\\work\\omnigent-app": [("README.md", "file")],
+    "C:\\Users\\alice\\work": [("triune-app", "directory")],
+    "C:\\Users\\alice\\work\\triune-app": [("README.md", "file")],
 }
 
 
@@ -331,10 +332,10 @@ async def _windows_host(base_url: str) -> AsyncIterator[str]:
 def _video_kwargs() -> dict[str, Any]:
     """Page kwargs that record a video when the recording lane asks for one.
 
-    :returns: ``record_video_dir`` kwargs when ``OMNI_E2E_VIDEO_DIR`` is
+    :returns: ``record_video_dir`` kwargs when ``TRIUNE_E2E_VIDEO_DIR`` is
         set (the repro/fix recording lanes), else no kwargs.
     """
-    video_dir = os.environ.get("OMNI_E2E_VIDEO_DIR")
+    video_dir = os.environ.get("TRIUNE_E2E_VIDEO_DIR")
     return {"record_video_dir": video_dir} if video_dir else {}
 
 
@@ -387,7 +388,7 @@ async def _drive_home_child_click(base_url: str) -> None:
             # Navigation succeeded ⇔ the child folder's contents are listed.
             # (Buggy build: a "doesn't exist on this host" error renders
             # instead and this entry never appears.)
-            await expect(page.get_by_test_id("workspace-picker-entry-omnigent-app")).to_be_visible(
+            await expect(page.get_by_test_id("workspace-picker-entry-triune-app")).to_be_visible(
                 timeout=10_000
             )
             await expect(page.get_by_test_id("workspace-picker-error")).to_have_count(0)
@@ -424,7 +425,7 @@ async def _drive_up_from_home_child(base_url: str) -> None:
             # "doesn't exist" error renders instead. Either way the picker is
             # ready for Up.
             await page.get_by_test_id("workspace-picker-entry-work").dispatch_event("click")
-            settled = page.get_by_test_id("workspace-picker-entry-omnigent-app").or_(
+            settled = page.get_by_test_id("workspace-picker-entry-triune-app").or_(
                 page.get_by_test_id("workspace-picker-error")
             )
             await expect(settled.first).to_be_visible(timeout=10_000)
@@ -536,7 +537,7 @@ async def _drive_filesystem_api(base_url: str) -> None:
             f"{resp.text[:200]}"
         )
         names = [entry["name"] for entry in resp.json()["data"]]
-        assert names == ["omnigent-app"], names
+        assert names == ["triune-app"], names
 
 
 def test_create_directory_accepts_drive_letter_path(live_server: str) -> None:

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Real Secret Service lookup and Linux sandbox isolation with disposable credentials."""
 
 from __future__ import annotations
@@ -14,10 +15,10 @@ from unittest.mock import patch
 
 import pytest
 
-from omnigent.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
-from omnigent.inner.os_env import create_os_environment
-from omnigent.inner.sandbox import create_exec_launcher, resolve_sandbox
 from tests.inner.sandbox.conftest import run_async
+from triune.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
+from triune.inner.os_env import create_os_environment
+from triune.inner.sandbox import create_exec_launcher, resolve_sandbox
 
 pytestmark = pytest.mark.skipif(
     sys.platform != "linux"
@@ -37,8 +38,8 @@ def desktop_keyring(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(runtime))
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg-config"))
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path / "config"))
-    monkeypatch.delenv("OMNIGENT_DISABLE_KEYRING", raising=False)
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.delenv("TRIUNE_DISABLE_KEYRING", raising=False)
     monkeypatch.delenv("DISPLAY", raising=False)
     monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
     processes: list[subprocess.Popen[bytes]] = []
@@ -71,7 +72,7 @@ def desktop_keyring(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator
         daemon.stdin.close()
         probe = (
             "from keyring.backends.SecretService import Keyring; "
-            "Keyring().set_password('omnigent', 'desktop-test', 'test-only-credential')"
+            "Keyring().set_password('triune', 'desktop-test', 'test-only-credential')"
         )
         while True:
             ready = subprocess.run(
@@ -96,8 +97,8 @@ def desktop_keyring(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator
 def test_runner_and_granted_goose_read_real_desktop_keyring(
     desktop_keyring: Path, tmp_path: Path, recipient: str
 ) -> None:
-    from omnigent.cli import _build_host_daemon_env
-    from omnigent.host.connect import _build_runner_env
+    from triune.cli import _build_host_daemon_env
+    from triune.host.connect import _build_runner_env
 
     env = _build_runner_env(
         _build_host_daemon_env(server_url=None),
@@ -108,10 +109,10 @@ def test_runner_and_granted_goose_read_real_desktop_keyring(
         parent_pid=os.getpid(),
     )
     if recipient == "goose":
-        from omnigent.inner.goose_executor import GooseExecutor
-        from omnigent.runner.app import _build_spawn_env_from_spec
-        from omnigent.runtime.harnesses.process_manager import _build_harness_spawn_env
-        from omnigent.spec.types import AgentSpec, ExecutorSpec
+        from triune.inner.goose_executor import GooseExecutor
+        from triune.runner.app import _build_spawn_env_from_spec
+        from triune.runtime.harnesses.process_manager import _build_harness_spawn_env
+        from triune.spec.types import AgentSpec, ExecutorSpec
 
         os_env = OSEnvSpec(
             type="caller_process",
@@ -122,7 +123,7 @@ def test_runner_and_granted_goose_read_real_desktop_keyring(
         spec = AgentSpec(
             spec_version=1,
             name="desktop-test",
-            executor=ExecutorSpec(type="omnigent", config={"harness": "goose"}),
+            executor=ExecutorSpec(type="triune", config={"harness": "goose"}),
             os_env=os_env,
         )
         with patch.dict(os.environ, env, clear=True):
@@ -136,12 +137,12 @@ def test_runner_and_granted_goose_read_real_desktop_keyring(
     lookup = (
         "resolve_secret('keychain:desktop-test')"
         if recipient == "runner"
-        else "keyring.get_password('omnigent', 'desktop-test')"
+        else "keyring.get_password('triune', 'desktop-test')"
     )
     probe = f"""
 import keyring
 from keyring.backends.SecretService import Keyring
-from omnigent.onboarding.provider_config import resolve_secret
+from triune.onboarding.provider_config import resolve_secret
 keyring.set_keyring(Keyring())
 assert {lookup} == 'test-only-credential'
 print('credential resolved')

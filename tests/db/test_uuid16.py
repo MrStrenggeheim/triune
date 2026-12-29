@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Unit tests for the ``Uuid16`` column type and its id-normalisation helpers.
 
 Pins the contract the binary-id migration relies on: which legacy forms bind,
@@ -11,7 +12,7 @@ import os
 
 import pytest
 
-from omnigent.db.db_models import (
+from triune.db.db_models import (
     InvalidUuidError,
     Uuid16,
     normalize_uuid,

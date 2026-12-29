@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Persistent in-chat files and captured local Markdown paths through the real app."""
 
 from __future__ import annotations
@@ -58,10 +59,10 @@ def test_chat_attachments_preview_download_and_persist(
     source.write_bytes(_PNG)
     isolated = tmp_path / "cli-config"
     isolated.mkdir()
-    env = {**os.environ, "OMNIGENT_CONFIG_HOME": str(isolated), "OMNIGENT_DATA_DIR": str(isolated)}
+    env = {**os.environ, "TRIUNE_CONFIG_HOME": str(isolated), "TRIUNE_DATA_DIR": str(isolated)}
     cli = subprocess.run(
         [
-            str(Path.cwd() / ".venv/bin/omnigent"),
+            str(Path.cwd() / ".venv/bin/triune"),
             "attach-file",
             str(source),
             "--session",

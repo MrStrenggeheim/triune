@@ -1,3 +1,4 @@
+# Modified for Triune.
 """
 Tests for PolicyEngine session_state — reading and writing per-turn
 mutable state from function policy callables.
@@ -20,12 +21,12 @@ from typing import Any
 
 import pytest
 
-from omnigent.llms.context_window import ModelPricing
-from omnigent.policies.builtins.cel import cel_policy
-from omnigent.policies.function import FunctionPolicy
-from omnigent.policies.types import EvaluationContext
-from omnigent.runtime.policies.engine import PolicyEngine
-from omnigent.spec.types import (
+from triune.llms.context_window import ModelPricing
+from triune.policies.builtins.cel import cel_policy
+from triune.policies.function import FunctionPolicy
+from triune.policies.types import EvaluationContext
+from triune.runtime.policies.engine import PolicyEngine
+from triune.spec.types import (
     FunctionPolicySpec,
     FunctionRef,
     Phase,
@@ -34,7 +35,7 @@ from omnigent.spec.types import (
     StateUpdate,
     StateUpdateAction,
 )
-from omnigent.stores.conversation_store.sqlalchemy_store import (
+from triune.stores.conversation_store.sqlalchemy_store import (
     SqlAlchemyConversationStore,
 )
 
@@ -737,7 +738,7 @@ async def test_record_usage_persists_to_store(
 async def test_reserved_state_requires_approval_across_policy_types(
     conversation_store: SqlAlchemyConversationStore, key: str
 ) -> None:
-    from omnigent.policies.builtins.risk_score import risk_score_policy
+    from triune.policies.builtins.risk_score import risk_score_policy
 
     policy = FunctionPolicy(
         FunctionPolicySpec(name="counter", on=[PhaseSelector(phase=Phase.TOOL_CALL)]),
@@ -770,8 +771,8 @@ async def test_reserved_state_requires_approval_across_policy_types(
 async def test_reserved_state_is_written_only_after_approval(
     conversation_store: SqlAlchemyConversationStore, verdict: str
 ) -> None:
-    from omnigent.runtime.policies.approval import _await_elicitation
     from tests.runtime.policies.test_approval import _accepting_park, _Recorder
+    from triune.runtime.policies.approval import _await_elicitation
 
     key = "subagent_cost_ask_approved_usd"
     policy = _state_writing_policy("budget", {key: 1}, action="ASK")
@@ -824,7 +825,7 @@ async def test_later_deny_discards_pending_approval_state(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-78469a495f9db2"
 )
 def test_state_update_keys_must_be_strings(updates: Any) -> None:
-    from omnigent.policies.function import _coerce_state_updates
+    from triune.policies.function import _coerce_state_updates
 
     with pytest.raises(TypeError, match="strings"):
         _coerce_state_updates(updates, spec_name="counter")
@@ -858,13 +859,13 @@ async def test_runtime_counters_require_their_builtin(
 async def test_builtin_counters_keep_automatic_writes(
     conversation_store: SqlAlchemyConversationStore, path: str, key: str
 ) -> None:
-    from omnigent.policies.function import resolve_function_policy
+    from triune.policies.function import resolve_function_policy
 
     policy = resolve_function_policy(
         FunctionPolicySpec(
             name="runtime_counter",
             on=None,
-            function=FunctionRef(path=f"omnigent.policies.builtins.{path}", arguments={}),
+            function=FunctionRef(path=f"triune.policies.builtins.{path}", arguments={}),
         )
     )
     engine = _build_engine(conversation_store, [policy])

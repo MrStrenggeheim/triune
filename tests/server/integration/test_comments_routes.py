@@ -14,12 +14,12 @@ from uuid import uuid4
 import httpx
 import pytest
 
-from omnigent.server.auth import LEVEL_EDIT, LEVEL_READ
-from omnigent.server.message_queue import execution_scope
-from omnigent.server.routes._sessions.common import _session_status_cache
-from omnigent.stores.comment_store.sqlalchemy_store import SqlAlchemyCommentStore
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
-from omnigent.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
+from triune.server.auth import LEVEL_EDIT, LEVEL_READ
+from triune.server.message_queue import execution_scope
+from triune.server.routes._sessions.common import _session_status_cache
+from triune.stores.comment_store.sqlalchemy_store import SqlAlchemyCommentStore
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -481,7 +481,7 @@ async def test_comment_api_serializes_updated_at(
     us = 1_000_000  # updated_at is epoch-µs; created_at stays seconds
     clock = {"now": 1_000}
     monkeypatch.setattr(
-        "omnigent.stores.comment_store.sqlalchemy_store.now_epoch_us",
+        "triune.stores.comment_store.sqlalchemy_store.now_epoch_us",
         lambda: clock["now"] * us,
     )
 

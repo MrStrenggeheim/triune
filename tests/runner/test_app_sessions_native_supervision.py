@@ -11,12 +11,6 @@ from typing import Any
 import httpx
 import pytest
 
-from omnigent.harnesses.claude_native import bridge as claude_native_bridge
-from omnigent.harnesses.claude_native.bridge import (
-    bridge_dir_for_conversation_id,
-)
-from omnigent.runner import create_runner_app, subagent_work
-from omnigent.spec.types import AgentSpec, ExecutorSpec
 from tests.runner.conftest import (
     _BlockingHarnessClient,
     _build_app_for_spec,
@@ -30,6 +24,12 @@ from tests.runner.conftest import (
     _sse,
 )
 from tests.runner.helpers import NullServerClient
+from triune.harnesses.claude_native import bridge as claude_native_bridge
+from triune.harnesses.claude_native.bridge import (
+    bridge_dir_for_conversation_id,
+)
+from triune.runner import create_runner_app, subagent_work
+from triune.spec.types import AgentSpec, ExecutorSpec
 
 
 @pytest.mark.asyncio
@@ -45,7 +45,7 @@ async def test_interrupt_inserts_cancellation_items_in_history() -> None:
     """
     import asyncio as _aio
 
-    from omnigent.runner.app import _session_histories_ref
+    from triune.runner.app import _session_histories_ref
 
     gate = _aio.Event()
     app, _pm, _hc = _build_interrupt_app(gate)
@@ -157,7 +157,7 @@ async def test_interrupt_cancel_floor_finalizes_stuck_turn() -> None:
     """
     import asyncio as _aio
 
-    from omnigent.runner.app import _session_histories_ref
+    from triune.runner.app import _session_histories_ref
 
     gate = _aio.Event()  # never set — only the floor's task-cancel can end the turn
     app, _pm, _hc = _build_interrupt_app(gate)
@@ -212,7 +212,7 @@ async def test_stop_session_cancels_inprocess_turn() -> None:
     """
     import asyncio as _aio
 
-    from omnigent.runner.app import _session_histories_ref
+    from triune.runner.app import _session_histories_ref
 
     gate = _aio.Event()  # never set
     app, _pm, _hc = _build_interrupt_app(gate)
@@ -272,7 +272,7 @@ async def test_interrupt_during_setup_phase_recovers_stuck_turn() -> None:
     """
     import asyncio as _aio
 
-    from omnigent.runner.app import _session_histories_ref
+    from triune.runner.app import _session_histories_ref
 
     resolver_gate = _aio.Event()  # released only in teardown → spec resolution blocks
     resolver_entered = _aio.Event()
@@ -365,7 +365,7 @@ async def test_interrupt_marker_instructs_model_to_disregard_abandoned_request()
     """
     import asyncio as _aio
 
-    from omnigent.runner.app import _session_histories_ref
+    from triune.runner.app import _session_histories_ref
 
     gate = _aio.Event()
     app, _pm, _hc = _build_interrupt_app(gate)
@@ -436,13 +436,13 @@ async def test_external_session_status_idle_delivers_forwarded_native_output_to_
     """
     Native idle status completes sub-agent work with AP-forwarded output.
 
-    Native harness transcript items are persisted by Omnigent server, so the
+    Native harness transcript items are persisted by Triune server, so the
     runner's local history can be empty or stale. A forwarded
     ``data.output`` value must be used for the parent inbox instead of
     falling back to the runner-local history.
     """
-    from omnigent.runner import app as runner_app
-    from omnigent.runner.tool_dispatch import execute_tool
+    from triune.runner import app as runner_app
+    from triune.runner.tool_dispatch import execute_tool
 
     parent_id = "d4cfd8ebd7ef0ae6f6f0c4310d2df7ce"
     child_id = "66a84f142181a489d004f744cc76c67b"
@@ -520,7 +520,7 @@ async def test_external_session_status_running_fans_out_child_busy_to_parent() -
     a ``session.child_session.updated`` delta with ``busy=True``; otherwise
     Nessie's Agents rail has no durable "Working" signal for native children.
     """
-    from omnigent.runner import app as runner_app
+    from triune.runner import app as runner_app
 
     parent_id = "d72e6c2c5866b0f946739fa5a9f964f7"
     child_id = "8c9f35bc1cb0566b101c59941a576689"
@@ -598,7 +598,7 @@ async def test_external_status_sequence_coalesces_duplicates_but_emits_task_stat
     ``idle`` → ``failed`` sequence must still update ``current_task_status``
     from ``"completed"`` to ``"failed"`` even though both edges are non-busy.
     """
-    from omnigent.runner import app as runner_app
+    from triune.runner import app as runner_app
 
     parent_id = "75115d379fc444a3731a92c930150c8e"
     child_id = "2d88f6c2b566daadfb256052a0ee5abe"
@@ -699,7 +699,7 @@ async def test_external_status_idle_fans_out_forwarded_output_preview_to_parent(
     value forwarded by AP; otherwise the Agents rail can replace the real
     native reply with stale runner-local text while clearing the spinner.
     """
-    from omnigent.runner import app as runner_app
+    from triune.runner import app as runner_app
 
     parent_id = "83676fab214be9a9ba799712c450e385"
     child_id = "ffa0293c16d5a9e5e6c362846277c631"
@@ -767,13 +767,13 @@ async def test_external_status_idle_without_output_omits_stale_history_preview()
     """
     Native child ``idle`` without forwarded output omits stale local text.
 
-    If Omnigent has no authoritative native transcript text to forward, the parent
+    If Triune has no authoritative native transcript text to forward, the parent
     rail and parent inbox must not fall back to runner-local history: native
     runner history may be stale because the terminal forwarder owns
     persistence. The inbox receives an explicit empty result so the parent can
     still observe completion without fabricated output.
     """
-    from omnigent.runner import app as runner_app
+    from triune.runner import app as runner_app
 
     parent_id = "1dc34bd0fea39227de4779abc14c4b74"
     child_id = "f7423fb08cf726ea957c2f907d85edbd"
@@ -2303,7 +2303,7 @@ async def test_replayed_idle_status_after_inbox_drain_is_acknowledged() -> None:
     sees an already-delivered ack instead of a false ``missing_work_entry``
     503 for a still-known child session.
     """
-    from omnigent.runner.tool_dispatch import execute_tool
+    from triune.runner.tool_dispatch import execute_tool
 
     parent_id = "fde99284fcd969bcadb10a80290e6dc5"
     child_id = "6ce8004b6fc222e4a2794d177dc55042"
@@ -2455,7 +2455,7 @@ def _scripted_native_terminals(monkeypatch: pytest.MonkeyPatch) -> None:
 
     for terminal in ("claude", "codex", "antigravity"):
         monkeypatch.setattr(
-            f"omnigent.runner.native.orchestration._auto_create_{terminal}_terminal",
+            f"triune.runner.native.orchestration._auto_create_{terminal}_terminal",
             _skip_terminal_creation,
         )
 
@@ -2494,8 +2494,8 @@ async def test_events_interrupt_on_native_session_injects_escape_without_marker(
     user bubble is back; if a synthesized idle reappears in 3, the
     watcher desync bug is back.
     """
-    from omnigent.runner.app import _session_event_queues_ref, _session_histories_ref
-    from omnigent.spec.types import ExecutorSpec
+    from triune.runner.app import _session_event_queues_ref, _session_histories_ref
+    from triune.spec.types import ExecutorSpec
 
     captured_inject: list[Any] = []
 
@@ -2505,14 +2505,14 @@ async def test_events_interrupt_on_native_session_injects_escape_without_marker(
 
     monkeypatch.setattr(claude_native_bridge, "inject_interrupt", _fake_inject)
 
-    # Native spec: executor.type="omnigent" + config.harness="claude-native"
+    # Native spec: executor.type="triune" + config.harness="claude-native"
     # is the canonical shape the runner reads at session start to
     # populate _session_spec_cache; _session_harness_name reads it
     # back at interrupt time to pick the right dispatch branch.
     native_spec = AgentSpec(
         spec_version=1,
         name="t",
-        executor=ExecutorSpec(type="omnigent", config={"harness": "claude-native"}),
+        executor=ExecutorSpec(type="triune", config={"harness": "claude-native"}),
     )
 
     app, _ = await _build_app_for_spec(native_spec)
@@ -2622,7 +2622,7 @@ async def test_events_interrupt_on_native_session_injects_escape_without_marker(
         # own running/idle edges.
         ("claude-native", []),
         # codex-native may use the runner's running edge so the thread
-        # shows work as soon as Omnigent accepts the turn, but must not use the
+        # shows work as soon as Triune accepts the turn, but must not use the
         # runner's idle edge because the injection task completes before
         # the user-visible Codex turn.
         ("codex-native", ["running"]),
@@ -2650,7 +2650,7 @@ async def test_message_turn_lifecycle_status_suppressed_for_terminal_backed_harn
     represent the user-visible model turn. For claude-native, the runner
     turn is only a pane-injection task, so its ``running`` and ``idle`` edges
     are both suppressed. For codex-native, the runner's ``running`` edge is a
-    useful immediate signal that Omnigent accepted the turn, but its ``idle`` edge
+    useful immediate signal that Triune accepted the turn, but its ``idle`` edge
     is invalid because the injection task finishes before Codex is done.
 
     Drives the real ``POST /events`` message path and waits for the
@@ -2664,14 +2664,14 @@ async def test_message_turn_lifecycle_status_suppressed_for_terminal_backed_harn
         on the session stream, e.g. ``["running", "idle"]``.
     :returns: None.
     """
-    from omnigent.runner.app import _session_event_queues_ref
+    from triune.runner.app import _session_event_queues_ref
 
     session_id = uuid.uuid4().hex
     spec = AgentSpec(
         spec_version=1,
         name="t",
         executor=ExecutorSpec(
-            type="omnigent",
+            type="triune",
             config={"harness": harness},
             # The scripted SDK turn needs a model even when the host has no catalog.
             model="test-model" if harness == "openai-agents" else None,
@@ -2768,8 +2768,8 @@ async def test_events_interrupt_on_native_session_503_skips_cleanup_when_inject_
     refactor the responsibility lives on the runner, so the
     invariant is pinned here.
     """
-    from omnigent.runner.app import _session_event_queues_ref, _session_histories_ref
-    from omnigent.spec.types import ExecutorSpec
+    from triune.runner.app import _session_event_queues_ref, _session_histories_ref
+    from triune.spec.types import ExecutorSpec
 
     def _fake_inject(bridge_dir: Any, *, timeout_s: float) -> None:
         """Simulate the bridge-not-ready path."""
@@ -2781,7 +2781,7 @@ async def test_events_interrupt_on_native_session_503_skips_cleanup_when_inject_
     native_spec = AgentSpec(
         spec_version=1,
         name="t",
-        executor=ExecutorSpec(type="omnigent", config={"harness": "claude-native"}),
+        executor=ExecutorSpec(type="triune", config={"harness": "claude-native"}),
     )
 
     app, _ = await _build_app_for_spec(native_spec)

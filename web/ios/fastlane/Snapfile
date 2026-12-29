@@ -1,10 +1,12 @@
-project("Omnigent.xcodeproj")
-scheme("Omnigent")
-test_target_name("Omnigent")
-only_testing(["OmnigentUITests/OmnigentUITests/testLocalServerSnapshot"])
+# Modified for Triune.
+project("Triune.xcodeproj")
+scheme("Triune")
+test_target_name("Triune")
+only_testing(["TriuneUITests/TriuneUITests/testLocalServerSnapshot"])
 configuration("Debug")
 
 devices([
+  "iPhone 17",
   "iPhone 17 Pro Max",
   "iPad Pro 13-inch (M5)"
 ])
@@ -13,7 +15,7 @@ languages([
   "en-US"
 ])
 
-output_directory("fastlane/screenshots")
+output_directory("build/preview-screenshots")
 clear_previous_screenshots(true)
 reinstall_app(true)
 override_status_bar(true)

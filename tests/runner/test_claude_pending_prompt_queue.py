@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Native questions hold follow-up messages outside the harness turn lifetime."""
 
 from __future__ import annotations
@@ -13,10 +14,6 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 
-from omnigent.harnesses.claude_native import bridge as claude_native_bridge
-from omnigent.runner import app as runner_app
-from omnigent.runner import create_runner_app
-from omnigent.spec.types import AgentSpec, ExecutorSpec
 from tests.runner.conftest import (
     _FakeProcessManager,
     _runner_client,
@@ -24,6 +21,10 @@ from tests.runner.conftest import (
     _sse,
 )
 from tests.runner.helpers import NullServerClient
+from triune.harnesses.claude_native import bridge as claude_native_bridge
+from triune.runner import app as runner_app
+from triune.runner import create_runner_app
+from triune.spec.types import AgentSpec, ExecutorSpec
 
 
 class _SnapshotHarnessClient(_ScriptedHarnessClient):
@@ -41,7 +42,7 @@ def _build_app() -> tuple[FastAPI, _SnapshotHarnessClient]:
     spec = AgentSpec(
         spec_version=1,
         name="t",
-        executor=ExecutorSpec(type="omnigent", config={"harness": "claude-native"}),
+        executor=ExecutorSpec(type="triune", config={"harness": "claude-native"}),
     )
 
     async def resolver(agent_id: str, session_id: str | None = None) -> AgentSpec:

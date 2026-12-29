@@ -1,3 +1,4 @@
+# Modified for Triune.
 """
 Tests for the V0 event dict that FunctionPolicy callables receive.
 
@@ -23,20 +24,20 @@ from typing import Any
 
 import pytest
 
-from omnigent.policies.function import FunctionPolicy
-from omnigent.policies.types import EvaluationContext
-from omnigent.runtime.policies.engine import PolicyEngine
-from omnigent.spec.types import (
+from tests.runtime.policies.conftest import make_fixed_policy
+from triune.policies.function import FunctionPolicy
+from triune.policies.types import EvaluationContext
+from triune.runtime.policies.engine import PolicyEngine
+from triune.spec.types import (
     FunctionPolicySpec,
     FunctionRef,
     Phase,
     PhaseSelector,
     PolicyAction,
 )
-from omnigent.stores.conversation_store.sqlalchemy_store import (
+from triune.stores.conversation_store.sqlalchemy_store import (
     SqlAlchemyConversationStore,
 )
-from tests.runtime.policies.conftest import make_fixed_policy
 
 
 def _capturing_policy(bucket: dict[str, Any]) -> FunctionPolicy:

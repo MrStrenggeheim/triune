@@ -1,9 +1,10 @@
+# Modified for Triune.
 """Tests for the ``nimble_extract`` built-in tool (Nimble Extract Templates).
 
 HTTP is mocked at the transport layer with ``respx`` so the single
 ``POST /v2/extract/templates/run`` call exercises the real URL, status codes,
 and headers — including a captured-request assertion that every request
-carries ``X-Client-Source: omnigent``.
+carries ``X-Client-Source: triune``.
 """
 
 from __future__ import annotations
@@ -19,9 +20,9 @@ import httpx
 import pytest
 import respx
 
-from omnigent.tools.base import ToolContext
-from omnigent.tools.builtins import get_builtin_tool
-from omnigent.tools.builtins.nimble_extract import (
+from triune.tools.base import ToolContext
+from triune.tools.builtins import get_builtin_tool
+from triune.tools.builtins.nimble_extract import (
     NimbleExtractTool,
     _format_extract,
     _resolve_timeout,
@@ -93,7 +94,7 @@ def test_get_builtin_tool_returns_nimble_extract() -> None:
 
 def test_retired_nimble_agent_name_is_not_registered() -> None:
     """The predecessor name is retired — no alias resolves, nothing reserves it."""
-    from omnigent.tools.builtins import BUILTIN_NAMES
+    from triune.tools.builtins import BUILTIN_NAMES
 
     assert get_builtin_tool("nimble_agent") is None
     assert "nimble_agent" not in BUILTIN_NAMES
@@ -188,8 +189,8 @@ def test_sends_bearer_client_source_template_and_params(tool_ctx: ToolContext) -
     assert route.call_count == 1
     request = route.calls.last.request
     assert request.headers["Authorization"] == "Bearer test-key"
-    assert request.headers["X-Client-Source"] == "omnigent", (
-        f"Expected X-Client-Source 'omnigent', got {request.headers.get('X-Client-Source')!r}"
+    assert request.headers["X-Client-Source"] == "triune", (
+        f"Expected X-Client-Source 'triune', got {request.headers.get('X-Client-Source')!r}"
     )
     assert request.headers["Content-Type"] == "application/json"
     body = json.loads(request.content)
@@ -213,8 +214,8 @@ def test_config_template_selects_the_template(tool_ctx: ToolContext) -> None:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ceba69ee18bb39"
 )
 def test_base_url_env_override(tool_ctx: ToolContext, monkeypatch: pytest.MonkeyPatch) -> None:
-    """``OMNIGENT_NIMBLE_EXTRACT_BASE_URL`` reroutes the request (test/e2e seam)."""
-    monkeypatch.setenv("OMNIGENT_NIMBLE_EXTRACT_BASE_URL", "http://127.0.0.1:9998/")
+    """``TRIUNE_NIMBLE_EXTRACT_BASE_URL`` reroutes the request (test/e2e seam)."""
+    monkeypatch.setenv("TRIUNE_NIMBLE_EXTRACT_BASE_URL", "http://127.0.0.1:9998/")
     route = respx.post("http://127.0.0.1:9998/v2/extract/templates/run").mock(
         return_value=httpx.Response(
             200, json=_payload({"status": "success", "entities": _entities()})

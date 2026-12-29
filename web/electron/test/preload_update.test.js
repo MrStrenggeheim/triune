@@ -1,3 +1,4 @@
+// Modified for Triune.
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -14,7 +15,7 @@ function loadPreload() {
   const ipcRenderer = {
     invoke: async (channel, args) => {
       invokes.push({ channel, args });
-      if (channel === "omnigent:get-update-status") return updateStatus;
+      if (channel === "triune:get-update-status") return updateStatus;
       return null;
     },
     send: () => {},
@@ -35,7 +36,7 @@ function loadPreload() {
     },
   });
   return {
-    desktop: exposed.get("omnigentDesktop"),
+    desktop: exposed.get("triuneDesktop"),
     setStatus: (status) => {
       updateStatus = status;
     },
@@ -46,19 +47,16 @@ function loadPreload() {
 }
 
 describe("browser action bridge", () => {
-  // TRIUNE-FULL-AUDIT-d37296a5aefd04
-  it.skip("forwards typed actions to main", async () => {
+  it("exposes only the typed browser action transport", async () => {
     const h = loadPreload();
     const params = { ref: 2, text: "hello" };
     await h.desktop.browserPerformAction("conversation", "type", params);
     const { channel, args } = h.invokes.at(-1);
-    assert.equal(channel, "omnigent:browser-perform-action");
+    assert.equal(channel, "triune:browser-perform-action");
     assert.equal(args.conversationId, "conversation");
     assert.equal(args.action, "type");
     assert.deepEqual(args.params, params);
-    await h.desktop.browserExecute("conversation", "legacy input");
-    assert.equal(h.invokes.at(-1).channel, "omnigent:browser-execute");
-    assert.equal(h.invokes.at(-1).args.js, "legacy input");
+    assert.equal(h.desktop.browserExecute, undefined);
   });
 });
 
@@ -99,7 +97,7 @@ describe("server-page update bridge", () => {
     await h.desktop.browserCancelRecentSessionSwitch();
 
     assert.ok(
-      h.invokes.some(({ channel }) => channel === "omnigent:browser-cancel-recent-session-switch"),
+      h.invokes.some(({ channel }) => channel === "triune:browser-cancel-recent-session-switch"),
     );
   });
 
@@ -112,7 +110,7 @@ describe("server-page update bridge", () => {
 
     assert.deepEqual(
       h.invokes
-        .filter(({ channel }) => channel === "omnigent:browser-set-recent-session-switch-supported")
+        .filter(({ channel }) => channel === "triune:browser-set-recent-session-switch-supported")
         .map(({ args }) => args.supported),
       [true, false],
     );

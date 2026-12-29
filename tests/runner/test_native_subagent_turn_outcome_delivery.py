@@ -31,14 +31,14 @@ from unittest.mock import patch
 
 import pytest
 
-from omnigent.runner import create_runner_app, subagent_work
-from omnigent.spec.types import AgentSpec, ExecutorSpec
 from tests.runner.conftest import (
     _FakeProcessManager,
     _runner_client,
     _ScriptedHarnessClient,
 )
 from tests.runner.helpers import NullServerClient
+from triune.runner import create_runner_app, subagent_work
+from triune.spec.types import AgentSpec, ExecutorSpec
 
 
 def _native_app(harness: str) -> Any:
@@ -46,7 +46,7 @@ def _native_app(harness: str) -> Any:
     spec = AgentSpec(
         spec_version=1,
         name="t",
-        executor=ExecutorSpec(type="omnigent", config={"harness": harness}),
+        executor=ExecutorSpec(type="triune", config={"harness": harness}),
     )
 
     async def _resolver(agent_id: str, session_id: str | None = None) -> AgentSpec:
@@ -65,7 +65,7 @@ class _Rig:
     """One registered parent-inbox/child-work pair on a fresh runner app."""
 
     def __init__(self, harness: str) -> None:
-        from omnigent.runner import app as runner_app
+        from triune.runner import app as runner_app
 
         self.runner_app = runner_app
         self.harness = harness
@@ -175,8 +175,8 @@ async def test_quiescence_idle_for_legacy_native_harness_still_completes() -> No
 
 def _accept_claude_interrupt(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Make the claude-native Escape inject succeed without a real pane."""
-    import omnigent.harnesses.claude_native.bridge as claude_bridge
-    from omnigent.runner.native import interrupt as interrupt_mod
+    import triune.harnesses.claude_native.bridge as claude_bridge
+    from triune.runner.native import interrupt as interrupt_mod
 
     async def _fake_bridge_id(*, server_client: Any, session_id: str) -> str:
         del server_client
@@ -189,8 +189,8 @@ def _accept_claude_interrupt(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) ->
 
 def _accept_opencode_interrupt(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Make OpenCode's native abort report that it stopped active work."""
-    import omnigent.harnesses.opencode_native.app_server as opencode_app_server
-    import omnigent.harnesses.opencode_native.bridge as opencode_bridge
+    import triune.harnesses.opencode_native.app_server as opencode_app_server
+    import triune.harnesses.opencode_native.bridge as opencode_bridge
 
     class _AbortingClient:
         async def abort(self, session_id: str) -> bool:
@@ -345,7 +345,7 @@ async def test_grace_timer_cancel_does_not_settle_reused_dispatch() -> None:
 
 def test_cancelled_inbox_line_surfaces_output_before_cancellation() -> None:
     """The parent-readable line keeps a cancelled dispatch's real output."""
-    from omnigent.runner.tool_dispatch import _format_async_task_item
+    from triune.runner.tool_dispatch import _format_async_task_item
 
     payload = {
         "type": "sub_agent",

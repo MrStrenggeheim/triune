@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { afterEach, describe, expect, it } from "vitest";
 import {
   readPanelSizePreference,
@@ -5,7 +6,7 @@ import {
   writePanelSizePreference,
 } from "./panelSizePreferences";
 
-const STORAGE_KEY = "omnigent:panel-size-preferences";
+const STORAGE_KEY = "triune:panel-size-preferences";
 
 afterEach(() => {
   localStorage.clear();

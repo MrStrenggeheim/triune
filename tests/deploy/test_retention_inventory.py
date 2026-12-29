@@ -67,7 +67,7 @@ def _release(root, name, age):
     runtime = release / "runtime.txt"
     runtime.write_text("triune==1.0\n")
     artifacts = {}
-    for package in ("triune", "omnigent_client", "omnigent_ui_sdk"):
+    for package in ("triune", "triune_client", "triune_ui_sdk"):
         wheel = release / "wheels" / f"{package}-1.0-py3-none-any.whl"
         wheel.write_bytes(package.encode())
         artifacts[str(wheel.relative_to(release))] = manage.digest(wheel)

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Launch config tests for Codex session."""
 
 from __future__ import annotations
@@ -10,9 +11,9 @@ from types import SimpleNamespace
 import pytest
 import yaml
 
-from omnigent.harnesses.codex_native import app_server as codex_native_app_server
-from omnigent.harnesses.codex_native import main as codex_native
-from omnigent.spec import load
+from triune.harnesses.codex_native import app_server as codex_native_app_server
+from triune.harnesses.codex_native import main as codex_native
+from triune.spec import load
 
 # The default-stance auto-review override normalize_codex_permission_launch_args
 # adds when no explicit approval/sandbox/reviewer/profile choice is present.
@@ -81,11 +82,11 @@ def test_materialize_codex_agent_spec_uses_codex_native_harness(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-dcf5a78e0b035b"
 )
-def test_materialized_codex_agent_spec_loads_as_valid_omnigent_yaml(
+def test_materialized_codex_agent_spec_loads_as_valid_triune_yaml(
     tmp_path: Path,
 ) -> None:
     """
-    The generated wrapper spec passes Omnigent YAML validation.
+    The generated wrapper spec passes Triune YAML validation.
 
     This guards the session-create path, which registers the generated
     spec bundle and fails before Codex starts if ``codex-native`` is not
@@ -111,7 +112,7 @@ def test_materialized_codex_agent_spec_loads_as_valid_omnigent_yaml(
 @pytest.mark.parametrize(
     ("codex_args", "thread_id", "remote_url", "expected"),
     [
-        # Fresh thread over a Unix socket (local ``omnigent codex``
+        # Fresh thread over a Unix socket (local ``triune codex``
         # cold start): no ``resume``/thread id, transport passed verbatim.
         (
             (),
@@ -216,7 +217,7 @@ def test_build_codex_remote_args_passes_transport_verbatim(
                 "-c",
                 'model="catalog-databricks-openai-default"',
                 "-c",
-                'model_provider="omnigent_databricks"',
+                'model_provider="triune_databricks"',
                 *_AUTO_REVIEW_ARGS,
                 "--remote",
                 "ws://127.0.0.1:9876",
@@ -230,7 +231,7 @@ def test_build_codex_remote_args_passes_transport_verbatim(
                 "-c",
                 'model="catalog-databricks-openai-default"',
                 "-c",
-                'model_provider="omnigent_databricks"',
+                'model_provider="triune_databricks"',
                 "resume",
                 "--remote",
                 "ws://127.0.0.1:9876",
@@ -268,7 +269,7 @@ def test_build_codex_remote_args_emits_config_overrides_before_subcommand(
             remote_url="ws://127.0.0.1:9876",
             config_overrides=(
                 'model="catalog-databricks-openai-default"',
-                'model_provider="omnigent_databricks"',
+                'model_provider="triune_databricks"',
             ),
         )
         == expected
@@ -300,7 +301,7 @@ def test_build_codex_remote_args_resume_omits_positional_launch_prompt(
         ),
         thread_id="thread_existing",
         remote_url="ws://127.0.0.1:9876",
-        config_overrides=('model_provider="omnigent"',),
+        config_overrides=('model_provider="triune"',),
         codex_cli_version=codex_cli_version,
         bypass_sandbox=bypass_sandbox,
     )
@@ -310,7 +311,7 @@ def test_build_codex_remote_args_resume_omits_positional_launch_prompt(
         f"new input (argv={args})"
     )
     assert args[args.index("--model") + 1] == "gpt-5.4-mini", args
-    assert args[args.index("-c") + 1] == 'model_provider="omnigent"', args
+    assert args[args.index("-c") + 1] == 'model_provider="triune"', args
     # The auth-token env-var name is the option's value: it must survive so
     # ``resume`` stays the subcommand rather than being swallowed as the value.
     assert args[args.index("--remote-auth-token-env") + 1] == "CODEX_REMOTE_TOKEN", args
@@ -552,8 +553,8 @@ def test_resolve_native_codex_launch_no_provider_sets_login_fallback_summary(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """No configured provider -> summary names the login fallback (#2745)."""
-    from omnigent.onboarding import ambient, detected, provider_config
-    from omnigent.runtime import workflow
+    from triune.onboarding import ambient, detected, provider_config
+    from triune.runtime import workflow
 
     monkeypatch.setattr(provider_config, "load_config", dict)
     monkeypatch.setattr(ambient, "codex_config_detection", lambda: None)
@@ -576,7 +577,7 @@ def test_resolve_native_codex_launch_databricks_provider_sets_summary(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A Databricks provider default -> summary names the ucode profile (#2745)."""
-    from omnigent.onboarding import ambient, detected, provider_config
+    from triune.onboarding import ambient, detected, provider_config
 
     entry = SimpleNamespace(kind=provider_config.DATABRICKS_KIND, profile="my-profile")
     monkeypatch.setattr(provider_config, "load_config", dict)
@@ -598,11 +599,11 @@ def test_resolve_native_codex_launch_databricks_provider_sets_summary(
 def test_resolve_native_codex_launch_connect_broker_managed_host(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """No configured provider, but a managed connect host (host-only [omnigent]
+    """No configured provider, but a managed connect host (host-only [triune]
     profile + broker sidecar) routes Codex through the gateway with broker auth."""
-    from omnigent.inner import databricks_executor
-    from omnigent.onboarding import ambient, detected, provider_config
-    from omnigent.runtime import workflow
+    from triune.inner import databricks_executor
+    from triune.onboarding import ambient, detected, provider_config
+    from triune.runtime import workflow
 
     # Everything unconfigured, so resolution reaches the last-resort branch.
     monkeypatch.setattr(provider_config, "load_config", dict)
@@ -611,13 +612,13 @@ def test_resolve_native_codex_launch_connect_broker_managed_host(
     monkeypatch.setattr(detected, "effective_config_with_detected", lambda cfg: {})
     monkeypatch.setattr(provider_config, "default_provider_for_harness", lambda cfg, harness: None)
     monkeypatch.setattr(workflow, "_load_global_auth", lambda: None)
-    # Managed connect signal: [omnigent] profile host + broker sidecar present.
+    # Managed connect signal: [triune] profile host + broker sidecar present.
     monkeypatch.setattr(
         databricks_executor, "_read_databrickscfg_host", lambda profile: "https://ws.example"
     )
     monkeypatch.setattr(
-        "omnigent.host.databricks_credential.broker_token_command",
-        lambda host, *a, **k: "python3 -m omnigent.host.databricks_credential token --coords /x",
+        "triune.host.databricks_credential.broker_token_command",
+        lambda host, *a, **k: "python3 -m triune.host.databricks_credential token --coords /x",
     )
     monkeypatch.setattr(
         codex_native_app_server,
@@ -641,9 +642,9 @@ def test_resolve_native_codex_launch_no_broker_sidecar_falls_back_to_login(
 ) -> None:
     """No broker sidecar (e.g. a laptop) → connect-broker branch is skipped and
     Codex falls back to CLI login, so non-sandbox auth is untouched."""
-    from omnigent.inner import databricks_executor
-    from omnigent.onboarding import ambient, detected, provider_config
-    from omnigent.runtime import workflow
+    from triune.inner import databricks_executor
+    from triune.onboarding import ambient, detected, provider_config
+    from triune.runtime import workflow
 
     monkeypatch.setattr(provider_config, "load_config", dict)
     monkeypatch.setattr(ambient, "codex_config_detection", lambda: None)
@@ -655,7 +656,7 @@ def test_resolve_native_codex_launch_no_broker_sidecar_falls_back_to_login(
         databricks_executor, "_read_databrickscfg_host", lambda profile: "https://ws.example"
     )
     monkeypatch.setattr(
-        "omnigent.host.databricks_credential.broker_token_command", lambda host, *a, **k: None
+        "triune.host.databricks_credential.broker_token_command", lambda host, *a, **k: None
     )
 
     launch = codex_native_app_server.resolve_native_codex_launch(model=None)

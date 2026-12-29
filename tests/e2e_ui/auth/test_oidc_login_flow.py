@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: the OIDC/SSO login journey, driven headlessly against a fake IdP.
 
 An unauthenticated SPA navigation in OIDC mode bounces to the IdP's sign-in
@@ -22,8 +23,8 @@ from collections.abc import Iterator
 import pytest
 from playwright.sync_api import Page, expect
 
-from omnigent.server.oidc import derive_code_challenge, generate_code_verifier
 from tests.e2e_ui.auth._oidc_server import OIDCServer, spawn_oidc_server
+from triune.server.oidc import derive_code_challenge, generate_code_verifier
 
 
 @pytest.fixture(
@@ -64,12 +65,11 @@ def test_oidc_login_redirects_through_idp_to_authenticated_app(
     #    signed id_token, mints the session cookie, and 302s back to the app.
     continue_link.click()
 
-    # 4. Back in the authenticated app: no longer on any auth page, and the
-    #    app shell (the sidebar, which renders only for an authenticated
-    #    session) is shown. Assert on the shell rather than the composer, since
-    #    the post-login landing route need not be a chat with a composer.
+    # Check the identity in this browser even when the landing route has no chat.
     expect(page).not_to_have_url(re.compile(r"/authorize|/auth/login"), timeout=15_000)
-    expect(page.locator('[data-testid="sidebar-brand"]')).to_be_visible(timeout=15_000)
+    expect(page.get_by_role("banner", name="Application")).to_be_visible(timeout=15_000)
+    identity = page.evaluate("async () => (await (await fetch('/v1/me')).json()).user_id")
+    assert identity == oidc_server.idp.email
 
 
 def test_oidc_cli_ticket_completes_through_browser(oidc_server: OIDCServer, page: Page) -> None:
@@ -88,7 +88,7 @@ def test_oidc_cli_ticket_completes_through_browser(oidc_server: OIDCServer, page
     poll_url = f"{oidc_server.base_url}/auth/cli-poll"
     poll_args = {
         "params": {"ticket": ticket["ticket"]},
-        "headers": {"X-Omnigent-Code-Verifier": verifier},
+        "headers": {"X-Triune-Code-Verifier": verifier},
     }
     page.goto(f"{oidc_server.public_url}{ticket['login_url']}")
     continue_link = page.locator("#fake-idp-continue")

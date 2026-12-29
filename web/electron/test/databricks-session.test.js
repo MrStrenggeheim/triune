@@ -1,3 +1,4 @@
+// Modified for Triune.
 "use strict";
 
 const { describe, it } = require("node:test");
@@ -57,7 +58,7 @@ function harness({ respond, follow, oldCookie = false, stored } = {}) {
             setImmediate(() => {
               if (this.aborted) return;
               if (respond) respond(this, response);
-              else this.emit("redirect", 302, "GET", `${ORIGIN}/omnigent`, {});
+              else this.emit("redirect", 302, "GET", `${ORIGIN}/triune`, {});
             });
           },
         }),
@@ -163,12 +164,7 @@ describe("Databricks session preparation", () => {
       "signs in when the stored credentials' session is sent to login",
       {
         respond: (req) =>
-          req.emit(
-            "redirect",
-            302,
-            "GET",
-            `${ORIGIN}${++redirects === 1 ? "/login" : "/omnigent"}`,
-          ),
+          req.emit("redirect", 302, "GET", `${ORIGIN}${++redirects === 1 ? "/login" : "/triune"}`),
       },
       { stored: [ORIGIN], browser: 1 },
     ],
@@ -241,7 +237,7 @@ describe("Databricks session preparation", () => {
 describe("Databricks cookie minting", () => {
   it("follows the intended same-origin app redirect and confirms the cookie", async () => {
     const h = harness();
-    await h.mintSessionCookie(h.ses, ORIGIN, "token", "/omnigent");
+    await h.mintSessionCookie(h.ses, ORIGIN, "token", "/triune");
     assert.equal(h.requests[0].options.redirect, "manual");
     assert.equal(h.requests[0].options.useSessionCookies, true);
     assert.equal(h.requests[0].followed, 1);
@@ -249,7 +245,7 @@ describe("Databricks cookie minting", () => {
   });
   it("waits for the response when the request writable closes before the redirect", async () => {
     const h = harness();
-    await h.mintSessionCookie(h.ses, ORIGIN, "token", "/omnigent");
+    await h.mintSessionCookie(h.ses, ORIGIN, "token", "/triune");
     assert.deepEqual(h.requests[0].events, ["close", "redirect", "response"]);
     assert.equal(h.ses.cookies.listenerCount("changed"), 0);
   });
@@ -261,7 +257,7 @@ describe("Databricks cookie minting", () => {
       },
     });
     await assert.rejects(
-      h.mintSessionCookie(h.ses, ORIGIN, "token", "/omnigent"),
+      h.mintSessionCookie(h.ses, ORIGIN, "token", "/triune"),
       /unexpected destination/,
     );
     assert.equal(h.requests[0].followed, 0);
@@ -269,11 +265,11 @@ describe("Databricks cookie minting", () => {
   });
   it("rejects an unchanged stale cookie even after a 200 response", async () => {
     const h = harness({ oldCookie: true, respond: (req, response) => response(req, 200, false) });
-    await assert.rejects(h.mintSessionCookie(h.ses, ORIGIN, "token", "/omnigent"), /no new DBAUTH/);
+    await assert.rejects(h.mintSessionCookie(h.ses, ORIGIN, "token", "/triune"), /no new DBAUTH/);
   });
   it("rejects HTTP failures even with an existing cookie", async () => {
     const h = harness({ oldCookie: true, respond: (req, response) => response(req, 401, false) });
-    await assert.rejects(h.mintSessionCookie(h.ses, ORIGIN, "token", "/omnigent"), /HTTP 401/);
+    await assert.rejects(h.mintSessionCookie(h.ses, ORIGIN, "token", "/triune"), /HTTP 401/);
   });
   it("identifies a direct session-create rejection without logging credentials or response bodies", async () => {
     const h = harness({
@@ -290,7 +286,7 @@ describe("Databricks cookie minting", () => {
         }),
     });
     await assert.rejects(
-      h.mintSessionCookie(h.ses, ORIGIN, "private-access-token", "/omnigent"),
+      h.mintSessionCookie(h.ses, ORIGIN, "private-access-token", "/triune"),
       (error) => {
         assert.equal(error.phase, "session-create");
         assert.equal(error.status, 403);
@@ -310,7 +306,7 @@ describe("Databricks cookie minting", () => {
   });
   it("labels a session-create 403 from the workspace IP access list without logging the address", async () => {
     const h = harness({ respond: (req, response) => response(req, 403, false, IP_ACL_RESPONSE) });
-    await assert.rejects(h.mintSessionCookie(h.ses, ORIGIN, "token", "/omnigent"), (error) => {
+    await assert.rejects(h.mintSessionCookie(h.ses, ORIGIN, "token", "/triune"), (error) => {
       assert.equal(error.status, 403);
       assert.equal(error.errorCode, "IP_ACL_BLOCKED");
       assert.doesNotMatch(error.message, /203\.0\.113\.7|IP ACL/);
@@ -322,7 +318,7 @@ describe("Databricks cookie minting", () => {
   });
   it("distinguishes a landing-page 403 from a session-create 403", async () => {
     const h = harness({ follow: (req, response) => response(req, 403) });
-    await assert.rejects(h.mintSessionCookie(h.ses, ORIGIN, "token", "/omnigent"), (error) => {
+    await assert.rejects(h.mintSessionCookie(h.ses, ORIGIN, "token", "/triune"), (error) => {
       assert.equal(error.phase, "workspace landing");
       assert.match(error.message, /landing after.*redirect/);
       assert.equal(error.status, 403);
@@ -341,7 +337,7 @@ describe("Databricks cookie minting", () => {
         );
       },
     });
-    await assert.rejects(h.mintSessionCookie(h.ses, ORIGIN, "private-token", "/omnigent"));
+    await assert.rejects(h.mintSessionCookie(h.ses, ORIGIN, "private-token", "/triune"));
     const output = JSON.stringify(h.logs);
     assert.match(output, /bridge redirect/);
     assert.match(output, /\/login/);
@@ -350,7 +346,7 @@ describe("Databricks cookie minting", () => {
   it("aborts a pending cookie request and removes its cookie listener", async () => {
     const h = harness({ respond() {} });
     const controller = new AbortController();
-    const minting = h.mintSessionCookie(h.ses, ORIGIN, "token", "/omnigent", {
+    const minting = h.mintSessionCookie(h.ses, ORIGIN, "token", "/triune", {
       signal: controller.signal,
     });
     const rejected = assert.rejects(minting, (error) => error.name === "AbortError");
@@ -368,7 +364,7 @@ describe("Databricks cookie minting", () => {
     const controller = new AbortController();
     controller.abort();
     await assert.rejects(
-      h.mintSessionCookie(h.ses, ORIGIN, "token", "/omnigent", { signal: controller.signal }),
+      h.mintSessionCookie(h.ses, ORIGIN, "token", "/triune", { signal: controller.signal }),
       (error) => error.name === "AbortError",
     );
     assert.equal(h.requests.length, 0);
@@ -380,7 +376,7 @@ describe("Databricks cookie minting", () => {
     const timerReady = new Promise((resolve) => {
       started = resolve;
     });
-    const promise = h.mintSessionCookie(h.ses, ORIGIN, "token", "/omnigent", {
+    const promise = h.mintSessionCookie(h.ses, ORIGIN, "token", "/triune", {
       setTimeoutFn: (fn) => {
         timeout = fn;
         started();
@@ -407,7 +403,7 @@ describe("Databricks cookie minting", () => {
       ["error", "abort"].map((event) => {
         const h = harness({ respond: (req) => req.emit(event, new Error("network failed")) });
         return assert.rejects(
-          h.mintSessionCookie(h.ses, ORIGIN, "token", "/omnigent"),
+          h.mintSessionCookie(h.ses, ORIGIN, "token", "/triune"),
           /network failed|request aborted/,
         );
       }),
@@ -427,7 +423,7 @@ describe("Databricks cookie minting", () => {
             res.emit(event, new Error("response failed"));
           },
         });
-        return assert.rejects(h.mintSessionCookie(h.ses, ORIGIN, "token", "/omnigent"), (error) => {
+        return assert.rejects(h.mintSessionCookie(h.ses, ORIGIN, "token", "/triune"), (error) => {
           assert.match(error.message, /response failed|response aborted|response closed/);
           assert.equal(error.errorCode, errorCode);
           return true;

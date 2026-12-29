@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { describe, expect, it, vi } from "vitest";
 import type * as identity from "./identity";
 import {
@@ -121,7 +122,7 @@ describe("independent Explorer selections", () => {
 
   it("ignores malformed persisted entries and captures without provenance", async () => {
     localStorage.setItem(
-      "omnigent:workspace-comparisons:v1",
+      "triune:workspace-comparisons:v1",
       JSON.stringify([
         [workspaceComparisonKey("bad"), { source: "invented", base: "HEAD", target: "WORKTREE" }],
         [

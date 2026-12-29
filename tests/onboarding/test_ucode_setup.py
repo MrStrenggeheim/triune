@@ -1,24 +1,20 @@
 # Modified for Triune.
 
-"""Unit tests for omnigent.onboarding.ucode_setup."""
+"""Unit tests for triune.onboarding.ucode_setup."""
 
 from __future__ import annotations
 
 import os
 import subprocess
-import sys
-import types
 from unittest.mock import patch
 
 import pytest
 from click import ClickException
 
-from omnigent.onboarding.setup import ProfileSpec
-from omnigent.onboarding.ucode_setup import (
+from triune.onboarding.ucode_setup import (
     build_ucode_configure_command,
     configure_ucode_for_workspace,
     find_ucode_command,
-    model_gateway_workspace_urls,
     ucode_workspace_exists,
 )
 
@@ -128,61 +124,11 @@ def test_build_ucode_configure_command_supports_uvx_prefix() -> None:
 
 
 @pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6dc749d9133b5d"
-)
-def test_model_gateway_workspace_urls_excludes_mcp_only_workspaces(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Only gateway workspaces reach ucode; MCP-only profiles are excluded.
-
-    ucode configures the model-serving gateway, so the pre-fix behavior of
-    passing every profile made ucode do wasted gateway-discovery work against
-    MCP-only workspaces. This pins the result to exactly the
-    ``is_model_gateway`` workspace, so a regression that reverted to passing
-    all profiles (or that dropped the gateway) fails here. Uses a synthetic
-    catalog stubbed into ``sys.modules`` because the production function
-    lazy-imports ``internal_beta``, which is absent from the OSS build;
-    the real-catalog pins live in ``test_internal_beta.py``.
-    """
-    profiles = (
-        ProfileSpec(
-            name="gateway",
-            host="https://gateway.example.databricks.com/",
-            purpose="model-serving gateway",
-            is_model_gateway=True,
-        ),
-        ProfileSpec(
-            name="mcp-only-a",
-            host="https://mcp-a.example.databricks.com",
-            purpose="MCP auth only",
-            is_model_gateway=False,
-        ),
-        ProfileSpec(
-            name="mcp-only-b",
-            host="https://mcp-b.example.databricks.com",
-            purpose="MCP auth only",
-            is_model_gateway=False,
-        ),
-    )
-    stub = types.ModuleType("omnigent.onboarding.internal_beta")
-    stub.DEFAULT_PROFILES = profiles
-    monkeypatch.setitem(sys.modules, "omnigent.onboarding.internal_beta", stub)
-
-    urls = model_gateway_workspace_urls()
-
-    # Exactly the gateway workspace, trailing "/" stripped, nothing else.
-    # An MCP-only host appearing here means the filter regressed to the
-    # old "configure every profile"; a missing gateway host means the
-    # gateway flag stopped being honored.
-    assert urls == ["https://gateway.example.databricks.com"]
-
-
-@pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7304fa2fb9db79"
 )
 def test_ucode_workspace_exists_checks_single_workspace() -> None:
     """Delegates a single workspace existence check to the state reader."""
-    with patch("omnigent.onboarding.ucode_setup.read_ucode_state", return_value=object()):
+    with patch("triune.onboarding.ucode_setup.read_ucode_state", return_value=object()):
         assert ucode_workspace_exists("https://example.databricks.com")
 
 
@@ -204,8 +150,8 @@ def test_configure_ucode_for_workspace_targets_single_workspace() -> None:
         return subprocess.CompletedProcess(args=argv, returncode=0)
 
     with (
-        patch("omnigent.onboarding.ucode_setup.find_ucode_command", return_value=["ucode"]),
-        patch("omnigent.onboarding.ucode_setup.subprocess.run", _run),
+        patch("triune.onboarding.ucode_setup.find_ucode_command", return_value=["ucode"]),
+        patch("triune.onboarding.ucode_setup.subprocess.run", _run),
     ):
         # Trailing slash on input must be stripped in the emitted command.
         configure_ucode_for_workspace("https://example.cloud.databricks.com/")
@@ -237,8 +183,8 @@ def test_configure_ucode_for_workspace_raises_on_nonzero_exit() -> None:
         return subprocess.CompletedProcess(args=argv, returncode=3)
 
     with (
-        patch("omnigent.onboarding.ucode_setup.find_ucode_command", return_value=["ucode"]),
-        patch("omnigent.onboarding.ucode_setup.subprocess.run", _run),
+        patch("triune.onboarding.ucode_setup.find_ucode_command", return_value=["ucode"]),
+        patch("triune.onboarding.ucode_setup.subprocess.run", _run),
         pytest.raises(ClickException, match="exited with code 3"),
     ):
         configure_ucode_for_workspace("https://example.cloud.databricks.com")
@@ -268,16 +214,16 @@ def test_build_ucode_configure_command_normalizes_pasted_url() -> None:
 
 
 def test_build_ucode_configure_command_for_profile_broker_mode() -> None:
-    from omnigent.onboarding.ucode_setup import build_ucode_configure_command_for_profile
+    from triune.onboarding.ucode_setup import build_ucode_configure_command_for_profile
 
     argv = build_ucode_configure_command_for_profile(
-        ["ucode"], profile="omnigent", agents=["claude", "codex", "pi"]
+        ["ucode"], profile="triune", agents=["claude", "codex", "pi"]
     )
     assert argv == [
         "ucode",
         "configure",
         "--profiles",
-        "omnigent",
+        "triune",
         "--agents",
         "claude,codex,pi",
         "--skip-validate",

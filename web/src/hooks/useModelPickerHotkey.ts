@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { matchesShortcutCommand, shortcutEnvironment } from "@/lib/keybindingPreferences";
 import { useShortcutHandlers } from "@/lib/shortcutDispatcher";
 // Ctrl+Shift+M (every platform, including macOS) opens the composer's model

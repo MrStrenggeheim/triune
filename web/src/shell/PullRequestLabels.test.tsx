@@ -1,3 +1,4 @@
+// Modified for Triune.
 // PullRequestLabels against the real label hooks, with fetch stubbed: edits show
 // before the host answers, run one at a time, settle to the labels it reports,
 // and a refused edit rolls back with the host's message.

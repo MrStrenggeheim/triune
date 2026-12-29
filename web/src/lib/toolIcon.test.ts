@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { Paperclip, Terminal, Wrench } from "lucide-react";
 import { describe, expect, it } from "vitest";
 import { iconForTool } from "./toolIcon";
@@ -15,7 +16,7 @@ describe("iconForTool", () => {
     "local_shell",
     "bash",
     "sys_os_shell",
-    "mcp__omnigent__sys_os_shell",
+    "mcp__triune__sys_os_shell",
   ])("gives the shell tool %s the terminal icon", (name) => {
     expect(iconForTool(name)).toBe(Terminal);
   });

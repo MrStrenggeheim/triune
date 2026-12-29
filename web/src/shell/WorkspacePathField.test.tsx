@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Tests for the working-directory combobox.
 //
 // Two layers:

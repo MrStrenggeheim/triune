@@ -1,7 +1,8 @@
+# Modified for Triune.
 """E2E regression: claude-native message delivery survives a transiently
 unresponsive Claude Code TUI.
 
-The failure mode this guards: a user sends a message from the Omnigent web
+The failure mode this guards: a user sends a message from the Triune web
 chat to a ``claude-native`` session; the bridge pastes the draft into Claude
 Code's TUI input box and the draft visibly commits, but the TUI is
 unresponsive at submit time (a CPU-starved host, a paste-coalescing burst) and
@@ -43,15 +44,15 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.harnesses.claude_native.bridge import (
+from triune.harnesses.claude_native.bridge import (
     _BRIDGE_ROOT,
     _SUBMIT_VERIFY_TIMEOUT_S,
     _capture_pane,
     inject_user_message,
     write_tmux_target,
 )
-from omnigent.inner.claude_native_executor import ClaudeNativeExecutor
-from omnigent.inner.executor import ExecutorError, TurnComplete
+from triune.inner.claude_native_executor import ClaudeNativeExecutor
+from triune.inner.executor import ExecutorError, TurnComplete
 
 pytestmark = pytest.mark.skipif(shutil.which("tmux") is None, reason="requires tmux on PATH")
 
@@ -231,7 +232,7 @@ async def test_run_turn_completes_despite_stalled_submit(
     executor = ClaudeNativeExecutor(bridge_dir=bridge_dir)
 
     events = []
-    with caplog.at_level("ERROR", logger="omnigent.inner.claude_native_executor"):
+    with caplog.at_level("ERROR", logger="triune.inner.claude_native_executor"):
         start = time.monotonic()
         async for event in executor.run_turn(
             messages=[{"role": "user", "content": _MESSAGE}],

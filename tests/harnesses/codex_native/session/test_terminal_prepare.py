@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Terminal prepare tests for Codex session."""
 
 from __future__ import annotations
@@ -14,18 +15,18 @@ import click
 import httpx
 import pytest
 
-from omnigent._runner_startup import RunnerStartupProgress
-from omnigent.harnesses.codex_native import main as codex_native
 from tests.harnesses.codex_native.session._support import (
     _write_source_rollout,
 )
+from triune._runner_startup import RunnerStartupProgress
+from triune.harnesses.codex_native import main as codex_native
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b09ec57140508b"
 )
 def test_wrapper_spec_raw_instructions_resolves_prompt(tmp_path: Path) -> None:
-    """The ``omnigent codex`` wrapper's own materialized spec is resolvable.
+    """The ``triune codex`` wrapper's own materialized spec is resolvable.
 
     Its ``prompt`` field is real ``AgentSpec.instructions`` content, not
     framework-composed text, so it must reach ``developer_instructions``
@@ -64,7 +65,7 @@ async def test_prepare_codex_terminal_fresh_session_passes_developer_instruction
     while the managed-host path still receives it.
     """
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.bridge._BRIDGE_ROOT", tmp_path / "codex-bridge"
+        "triune.harnesses.codex_native.bridge._BRIDGE_ROOT", tmp_path / "codex-bridge"
     )
 
     async def _fake_create_session(_client: object, _bundle: bytes, *, bridge_id: str) -> str:
@@ -109,10 +110,10 @@ async def test_prepare_codex_terminal_forwards_profile_to_launch_resolution(
     tmp_path: Path,
 ) -> None:
     """The CLI pass-through ``--profile`` reaches launch resolution and the app-server build."""
-    from omnigent.harnesses.codex_native.app_server import NativeCodexLaunch
+    from triune.harnesses.codex_native.app_server import NativeCodexLaunch
 
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.bridge._BRIDGE_ROOT", tmp_path / "codex-bridge"
+        "triune.harnesses.codex_native.bridge._BRIDGE_ROOT", tmp_path / "codex-bridge"
     )
 
     async def _fake_create_session(_client: object, _bundle: bytes, *, bridge_id: str) -> str:
@@ -157,7 +158,7 @@ async def test_prepare_codex_terminal_forwards_profile_to_launch_resolution(
 @pytest.mark.parametrize(
     ("profile", "overrides", "expected_provider"),
     [
-        ("configured-workspace", [], "omnigent_databricks"),
+        ("configured-workspace", [], "triune_databricks"),
         (None, ['model_provider="custom-provider"'], "custom-provider"),
         (None, ['model_provider="openai"'], "openai"),
         (None, [], None),
@@ -173,11 +174,11 @@ async def test_prepare_codex_terminal_resumes_with_launch_provider(
     """CLI cold resume applies the configured provider before attaching the TUI."""
     from unittest.mock import AsyncMock
 
-    from omnigent.harnesses.codex_native.app_server import NativeCodexLaunch
+    from triune.harnesses.codex_native.app_server import NativeCodexLaunch
 
     server = SimpleNamespace(start=AsyncMock(), close=AsyncMock(), codex_cli_version=(0, 156, 1))
     preload = AsyncMock(side_effect=RuntimeError("stop after resume"))
-    monkeypatch.setattr("omnigent.harnesses.codex_native.bridge._BRIDGE_ROOT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.codex_native.bridge._BRIDGE_ROOT", tmp_path)
     monkeypatch.setattr(
         codex_native,
         "_fetch_codex_session",
@@ -257,7 +258,7 @@ async def test_prepare_codex_terminal_closes_resources_when_cleanup_is_interrupt
         codex_home=tmp_path / "codex-home",
     )
     preload = AsyncMock(return_value=client)
-    monkeypatch.setattr("omnigent.harnesses.codex_native.bridge._BRIDGE_ROOT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.codex_native.bridge._BRIDGE_ROOT", tmp_path)
     monkeypatch.setattr(
         codex_native,
         "_fetch_codex_session",
@@ -338,11 +339,11 @@ def test_run_with_local_server_threads_raw_instructions_to_prepare_terminal_fres
         captured.update(kwargs)
         raise _Sentinel
 
-    monkeypatch.setattr("omnigent.chat._find_free_port", lambda: 12401)
-    monkeypatch.setattr("omnigent.chat._start_local_server", fake_start_server)
-    monkeypatch.setattr("omnigent.chat._stop_local_server", lambda server: None)
-    monkeypatch.setattr("omnigent.chat._wait_for_server", lambda *a, **k: None)
-    monkeypatch.setattr("omnigent.chat._bundle_agent", lambda path: b"bundle")
+    monkeypatch.setattr("triune.chat._find_free_port", lambda: 12401)
+    monkeypatch.setattr("triune.chat._start_local_server", fake_start_server)
+    monkeypatch.setattr("triune.chat._stop_local_server", lambda server: None)
+    monkeypatch.setattr("triune.chat._wait_for_server", lambda *a, **k: None)
+    monkeypatch.setattr("triune.chat._bundle_agent", lambda path: b"bundle")
     monkeypatch.setattr(codex_native, "_resolve_session_id_for_resume", lambda **kwargs: None)
     monkeypatch.setattr(codex_native, "_create_codex_session", _fake_create_session)
     monkeypatch.setattr(codex_native, "build_codex_native_server", _fake_build_codex_native_server)
@@ -409,10 +410,10 @@ def test_run_with_local_server_threads_raw_instructions_to_prepare_terminal_resu
         captured.update(kwargs)
         raise _Sentinel
 
-    monkeypatch.setattr("omnigent.chat._find_free_port", lambda: 12402)
-    monkeypatch.setattr("omnigent.chat._start_local_server", fake_start_server)
-    monkeypatch.setattr("omnigent.chat._stop_local_server", lambda server: None)
-    monkeypatch.setattr("omnigent.chat._wait_for_server", lambda *a, **k: None)
+    monkeypatch.setattr("triune.chat._find_free_port", lambda: 12402)
+    monkeypatch.setattr("triune.chat._start_local_server", fake_start_server)
+    monkeypatch.setattr("triune.chat._stop_local_server", lambda server: None)
+    monkeypatch.setattr("triune.chat._wait_for_server", lambda *a, **k: None)
     monkeypatch.setattr(
         codex_native,
         "_resolve_session_id_for_resume",
@@ -459,26 +460,26 @@ async def test_prepare_codex_terminal_via_daemon_creates_runner_and_ensures_term
     Daemon preparation owns session create, runner launch, and terminal ensure.
 
     This exercises the real ``_prepare_codex_terminal_via_daemon`` orchestration
-    against an ``httpx.MockTransport`` Omnigent server. Removing terminal launch arg
+    against an ``httpx.MockTransport`` Triune server. Removing terminal launch arg
     persistence, daemon runner launch, the runner re-bind (which clears
-    ``omnigent.stopped`` on resume), the ``ensure_native_terminal``
+    ``triune.stopped`` on resume), the ``ensure_native_terminal``
     request, or terminal metadata decoding turns this test red.
 
     :param monkeypatch: Pytest monkeypatch fixture.
     :returns: None.
     """
-    from omnigent import _startup_events as startup
+    from triune import _startup_events as startup
 
-    caplog.set_level("INFO", logger="omnigent.startup")
+    caplog.set_level("INFO", logger="triune.startup")
     original_async_client = httpx.AsyncClient
     calls: list[tuple[str, str, object]] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
         """
-        Route Omnigent requests issued by daemon preparation.
+        Route Triune requests issued by daemon preparation.
 
         :param request: Incoming mock HTTP request.
-        :returns: Mock Omnigent response.
+        :returns: Mock Triune response.
         """
         path = request.url.path
         body: object = None
@@ -521,7 +522,7 @@ async def test_prepare_codex_terminal_via_daemon_creates_runner_and_ensures_term
 
     def client_factory(*args: object, **kwargs: object) -> httpx.AsyncClient:
         """
-        Inject the mock Omnigent transport into clients created by the helper.
+        Inject the mock Triune transport into clients created by the helper.
 
         :param args: Positional ``httpx.AsyncClient`` args.
         :param kwargs: Keyword ``httpx.AsyncClient`` args.
@@ -550,7 +551,7 @@ async def test_prepare_codex_terminal_via_daemon_creates_runner_and_ensures_term
                 startup_progress=RunnerStartupProgress(update=progress_updates.append),
             )
     if ensure_status != 200:
-        events = [r.attributes["event"] for r in caplog.records if r.name == "omnigent.startup"]
+        events = [r.attributes["event"] for r in caplog.records if r.name == "triune.startup"]
         assert events[-1] == "launch_failed"
         assert "terminal_available" not in events
         return
@@ -574,7 +575,7 @@ async def test_prepare_codex_terminal_via_daemon_creates_runner_and_ensures_term
         "/v1/hosts/host_local/runners",
         {"session_id": "conv_new", "workspace": "/repo"},
     ) in calls
-    # Runner re-bind clears omnigent.stopped on resume.
+    # Runner re-bind clears triune.stopped on resume.
     assert ("PATCH", "/v1/sessions/conv_new", {"runner_id": "runner_new"}) in calls
     assert (
         "POST",
@@ -589,7 +590,7 @@ async def test_prepare_codex_terminal_via_daemon_creates_runner_and_ensures_term
         "Codex terminal ready.",
     ]
 
-    events = [r.attributes for r in caplog.records if r.name == "omnigent.startup"]
+    events = [r.attributes for r in caplog.records if r.name == "triune.startup"]
     assert [e["event"] for e in events] == [
         "launch_started",
         "session_resolved",
@@ -603,7 +604,7 @@ async def test_prepare_codex_terminal_via_daemon_creates_runner_and_ensures_term
     assert all(
         r.session_id == "conv_new"
         for r in caplog.records
-        if r.name == "omnigent.startup" and r.attributes["event"] != "launch_started"
+        if r.name == "triune.startup" and r.attributes["event"] != "launch_started"
     )
 
 
@@ -720,7 +721,7 @@ async def test_prepare_codex_terminal_via_daemon_live_resume_skips_config_patch(
     ``model_override`` would only change the database for a later cold start and
     silently mislead the user. The helper must return the live terminal and warn
     instead of PATCHing the session. It also must not rewrite the live Codex
-    rollout from Omnigent history while the app-server may be appending to it.
+    rollout from Triune history while the app-server may be appending to it.
 
     :param monkeypatch: Pytest monkeypatch fixture.
     :param capsys: Pytest capture fixture.
@@ -729,10 +730,8 @@ async def test_prepare_codex_terminal_via_daemon_live_resume_skips_config_patch(
     original_async_client = httpx.AsyncClient
     calls: list[tuple[str, str, object]] = []
     thread_id = "019e96aa-0be2-7343-8d3b-6f914d60936b"
-    monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.bridge._BRIDGE_ROOT", tmp_path / "bridges"
-    )
-    from omnigent.harnesses.codex_native.bridge import (
+    monkeypatch.setattr("triune.harnesses.codex_native.bridge._BRIDGE_ROOT", tmp_path / "bridges")
+    from triune.harnesses.codex_native.bridge import (
         bridge_dir_for_bridge_id,
         codex_home_for_bridge_dir,
     )
@@ -746,10 +745,10 @@ async def test_prepare_codex_terminal_via_daemon_live_resume_skips_config_patch(
 
     def handler(request: httpx.Request) -> httpx.Response:
         """
-        Route Omnigent requests for a live resume.
+        Route Triune requests for a live resume.
 
         :param request: Incoming mock HTTP request.
-        :returns: Mock Omnigent response.
+        :returns: Mock Triune response.
         """
         path = request.url.path
         body: object = json.loads(request.content) if request.content else None
@@ -758,7 +757,7 @@ async def test_prepare_codex_terminal_via_daemon_live_resume_skips_config_patch(
             return httpx.Response(
                 200,
                 json={
-                    "labels": {"omnigent.wrapper": "codex-native-ui"},
+                    "labels": {"triune.wrapper": "codex-native-ui"},
                     "external_session_id": thread_id,
                 },
             )
@@ -783,7 +782,7 @@ async def test_prepare_codex_terminal_via_daemon_live_resume_skips_config_patch(
 
     def client_factory(*args: object, **kwargs: object) -> httpx.AsyncClient:
         """
-        Inject the mock Omnigent transport into clients created by the helper.
+        Inject the mock Triune transport into clients created by the helper.
 
         :param args: Positional ``httpx.AsyncClient`` args.
         :param kwargs: Keyword ``httpx.AsyncClient`` args.
@@ -828,7 +827,7 @@ async def test_prepare_codex_terminal_hot_resume_does_not_rewrite_rollout(
 
     ``_prepare_codex_terminal`` has an early return when the terminal
     resource is already running. That hot path must not synthesize or
-    rewrite rollout files from Omnigent history because Codex may be appending
+    rewrite rollout files from Triune history because Codex may be appending
     to the same JSONL file concurrently.
 
     :param monkeypatch: Pytest monkeypatch fixture.
@@ -842,10 +841,8 @@ async def test_prepare_codex_terminal_hot_resume_does_not_rewrite_rollout(
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     monkeypatch.chdir(workspace)
-    monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.bridge._BRIDGE_ROOT", tmp_path / "bridges"
-    )
-    from omnigent.harnesses.codex_native.bridge import (
+    monkeypatch.setattr("triune.harnesses.codex_native.bridge._BRIDGE_ROOT", tmp_path / "bridges")
+    from triune.harnesses.codex_native.bridge import (
         bridge_dir_for_bridge_id,
         codex_home_for_bridge_dir,
     )
@@ -860,10 +857,10 @@ async def test_prepare_codex_terminal_hot_resume_does_not_rewrite_rollout(
 
     def handler(request: httpx.Request) -> httpx.Response:
         """
-        Serve a codex-native session, live terminal, and Omnigent item history.
+        Serve a codex-native session, live terminal, and Triune item history.
 
         :param request: Incoming mock HTTP request.
-        :returns: Mock Omnigent response.
+        :returns: Mock Triune response.
         """
         path = request.url.path
         calls.append((request.method, path))
@@ -872,8 +869,8 @@ async def test_prepare_codex_terminal_hot_resume_does_not_rewrite_rollout(
                 200,
                 json={
                     "labels": {
-                        "omnigent.wrapper": "codex-native-ui",
-                        "omnigent.codex_native.bridge_id": bridge_id,
+                        "triune.wrapper": "codex-native-ui",
+                        "triune.codex_native.bridge_id": bridge_id,
                     },
                     "external_session_id": thread_id,
                 },
@@ -900,7 +897,7 @@ async def test_prepare_codex_terminal_hot_resume_does_not_rewrite_rollout(
 
     def client_factory(*args: object, **kwargs: object) -> httpx.AsyncClient:
         """
-        Inject the mock Omnigent transport into clients created by the helper.
+        Inject the mock Triune transport into clients created by the helper.
 
         :param args: Positional ``httpx.AsyncClient`` args.
         :param kwargs: Keyword ``httpx.AsyncClient`` args.
@@ -975,8 +972,8 @@ async def test_find_running_codex_terminal_known_misses_relaunch(
     unbound conversation, and stale runner. They let resume bind the
     current runner and launch ``codex resume``.
 
-    :param status_code: HTTP status returned by the Omnigent resource lookup.
-    :param body: Structured Omnigent error body for the lookup.
+    :param status_code: HTTP status returned by the Triune resource lookup.
+    :param body: Structured Triune error body for the lookup.
     :returns: None.
     """
 
@@ -985,7 +982,7 @@ async def test_find_running_codex_terminal_known_misses_relaunch(
         Return a reattach miss response.
 
         :param request: Incoming mock HTTP request.
-        :returns: Mock Omnigent response.
+        :returns: Mock Triune response.
         """
         assert request.url.path.endswith("/resources/terminals/terminal_codex_main")
         return httpx.Response(status_code, json=body)
@@ -1010,7 +1007,7 @@ async def test_find_running_codex_terminal_unexpected_error_still_raises() -> No
         Return an unexpected server error.
 
         :param request: Incoming mock HTTP request.
-        :returns: Mock Omnigent response.
+        :returns: Mock Triune response.
         """
         del request
         return httpx.Response(500, text="database unavailable")
@@ -1032,7 +1029,7 @@ async def test_find_running_codex_terminal_generic_errors_still_raise(
     """
     Generic infra failures are not treated as "no terminal".
 
-    :param status_code: HTTP status returned by the Omnigent resource lookup.
+    :param status_code: HTTP status returned by the Triune resource lookup.
     :returns: None.
     """
 
@@ -1041,7 +1038,7 @@ async def test_find_running_codex_terminal_generic_errors_still_raise(
         Return a non-reattach failure response.
 
         :param request: Incoming mock HTTP request.
-        :returns: Mock Omnigent response.
+        :returns: Mock Triune response.
         """
         del request
         return httpx.Response(

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Heartbeat keep-alive while a human approval is pending.
 
 A turn parked on ctx.elicit emits only heartbeats; heartbeats deliberately do
@@ -12,8 +13,8 @@ from __future__ import annotations
 
 import asyncio
 
-from omnigent.runtime.harnesses._scaffold import HeartbeatEvent, TurnContext
-from omnigent.server.schemas import (
+from triune.runtime.harnesses._scaffold import HeartbeatEvent, TurnContext
+from triune.server.schemas import (
     ElicitationRequestParams,
     ElicitationResult,
     OutputTextDeltaEvent,

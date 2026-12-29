@@ -126,7 +126,7 @@ vi.mock("@/hooks/useConversations", async () => {
   // on "Load more" re-renders with more rows (as the real hook would).
   const { useState } = await import("react");
   return {
-    PROJECT_LABEL_KEY: "omni_project",
+    PROJECT_LABEL_KEY: "triune_project",
     // The Archived view drives the visible list from this hook; filter on the
     // fourth (`project`) arg so the mock mirrors the server-side ?project=
     // scoping.
@@ -143,7 +143,7 @@ vi.mock("@/hooks/useConversations", async () => {
       const source = mocks.pages ?? [mocks.conversations];
       const [shown, setShown] = useState(1);
       const pages = source.slice(0, shown).map((rows) => ({
-        data: project ? rows.filter((c) => c.labels?.["omni_project"] === project) : rows,
+        data: project ? rows.filter((c) => c.labels?.["triune_project"] === project) : rows,
       }));
       return {
         data: { pages },
@@ -350,7 +350,7 @@ beforeEach(() => {
   mocks.pages = undefined;
   mocks.projectNames = [];
   mocks.hasNextPage = false;
-  delete (window as unknown as Record<string, unknown>).omnigentDesktop;
+  delete (window as unknown as Record<string, unknown>).triuneDesktop;
 });
 afterEach(() => {
   cleanup();
@@ -367,7 +367,7 @@ afterEach(() => {
   for (const property of Array.from(document.documentElement.style)) {
     if (property.startsWith("--custom-")) document.documentElement.style.removeProperty(property);
   }
-  delete (window as unknown as Record<string, unknown>).omnigentDesktop;
+  delete (window as unknown as Record<string, unknown>).triuneDesktop;
 });
 
 describe("Import sessions", () => {
@@ -490,7 +490,7 @@ function installUpdateBridge(config: UpdateConfig = DEFAULT_UPDATE_CONFIG) {
       return unsubscribe;
     }),
   };
-  (window as unknown as Record<string, unknown>).omnigentDesktop = {
+  (window as unknown as Record<string, unknown>).triuneDesktop = {
     kind: "electron",
     setBadgeCount: vi.fn(),
     notify: vi.fn(),
@@ -873,7 +873,7 @@ describe("SettingsPage", () => {
   // TRIUNE-FULL-AUDIT-4fd1ad5b9ffb18
   it.skip("updates the terminal clipboard control when another tab changes its decision", () => {
     renderPage("/settings/general");
-    const key = `omnigent:terminal-clipboard:v1:${JSON.stringify(host.getOmnigentServerIdentity())}`;
+    const key = `triune:terminal-clipboard:v1:${JSON.stringify(host.getTriuneServerIdentity())}`;
     localStorage.setItem(key, "block");
     fireEvent(window, new StorageEvent("storage", { key, storageArea: localStorage }));
     expect(screen.getByTestId("terminal-clipboard-preference-select")).toHaveValue("block");
@@ -881,7 +881,7 @@ describe("SettingsPage", () => {
 
   // TRIUNE-FULL-AUDIT-a89c76a704a2cd
   it.skip("disables remembered clipboard preferences when the server identity is unavailable", () => {
-    vi.spyOn(host, "getOmnigentServerIdentity").mockReturnValue(null);
+    vi.spyOn(host, "getTriuneServerIdentity").mockReturnValue(null);
     renderPage("/settings/general");
 
     expect(screen.getByTestId("terminal-clipboard-preference-select")).toBeDisabled();
@@ -980,13 +980,13 @@ describe("SettingsPage", () => {
   it.skip("opens the embedded host's theme settings in a new tab", () => {
     mocks.isEmbedded = true;
     const url = "https://workspace.example.com/settings/user/preferences";
-    vi.spyOn(host, "getOmnigentThemeSettingsUrl").mockReturnValue(url);
+    vi.spyOn(host, "getTriuneThemeSettingsUrl").mockReturnValue(url);
     renderPage("/settings/appearance");
 
     expect(screen.queryByTestId("theme-system")).not.toBeInTheDocument();
     for (const name of [
-      "Click to open Databricks user preferences page.",
-      "Open Databricks preferences",
+      "Open appearance settings in the host app",
+      "Open host appearance settings",
     ]) {
       const link = screen.getByRole("link", { name });
       expect(link).toHaveAttribute("href", url);
@@ -1008,7 +1008,7 @@ describe("SettingsPage", () => {
     expect(screen.getByTestId("terminal-theme-auto")).toHaveAttribute("aria-checked", "true");
     expect(screen.getByTestId("terminal-theme-light")).toHaveAttribute("aria-checked", "false");
     expect(screen.getByTestId("terminal-theme-dark")).toHaveAttribute("aria-checked", "false");
-    expect(localStorage.getItem("omnigent:terminal-theme")).toBeNull();
+    expect(localStorage.getItem("triune:terminal-theme")).toBeNull();
   });
 
   // TRIUNE-FULL-AUDIT-c23599c12db6fe
@@ -1044,19 +1044,19 @@ describe("SettingsPage", () => {
     renderPage("/settings/appearance");
 
     fireEvent.click(screen.getByTestId("terminal-theme-dark"));
-    expect(localStorage.getItem("omnigent:terminal-theme")).toBe("dark");
+    expect(localStorage.getItem("triune:terminal-theme")).toBe("dark");
     expect(screen.getByTestId("terminal-theme-dark")).toHaveAttribute("aria-checked", "true");
     expect(screen.getByTestId("terminal-theme-auto")).toHaveAttribute("aria-checked", "false");
 
     fireEvent.click(screen.getByTestId("terminal-theme-light"));
-    expect(localStorage.getItem("omnigent:terminal-theme")).toBe("light");
+    expect(localStorage.getItem("triune:terminal-theme")).toBe("light");
     expect(screen.getByTestId("terminal-theme-light")).toHaveAttribute("aria-checked", "true");
     expect(screen.getByTestId("terminal-theme-dark")).toHaveAttribute("aria-checked", "false");
   });
 
   // TRIUNE-FULL-AUDIT-6602a333326cb8
   it.skip("reflects a stored light terminal theme on mount", () => {
-    localStorage.setItem("omnigent:terminal-theme", "light");
+    localStorage.setItem("triune:terminal-theme", "light");
     renderPage("/settings/appearance");
     expect(screen.getByTestId("terminal-theme-light")).toHaveAttribute("aria-checked", "true");
     expect(screen.getByTestId("terminal-theme-auto")).toHaveAttribute("aria-checked", "false");
@@ -1071,22 +1071,22 @@ describe("SettingsPage", () => {
       "aria-checked",
       "true",
     );
-    expect(localStorage.getItem("omnigent:default-transcript-view")).toBeNull();
+    expect(localStorage.getItem("triune:default-transcript-view")).toBeNull();
 
     fireEvent.click(screen.getByTestId("transcript-view-default-terminal"));
     expect(screen.getByTestId("transcript-view-default-terminal")).toHaveAttribute(
       "aria-checked",
       "true",
     );
-    expect(localStorage.getItem("omnigent:default-transcript-view")).toBe("terminal");
+    expect(localStorage.getItem("triune:default-transcript-view")).toBe("terminal");
   });
 
   // TRIUNE-FULL-AUDIT-597874c515de42
   it.skip("hides obsolete Workspace controls without changing compatibility preferences or chat state", () => {
     const legacy = {
-      "omnigent:default-workspace-panel": "open",
-      "omnigent:default-workspace-tab": "changes",
-      "omnigent:pinned-workspace-tabs": '["files","changes"]',
+      "triune:default-workspace-panel": "open",
+      "triune:default-workspace-tab": "changes",
+      "triune:pinned-workspace-tabs": '["files","changes"]',
     };
     for (const [key, value] of Object.entries(legacy)) localStorage.setItem(key, value);
     writeSessionWorkspaceState("file", { openFiles: ["README.md"], selectedFilePath: "README.md" });
@@ -1146,7 +1146,7 @@ describe("SettingsPage", () => {
 
   // TRIUNE-FULL-AUDIT-354f90cfdc2e80
   it.skip("applies and restores list density without changing font preferences", async () => {
-    localStorage.setItem("omnigent:ui-font-size", "15");
+    localStorage.setItem("triune:ui-font-size", "15");
     const page = renderPage("/settings/appearance");
     expect(screen.getByRole("group", { name: "List density" })).toHaveAttribute(
       "data-slot",
@@ -1162,7 +1162,7 @@ describe("SettingsPage", () => {
     await userEvent.setup().keyboard("{Enter}");
     expect(comfortable).toHaveAttribute("aria-pressed", "true");
     expect(document.documentElement).toHaveAttribute("data-list-density", "comfortable");
-    expect(localStorage.getItem("omnigent:ui-font-size")).toBe("15");
+    expect(localStorage.getItem("triune:ui-font-size")).toBe("15");
     page.unmount();
     renderPage("/settings/appearance");
     expect(screen.getByTestId("list-density-comfortable")).toHaveAttribute("aria-pressed", "true");
@@ -1184,7 +1184,7 @@ describe("SettingsPage", () => {
     fireEvent.change(select, { target: { value: "github" } });
     expect(select.value).toBe("github");
     expect(document.documentElement.getAttribute("data-theme")).toBe("github");
-    expect(localStorage.getItem("omnigent:ui-theme-palette")).toBe(JSON.stringify("github"));
+    expect(localStorage.getItem("triune:ui-theme-palette")).toBe(JSON.stringify("github"));
   });
 
   it("preserves custom colors across modes, palette selection, and remounts", async () => {
@@ -1342,21 +1342,21 @@ describe("SettingsPage", () => {
     fireEvent.click(screen.getByTestId("ui-font-size-inc"));
     expect(input.value).toBe("14");
     // The choice is persisted so it survives a refresh.
-    expect(localStorage.getItem("omnigent:ui-font-size")).toBe("14");
+    expect(localStorage.getItem("triune:ui-font-size")).toBe("14");
     // The discrete desktop size is applied live to the document root.
     expect(document.documentElement.style.getPropertyValue("--desktop-ui-font-size")).toBe("14px");
   });
 
   // TRIUNE-FULL-AUDIT-c7a58763075650
   it.skip("disables the steppers at the min and max bounds", () => {
-    localStorage.setItem("omnigent:ui-font-size", "18");
+    localStorage.setItem("triune:ui-font-size", "18");
     renderPage("/settings/appearance");
     // At the 18px max, only the increase button is disabled.
     expect(screen.getByTestId("ui-font-size-inc")).toBeDisabled();
     expect(screen.getByTestId("ui-font-size-dec")).not.toBeDisabled();
 
     cleanup();
-    localStorage.setItem("omnigent:ui-font-size", "11");
+    localStorage.setItem("triune:ui-font-size", "11");
     renderPage("/settings/appearance");
     // At the 11px min, only the decrease button is disabled.
     expect(screen.getByTestId("ui-font-size-dec")).toBeDisabled();
@@ -1379,7 +1379,7 @@ describe("SettingsPage", () => {
     fireEvent.change(input, { target: { value: "Inter" } });
     expect(input.value).toBe("Inter");
     // The choice is persisted so it survives a refresh...
-    expect(localStorage.getItem("omnigent:ui-font-family")).toBe(JSON.stringify("Inter"));
+    expect(localStorage.getItem("triune:ui-font-family")).toBe(JSON.stringify("Inter"));
     // ...and applied live to the document root, with the system stack appended
     // so an uninstalled/partial name degrades to the default sans, not serif.
     expect(document.documentElement.style.getPropertyValue("--ui-font-family")).toBe(
@@ -1390,7 +1390,7 @@ describe("SettingsPage", () => {
 
   // TRIUNE-FULL-AUDIT-5b2b9b523525b8
   it.skip("reset restores the system default font family", () => {
-    localStorage.setItem("omnigent:ui-font-family", JSON.stringify("Georgia"));
+    localStorage.setItem("triune:ui-font-family", JSON.stringify("Georgia"));
     renderPage("/settings/appearance");
     const input = screen.getByTestId("ui-font-family-input") as HTMLInputElement;
     // The control reflects the stored preference on mount.
@@ -1400,7 +1400,7 @@ describe("SettingsPage", () => {
     // Reset clears the field, the applied property, and the stored key.
     expect(input.value).toBe("");
     expect(document.documentElement.style.getPropertyValue("--ui-font-family")).toBe("");
-    expect(localStorage.getItem("omnigent:ui-font-family")).toBeNull();
+    expect(localStorage.getItem("triune:ui-font-family")).toBeNull();
   });
 
   // TRIUNE-FULL-AUDIT-9ec078e40f91c0
@@ -1412,7 +1412,7 @@ describe("SettingsPage", () => {
     expect(screen.getByTestId("startup-new")).toHaveAttribute("aria-checked", "true");
 
     fireEvent.click(screen.getByTestId("list-density-comfortable"));
-    expect(localStorage.getItem("omnigent:list-density")).toBe("comfortable");
+    expect(localStorage.getItem("triune:list-density")).toBe("comfortable");
 
     // Tweak a representative set of appearance preferences.
     mocks.theme = "dark";
@@ -1422,9 +1422,9 @@ describe("SettingsPage", () => {
       target: { value: "github" },
     });
     fireEvent.click(screen.getByTestId("transcript-view-default-terminal"));
-    localStorage.setItem("omnigent:default-workspace-panel", "open");
-    localStorage.setItem("omnigent:default-workspace-tab", "subagents");
-    localStorage.setItem("omnigent:pinned-workspace-tabs", '["files"]');
+    localStorage.setItem("triune:default-workspace-panel", "open");
+    localStorage.setItem("triune:default-workspace-tab", "subagents");
+    localStorage.setItem("triune:pinned-workspace-tabs", '["files"]');
     fireEvent.click(screen.getByTestId("hide-unconfigured-harnesses-toggle"));
     fireEvent.click(screen.getByTestId("fold-assistant-narration-toggle"));
     fireEvent.click(screen.getByTestId("ui-font-size-inc"));
@@ -1440,15 +1440,15 @@ describe("SettingsPage", () => {
     fireEvent.click(screen.getByTestId("heavier-code-text-toggle"));
 
     // Sanity: the non-default choices were persisted.
-    expect(localStorage.getItem("omnigent:terminal-theme")).toBe("dark");
-    expect(localStorage.getItem("omnigent:default-transcript-view")).toBe("terminal");
-    expect(localStorage.getItem("omnigent:ui-theme-palette")).toBe(JSON.stringify("github"));
-    expect(localStorage.getItem("omnigent:default-workspace-panel")).toBe("open");
-    expect(localStorage.getItem("omnigent:default-workspace-tab")).toBe("subagents");
-    expect(localStorage.getItem("omnigent:ui-font-size")).toBe("15");
-    expect(localStorage.getItem("omnigent:code-font-size")).toBe("15");
-    expect(localStorage.getItem("omnigent:code-font-weight")).toBe("500");
-    expect(localStorage.getItem("omnigent:fold-assistant-narration")).toBe("true");
+    expect(localStorage.getItem("triune:terminal-theme")).toBe("dark");
+    expect(localStorage.getItem("triune:default-transcript-view")).toBe("terminal");
+    expect(localStorage.getItem("triune:ui-theme-palette")).toBe(JSON.stringify("github"));
+    expect(localStorage.getItem("triune:default-workspace-panel")).toBe("open");
+    expect(localStorage.getItem("triune:default-workspace-tab")).toBe("subagents");
+    expect(localStorage.getItem("triune:ui-font-size")).toBe("15");
+    expect(localStorage.getItem("triune:code-font-size")).toBe("15");
+    expect(localStorage.getItem("triune:code-font-weight")).toBe("500");
+    expect(localStorage.getItem("triune:fold-assistant-narration")).toBe("true");
     expect(screen.getByTestId("fold-assistant-narration-toggle")).toHaveAttribute(
       "aria-checked",
       "true",
@@ -1458,7 +1458,7 @@ describe("SettingsPage", () => {
     fireEvent.click(screen.getByTestId("reset-appearance-button"));
     fireEvent.click(screen.getByTestId("reset-appearance-confirm"));
 
-    expect(localStorage.getItem("omnigent:list-density")).toBeNull();
+    expect(localStorage.getItem("triune:list-density")).toBeNull();
     expect(screen.getByTestId("list-density-compact")).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByTestId("startup-continue")).toHaveAttribute("aria-checked", "true");
     expect(document.documentElement).toHaveAttribute("data-list-density", "compact");
@@ -1473,9 +1473,9 @@ describe("SettingsPage", () => {
     expect((screen.getByTestId("code-font-family-input") as HTMLInputElement).value).toBe("");
     expect(document.documentElement.style.getPropertyValue("--desktop-ui-font-size")).toBe("");
     expect(document.documentElement.style.getPropertyValue("--ui-font-family")).toBe("");
-    expect(localStorage.getItem("omnigent:ui-font-size")).toBeNull();
-    expect(localStorage.getItem("omnigent:code-font-size")).toBeNull();
-    expect(localStorage.getItem("omnigent:code-font-weight")).toBeNull();
+    expect(localStorage.getItem("triune:ui-font-size")).toBeNull();
+    expect(localStorage.getItem("triune:code-font-size")).toBeNull();
+    expect(localStorage.getItem("triune:code-font-weight")).toBeNull();
 
     // Color theme is back to muted violet.
     expect((screen.getByTestId("color-theme-select") as HTMLSelectElement).value).toBe("violet");
@@ -1487,9 +1487,9 @@ describe("SettingsPage", () => {
       "aria-checked",
       "true",
     );
-    expect(localStorage.getItem("omnigent:default-workspace-panel")).toBeNull();
-    expect(localStorage.getItem("omnigent:default-workspace-tab")).toBeNull();
-    expect(localStorage.getItem("omnigent:pinned-workspace-tabs")).toBeNull();
+    expect(localStorage.getItem("triune:default-workspace-panel")).toBeNull();
+    expect(localStorage.getItem("triune:default-workspace-tab")).toBeNull();
+    expect(localStorage.getItem("triune:pinned-workspace-tabs")).toBeNull();
     expect(screen.queryByTestId("settings-group-workspace")).toBeNull();
     expect(screen.getByTestId("hide-unconfigured-harnesses-toggle")).toHaveAttribute(
       "aria-checked",
@@ -1499,12 +1499,12 @@ describe("SettingsPage", () => {
       "aria-checked",
       "false",
     );
-    expect(localStorage.getItem("omnigent:fold-assistant-narration")).toBeNull();
+    expect(localStorage.getItem("triune:fold-assistant-narration")).toBeNull();
   });
 
   // TRIUNE-FULL-AUDIT-758698d5741f9f
   it.skip("lets you clear and retype the font size without clamping mid-edit", () => {
-    localStorage.setItem("omnigent:ui-font-size", "13");
+    localStorage.setItem("triune:ui-font-size", "13");
     renderPage("/settings/appearance");
     const input = screen.getByTestId("ui-font-size-input") as HTMLInputElement;
     expect(input.value).toBe("13");
@@ -1513,19 +1513,19 @@ describe("SettingsPage", () => {
     // (free editing) without snapping to 11 or persisting the transient value.
     fireEvent.change(input, { target: { value: "1" } });
     expect(input.value).toBe("1");
-    expect(localStorage.getItem("omnigent:ui-font-size")).toBe("13");
+    expect(localStorage.getItem("triune:ui-font-size")).toBe("13");
     expect(document.documentElement.style.getPropertyValue("--desktop-ui-font-size")).toBe("");
 
     // Finishing the number to a valid size applies it live and persists it.
     fireEvent.change(input, { target: { value: "18" } });
     expect(input.value).toBe("18");
-    expect(localStorage.getItem("omnigent:ui-font-size")).toBe("18");
+    expect(localStorage.getItem("triune:ui-font-size")).toBe("18");
     expect(document.documentElement.style.getPropertyValue("--desktop-ui-font-size")).toBe("18px");
   });
 
   // TRIUNE-FULL-AUDIT-3debf5c6fd8db2
   it.skip("clamps a below-min entry to the minimum on blur", () => {
-    localStorage.setItem("omnigent:ui-font-size", "16");
+    localStorage.setItem("triune:ui-font-size", "16");
     renderPage("/settings/appearance");
     const input = screen.getByTestId("ui-font-size-input") as HTMLInputElement;
 
@@ -1533,12 +1533,12 @@ describe("SettingsPage", () => {
     fireEvent.blur(input);
     // On blur the draft settles to the clamped minimum.
     expect(input.value).toBe("11");
-    expect(localStorage.getItem("omnigent:ui-font-size")).toBe("11");
+    expect(localStorage.getItem("triune:ui-font-size")).toBe("11");
   });
 
   // TRIUNE-FULL-AUDIT-67d66c641bf00f
   it.skip("reverts an empty entry to the committed size on blur", () => {
-    localStorage.setItem("omnigent:ui-font-size", "15");
+    localStorage.setItem("triune:ui-font-size", "15");
     renderPage("/settings/appearance");
     const input = screen.getByTestId("ui-font-size-input") as HTMLInputElement;
 
@@ -1547,7 +1547,7 @@ describe("SettingsPage", () => {
     fireEvent.blur(input);
     // An empty field restores the last committed value rather than a bogus one.
     expect(input.value).toBe("15");
-    expect(localStorage.getItem("omnigent:ui-font-size")).toBe("15");
+    expect(localStorage.getItem("triune:ui-font-size")).toBe("15");
   });
 
   // TRIUNE-FULL-AUDIT-83bb4ea59100ec
@@ -1563,19 +1563,19 @@ describe("SettingsPage", () => {
     // Persisted under the code-font key (distinct from the chrome font's) so it
     // survives a refresh. It doesn't use --desktop-ui-font-size — the pref
     // reaches the editor/terminal imperatively, not via a CSS variable.
-    expect(localStorage.getItem("omnigent:code-font-size")).toBe("14");
+    expect(localStorage.getItem("triune:code-font-size")).toBe("14");
   });
 
   // TRIUNE-FULL-AUDIT-3885bb92769e16
   it.skip("disables the code font steppers at the min and max bounds", () => {
-    localStorage.setItem("omnigent:code-font-size", "24");
+    localStorage.setItem("triune:code-font-size", "24");
     renderPage("/settings/appearance");
     // At the 24px max, only the increase button is disabled.
     expect(screen.getByTestId("code-font-size-inc")).toBeDisabled();
     expect(screen.getByTestId("code-font-size-dec")).not.toBeDisabled();
 
     cleanup();
-    localStorage.setItem("omnigent:code-font-size", "10");
+    localStorage.setItem("triune:code-font-size", "10");
     renderPage("/settings/appearance");
     // At the 10px min, only the decrease button is disabled.
     expect(screen.getByTestId("code-font-size-dec")).toBeDisabled();
@@ -1584,7 +1584,7 @@ describe("SettingsPage", () => {
 
   // TRIUNE-FULL-AUDIT-ad73f90cba5782
   it.skip("lets you clear and retype the code font size, clamping below-min on blur", () => {
-    localStorage.setItem("omnigent:code-font-size", "13");
+    localStorage.setItem("triune:code-font-size", "13");
     renderPage("/settings/appearance");
     const input = screen.getByTestId("code-font-size-input") as HTMLInputElement;
     expect(input.value).toBe("13");
@@ -1593,18 +1593,18 @@ describe("SettingsPage", () => {
     // without snapping or persisting the transient value.
     fireEvent.change(input, { target: { value: "1" } });
     expect(input.value).toBe("1");
-    expect(localStorage.getItem("omnigent:code-font-size")).toBe("13");
+    expect(localStorage.getItem("triune:code-font-size")).toBe("13");
 
     // Finishing to a valid size applies + persists it.
     fireEvent.change(input, { target: { value: "20" } });
     expect(input.value).toBe("20");
-    expect(localStorage.getItem("omnigent:code-font-size")).toBe("20");
+    expect(localStorage.getItem("triune:code-font-size")).toBe("20");
 
     // A still-out-of-range draft clamps to the minimum on blur.
     fireEvent.change(input, { target: { value: "2" } });
     fireEvent.blur(input);
     expect(input.value).toBe("10");
-    expect(localStorage.getItem("omnigent:code-font-size")).toBe("10");
+    expect(localStorage.getItem("triune:code-font-size")).toBe("10");
   });
 
   // TRIUNE-FULL-AUDIT-677812adafc617
@@ -1621,13 +1621,13 @@ describe("SettingsPage", () => {
     fireEvent.change(input, { target: { value: "Fira Code" } });
     expect(input.value).toBe("Fira Code");
     // The choice is persisted under the code-font family key so it survives a refresh.
-    expect(localStorage.getItem("omnigent:code-font-family")).toBe(JSON.stringify("Fira Code"));
+    expect(localStorage.getItem("triune:code-font-family")).toBe(JSON.stringify("Fira Code"));
     expect(screen.getByTestId("code-font-family-reset")).not.toBeDisabled();
   });
 
   // TRIUNE-FULL-AUDIT-23f9eb6430a746
   it.skip("reset restores the default code font family", () => {
-    localStorage.setItem("omnigent:code-font-family", JSON.stringify("JetBrains Mono"));
+    localStorage.setItem("triune:code-font-family", JSON.stringify("JetBrains Mono"));
     renderPage("/settings/appearance");
     const input = screen.getByTestId("code-font-family-input") as HTMLInputElement;
     // The control reflects the stored preference on mount.
@@ -1636,7 +1636,7 @@ describe("SettingsPage", () => {
     fireEvent.click(screen.getByTestId("code-font-family-reset"));
     // Reset clears the field and the stored key.
     expect(input.value).toBe("");
-    expect(localStorage.getItem("omnigent:code-font-family")).toBeNull();
+    expect(localStorage.getItem("triune:code-font-family")).toBeNull();
   });
 
   // TRIUNE-FULL-AUDIT-6b994af9d99e43
@@ -1648,17 +1648,17 @@ describe("SettingsPage", () => {
 
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute("aria-checked", "true");
-    expect(localStorage.getItem("omnigent:code-font-weight")).toBe("500");
+    expect(localStorage.getItem("triune:code-font-weight")).toBe("500");
   });
 
   // TRIUNE-FULL-AUDIT-150a766556e345
   it.skip("maps legacy font weights to the supported presets", () => {
-    localStorage.setItem("omnigent:code-font-weight", "900");
+    localStorage.setItem("triune:code-font-weight", "900");
     renderPage("/settings/appearance");
     expect(screen.getByTestId("heavier-code-text-toggle")).toHaveAttribute("aria-checked", "true");
 
     cleanup();
-    localStorage.setItem("omnigent:code-font-weight", "100");
+    localStorage.setItem("triune:code-font-weight", "100");
     renderPage("/settings/appearance");
     expect(screen.getByTestId("heavier-code-text-toggle")).toHaveAttribute("aria-checked", "false");
   });
@@ -1813,12 +1813,12 @@ describe("SettingsPage", () => {
     fireEvent.change(input, { target: { value: "main" } });
     expect(input.value).toBe("main");
     // The choice persists so the composer can read it on the next new branch.
-    expect(localStorage.getItem("omnigent:default-base-branch")).toBe("main");
+    expect(localStorage.getItem("triune:default-base-branch")).toBe("main");
   });
 
   // TRIUNE-FULL-AUDIT-ecc4db1e0f25b4
   it.skip("reflects a stored default base branch on mount", () => {
-    localStorage.setItem("omnigent:default-base-branch", "develop");
+    localStorage.setItem("triune:default-base-branch", "develop");
     renderPage("/settings/git");
     const input = screen.getByTestId("settings-default-base-branch-input") as HTMLInputElement;
     expect(input.value).toBe("develop");
@@ -1826,7 +1826,7 @@ describe("SettingsPage", () => {
 
   // TRIUNE-FULL-AUDIT-4f270a418b5846
   it.skip("clears the default base branch preference when emptied", () => {
-    localStorage.setItem("omnigent:default-base-branch", "main");
+    localStorage.setItem("triune:default-base-branch", "main");
     renderPage("/settings/git");
     const input = screen.getByTestId("settings-default-base-branch-input") as HTMLInputElement;
     expect(input.value).toBe("main");
@@ -1834,7 +1834,7 @@ describe("SettingsPage", () => {
     // Emptying the field turns auto-fill off — the key is removed, not stored blank.
     fireEvent.change(input, { target: { value: "" } });
     expect(input.value).toBe("");
-    expect(localStorage.getItem("omnigent:default-base-branch")).toBeNull();
+    expect(localStorage.getItem("triune:default-base-branch")).toBeNull();
   });
 
   // TRIUNE-FULL-AUDIT-954123ab89b39a
@@ -1881,11 +1881,11 @@ describe("SettingsPage", () => {
   it.skip("scopes the archived list to the project picked in the filter", () => {
     mocks.projectNames = ["Alpha", "Beta"];
     mocks.conversations = [
-      conv("conv_a", { archived: true, title: "Alpha chat", labels: { omni_project: "Alpha" } }),
+      conv("conv_a", { archived: true, title: "Alpha chat", labels: { triune_project: "Alpha" } }),
       conv("conv_b", {
         archived: true,
         title: "Beta chat",
-        labels: { omni_project: "Beta" },
+        labels: { triune_project: "Beta" },
         owner: "bob",
       }),
       conv("conv_active"),
@@ -1949,7 +1949,7 @@ describe("SettingsPage", () => {
   it.skip("shows a project-scoped empty state when the picked project has no rows", () => {
     mocks.projectNames = ["Alpha"];
     mocks.conversations = [
-      conv("conv_a", { archived: true, title: "Alpha chat", labels: { omni_project: "Alpha" } }),
+      conv("conv_a", { archived: true, title: "Alpha chat", labels: { triune_project: "Alpha" } }),
     ];
     renderPage("/settings/archived");
 
@@ -1979,8 +1979,8 @@ describe("SettingsPage", () => {
   it.skip("treats a project literally named __all__ as a real project, not the clear-filter sentinel", () => {
     mocks.projectNames = ["Other", "__all__"];
     mocks.conversations = [
-      conv("x1", { archived: true, title: "Edge chat", labels: { omni_project: "__all__" } }),
-      conv("o1", { archived: true, title: "Other chat", labels: { omni_project: "Other" } }),
+      conv("x1", { archived: true, title: "Edge chat", labels: { triune_project: "__all__" } }),
+      conv("o1", { archived: true, title: "Other chat", labels: { triune_project: "Other" } }),
     ];
     renderPage("/settings/archived");
 

@@ -9,21 +9,21 @@ from dataclasses import dataclass, field
 from typing import Any
 from unittest.mock import patch
 
-from omnigent.inner.executor import (
+from triune.inner.executor import (
     ExecutorConfig,
     ExecutorError,
     TextChunk,
     ToolCallRequest,
     TurnComplete,
 )
-from omnigent.inner.open_responses_sdk import (
+from triune.inner.open_responses_sdk import (
     OpenResponsesExecutor,
     _convert_messages_to_responses,
     _convert_tools_to_responses,
     _databricks_openai_base_url,
     _normalize_response_output_items,
 )
-from omnigent.inner.resume import HistoryPrefix
+from triune.inner.resume import HistoryPrefix
 
 
 def _run(coro):
@@ -1008,8 +1008,8 @@ class TestOpenAIClientConfig(unittest.TestCase):
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-5d8fd932273552"
     )
     def test_client_uses_openai_env(self):
-        from omnigent.inner.open_responses_sdk import _get_openai_client
-        from omnigent.spec.types import RetryPolicy
+        from triune.inner.open_responses_sdk import _get_openai_client
+        from triune.spec.types import RetryPolicy
 
         with (
             patch.dict("os.environ", {"OPENAI_API_KEY": "test-key"}, clear=True),
@@ -1027,8 +1027,8 @@ class TestOpenAIClientConfig(unittest.TestCase):
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-3547d926c5fec0"
     )
     def test_client_uses_openai_base_url_override(self):
-        from omnigent.inner.open_responses_sdk import _get_openai_client
-        from omnigent.spec.types import RetryPolicy
+        from triune.inner.open_responses_sdk import _get_openai_client
+        from triune.spec.types import RetryPolicy
 
         with (
             patch.dict(
@@ -1052,14 +1052,14 @@ class TestOpenAIClientConfig(unittest.TestCase):
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-7e4b3c4b046e84"
     )
     def test_client_uses_databricks_config(self):
-        from omnigent.inner.databricks_executor import DatabricksCredentials
-        from omnigent.inner.open_responses_sdk import _get_openai_client
-        from omnigent.spec.types import RetryPolicy
+        from triune.inner.databricks_executor import DatabricksCredentials
+        from triune.inner.open_responses_sdk import _get_openai_client
+        from triune.spec.types import RetryPolicy
 
         with (
             patch.dict("os.environ", {}, clear=True),
             patch(
-                "omnigent.inner.databricks_executor._read_databrickscfg",
+                "triune.inner.databricks_executor._read_databrickscfg",
                 return_value=DatabricksCredentials(
                     host="https://example.cloud.databricks.com",
                     token="dapi_test",

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Per-session cost-budget ASK approval is shared across the spawn tree.
 
 The session cost-budget policy records its approved soft checkpoint under the
@@ -16,12 +17,12 @@ from __future__ import annotations
 
 import pytest
 
-from omnigent.policies.schema import SESSION_COST_ASK_APPROVED_STATE_KEY
-from omnigent.policies.types import EvaluationContext
-from omnigent.runtime.policies.builder import build_policy_engine
-from omnigent.runtime.policies.engine import PolicyEngine
-from omnigent.spec.parser import parse
-from omnigent.spec.types import (
+from triune.policies.schema import SESSION_COST_ASK_APPROVED_STATE_KEY
+from triune.policies.types import EvaluationContext
+from triune.runtime.policies.builder import build_policy_engine
+from triune.runtime.policies.engine import PolicyEngine
+from triune.spec.parser import parse
+from triune.spec.types import (
     FunctionPolicySpec,
     FunctionRef,
     Phase,
@@ -29,7 +30,7 @@ from omnigent.spec.types import (
     StateUpdate,
     StateUpdateAction,
 )
-from omnigent.stores.conversation_store.sqlalchemy_store import (
+from triune.stores.conversation_store.sqlalchemy_store import (
     SqlAlchemyConversationStore,
 )
 
@@ -39,7 +40,7 @@ _COST_POLICY = FunctionPolicySpec(
     name="session_cost_guard",
     on=None,  # the function self-selects the tool_call phase
     function=FunctionRef(
-        path="omnigent.policies.builtins.cost.cost_budget",
+        path="triune.policies.builtins.cost.cost_budget",
         arguments={"max_cost_usd": 1000.0, "ask_thresholds_usd": [0.05]},
     ),
 )

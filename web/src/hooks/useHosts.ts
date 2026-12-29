@@ -94,7 +94,7 @@ export function useHosts(options: UseHostsOptions = {}) {
     enabled,
     // Readiness is pushed live via WS (hosts_changed → invalidate in
     // SessionUpdatesProvider), so the badge normally clears within seconds of
-    // `omni setup` finishing. The refocus recovery settles the case that push
+    // `triune setup` finishing. The refocus recovery settles the case that push
     // misses: a user typically runs setup in a terminal with the tab
     // backgrounded, which pauses the interval poll AND is when a reconnect gap
     // can drop the frame. Refetching on refocus makes returning to the tab a
@@ -306,7 +306,7 @@ export async function installHarnessOnHost(
  * Install a missing harness onto a connected host from the UI.
  *
  * POSTs to the flag-gated install endpoint; the server drives the same
- * installer `omni setup` uses and returns the host's refreshed readiness.
+ * installer `triune setup` uses and returns the host's refreshed readiness.
  * On success we write that map straight into every cached host list so the
  * "needs setup" badge flips to ready without waiting for the 60 s poll or a
  * reconnect. The caller passes the harness id (e.g. `"codex"`); only ids in the

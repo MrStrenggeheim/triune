@@ -13,9 +13,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from omnigent.debug_logging import current_session_id_scope, record_to_row
-from omnigent.harnesses.claude_native import bridge, delivery_diagnostics
-from omnigent.native.input_diagnostics import input_delivery_scope
+from triune.debug_logging import current_session_id_scope, record_to_row
+from triune.harnesses.claude_native import bridge, delivery_diagnostics
+from triune.native.input_diagnostics import input_delivery_scope
 
 
 @pytest.mark.parametrize(

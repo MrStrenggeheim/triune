@@ -1,3 +1,4 @@
+// Modified for Triune.
 import type * as SessionsApiModule from "@/lib/sessionsApi";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -250,11 +251,11 @@ describe("prefetchSessionHostChain", () => {
       const { client } = harness();
       const side = {
         ...routed(`side_${cached}`, null, null),
-        labels: { "omnigent.side_chat": "1", "omnigent.side_chat.source_id": `outer_${cached}` },
+        labels: { "triune.side_chat": "1", "triune.side_chat.source_id": `outer_${cached}` },
       };
       const outer = {
         ...routed(`outer_${cached}`, null, null),
-        labels: { "omnigent.side_chat": "1", "omnigent.side_chat.source_id": `root_${cached}` },
+        labels: { "triune.side_chat": "1", "triune.side_chat.source_id": `root_${cached}` },
       };
       if (cached) client.setQueryData(["session", side.id], side);
       serve([side, outer, routed(`root_${cached}`, "host_side", null)]);
@@ -274,9 +275,9 @@ describe("prefetchSessionHostChain", () => {
       {
         ...routed("side_source_preference", null, null),
         labels: {
-          "omnigent.side_chat": "1",
-          "omnigent.side_chat.source_id": "routing_source",
-          "omnigent.fork.source_id": "workspace_source",
+          "triune.side_chat": "1",
+          "triune.side_chat.source_id": "routing_source",
+          "triune.fork.source_id": "workspace_source",
         },
       },
       routed("routing_source", "host_routing", null),

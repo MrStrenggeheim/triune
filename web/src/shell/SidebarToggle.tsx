@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { forwardRef, type ComponentProps, type CSSProperties } from "react";
 import { HeaderActionButton } from "@/components/HeaderActionButton";
 import { cn } from "@/lib/utils";
@@ -45,8 +46,8 @@ export function SidebarPanelIcon({
 /** Matches the 44px controls centered in the 56px mobile chat header. */
 export function mobileSidebarToggleStyle(side: "left" | "right"): CSSProperties {
   return {
-    top: "calc(max(0px, calc(var(--omnigent-safe-top, 0px) - 0.5rem)) + 0.375rem)",
-    [side]: `max(0.5rem, var(--omnigent-safe-${side}, 0px))`,
+    top: "calc(max(0px, calc(var(--triune-safe-top, 0px) - 0.5rem)) + 0.375rem)",
+    [side]: `max(0.5rem, var(--triune-safe-${side}, 0px))`,
   };
 }
 

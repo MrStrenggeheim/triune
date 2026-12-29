@@ -1,3 +1,4 @@
+# Modified for Triune.
 """S2: the server restarts (a deploy) while a claude-native session is in each phase.
 
 The host, runner and Claude Code keep running; only the server and every link
@@ -5,7 +6,7 @@ to it go away. Contract: within the reconnect grace the user never sees a
 failure; afterwards the committed transcript, tool side effects and status
 match an uninterrupted run, a pending approval survives, and the next turn works.
 
-Short outages run by default. Set ``OMNIGENT_E2E_RESILIENCE_FULL=1`` for the
+Short outages run by default. Set ``TRIUNE_E2E_RESILIENCE_FULL=1`` for the
 long ones, including past the grace.
 """
 

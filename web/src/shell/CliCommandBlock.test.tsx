@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { renderTextWithInlineCode } from "./CliCommandBlock";
@@ -10,21 +11,19 @@ describe("renderTextWithInlineCode", () => {
 
     render(
       <div>
-        {renderTextWithInlineCode(
-          "Run `omnigent login https://x` and retry, or run `omnigent setup`.",
-        )}
+        {renderTextWithInlineCode("Run `triune login https://x` and retry, or run `triune setup`.")}
       </div>,
     );
 
     // Both commands render as <code>.
-    expect(screen.getByText("omnigent login https://x").tagName).toBe("CODE");
-    expect(screen.getByText("omnigent setup").tagName).toBe("CODE");
+    expect(screen.getByText("triune login https://x").tagName).toBe("CODE");
+    expect(screen.getByText("triune setup").tagName).toBe("CODE");
     // Plain text between them is preserved.
     expect(screen.getByText(/and retry, or run/)).toBeInTheDocument();
 
     // Copy button copies just its command.
     fireEvent.click(screen.getAllByRole("button", { name: "Copy command" })[1]!);
-    expect(writeText).toHaveBeenCalledWith("omnigent setup");
+    expect(writeText).toHaveBeenCalledWith("triune setup");
 
     vi.unstubAllGlobals();
   });

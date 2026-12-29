@@ -36,7 +36,7 @@ class _Chat:
         self.url = f"{base_url}/c/{session_id}"
         self.session_id = session_id
         self.children: dict[str, str] = {}
-        chat = {"title": _TITLE, "labels": {"omnigent.wrapper": "claude-code-native-ui"}}
+        chat = {"title": _TITLE, "labels": {"triune.wrapper": "claude-code-native-ui"}}
         httpx.patch(f"{self.api}/{session_id}", json=chat, timeout=30).raise_for_status()
 
     def _post(self, session_id: str, event: str, data: dict[str, Any]) -> dict[str, Any]:

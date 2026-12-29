@@ -1,4 +1,5 @@
-"""Unit tests for the raw-terminal paths of ``omnigent.repl._theme_picker``.
+# Modified for Triune.
+"""Unit tests for the raw-terminal paths of ``triune.repl._theme_picker``.
 
 ``termios``/``tty``/``select`` and the ``os`` byte I/O are replaced with an
 in-memory fake terminal, so the OSC 11 probe and the interactive picker loop run
@@ -14,10 +15,10 @@ from collections import deque
 from types import ModuleType, SimpleNamespace
 
 import pytest
-from omnigent_ui_sdk.terminal._theme import DARK_THEME, LIGHT_THEME
+from triune_ui_sdk.terminal._theme import DARK_THEME, LIGHT_THEME
 
-from omnigent.repl import _theme_picker
-from omnigent.repl._theme_picker import (
+from triune.repl import _theme_picker
+from triune.repl._theme_picker import (
     _clear_picker,
     _detect_terminal_background,
     _term_width,

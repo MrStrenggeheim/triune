@@ -1,4 +1,5 @@
 # Managed MCP registry and gateway prototype
+<!-- Modified for Triune. -->
 
 Connect an external account in **Settings → Customize → Connectors** and [choose access](account-access.md).
 Then add its tools to sessions on local machines, remote hosts or sandboxes.
@@ -7,7 +8,7 @@ Runners receive a catalog reference and tool schemas.
 
 The **registry** is administrator-owned configuration: service IDs, destinations,
 authentication and allowed tools/users. The **gateway** executes requests through
-a per-service `/v1/mcp/{service}` endpoint. An Triune policy adapter validates
+a per-service `/v1/mcp/{service}` endpoint. A Triune policy adapter validates
 session context and applies request/response policies around the execution backend.
 
 See the [architecture overview](../../designs/MCP_REGISTRY_GATEWAY.md) for component
@@ -146,7 +147,7 @@ sequenceDiagram
   Server->>Sandbox: Launch with session identity
   UI->>Server: First message
   Server->>Sandbox: Dispatch first turn
-  Sandbox->>Server: POST /v1/mcp/service + X-Omnigent-Session-Id
+  Sandbox->>Server: POST /v1/mcp/service + X-Triune-Session-Id
   Server->>Server: Validate tool and policies, resolve/refresh credential
   Server->>MCP: Call with server-held access token
   MCP-->>Server: Result
@@ -183,15 +184,15 @@ Terminal 1 — server, with isolated state:
 
 ```bash
 export MCP_DEMO_STATE="$(mktemp -d)"
-export OMNIGENT_DATA_DIR="$MCP_DEMO_STATE/data"
-export OMNIGENT_CONFIG_HOME="$MCP_DEMO_STATE/config"
-export OMNIGENT_LOCAL_SINGLE_USER=1
-export OMNIGENT_MCP_REGISTRY="$PWD/examples/mcp-registry/registry.yaml"
-export OMNIGENT_CREDENTIAL_CIPHER=vault
-export OMNIGENT_CREDENTIAL_VAULT_KEY=mcp-demo
+export TRIUNE_DATA_DIR="$MCP_DEMO_STATE/data"
+export TRIUNE_CONFIG_HOME="$MCP_DEMO_STATE/config"
+export TRIUNE_LOCAL_SINGLE_USER=1
+export TRIUNE_MCP_REGISTRY="$PWD/examples/mcp-registry/registry.yaml"
+export TRIUNE_CREDENTIAL_CIPHER=vault
+export TRIUNE_CREDENTIAL_VAULT_KEY=mcp-demo
 export VAULT_ADDR=http://127.0.0.1:18781
 export VAULT_TOKEN=local-mcp-demo-only
-export OMNIGENT_MCP_OAUTH_STATE_SECRET="$(uv run --no-sync python -c 'import secrets; print(secrets.token_urlsafe(40))')"
+export TRIUNE_MCP_OAUTH_STATE_SECRET="$(uv run --no-sync python -c 'import secrets; print(secrets.token_urlsafe(40))')"
 uv run --no-sync triune server --host 0.0.0.0 --port 18780 \
   --database-uri "sqlite:///$MCP_DEMO_STATE/demo.db" \
   --artifact-location "$MCP_DEMO_STATE/artifacts"
@@ -265,9 +266,9 @@ when finished. Keep the isolated state directory only if you need its logs.
 Keep terminals 1–3 running and replace terminal 4 with a local host process:
 
 ```bash
-export OMNIGENT_DATA_DIR="$MCP_DEMO_STATE/local-host-data"
-export OMNIGENT_CONFIG_HOME="$MCP_DEMO_STATE/local-host-config"
-export OMNIGENT_LOCAL_SINGLE_USER=1
+export TRIUNE_DATA_DIR="$MCP_DEMO_STATE/local-host-data"
+export TRIUNE_CONFIG_HOME="$MCP_DEMO_STATE/local-host-config"
+export TRIUNE_LOCAL_SINGLE_USER=1
 export OPENAI_BASE_URL=http://127.0.0.1:18783/v1
 export OPENAI_API_KEY=mock-key
 uv run --no-sync triune host --server http://localhost:18780 --no-open --non-interactive
@@ -281,7 +282,7 @@ is needed for this path; the local host still needs a connection to the server.
 
 ## Administrator configuration
 
-Set `OMNIGENT_MCP_REGISTRY` to a YAML file and restart the server after editing it.
+Set `TRIUNE_MCP_REGISTRY` to a YAML file and restart the server after editing it.
 Invalid configuration fails startup. This prototype uses a file rather than a new
 admin database/UI. Settings shows users only the entries they can access.
 
@@ -301,7 +302,7 @@ For generic OAuth, register the callback
 `<public_url>/v1/connections/mcp-<service-id>/callback` with the provider.
 PKCE S256 is used. Confidential clients send the secret named by
 `client_secret_env` in the token request body. Configure a stable random
-`OMNIGENT_MCP_OAUTH_STATE_SECRET` of at least 32 characters.
+`TRIUNE_MCP_OAUTH_STATE_SECRET` of at least 32 characters.
 
 The local demo accepts only its registered callback URL, defaulting to
 `http://localhost:18780/v1/connections/mcp-tracker/callback`. If the Triune
@@ -380,11 +381,11 @@ sequenceDiagram
 
 ## Embedding and downstream compatibility
 
-The registry and gateway are enabled only when `OMNIGENT_MCP_REGISTRY` is configured.
+The registry and gateway are enabled only when `TRIUNE_MCP_REGISTRY` is configured.
 The picker appears only when the server advertises the `mcp` connection capability.
 Existing HTTP/stdio configurations keep their existing routing and behavior.
 Registry calls now use `POST /v1/mcp/{service}` with the required
-`X-Omnigent-Session-Id` header. The server validates access to that session; the
+`X-Triune-Session-Id` header. The server validates access to that session; the
 header alone grants no authority. Sessionless gateway calls are not supported.
 The existing session proxy remains available for runtime tools and older runners.
 
@@ -403,7 +404,7 @@ Service names and the account-settings link come from the OSS registry; MAS's
 provider icons and host-owned OAuth remain specific to its catalog.
 
 `web/src/lib/mcpPreferences.ts` preserves MAS's `readLastMcpServices` /
-`writeLastMcpServices` API and `omnigent:last-mcp-services` JSON string-array format.
+`writeLastMcpServices` API and `triune:last-mcp-services` JSON string-array format.
 The helper and its test cases match managed behavior; comments are shortened.
 A source sync keeps protected overlays verbatim, even when an equivalent file
 now exists upstream. Retire only the preference overlays when the pinned OSS
@@ -413,10 +414,10 @@ commit includes this UI change:
 | --- | --- | --- |
 | `src/lib/mcpPreferences.ts` and `src/lib/mcpPreferences.test.ts` | Adopt the upstream files; remove their two `ui.overlay` entries from `source/MANIFEST.toml` and their two `manifest_selectors` from `contracts.ui_tooling` in `source/contracts.toml`. | These helpers are upstreamed. Keeping comment-only differences would create unnecessary replacement patches. |
 | `src/shell/McpConnectionPicker.tsx` and `src/hooks/useMcpConnections.ts` | Keep both overlays. | MAS still owns the catalog and authorization popup through its embed host. The OSS registry picker does not replace that integration. |
-| `src/shell/NewChatDialog.tsx` and its tests | Keep the managed selection, OAuth, persistence and launch-label hunks when reconciling the generated patches. | `selectedMcps` and `omnigent.sandbox.mcp_services` still drive managed launches. Git credential, repository-access and provider controls also share these patches. |
+| `src/shell/NewChatDialog.tsx` and its tests | Keep the managed selection, OAuth, persistence and launch-label hunks when reconciling the generated patches. | `selectedMcps` and `triune.sandbox.mcp_services` still drive managed launches. Git credential, repository-access and provider controls also share these patches. |
 | `src/lib/host.ts` | Keep the `mcpConnections` capability and its `list` / `authorize` methods. | The managed picker still calls this API. |
 
-Paths in the table are relative to `third_party/omnigent_ui` or
+Paths in the table are relative to `third_party/triune_ui` or
 `third_party/sync`, under `agentbricks/mas`. Do not delete an entire generated
 patch because a helper or a visual detail has moved upstream.
 
@@ -429,7 +430,7 @@ these UI files does not opt MAS into the OSS registry. Enabling both catalogs on
 one origin would share this preference slot and needs an explicit integration
 decision, rather than interpreting MAS service names as OSS registry IDs.
 
-Use Universe's current `sync-omnigent` skill for the actual source sync and
+Use Universe's current `sync-triune` skill for the actual source sync and
 conflict resolution. Start `source:sync -- sync --ref <target-commit>` in a clean,
 dedicated worktree before editing. Retire the preference overlays during conflict
 reconciliation, before `finish`; if sync completed automatically, make the
@@ -459,7 +460,7 @@ backends. See the [API extension contract](../../designs/MCP_REGISTRY_API.md#exe
 This does not replace catalog/account UI or implement enterprise token exchange.
 
 To inspect the gateway directly, use an authenticated client to POST to
-`/v1/mcp/tracker` with `X-Omnigent-Session-Id: <your-selected-session>`. Send
+`/v1/mcp/tracker` with `X-Triune-Session-Id: <your-selected-session>`. Send
 `{"jsonrpc":"2.0","id":1,"method":"tools/list"}` and then a `tools/call` for
 `read_ticket` with `{"ticket_id":"TEST-123"}`. Wire tool names have no service
 prefix; the runner adds `tracker__` when exposing them to the harness.

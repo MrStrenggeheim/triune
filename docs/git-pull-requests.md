@@ -1,4 +1,5 @@
 # Pull request providers
+<!-- Modified for Triune. -->
 
 The shared pull request panel, composer link, canvas cards, and session tracking
 use the provider descriptors described in [Git providers](git-providers.md).
@@ -9,10 +10,10 @@ features without changing the dispatcher or frontend registry.
 
 Set the descriptor's `facets.pull_requests` to a module exposing
 `PULL_REQUESTS: PullRequestFacet`. The protocol and payload fields are documented
-in `omnigent/runner/git_providers/__init__.py`; the GitHub implementation is in
-`omnigent/runner/git_providers/github.py`.
+in `triune/runner/git_providers/__init__.py`; the GitHub implementation is in
+`triune/runner/git_providers/github.py`.
 
-`omnigent.runner.pr_resource` owns selection, association persistence, branch
+`triune.runner.pr_resource` owns selection, association persistence, branch
 inference, title caching, and routing. A facet implements workspace and linked
 request lookup, access checks, titles, changed files, diffs, preferences, and
 tool-output recognition. Calls can run concurrently in worker threads. Keep
@@ -26,7 +27,7 @@ instructions in `auth`. A provider can authenticate without a CLI; the panel
 requires a CLI installation only while the provider is also signed out.
 
 Requests route to the selected association's provider. Without an association,
-the dispatcher checks the repository-local `omnigent.gitprovider` setting,
+the dispatcher checks the repository-local `triune.gitprovider` setting,
 then recognized remotes with `origin` first. The first available provider is a
 fallback for local repositories or SSH aliases that its CLI may understand.
 

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Side chats release their own resources on a shared runner."""
 
 from unittest.mock import AsyncMock, Mock
@@ -5,15 +6,15 @@ from unittest.mock import AsyncMock, Mock
 import httpx
 import pytest
 
-from omnigent.db.utils import generate_agent_id
-from omnigent.entities import NewConversationItem
-from omnigent.entities.conversation import MessageData
-from omnigent.runtime import session_stream
-from omnigent.server.routes import sessions
-from omnigent.server.routes.sessions import routes_events
-from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
-from omnigent.stores.conversation_store import SIDE_CHAT_LABEL_KEY
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.db.utils import generate_agent_id
+from triune.entities import NewConversationItem
+from triune.entities.conversation import MessageData
+from triune.runtime import session_stream
+from triune.server.routes import sessions
+from triune.server.routes.sessions import routes_events
+from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
+from triune.stores.conversation_store import SIDE_CHAT_LABEL_KEY
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 
 
 async def test_close_side_chat_preserves_shared_runner_and_transcript(

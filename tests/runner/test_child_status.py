@@ -7,8 +7,8 @@ from unittest.mock import Mock
 
 import pytest
 
-from omnigent.runner import subagent_work
-from omnigent.runner.subagent_work import publish_child_status
+from triune.runner import subagent_work
+from triune.runner.subagent_work import publish_child_status
 
 
 @pytest.fixture

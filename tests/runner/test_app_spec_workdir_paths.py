@@ -1,9 +1,10 @@
+# Modified for Triune.
 """Tests for ``_spec_with_workdir_paths`` local-tool path resolution.
 
 The runner resolves workdir-relative tool paths to absolute paths so
 bundle-deployed file-based tools (``tools/python/foo.py``) load from the
 extracted image. Callable-backed tools (``language ==
-"omnigent-python-callable"``) store a DOTTED IMPORT PATH in the same
+"triune-python-callable"``) store a DOTTED IMPORT PATH in the same
 field — that must be left untouched. Joining a dotted path onto the
 workdir corrupts ``pkg.mod.func`` into ``<workdir>/pkg.mod.func``, the
 import fails, the tool never registers, and any ``tool_call`` policy
@@ -18,8 +19,8 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.runner.app import _spec_with_workdir_paths
-from omnigent.spec.types import AgentSpec, LocalToolInfo
+from triune.runner.app import _spec_with_workdir_paths
+from triune.spec.types import AgentSpec, LocalToolInfo
 
 
 def _spec_with_tools(tools: list[LocalToolInfo]) -> AgentSpec:
@@ -42,7 +43,7 @@ def test_callable_dotted_path_left_untouched() -> None:
             LocalToolInfo(
                 name="calculate",
                 path="tests.resources.examples._shared.tool_functions.calculate",
-                language="omnigent-python-callable",
+                language="triune-python-callable",
             )
         ]
     )
@@ -96,7 +97,7 @@ def test_absolute_path_left_untouched(tmp_path: Path) -> None:
     assert resolved.local_tools[0].path == "/abs/tools/python/arxiv_search.py"
 
 
-@pytest.mark.parametrize("language", ["omnigent-python-callable", "python", None])
+@pytest.mark.parametrize("language", ["triune-python-callable", "python", None])
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5f08cdf860e976"
 )

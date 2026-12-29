@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for GitHub access-token resolution + refresh (the credential broker core).
 
 The refresh path is the most sensitive logic in the broker: it must always
@@ -12,9 +13,9 @@ import asyncio
 
 import httpx
 
-from omnigent.db.utils import now_epoch
-from omnigent.server import github_identity as gi
-from omnigent.server.github_app import GitHubAppError, GitHubTokenSet
+from triune.db.utils import now_epoch
+from triune.server import github_identity as gi
+from triune.server.github_app import GitHubAppError, GitHubTokenSet
 
 
 class _Conn:

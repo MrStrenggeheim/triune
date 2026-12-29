@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the sandbox-side GitHub credential helper + host git setup."""
 
 from __future__ import annotations
@@ -10,8 +11,8 @@ import httpx
 import pytest
 import yaml
 
-import omnigent.git_credential_github as h
-from omnigent.host.identity import HOST_TOKEN_ENV_VAR
+import triune.git_credential_github as h
+from triune.host.identity import HOST_TOKEN_ENV_VAR
 
 
 @pytest.fixture(autouse=True)
@@ -249,7 +250,7 @@ def test_unknown_404_keeps_broker_authoritative(
     assert len(calls) == 2
     assert calls[0] == ("--replace-all", key, "")
     assert calls[1][:2] == ("--add", key)
-    assert "omnigent.git_credential_github" in calls[1][2]
+    assert "triune.git_credential_github" in calls[1][2]
 
 
 def test_configure_clone_credentials_keeps_shared_helper_on_provider_404(
@@ -344,7 +345,7 @@ def test_host_integrations_are_noops_outside_sandbox(
     monkeypatch: pytest.MonkeyPatch, tmp_path
 ) -> None:
     # NOT in a managed sandbox → every auto-apply is a complete no-op even for a
-    # connected owner, so a local `omnigent host` never touches the developer's
+    # connected owner, so a local `triune host` never touches the developer's
     # real ~/.gitconfig or ~/.config/gh.
     monkeypatch.delenv("IS_SANDBOX", raising=False)
     monkeypatch.setenv(HOST_TOKEN_ENV_VAR, "launch-tok")

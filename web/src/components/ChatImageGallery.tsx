@@ -3,7 +3,7 @@
 import { createContext, useContext, useMemo, type ReactNode } from "react";
 import { isTempConvId } from "@/lib/tempConversationId";
 import { subscribeIdentity } from "@/lib/identity";
-import { getOmnigentHostConfig } from "@/lib/host";
+import { getTriuneHostConfig } from "@/lib/host";
 import { ApiError, getSessionSlim, sessionMetadataAuthority } from "@/lib/sessionsApi";
 import { clearGalleryMedia, markGalleryImageDecoded, retainGalleryBlob } from "./galleryMedia";
 import { useConversationChatStore } from "@/workbench/ScopedChatStore";
@@ -57,7 +57,7 @@ const entries = new Map<string, Entry>();
 const denied = new Set<string>();
 let authority = "";
 let observingIdentity = false;
-let fetcher = getOmnigentHostConfig().fetcher;
+let fetcher = getTriuneHostConfig().fetcher;
 
 function publish(entry: Entry) {
   for (const listener of entry.listeners) listener(entry.images, entry.status);
@@ -85,7 +85,7 @@ function syncAuthority() {
     subscribeIdentity(syncAuthority);
   }
   const next = sessionMetadataAuthority();
-  const nextFetcher = getOmnigentHostConfig().fetcher;
+  const nextFetcher = getTriuneHostConfig().fetcher;
   if (next !== authority || nextFetcher !== fetcher) {
     authority = next;
     fetcher = nextFetcher;
@@ -152,9 +152,9 @@ export function ChatImageGalleryProvider({
   const value = useMemo<ChatGalleryScope | null>(() => {
     if (!conversationId || isTempConvId(conversationId)) return null;
     const key = JSON.stringify([scope, conversationId]);
-    const capturedFetcher = getOmnigentHostConfig().fetcher;
+    const capturedFetcher = getTriuneHostConfig().fetcher;
     const valid = () =>
-      syncAuthority() === scope && getOmnigentHostConfig().fetcher === capturedFetcher;
+      syncAuthority() === scope && getTriuneHostConfig().fetcher === capturedFetcher;
     const previews = new Map<symbol, GalleryMedia & { src: string }>();
     let lastBlocks: ReturnType<typeof store.getState>["blocks"] | undefined;
     let items: ReturnType<typeof galleryItemsFromBlocks> = [];
@@ -232,7 +232,7 @@ export function ChatImageGalleryProvider({
       preview(source) {
         if (
           sessionMetadataAuthority() !== scope ||
-          getOmnigentHostConfig().fetcher !== capturedFetcher
+          getTriuneHostConfig().fetcher !== capturedFetcher
         )
           return undefined;
         return [...previews.values()].find((image) => image.source === source)?.src;

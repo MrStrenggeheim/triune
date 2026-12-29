@@ -12,7 +12,7 @@ import pytest
 from packaging.version import Version
 from sqlalchemy.exc import NoSuchModuleError
 
-from omnigent.db import cockroachdb, utils
+from triune.db import cockroachdb, utils
 
 
 @pytest.mark.parametrize(
@@ -62,7 +62,7 @@ def test_crdb_engine_reports_missing_optional_dependencies(
 
     monkeypatch.setattr(utils, "create_engine", missing_dialect)
 
-    with pytest.raises(RuntimeError, match=r"omnigent\[cockroachdb\]"):
+    with pytest.raises(RuntimeError, match=r"triune\[cockroachdb\]"):
         utils._create_engine("cockroachdb://root@localhost/defaultdb")
 
 
@@ -96,9 +96,9 @@ def test_crdb_pool_overrides_treat_blank_as_unset(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     captured: dict[str, Any] = {}
-    monkeypatch.setenv("OMNIGENT_DB_POOL_SIZE", " ")
-    monkeypatch.setenv("OMNIGENT_DB_MAX_OVERFLOW", "")
-    monkeypatch.setenv("OMNIGENT_DB_POOL_TIMEOUT", "\t")
+    monkeypatch.setenv("TRIUNE_DB_POOL_SIZE", " ")
+    monkeypatch.setenv("TRIUNE_DB_MAX_OVERFLOW", "")
+    monkeypatch.setenv("TRIUNE_DB_POOL_TIMEOUT", "\t")
     monkeypatch.setattr(
         utils,
         "create_engine",
@@ -119,9 +119,9 @@ def test_crdb_pool_overrides_accept_sqlalchemy_ranges(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     captured: dict[str, Any] = {}
-    monkeypatch.setenv("OMNIGENT_DB_POOL_SIZE", "0")
-    monkeypatch.setenv("OMNIGENT_DB_MAX_OVERFLOW", "-1")
-    monkeypatch.setenv("OMNIGENT_DB_POOL_TIMEOUT", "0.25")
+    monkeypatch.setenv("TRIUNE_DB_POOL_SIZE", "0")
+    monkeypatch.setenv("TRIUNE_DB_MAX_OVERFLOW", "-1")
+    monkeypatch.setenv("TRIUNE_DB_POOL_TIMEOUT", "0.25")
     monkeypatch.setattr(
         utils,
         "create_engine",
@@ -193,7 +193,7 @@ def test_bootstrap_resumes_only_with_valid_marker() -> None:
 
 def test_bootstrap_rejects_invalid_marker() -> None:
     result = MagicMock()
-    result.__iter__.return_value = iter([("not-an-omnigent-marker", "head")])
+    result.__iter__.return_value = iter([("not-an-triune-marker", "head")])
     connection = MagicMock()
     connection.execute.return_value = result
     engine = MagicMock()

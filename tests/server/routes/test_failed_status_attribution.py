@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Coverage for failure attribution on the server's ``failed`` status edge.
 
 Every server-originated failed turn logs exactly one ERROR from
@@ -14,9 +15,9 @@ from pathlib import Path
 
 import pytest
 
-import omnigent.server.routes._sessions.helpers as helpers
-from omnigent.debug_logging import _attributes
-from omnigent.server.schemas import ErrorDetail
+import triune.server.routes._sessions.helpers as helpers
+from triune.debug_logging import _attributes
+from triune.server.schemas import ErrorDetail
 
 # Statuses that are not failures. Anything else a publish site can pass —
 # the ``failed`` literal, or a relayed status variable that may hold it —
@@ -46,7 +47,7 @@ def _publish_failed(
     """Publish one failed edge and return the ERROR record it logged."""
     if previous is not None:
         helpers._session_status_cache[session_id] = previous
-    with caplog.at_level(logging.ERROR, logger="omnigent.server.routes.sessions"):
+    with caplog.at_level(logging.ERROR, logger="triune.server.routes.sessions"):
         helpers._publish_status(
             session_id,
             "failed",
@@ -174,7 +175,7 @@ def test_runner_exit_reason_keeps_its_diagnostics(
     """A runner-exit reason retains its exit code, log path, and traceback."""
     reason = (
         "runner process exited with code 1 "
-        "(log on host: ~/.omnigent/logs/runner/runner-abc123-def456-7-8.log)\n"
+        "(log on host: ~/.triune/logs/runner/runner-abc123-def456-7-8.log)\n"
         + "\n".join(f"traceback line {n}" for n in range(120))
     )
     record = _publish_failed(
@@ -184,7 +185,7 @@ def test_runner_exit_reason_keeps_its_diagnostics(
     )
     message = record.getMessage()
     assert "runner process exited with code 1" in message
-    assert "~/.omnigent/logs/runner/runner-abc123-def456-7-8.log" in message
+    assert "~/.triune/logs/runner/runner-abc123-def456-7-8.log" in message
     assert "traceback line 100" in message, "the log tail was clipped too aggressively"
     # The tail's own line structure is what makes it readable.
     assert "traceback line 0\ntraceback line 1" in message

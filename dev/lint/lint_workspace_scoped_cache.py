@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Flag module-level in-process caches that are not workspace-scoped.
 
 One OSS server process serves many workspaces (multi-tenant deployments
@@ -8,9 +9,9 @@ many workspaces) — leaks one tenant's value into another tenant's request
 on a shared pod.
 
 This hook requires every module-level cache-like global under
-``omnigent/server`` and ``omnigent/runtime`` to be a
-:class:`~omnigent.db.workspace_cache.WorkspaceScopedCache` /
-:class:`~omnigent.db.workspace_cache.WorkspaceScopedSet` (which namespace
+``triune/server`` and ``triune/runtime`` to be a
+:class:`~triune.db.workspace_cache.WorkspaceScopedCache` /
+:class:`~triune.db.workspace_cache.WorkspaceScopedSet` (which namespace
 every key by workspace). A global whose key is already globally unique
 (``call_id``, ``runner_id``, ``elicitation_id``, task objects, …) or already
 contains the workspace id is exempted inline, ruff-style, with a
@@ -37,7 +38,7 @@ from dev.lint._framework import disabled_rules_by_line
 
 # Roots whose module-level caches must be workspace-scoped. These are the
 # request-handling surfaces where a cross-tenant read is possible.
-SCANNED_ROOTS = ("omnigent/server/", "omnigent/runtime/")
+SCANNED_ROOTS = ("triune/server/", "triune/runtime/")
 
 # cachetools cache classes (all runtime-populated caches).
 _CACHETOOLS_CACHES = frozenset(
@@ -199,8 +200,8 @@ def _iter_scannable_paths() -> list[Path]:
 # Rule identity + fix guidance, consumed by the dev/lint/custom_lint.py runner.
 RULE_NAME = "workspace-scoped-cache"
 HINT = (
-    "Module-level caches under omnigent/server and omnigent/runtime must be "
-    "WorkspaceScopedCache / WorkspaceScopedSet (omnigent.db.workspace_cache) so keys are "
+    "Module-level caches under triune/server and triune/runtime must be "
+    "WorkspaceScopedCache / WorkspaceScopedSet (triune.db.workspace_cache) so keys are "
     "namespaced by workspace and cannot leak across tenants. If the key is already "
     "globally unique (call_id, runner_id, elicitation_id, task objects) or already "
     "contains the workspace id, exempt it inline with "

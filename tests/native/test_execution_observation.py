@@ -5,7 +5,7 @@ import json
 
 import httpx
 
-from omnigent.native.execution_observation import claude_execution, codex_turn_execution
+from triune.native.execution_observation import claude_execution, codex_turn_execution
 
 
 def test_codex_selects_exact_turn_not_latest_configuration(tmp_path):
@@ -43,8 +43,8 @@ def test_codex_selects_exact_turn_not_latest_configuration(tmp_path):
 
 
 def test_native_observations_keep_complete_ids_within_the_entity_limit(tmp_path):
-    from omnigent.entities.conversation import ExecutionObservation
-    from omnigent.util.reasoning_effort import MAX_SELECTION_ID_LENGTH
+    from triune.entities.conversation import ExecutionObservation
+    from triune.util.reasoning_effort import MAX_SELECTION_ID_LENGTH
 
     model = "Model+β".ljust(MAX_SELECTION_ID_LENGTH, "M")
     effort = "Mode@2".ljust(MAX_SELECTION_ID_LENGTH, "E")
@@ -71,7 +71,7 @@ def test_native_observations_keep_complete_ids_within_the_entity_limit(tmp_path)
 
 
 def test_codex_bounded_tail_does_not_guess_missing_history(tmp_path, monkeypatch):
-    from omnigent.native import execution_observation as module
+    from triune.native import execution_observation as module
 
     monkeypatch.setattr(module, "_TAIL_BYTES", 250)
     path = tmp_path / "rollout.jsonl"
@@ -86,7 +86,7 @@ def test_codex_bounded_tail_does_not_guess_missing_history(tmp_path, monkeypatch
 
 
 async def test_codex_forwarder_attaches_exact_execution_to_child_message(tmp_path):
-    from omnigent.harnesses.codex_native import forwarder
+    from triune.harnesses.codex_native import forwarder
 
     path = tmp_path / "child.jsonl"
     path.write_text(
@@ -140,7 +140,7 @@ async def test_codex_forwarder_attaches_exact_execution_to_child_message(tmp_pat
 
 
 def test_claude_parser_retains_response_model_without_configured_effort():
-    from omnigent.harnesses.claude_native.bridge import _transcript_items_from_entry
+    from triune.harnesses.claude_native.bridge import _transcript_items_from_entry
 
     _, [item] = _transcript_items_from_entry(
         {

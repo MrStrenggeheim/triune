@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for jcode Databricks managed-connect gateway wiring (session-private config)."""
 
 from __future__ import annotations
@@ -12,9 +13,9 @@ from unittest.mock import Mock
 
 import pytest
 
-from omnigent.host import databricks_credential as dc
-from omnigent.host import jcode_databricks as jd
-from omnigent.host.identity import HOST_TOKEN_ENV_VAR
+from triune.host import databricks_credential as dc
+from triune.host import jcode_databricks as jd
+from triune.host.identity import HOST_TOKEN_ENV_VAR
 
 
 @pytest.fixture(autouse=True)
@@ -25,9 +26,9 @@ def _isolate(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setenv("DATABRICKS_CONFIG_FILE", str(tmp_path / ".databrickscfg"))
     monkeypatch.delenv("DATABRICKS_CONFIG_PROFILE", raising=False)
     # Per-session jcode homes are created under the harness tmp parent → tmp_path.
-    monkeypatch.setenv("OMNIGENT_HARNESS_TMP_PARENT", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_HARNESS_TMP_PARENT", str(tmp_path))
     # Pin the model so _jcode_default_model doesn't depend on the bundled catalog.
-    monkeypatch.setenv("OMNIGENT_DATABRICKS_GATEWAY_MODEL", "system.ai.claude-sonnet-4-6")
+    monkeypatch.setenv("TRIUNE_DATABRICKS_GATEWAY_MODEL", "system.ai.claude-sonnet-4-6")
 
 
 def _write_sidecar(tmp_path: Path, workspace_host: str = "https://ws.example") -> None:
@@ -36,7 +37,7 @@ def _write_sidecar(tmp_path: Path, workspace_host: str = "https://ws.example") -
     sidecar_path.write_text(
         json.dumps(
             {
-                "server": "https://omni.example",
+                "server": "https://triune.example",
                 "host_id": "host-1",
                 "host_token": "host-tok",
                 "workspace_host": workspace_host,
@@ -50,7 +51,7 @@ def _mock_broker(
     monkeypatch: pytest.MonkeyPatch, *, workspace: str, bearer: str = "fresh-bearer"
 ) -> Mock:
     m = Mock(return_value=(workspace, bearer))
-    monkeypatch.setattr("omnigent.host.jcode_databricks.fetch_broker_bearer", m)
+    monkeypatch.setattr("triune.host.jcode_databricks.fetch_broker_bearer", m)
     return m
 
 
@@ -64,8 +65,8 @@ def test_configured_gateway_persists_only_the_credential_environment_reference()
         )
         home = Path(result["JCODE_HOME"])
         config = tomllib.loads((home / "config.toml").read_text())
-        credential_env_var = config["providers"]["omnigent"]["api_key_env"]
-        assert credential_env_var == "OMNIGENT_JCODE_GATEWAY_KEY"
+        credential_env_var = config["providers"]["triune"]["api_key_env"]
+        assert credential_env_var == "TRIUNE_JCODE_GATEWAY_KEY"
         assert result[credential_env_var] == token
         for path in home.rglob("*"):
             if path.is_file():
@@ -83,7 +84,7 @@ class TestConnectJcodeGatewayEnv:
     ) -> None:
         """On a connect host: a session-private JCODE_HOME with a config.toml pinning the
         dbx gateway provider, a per-session runtime dir, and the bearer — with base_url
-        set by Omnigent (not read from a shared file) and the bearer never on disk."""
+        set by Triune (not read from a shared file) and the bearer never on disk."""
         _write_sidecar(tmp_path)
         _mock_broker(monkeypatch, workspace="https://ws.example", bearer="tok-123")
 
@@ -93,7 +94,7 @@ class TestConnectJcodeGatewayEnv:
 
         home = Path(result["JCODE_HOME"])
         assert home.exists() and str(tmp_path) in str(home)
-        assert "/omnigent-jcode-run/" in str(home)
+        assert "/triune-jcode-run/" in str(home)
         assert "sess-abc" not in str(home)  # raw session id never in the path
         # Runtime dir is under the private home.
         assert result["JCODE_RUNTIME_DIR"] == str(home / "run")
@@ -138,7 +139,7 @@ class TestConnectJcodeGatewayEnv:
     ) -> None:
         _write_sidecar(tmp_path)
         monkeypatch.setattr(
-            "omnigent.host.jcode_databricks.fetch_broker_bearer",
+            "triune.host.jcode_databricks.fetch_broker_bearer",
             Mock(side_effect=Exception("broker down")),
         )
         assert jd.connect_jcode_gateway_env(session_id="s") is None
@@ -148,7 +149,7 @@ class TestConnectJcodeGatewayEnv:
     ) -> None:
         _write_sidecar(tmp_path)
         monkeypatch.setattr(
-            "omnigent.host.jcode_databricks.fetch_broker_bearer", Mock(return_value=None)
+            "triune.host.jcode_databricks.fetch_broker_bearer", Mock(return_value=None)
         )
         assert jd.connect_jcode_gateway_env(session_id="s") is None
 
@@ -176,7 +177,7 @@ class TestConnectJcodeGatewayEnv:
         _mock_broker(monkeypatch, workspace="https://ws.example")
         result = jd.connect_jcode_gateway_env(session_id="../../etc/evil")
         assert result is not None
-        root = os.path.realpath(str(tmp_path / "omnigent-jcode-run"))
+        root = os.path.realpath(str(tmp_path / "triune-jcode-run"))
         assert os.path.realpath(result["JCODE_HOME"]).startswith(root + os.sep)
 
 
@@ -184,7 +185,7 @@ class TestDefaultModel:
     def test_env_override_wins(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         _write_sidecar(tmp_path)
         _mock_broker(monkeypatch, workspace="https://ws.example")
-        monkeypatch.setenv("OMNIGENT_DATABRICKS_GATEWAY_MODEL", "databricks-claude-sonnet-4-6")
+        monkeypatch.setenv("TRIUNE_DATABRICKS_GATEWAY_MODEL", "databricks-claude-sonnet-4-6")
         result = jd.connect_jcode_gateway_env(session_id="s")
         assert result is not None
         cfg = tomllib.loads((Path(result["JCODE_HOME"]) / "config.toml").read_text())
@@ -195,9 +196,9 @@ class TestDefaultModel:
     ) -> None:
         _write_sidecar(tmp_path)
         _mock_broker(monkeypatch, workspace="https://ws.example")
-        monkeypatch.delenv("OMNIGENT_DATABRICKS_GATEWAY_MODEL", raising=False)
+        monkeypatch.delenv("TRIUNE_DATABRICKS_GATEWAY_MODEL", raising=False)
         monkeypatch.setattr(
-            "omnigent.models.model_catalog.resolve_catalog_model",
+            "triune.models.model_catalog.resolve_catalog_model",
             lambda *a, **k: SimpleNamespace(model_id="databricks-claude-from-catalog"),
         )
         result = jd.connect_jcode_gateway_env(session_id="s")

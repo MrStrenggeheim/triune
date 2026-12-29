@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Runner relay must treat an HTTP-error stream response as a transport loss.
 
 The server's runner SSE relay accepted an HTTP-error response on
@@ -82,8 +83,8 @@ async def test_runner_relay_recovers_from_http_error_response(
     transport loss, the relay reconnects, and the heartbeat establishes
     readiness.
     """
-    from omnigent.server.routes import sessions as sessions_module
-    from omnigent.server.routes._sessions import orchestration
+    from triune.server.routes import sessions as sessions_module
+    from triune.server.routes._sessions import orchestration
 
     monkeypatch.setattr(orchestration, "_RUNNER_RELAY_READY_TIMEOUT_S", _READY_TIMEOUT_S)
 

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Metadata tests for Claude-native forwarding."""
 
 from __future__ import annotations
@@ -14,15 +15,15 @@ from unittest.mock import patch
 import httpx
 import pytest
 
-import omnigent.harnesses.claude_native.forwarder as forwarder
-from omnigent.harnesses.claude_native.bridge import (
-    BtwOverlay,
-    ClaudeTranscriptItem,
-)
-from omnigent.util.reasoning_effort import CLAUDE_EFFORTS, EFFORT_CLEAR_VALUES
+import triune.harnesses.claude_native.forwarder as forwarder
 from tests.harnesses.claude_native.forwarder._support import (
     _CapturedRequest,
 )
+from triune.harnesses.claude_native.bridge import (
+    BtwOverlay,
+    ClaudeTranscriptItem,
+)
+from triune.util.reasoning_effort import CLAUDE_EFFORTS, EFFORT_CLEAR_VALUES
 
 
 @pytest.mark.asyncio
@@ -397,7 +398,7 @@ async def test_forwarder_retries_model_post_after_transient_failure(tmp_path: Pa
     incremental window carries no fresh ``message.model`` (e.g. a plain
     user turn) reconciles the observed alias against the last POSTed one
     and re-attempts the drop. Guards the self-healing contract of the
-    model mirror against a single transient Omnigent error.
+    model mirror against a single transient Triune error.
     """
     bridge_dir = tmp_path / "bridge"
     transcript_path = tmp_path / "session.jsonl"
@@ -1031,7 +1032,7 @@ async def test_forward_pane_signals_captures_once_and_relays_both(
     overlay both reach the wire (the overlay after its two-read stability
     guard).
     """
-    from omnigent.harnesses.claude_native.bridge import PaneSignals
+    from triune.harnesses.claude_native.bridge import PaneSignals
 
     overlay = BtwOverlay(question="/btw ok?", answer="Yes.", truncated=False)
     reads = 0
@@ -1068,7 +1069,7 @@ async def test_forward_pane_signals_captures_once_and_relays_both(
 )
 async def test_forward_pane_signals_throttles_capture(tmp_path: Path) -> None:
     """Back-to-back polls inside one throttle window capture the pane once."""
-    from omnigent.harnesses.claude_native.bridge import PaneSignals
+    from triune.harnesses.claude_native.bridge import PaneSignals
 
     reads = 0
 

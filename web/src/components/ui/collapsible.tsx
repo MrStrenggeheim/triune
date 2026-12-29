@@ -1,3 +1,4 @@
+// Modified for Triune.
 import * as React from "react";
 import * as CollapsiblePrimitive from "radix-ui/collapsible";
 import { ButtonTooltip } from "./tooltip";

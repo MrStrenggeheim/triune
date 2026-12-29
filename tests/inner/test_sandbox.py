@@ -19,13 +19,13 @@ from unittest import mock
 
 import pytest
 
-from omnigent.inner.sandbox import (
+from triune.inner.sandbox import (
     HOST_SANDBOX_BACKEND_ENV,
     SandboxPolicy,
     create_exec_launcher,
     run_launcher,
 )
-from omnigent.runner.identity import RUNNER_TUNNEL_BINDING_TOKEN_ENV_VAR
+from triune.runner.identity import RUNNER_TUNNEL_BINDING_TOKEN_ENV_VAR
 
 
 def _noop_policy() -> SandboxPolicy:
@@ -62,7 +62,7 @@ def test_exec_launcher_rejects_writable_launcher_directory(
 ) -> None:
     launcher_dir = tmp_path / "launchers"
     launcher_dir.mkdir()
-    monkeypatch.setattr("omnigent.inner.sandbox.tempfile.tempdir", str(launcher_dir))
+    monkeypatch.setattr("triune.inner.sandbox.tempfile.tempdir", str(launcher_dir))
     policy = dataclasses.replace(_noop_policy(), active=True, backend_type="linux_bwrap")
     setattr(policy, grant_field, [tmp_path if grant_parent else launcher_dir])
 
@@ -78,7 +78,7 @@ def test_exec_launcher_accepts_dedicated_scratch_directory(
     launcher_dir.mkdir()
     scratch = launcher_dir / "scratch"
     scratch.mkdir()
-    monkeypatch.setattr("omnigent.inner.sandbox.tempfile.tempdir", str(launcher_dir))
+    monkeypatch.setattr("triune.inner.sandbox.tempfile.tempdir", str(launcher_dir))
     policy = dataclasses.replace(
         _noop_policy(), active=True, backend_type="linux_bwrap", write_roots=[scratch]
     )
@@ -99,7 +99,7 @@ def test_exec_launcher_freezes_phoenix_proc_choice(
     policy = dataclasses.replace(_noop_policy(), active=True, backend_type="linux_bwrap")
     monkeypatch.setenv(HOST_SANDBOX_BACKEND_ENV, "phoenix-kubernetes")
     monkeypatch.setattr(
-        "omnigent.inner.sandbox._launcher_inline_source",
+        "triune.inner.sandbox._launcher_inline_source",
         lambda _target, resolved, *, cwd=None: captured.append(resolved) or "pass",
     )
 
@@ -119,19 +119,19 @@ def test_run_launcher_emits_logger_checkpoints(caplog) -> None:
     erases the diagnostic signal the claude-sdk leg relies on to
     pinpoint a silent connect hang.
     """
-    with caplog.at_level(logging.INFO, logger="omnigent.inner.sandbox"):
+    with caplog.at_level(logging.INFO, logger="triune.inner.sandbox"):
         rc = run_launcher(_noop_policy_arg(), sys.executable, ["-c", "pass"])
     assert rc == 0
 
     messages = [record.getMessage() for record in caplog.records]
     # Absent: wrapper never entered the body.
-    assert any("[omnigent-sandbox] activating backend=none active=False" in m for m in messages), (
+    assert any("[triune-sandbox] activating backend=none active=False" in m for m in messages), (
         messages
     )
     # Absent on an active policy: activation hung.
-    assert any("[omnigent-sandbox] activated; spawning target=" in m for m in messages), messages
+    assert any("[triune-sandbox] activated; spawning target=" in m for m in messages), messages
     # Absent: spawned target hung (the claude-sdk symptom).
-    assert any("[omnigent-sandbox] target exited rc=0" in m for m in messages), messages
+    assert any("[triune-sandbox] target exited rc=0" in m for m in messages), messages
 
 
 def test_run_launcher_strips_runner_binding_token_from_target_env(monkeypatch) -> None:
@@ -169,7 +169,7 @@ def test_run_launcher_strips_runner_binding_token_from_target_env(monkeypatch) -
 )
 def test_run_launcher_propagates_target_returncode(caplog) -> None:
     """``run_launcher`` returns the spawned target's exit code verbatim."""
-    with caplog.at_level(logging.INFO, logger="omnigent.inner.sandbox"):
+    with caplog.at_level(logging.INFO, logger="triune.inner.sandbox"):
         rc = run_launcher(
             _noop_policy_arg(),
             sys.executable,
@@ -177,7 +177,7 @@ def test_run_launcher_propagates_target_returncode(caplog) -> None:
         )
     assert rc == 7
     messages = [record.getMessage() for record in caplog.records]
-    assert any("[omnigent-sandbox] target exited rc=7" in m for m in messages), messages
+    assert any("[triune-sandbox] target exited rc=7" in m for m in messages), messages
 
 
 @pytest.mark.skipif(
@@ -203,11 +203,9 @@ def test_exec_launcher_wrapper_subprocess_emits_markers_to_stderr() -> None:
             os.unlink(wrapper_path)
 
     assert result.returncode == 0, result
-    assert "[omnigent-sandbox] activating backend=none active=False" in result.stderr, (
-        result.stderr
-    )
-    assert "[omnigent-sandbox] activated; spawning target=" in result.stderr, result.stderr
-    assert "[omnigent-sandbox] target exited rc=0" in result.stderr, result.stderr
+    assert "[triune-sandbox] activating backend=none active=False" in result.stderr, result.stderr
+    assert "[triune-sandbox] activated; spawning target=" in result.stderr, result.stderr
+    assert "[triune-sandbox] target exited rc=0" in result.stderr, result.stderr
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX launcher script")
@@ -237,11 +235,11 @@ def test_exec_launcher_ignores_workspace_modules(tmp_path: pathlib.Path) -> None
 )
 def test_run_launcher_wraps_target_with_strace_when_env_set(monkeypatch, caplog) -> None:
     """
-    ``OMNIGENT_SANDBOX_STRACE=1`` must prepend ``strace -f -y -e
+    ``TRIUNE_SANDBOX_STRACE=1`` must prepend ``strace -f -y -e
     trace=file`` to the spawned target's argv so the wrapper's stderr
     captures file-syscall denials (EACCES) from the sandbox.
     """
-    from omnigent.inner import sandbox as sb
+    from triune.inner import sandbox as sb
 
     captured: list[list[str]] = []
 
@@ -258,9 +256,9 @@ def test_run_launcher_wraps_target_with_strace_when_env_set(monkeypatch, caplog)
         "which",
         lambda name: "/usr/bin/strace" if name == "strace" else None,
     )
-    monkeypatch.setenv("OMNIGENT_SANDBOX_STRACE", "1")
+    monkeypatch.setenv("TRIUNE_SANDBOX_STRACE", "1")
 
-    with caplog.at_level(logging.WARNING, logger="omnigent.inner.sandbox"):
+    with caplog.at_level(logging.WARNING, logger="triune.inner.sandbox"):
         rc = sb.run_launcher(_noop_policy_arg(), "/bin/echo", ["hi"])
 
     assert rc == 0
@@ -277,11 +275,11 @@ def test_run_launcher_wraps_target_with_strace_when_env_set(monkeypatch, caplog)
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3d66f94a2397bf"
 )
 def test_run_launcher_skips_strace_when_binary_missing(monkeypatch, caplog) -> None:
-    """If ``OMNIGENT_SANDBOX_STRACE`` is set but strace is not on
+    """If ``TRIUNE_SANDBOX_STRACE`` is set but strace is not on
     PATH, the wrapper must log a warning and run the target unwrapped
     rather than failing the spawn.
     """
-    from omnigent.inner import sandbox as sb
+    from triune.inner import sandbox as sb
 
     captured: list[list[str]] = []
 
@@ -294,9 +292,9 @@ def test_run_launcher_skips_strace_when_binary_missing(monkeypatch, caplog) -> N
 
     monkeypatch.setattr(sb.subprocess, "run", _fake_run)
     monkeypatch.setattr(sb.shutil, "which", lambda name: None)
-    monkeypatch.setenv("OMNIGENT_SANDBOX_STRACE", "1")
+    monkeypatch.setenv("TRIUNE_SANDBOX_STRACE", "1")
 
-    with caplog.at_level(logging.WARNING, logger="omnigent.inner.sandbox"):
+    with caplog.at_level(logging.WARNING, logger="triune.inner.sandbox"):
         rc = sb.run_launcher(_noop_policy_arg(), "/bin/echo", ["hi"])
 
     assert rc == 0
@@ -339,7 +337,7 @@ def test_sandbox_policy_round_trips_spawn_env_allowlist() -> None:
 
 
 def test_credential_source_paths_survive_serialization_and_cloning(tmp_path: pathlib.Path) -> None:
-    from omnigent.inner.sandbox import with_additional_read_roots, with_additional_write_roots
+    from triune.inner.sandbox import with_additional_read_roots, with_additional_write_roots
 
     policy = _noop_policy()
     protected = (tmp_path / "token.sock").resolve()
@@ -412,10 +410,10 @@ def test_with_additional_write_roots_records_mask_scan_skip_roots() -> None:
     """
     from pathlib import Path
 
-    from omnigent.inner.sandbox import with_additional_write_roots
+    from triune.inner.sandbox import with_additional_write_roots
 
     policy = _noop_policy()
-    scratch = Path("/tmp/omnigent-helper-ab12")
+    scratch = Path("/tmp/triune-helper-ab12")
 
     augmented = with_additional_write_roots(policy, [scratch])
 
@@ -440,7 +438,7 @@ def test_with_denied_unix_sockets_resolves_dedupes_and_is_pure() -> None:
     """
     from pathlib import Path
 
-    from omnigent.inner.sandbox import with_denied_unix_sockets
+    from triune.inner.sandbox import with_denied_unix_sockets
 
     policy = _noop_policy()
     sock = Path("/tmp/inst/tmux.sock")
@@ -460,7 +458,7 @@ def test_with_spawn_env_allowlist_sets_sorted_deduped_copy() -> None:
     policy unchanged rather than attaching an empty allowlist (which
     would prune EVERYTHING in the launcher).
     """
-    from omnigent.inner.sandbox import with_spawn_env_allowlist
+    from triune.inner.sandbox import with_spawn_env_allowlist
 
     policy = _noop_policy()
 
@@ -523,13 +521,11 @@ def test_run_launcher_keeps_resolved_proc_bind_after_env_pruning(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The proc choice survives launcher environment pruning."""
-    from omnigent.inner.bwrap_sandbox import BwrapSandboxBackend
-    from omnigent.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
+    from triune.inner.bwrap_sandbox import BwrapSandboxBackend
+    from triune.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
 
     monkeypatch.setenv(HOST_SANDBOX_BACKEND_ENV, "phoenix-kubernetes")
-    monkeypatch.setattr(
-        "omnigent.inner.bwrap_sandbox.shutil.which", lambda _name: "/usr/bin/bwrap"
-    )
+    monkeypatch.setattr("triune.inner.bwrap_sandbox.shutil.which", lambda _name: "/usr/bin/bwrap")
     policy = BwrapSandboxBackend().resolve(
         OSEnvSpec(type="caller_process", sandbox=OSEnvSandboxSpec(type="linux_bwrap")),
         tmp_path,
@@ -545,7 +541,7 @@ def test_run_launcher_keeps_resolved_proc_bind_after_env_pruning(
         captured.extend(argv)
         raise SystemExit
 
-    monkeypatch.setattr("omnigent.inner.sandbox.create_private_tmpdir", lambda: scratch)
+    monkeypatch.setattr("triune.inner.sandbox.create_private_tmpdir", lambda: scratch)
     monkeypatch.setattr(os, "execvp", _capture_exec)
 
     with mock.patch.dict(os.environ):

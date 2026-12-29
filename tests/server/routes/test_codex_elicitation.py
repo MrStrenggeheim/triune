@@ -12,8 +12,8 @@ import os
 
 import pytest
 
-from omnigent.errors import OmnigentError
-from omnigent.server.routes._codex_elicitation import (
+from triune.errors import TriuneError
+from triune.server.routes._codex_elicitation import (
     _codex_command_preview,
     _codex_mcp_elicitation_response,
     _codex_mcp_persist_modes,
@@ -22,7 +22,7 @@ from omnigent.server.routes._codex_elicitation import (
     _string_list_answer,
     parse_codex_elicitation_request,
 )
-from omnigent.server.schemas import ElicitationResult
+from triune.server.schemas import ElicitationResult
 
 # ── parse_codex_elicitation_request ──────────────────────────────────
 
@@ -179,7 +179,7 @@ def test_async_agent_message_questions_use_durable_item_identity(questions) -> N
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-10975c9923cfaa"
 )
 def test_async_questions_require_native_structured_fields_and_matching_identity(item) -> None:
-    with pytest.raises(OmnigentError, match="structured message"):
+    with pytest.raises(TriuneError, match="structured message"):
         parse_codex_elicitation_request(
             {
                 "id": "native-question",
@@ -196,21 +196,21 @@ class TestParseCodexElicitationRequest:
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-86b9ca71516982"
     )
     def test_missing_method_raises(self) -> None:
-        with pytest.raises(OmnigentError, match="non-empty method"):
+        with pytest.raises(TriuneError, match="non-empty method"):
             parse_codex_elicitation_request({"id": 1, "params": {}})
 
     @pytest.mark.skipif(
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e5bf7fa22d57e4"
     )
     def test_empty_method_raises(self) -> None:
-        with pytest.raises(OmnigentError, match="non-empty method"):
+        with pytest.raises(TriuneError, match="non-empty method"):
             parse_codex_elicitation_request({"id": 1, "method": "", "params": {}})
 
     @pytest.mark.skipif(
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f7f29e7387afd8"
     )
     def test_non_dict_params_raises(self) -> None:
-        with pytest.raises(OmnigentError, match="params must be an object"):
+        with pytest.raises(TriuneError, match="params must be an object"):
             parse_codex_elicitation_request(
                 {"id": 1, "method": "mcpServer/elicitation/request", "params": "bad"}
             )
@@ -219,7 +219,7 @@ class TestParseCodexElicitationRequest:
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b1cd0bd7127e7a"
     )
     def test_missing_id_raises(self) -> None:
-        with pytest.raises(OmnigentError, match="string or integer id"):
+        with pytest.raises(TriuneError, match="string or integer id"):
             parse_codex_elicitation_request(
                 {"method": "mcpServer/elicitation/request", "params": {}}
             )
@@ -228,7 +228,7 @@ class TestParseCodexElicitationRequest:
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bf2e11c0a8bbfb"
     )
     def test_unsupported_method_raises(self) -> None:
-        with pytest.raises(OmnigentError, match="Unsupported"):
+        with pytest.raises(TriuneError, match="Unsupported"):
             parse_codex_elicitation_request({"id": 1, "method": "unknown/method", "params": {}})
 
     def test_valid_mcp_form_request(self) -> None:
@@ -289,7 +289,7 @@ class TestCodexMcpApprovalPersistence:
             {"action": "accept", "_meta": {"persist": "always"}}
         )
 
-        with pytest.raises(OmnigentError, match="was not advertised"):
+        with pytest.raises(TriuneError, match="was not advertised"):
             _codex_mcp_elicitation_response(
                 result,
                 "mcpServer/elicitation/request",
@@ -385,13 +385,13 @@ class TestExecpolicyAmendment:
         assert _execpolicy_amendment(["pytest", "-v"]) == ["pytest", "-v"]
 
     def test_empty_list_raises(self) -> None:
-        with pytest.raises(OmnigentError, match="non-empty list"):
+        with pytest.raises(TriuneError, match="non-empty list"):
             _execpolicy_amendment([])
 
     def test_non_list_raises(self) -> None:
-        with pytest.raises(OmnigentError, match="non-empty list"):
+        with pytest.raises(TriuneError, match="non-empty list"):
             _execpolicy_amendment("pytest")
 
     def test_list_with_non_strings_raises(self) -> None:
-        with pytest.raises(OmnigentError, match="non-empty list"):
+        with pytest.raises(TriuneError, match="non-empty list"):
             _execpolicy_amendment(["pytest", 42])

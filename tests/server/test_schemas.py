@@ -10,9 +10,9 @@ dispatches by ``type``, (c) loose-by-default ``extra="ignore"``
 forward compatibility, and (d) MCP-style ``extra="allow"`` on the
 elicitation params block.
 
-The event models live in :mod:`omnigent.server.schemas`;
+The event models live in :mod:`triune.server.schemas`;
 this module only references the request/response schemas in
-:mod:`omnigent.server.schemas` for the embedded ``ResponseObject``.
+:mod:`triune.server.schemas` for the embedded ``ResponseObject``.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ from typing import Any
 import pytest
 from pydantic import TypeAdapter, ValidationError
 
-from omnigent.server.schemas import (
+from triune.server.schemas import (
     CancelledEvent,
     CompletedEvent,
     CreatedEvent,
@@ -618,7 +618,7 @@ def test_elicitation_request_params_preserves_unknown_fields() -> None:
     MCP's ElicitRequestParams allows arbitrary extras under params
     (the spec uses extra="allow") so MCP servers can attach context.
     Our params model preserves the same behavior so an MCP server's
-    elicitation/create call traversing harness → Omnigent → client doesn't
+    elicitation/create call traversing harness → Triune → client doesn't
     lose fields the MCP server attached.
     """
     params = ElicitationRequestParams(
@@ -734,7 +734,7 @@ def test_session_create_git_requires_host_id() -> None:
     failing late. If this validator is dropped, the request would
     validate and the error would surface deeper in the create flow.
     """
-    from omnigent.server.schemas import SessionCreateRequest, SessionGitOptions
+    from triune.server.schemas import SessionCreateRequest, SessionGitOptions
 
     with pytest.raises(ValidationError, match="git worktree creation requires host_id"):
         SessionCreateRequest(
@@ -748,11 +748,11 @@ def test_session_create_git_requires_host_id() -> None:
 )
 def test_session_title_request_limits() -> None:
     """User titles allow 200 characters, while default generated titles allow 100."""
-    from omnigent.entities import (
+    from triune.entities import (
         DEFAULT_GENERATED_TITLE_MAX_CHARS,
         USER_SESSION_TITLE_MAX_CHARS,
     )
-    from omnigent.server.schemas import (
+    from triune.server.schemas import (
         AutomaticSessionRenameRequest,
         SessionCreateMetadata,
         SessionCreateRequest,
@@ -786,7 +786,7 @@ def test_session_title_request_limits() -> None:
 
 def test_session_create_git_with_host_id_ok() -> None:
     """``git`` with ``host_id`` validates cleanly."""
-    from omnigent.server.schemas import SessionCreateRequest, SessionGitOptions
+    from triune.server.schemas import SessionCreateRequest, SessionGitOptions
 
     req = SessionCreateRequest(
         agent_id="ag_x",
@@ -808,7 +808,7 @@ def test_session_git_existing_worktree_still_requires_host_id() -> None:
     ``git_branch``, which is only meaningful for a host-bound session —
     so the ``git`` → ``host_id`` requirement applies to bind mode too.
     """
-    from omnigent.server.schemas import SessionCreateRequest, SessionGitOptions
+    from triune.server.schemas import SessionCreateRequest, SessionGitOptions
 
     with pytest.raises(ValidationError, match="git worktree creation requires host_id"):
         SessionCreateRequest(
@@ -827,7 +827,7 @@ def test_session_git_existing_worktree_rejects_base_branch() -> None:
     ``base_branch`` selects the ref a *new* branch forks from; it is
     meaningless when binding to a worktree that already exists.
     """
-    from omnigent.server.schemas import SessionGitOptions
+    from triune.server.schemas import SessionGitOptions
 
     with pytest.raises(
         ValidationError, match="base_branch cannot be set when existing_worktree is true"
@@ -844,7 +844,7 @@ def test_session_git_existing_branch_rejects_base_branch() -> None:
     An existing branch has no base to fork; sending both would be an
     ambiguous request.
     """
-    from omnigent.server.schemas import SessionGitOptions
+    from triune.server.schemas import SessionGitOptions
 
     with pytest.raises(
         ValidationError, match="base_branch cannot be set when existing_branch is true"
@@ -861,7 +861,7 @@ def test_session_git_existing_branch_rejects_existing_worktree() -> None:
     Bind mode reuses a directory that exists; recreate mode makes a new
     directory for a branch that exists — both at once is contradictory.
     """
-    from omnigent.server.schemas import SessionGitOptions
+    from triune.server.schemas import SessionGitOptions
 
     with pytest.raises(
         ValidationError, match="existing_branch and existing_worktree cannot both be true"
@@ -871,7 +871,7 @@ def test_session_git_existing_branch_rejects_existing_worktree() -> None:
 
 def test_session_git_existing_branch_ok() -> None:
     """Recreate mode alone validates cleanly and round-trips the flag."""
-    from omnigent.server.schemas import SessionGitOptions
+    from triune.server.schemas import SessionGitOptions
 
     git = SessionGitOptions(branch_name="fix-1", existing_branch=True)
     assert git.existing_branch is True
@@ -880,7 +880,7 @@ def test_session_git_existing_branch_ok() -> None:
 
 def test_session_git_existing_worktree_with_host_id_ok() -> None:
     """Bind mode with ``host_id`` and no ``base_branch`` validates cleanly."""
-    from omnigent.server.schemas import SessionCreateRequest, SessionGitOptions
+    from triune.server.schemas import SessionCreateRequest, SessionGitOptions
 
     req = SessionCreateRequest(
         agent_id="ag_x",
@@ -898,7 +898,7 @@ def test_session_create_host_type_defaults_external() -> None:
     ``host_type`` defaults to ``"external"`` — the pre-existing
     contract for every client that doesn't send the field (backcompat).
     """
-    from omnigent.server.schemas import SessionCreateRequest
+    from triune.server.schemas import SessionCreateRequest
 
     req = SessionCreateRequest(agent_id="ag_x")
     assert req.host_type == "external"
@@ -914,7 +914,7 @@ def test_session_create_managed_host_id_names_the_new_host() -> None:
     ``requested_host_id`` so ``host_id`` keeps meaning an existing host, and
     survives the dump-and-revalidate a project create does.
     """
-    from omnigent.server.schemas import SessionCreateRequest
+    from triune.server.schemas import SessionCreateRequest
 
     req = SessionCreateRequest(
         agent_id="ag_x", host_type="managed", host_id="0123456789abcdef0123456789abcdef"
@@ -942,7 +942,7 @@ def test_session_create_managed_host_id_names_the_new_host() -> None:
 )
 def test_session_create_managed_rejects_malformed_host_id(host_id: str) -> None:
     """A managed ``host_id`` the server would never mint is a 422."""
-    from omnigent.server.schemas import SessionCreateRequest
+    from triune.server.schemas import SessionCreateRequest
 
     with pytest.raises(ValidationError, match="32 lowercase hex"):
         SessionCreateRequest(agent_id="ag_x", host_type="managed", host_id=host_id)
@@ -953,7 +953,7 @@ def test_session_create_managed_rejects_malformed_host_id(host_id: str) -> None:
 )
 def test_session_create_child_rejects_managed_host_id() -> None:
     """A child session runs on its parent's host, so it cannot name one."""
-    from omnigent.server.schemas import SessionCreateRequest
+    from triune.server.schemas import SessionCreateRequest
 
     with pytest.raises(ValidationError, match="does not apply to a managed child session"):
         SessionCreateRequest(
@@ -974,7 +974,7 @@ def test_session_create_managed_rejects_path_workspace() -> None:
     at. Managed workspaces are repository URLs; must 422 at
     validation with the URL form named.
     """
-    from omnigent.server.schemas import SessionCreateRequest
+    from triune.server.schemas import SessionCreateRequest
 
     with pytest.raises(ValidationError, match="git repository URL"):
         SessionCreateRequest(agent_id="ag_x", host_type="managed", workspace="/tmp/w")
@@ -994,7 +994,7 @@ def test_session_create_managed_accepts_repo_url_workspace(workspace: str) -> No
     forms — the value passes through verbatim for the launch path to
     parse and clone.
     """
-    from omnigent.server.schemas import SessionCreateRequest
+    from triune.server.schemas import SessionCreateRequest
 
     req = SessionCreateRequest(agent_id="ag_x", host_type="managed", workspace=workspace)
     assert req.workspace == workspace
@@ -1023,7 +1023,7 @@ def test_session_create_managed_rejects_malformed_repo_workspace(
     error embedded) instead of failing mid-provision inside a
     half-launched sandbox.
     """
-    from omnigent.server.schemas import SessionCreateRequest
+    from triune.server.schemas import SessionCreateRequest
 
     with pytest.raises(ValidationError, match="") as exc:
         SessionCreateRequest(agent_id="ag_x", host_type="managed", workspace=workspace)
@@ -1040,7 +1040,7 @@ def test_session_create_external_rejects_repo_url_workspace() -> None:
     the URL as a path would fail later in workspace validation with a
     confusing "no such directory".
     """
-    from omnigent.server.schemas import SessionCreateRequest
+    from triune.server.schemas import SessionCreateRequest
 
     with pytest.raises(ValidationError, match="requires host_type 'managed'"):
         SessionCreateRequest(
@@ -1056,7 +1056,7 @@ def test_session_create_managed_accepts_multiple_workspaces() -> None:
     URLs; ``managed_repo_workspaces`` returns them verbatim for the launch
     path to clone in parallel.
     """
-    from omnigent.server.schemas import SessionCreateRequest
+    from triune.server.schemas import SessionCreateRequest
 
     repos = ["https://github.com/org/api#main", "git@github.com:org/web.git"]
     req = SessionCreateRequest(agent_id="ag_x", host_type="managed", workspaces=repos)
@@ -1065,7 +1065,7 @@ def test_session_create_managed_accepts_multiple_workspaces() -> None:
 
 def test_managed_repo_workspaces_normalizes_single_and_empty() -> None:
     """A single ``workspace`` yields a one-element list; neither field yields []."""
-    from omnigent.server.schemas import SessionCreateRequest
+    from triune.server.schemas import SessionCreateRequest
 
     single = SessionCreateRequest(
         agent_id="ag_x", host_type="managed", workspace="https://github.com/org/repo"
@@ -1080,7 +1080,7 @@ def test_managed_repo_workspaces_normalizes_single_and_empty() -> None:
 )
 def test_session_create_managed_rejects_workspace_and_workspaces_together() -> None:
     """``workspace`` and ``workspaces`` are mutually exclusive — set one, not both."""
-    from omnigent.server.schemas import SessionCreateRequest
+    from triune.server.schemas import SessionCreateRequest
 
     with pytest.raises(ValidationError, match="not both"):
         SessionCreateRequest(
@@ -1096,7 +1096,7 @@ def test_session_create_managed_rejects_workspace_and_workspaces_together() -> N
 )
 def test_session_create_managed_rejects_too_many_workspaces() -> None:
     """The multi-repo list is bounded so an abusive request can't fan out unbounded clones."""
-    from omnigent.server.schemas import _MAX_MANAGED_WORKSPACES, SessionCreateRequest
+    from triune.server.schemas import _MAX_MANAGED_WORKSPACES, SessionCreateRequest
 
     too_many = [f"https://github.com/org/r{i}" for i in range(_MAX_MANAGED_WORKSPACES + 1)]
     with pytest.raises(ValidationError, match="at most"):
@@ -1108,7 +1108,7 @@ def test_session_create_managed_rejects_too_many_workspaces() -> None:
 )
 def test_session_create_managed_rejects_malformed_workspaces_entry() -> None:
     """Every ``workspaces`` entry must parse as a repository URL, else 422 at validation."""
-    from omnigent.server.schemas import SessionCreateRequest
+    from triune.server.schemas import SessionCreateRequest
 
     with pytest.raises(ValidationError, match="not a supported repository URL"):
         SessionCreateRequest(
@@ -1123,7 +1123,7 @@ def test_session_create_managed_rejects_malformed_workspaces_entry() -> None:
 )
 def test_session_create_external_rejects_workspaces() -> None:
     """``workspaces`` (multi-repo clone) is managed-only — rejected on an external host."""
-    from omnigent.server.schemas import SessionCreateRequest
+    from triune.server.schemas import SessionCreateRequest
 
     with pytest.raises(ValidationError, match="requires host_type 'managed'"):
         SessionCreateRequest(
@@ -1139,7 +1139,7 @@ def test_session_metadata_host_type_defaults_external() -> None:
     ``"external"`` — every existing bundle-upload client that omits the
     field keeps its current external-host behaviour (backcompat).
     """
-    from omnigent.server.schemas import SessionCreateMetadata
+    from triune.server.schemas import SessionCreateMetadata
 
     assert SessionCreateMetadata().host_type == "external"
 
@@ -1153,7 +1153,7 @@ def test_session_metadata_managed_rejects_host_id() -> None:
     a contradiction (the server provisions the host) — mirrors the JSON
     path's contract.
     """
-    from omnigent.server.schemas import SessionCreateMetadata
+    from triune.server.schemas import SessionCreateMetadata
 
     with pytest.raises(ValidationError, match="host_id must not be set"):
         SessionCreateMetadata(host_type="managed", host_id="host_abc")
@@ -1167,7 +1167,7 @@ def test_session_metadata_managed_rejects_path_workspace() -> None:
     Multipart ``host_type="managed"`` + a PATH workspace 422s — a
     managed workspace is a repository URL cloned into the sandbox.
     """
-    from omnigent.server.schemas import SessionCreateMetadata
+    from triune.server.schemas import SessionCreateMetadata
 
     with pytest.raises(ValidationError, match="takes a git repository URL"):
         SessionCreateMetadata(host_type="managed", workspace="/tmp/w")
@@ -1186,7 +1186,7 @@ def test_session_metadata_managed_accepts_repo_url_workspace(workspace: str) -> 
     Multipart ``host_type="managed"`` accepts the ``<repo>[#<branch>]``
     workspace forms verbatim for the launch path to clone.
     """
-    from omnigent.server.schemas import SessionCreateMetadata
+    from triune.server.schemas import SessionCreateMetadata
 
     meta = SessionCreateMetadata(host_type="managed", workspace=workspace)
     assert meta.workspace == workspace
@@ -1197,7 +1197,7 @@ def test_session_metadata_managed_accepts_sandbox_provider() -> None:
     ``sandbox_provider`` is accepted with ``host_type="managed"`` (chooses
     which configured provider the server provisions).
     """
-    from omnigent.server.schemas import SessionCreateMetadata
+    from triune.server.schemas import SessionCreateMetadata
 
     meta = SessionCreateMetadata(host_type="managed", sandbox_provider="modal")
     assert meta.sandbox_provider == "modal"
@@ -1211,7 +1211,7 @@ def test_session_metadata_external_rejects_sandbox_provider() -> None:
     ``sandbox_provider`` without ``host_type="managed"`` 422s — external
     hosts are not server-provisioned.
     """
-    from omnigent.server.schemas import SessionCreateMetadata
+    from triune.server.schemas import SessionCreateMetadata
 
     with pytest.raises(ValidationError, match="sandbox_provider only applies"):
         SessionCreateMetadata(sandbox_provider="modal")
@@ -1225,7 +1225,7 @@ def test_session_metadata_external_rejects_repo_url_workspace() -> None:
     A repository-URL workspace on an external multipart create 422s —
     there, ``workspace`` is an absolute path on the host.
     """
-    from omnigent.server.schemas import SessionCreateMetadata
+    from triune.server.schemas import SessionCreateMetadata
 
     with pytest.raises(ValidationError, match="requires host_type 'managed'"):
         SessionCreateMetadata(workspace="https://github.com/org/repo")
@@ -1236,7 +1236,7 @@ def test_session_fork_host_type_defaults_external() -> None:
     ``SessionForkRequest.host_type`` defaults to ``"external"`` — every
     existing fork client keeps producing an unbound clone (backcompat).
     """
-    from omnigent.server.schemas import SessionForkRequest
+    from triune.server.schemas import SessionForkRequest
 
     req = SessionForkRequest()
     assert req.host_type == "external"
@@ -1249,7 +1249,7 @@ def test_session_fork_managed_accepts_provider_and_repo_workspace() -> None:
     ``host_type="managed"`` accepts the provider pick and the
     ``<repo>[#<branch>]`` workspace the launch path clones into the sandbox.
     """
-    from omnigent.server.schemas import SessionForkRequest
+    from triune.server.schemas import SessionForkRequest
 
     req = SessionForkRequest(
         host_type="managed",
@@ -1275,7 +1275,7 @@ def test_session_fork_host_id_names_only_a_managed_forks_host(
     host_type: str, host_id: str, error: str | None
 ) -> None:
     """A fork's ``host_id`` takes a managed create's shape and only on a managed fork."""
-    from omnigent.server.schemas import SessionForkRequest
+    from triune.server.schemas import SessionForkRequest
 
     if error is None:
         assert SessionForkRequest(host_type=host_type, host_id=host_id).host_id == host_id
@@ -1292,7 +1292,7 @@ def test_session_fork_managed_rejects_path_workspace() -> None:
     A managed fork's ``workspace`` is a repository URL, not a path — the
     sandbox has no filesystem to point at until the server makes one.
     """
-    from omnigent.server.schemas import SessionForkRequest
+    from triune.server.schemas import SessionForkRequest
 
     with pytest.raises(ValidationError, match="takes a git repository URL"):
         SessionForkRequest(host_type="managed", workspace="/tmp/w")
@@ -1307,7 +1307,7 @@ def test_session_fork_external_rejects_sandbox_provider() -> None:
     fork is not server-provisioned, so naming a provider is a contradiction
     the caller must see rather than have silently dropped.
     """
-    from omnigent.server.schemas import SessionForkRequest
+    from triune.server.schemas import SessionForkRequest
 
     with pytest.raises(ValidationError, match="sandbox_provider only applies"):
         SessionForkRequest(sandbox_provider="modal")
@@ -1330,7 +1330,7 @@ def test_session_fork_external_rejects_any_workspace(workspace: str) -> None:
     directory later, when it binds a host, so a path is just as meaningless
     as a URL and both must fail loud rather than be silently discarded.
     """
-    from omnigent.server.schemas import SessionForkRequest
+    from triune.server.schemas import SessionForkRequest
 
     with pytest.raises(ValidationError, match="workspace only applies"):
         SessionForkRequest(workspace=workspace)
@@ -1354,7 +1354,7 @@ def test_session_response_status_accepts_canonical_set(status: str) -> None:
     forwards the raw status would 500 on serialization. Widening keeps the
     model a superset of what the runtime can produce.
     """
-    from omnigent.server.schemas import SessionResponse
+    from triune.server.schemas import SessionResponse
 
     resp = SessionResponse(id="conv_x", agent_id="ag_x", status=status, created_at=0)
     assert resp.status == status
@@ -1364,7 +1364,7 @@ def test_session_response_status_accepts_canonical_set(status: str) -> None:
 @pytest.mark.parametrize("status", ["idle", "running", "waiting", "failed"])
 def test_session_list_item_status_accepts_canonical_set(status: str) -> None:
     """``SessionListItem.status`` accepts the same canonical set as the snapshot."""
-    from omnigent.server.schemas import SessionListItem
+    from triune.server.schemas import SessionListItem
 
     item = SessionListItem(id="conv_x", agent_id="ag_x", status=status, created_at=0, updated_at=0)
     assert item.status == status
@@ -1375,7 +1375,7 @@ def test_session_list_item_status_accepts_canonical_set(status: str) -> None:
 )
 def test_session_response_status_rejects_unknown_value() -> None:
     """A status outside the canonical set still fails loud (fail-closed wire shape)."""
-    from omnigent.server.schemas import SessionResponse
+    from triune.server.schemas import SessionResponse
 
     with pytest.raises(ValidationError):
         SessionResponse(id="conv_x", agent_id="ag_x", status="launching", created_at=0)

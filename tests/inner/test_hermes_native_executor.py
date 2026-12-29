@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Unit tests for HermesNativeExecutor — the harness-side tmux injector."""
 
 from __future__ import annotations
@@ -7,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.inner import hermes_native_executor as hne
-from omnigent.inner.executor import ExecutorError, TurnComplete
+from triune.inner import hermes_native_executor as hne
+from triune.inner.executor import ExecutorError, TurnComplete
 
 
 @pytest.mark.skipif(

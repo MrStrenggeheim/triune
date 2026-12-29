@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Shared auto-save orchestration for the file-viewer editors (TipTap markdown +
 // Monaco code). Owns everything that was identical between the two: the write
 // mutation, the single-flight save with a mid-turn conflict check, the

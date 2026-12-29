@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the host launch authorization helpers.
 
 Tests ``resolve_host_owner`` and ``resolve_host_launch`` directly
@@ -14,11 +15,11 @@ from dataclasses import dataclass, field
 import pytest
 from fastapi import HTTPException
 
-from omnigent import debug_logging
-from omnigent.entities import Conversation
-from omnigent.errors import ErrorCode, OmnigentError
-from omnigent.server.auth import LEVEL_OWNER
-from omnigent.server.routes._host_launch import (
+from triune import debug_logging
+from triune.entities import Conversation
+from triune.errors import ErrorCode, TriuneError
+from triune.server.auth import LEVEL_OWNER
+from triune.server.routes._host_launch import (
     LAUNCH_TIMEOUT_ENV_VAR,
     configure_host_sharding,
     host_absent_error,
@@ -26,7 +27,7 @@ from omnigent.server.routes._host_launch import (
     resolve_host_owner,
     resolve_launch_timeout_s,
 )
-from omnigent.stores.host_store import now_epoch
+from triune.stores.host_store import now_epoch
 
 
 @dataclass
@@ -120,7 +121,7 @@ class TestResolveHostLaunch:
         store = _FakeHostStore(hosts={"host_1": host})
         registry = _FakeHostRegistry()  # empty = no connections
         conv_store = _FakeConversationStore()
-        with pytest.raises(OmnigentError) as exc_info:
+        with pytest.raises(TriuneError) as exc_info:
             resolve_host_launch(
                 user_id="alice",
                 host_id="host_1",

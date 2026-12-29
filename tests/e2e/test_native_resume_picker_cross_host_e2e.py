@@ -1,6 +1,7 @@
+# Modified for Triune.
 """E2E regression tests: bare native ``--resume`` picker vs. other hosts.
 
-Guards the journey where bare ``omnigent claude --server <url> --resume``
+Guards the journey where bare ``triune claude --server <url> --resume``
 against a remote server offered wrapper sessions bound to OTHER hosts,
 even though native transcript / workspace state is host-local, so
 picking one is a dead end. Two mechanisms underneath, each guarded here:
@@ -10,11 +11,11 @@ picking one is a dead end. Two mechanisms underneath, each guarded here:
 * a transient 429 from ``GET /v1/sessions`` escapes the picker as a raw
   SDK traceback instead of bounded retries / a concise CLI error.
 
-The tests drive the REAL user journey: a real ``omnigent server``, two
+The tests drive the REAL user journey: a real ``triune server``, two
 real host daemons registered as two different hosts (separate ``HOME``\\ s),
 one claude-native wrapper session bound to each host through the same
 ``POST /v1/hosts/{id}/runners`` route the product uses, then the real
-``omnigent claude --server <url> --resume`` CLI run as host A with the
+``triune claude --server <url> --resume`` CLI run as host A with the
 picker's line-buffered stdin fallback (``q`` cancels).
 
 Expected behavior (the fix contract):
@@ -60,7 +61,7 @@ _SERVER_HEALTH_TIMEOUT_S = 90.0
 _HOST_ONLINE_TIMEOUT_S = 60.0
 _CLI_TIMEOUT_S = 240.0
 
-# Env vars that, leaked from a parent omnigent process (or the CI proxy
+# Env vars that, leaked from a parent triune process (or the CI proxy
 # env), would mis-route the spawned server / daemons / CLI.
 _STRIPPED_ENV_VARS = (
     "http_proxy",
@@ -75,9 +76,9 @@ _STRIPPED_ENV_VARS = (
 # credentials leaked from the parent process would mis-route or
 # de-hermeticize the spawned server / daemons / CLI.
 _STRIPPED_ENV_PREFIXES = (
-    "OMNIGENT_RUNNER_",
-    "OMNIGENT_HOST_",
-    "OMNIGENT_REMOTE_AUTH_",
+    "TRIUNE_RUNNER_",
+    "TRIUNE_HOST_",
+    "TRIUNE_REMOTE_AUTH_",
     "ANTHROPIC_",
     "DATABRICKS_",
 )
@@ -86,7 +87,7 @@ _STRIPPED_ENV_PREFIXES = (
 def _subprocess_env(home: Path | None = None) -> dict[str, str]:
     """Build a clean environment for a spawned server / daemon / CLI.
 
-    :param home: Per-role ``HOME`` (isolates ``~/.omnigent`` host identity
+    :param home: Per-role ``HOME`` (isolates ``~/.triune`` host identity
         and daemon records), or ``None`` to keep the test process home.
     :returns: Environment dict for ``subprocess``.
     """
@@ -109,12 +110,12 @@ def _subprocess_env(home: Path | None = None) -> dict[str, str]:
     if home is not None:
         env["HOME"] = str(home)
         # The host daemon's lifecycle lock is keyed by data_dir()/daemons,
-        # and data_dir() prefers OMNIGENT_DATA_DIR over $HOME. The test
-        # session sets one shared OMNIGENT_DATA_DIR (see tests/conftest.py),
+        # and data_dir() prefers TRIUNE_DATA_DIR over $HOME. The test
+        # session sets one shared TRIUNE_DATA_DIR (see tests/conftest.py),
         # so without a per-role override both daemons — same server URL —
         # collide on one lock and the second exits before coming online.
         # Pin the data dir under this role's HOME to match its identity.
-        env["OMNIGENT_DATA_DIR"] = str(home / ".omnigent")
+        env["TRIUNE_DATA_DIR"] = str(home / ".triune")
     return env
 
 
@@ -130,12 +131,12 @@ def _python() -> str:
 
 
 def _wrapper_bundle() -> bytes:
-    """Bundle the exact terminal-first spec ``omnigent claude`` ships."""
-    from omnigent.harnesses.claude_native.main import _materialize_claude_agent_spec
+    """Bundle the exact terminal-first spec ``triune claude`` ships."""
+    from triune.harnesses.claude_native.main import _materialize_claude_agent_spec
 
     with tempfile.TemporaryDirectory() as tmp:
         yaml_text = _materialize_claude_agent_spec(Path(tmp)).read_text()
-    # Non-config.yaml arcname routes through the omnigent compat
+    # Non-config.yaml arcname routes through the triune compat
     # translator (the spec has no spec_version) — same convention as
     # the ``_create_native_claude_session`` e2e_ui fixture.
     data = yaml_text.encode()
@@ -144,7 +145,7 @@ def _wrapper_bundle() -> bytes:
 
 def _create_wrapper_session(server_url: str, title: str) -> str:
     """Create a claude-native wrapper session (labels as the CLI stamps)."""
-    from omnigent._wrapper_labels import (
+    from triune._wrapper_labels import (
         CLAUDE_NATIVE_WRAPPER_VALUE,
         UI_MODE_LABEL_KEY,
         UI_MODE_TERMINAL_VALUE,
@@ -199,7 +200,7 @@ def _boot_server(root: Path) -> tuple[subprocess.Popen, str]:
         [
             _python(),
             "-m",
-            "omnigent.cli",
+            "triune.cli",
             "server",
             "--port",
             str(port),
@@ -234,14 +235,14 @@ def _boot_server(root: Path) -> tuple[subprocess.Popen, str]:
 def _spawn_host(root: Path, name: str, server_url: str) -> tuple[subprocess.Popen, str, Path]:
     """Register a real host daemon under an isolated ``HOME``."""
     home = root / f"home-{name}"
-    (home / ".omnigent").mkdir(parents=True, exist_ok=True)
+    (home / ".triune").mkdir(parents=True, exist_ok=True)
     host_id = uuid.uuid4().hex
-    (home / ".omnigent" / "config.yaml").write_text(
+    (home / ".triune" / "config.yaml").write_text(
         yaml.safe_dump({"host": {"host_id": host_id, "name": f"picker-e2e-{name}"}})
     )
     log = open(root / f"host-{name}.log", "w")  # noqa: SIM115 — Popen lifetime
     proc = subprocess.Popen(
-        [_python(), "-m", "omnigent.host._daemon_entry", "--server", server_url],
+        [_python(), "-m", "triune.host._daemon_entry", "--server", server_url],
         env=_subprocess_env(home),
         stdout=log,
         stderr=subprocess.STDOUT,
@@ -293,7 +294,7 @@ def _write_stub_bin(root: Path) -> Path:
 def _run_resume_picker_cli(
     server_url: str, env_home: Path, stub_bin: Path
 ) -> subprocess.CompletedProcess:
-    """Run the real ``omnigent claude --server <url> --resume`` as one host.
+    """Run the real ``triune claude --server <url> --resume`` as one host.
 
     stdin is a pipe, so the picker takes its line-buffered fallback; ``q``
     cancels at the first rendered page. The rendered page (rows and ids)
@@ -302,7 +303,7 @@ def _run_resume_picker_cli(
     env = _subprocess_env(env_home)
     env["PATH"] = f"{stub_bin}{os.pathsep}{env.get('PATH', '')}"
     return subprocess.run(
-        [_python(), "-m", "omnigent.cli", "claude", "--server", server_url, "--resume"],
+        [_python(), "-m", "triune.cli", "claude", "--server", server_url, "--resume"],
         env=env,
         input="q\n",
         capture_output=True,
@@ -358,18 +359,18 @@ def test_sdk_session_list_preserves_host_id(cross_host_env: _CrossHostEnv) -> No
     """``client.sessions.list`` rows must carry the server's ``host_id``.
 
     The server's ``GET /v1/sessions`` returns ``host_id`` per row (it is
-    part of ``omnigent.server.schemas.SessionListItem``); the SDK model
+    part of ``triune.server.schemas.SessionListItem``); the SDK model
     must not drop it — it is the only authoritative signal the native
     resume picker has for host-local filtering.
     """
     import asyncio
 
-    from omnigent_client import OmnigentClient
+    from triune_client import TriuneClient
 
     url = cross_host_env.server_url
 
     async def _list():
-        async with OmnigentClient(base_url=url) as client:
+        async with TriuneClient(base_url=url) as client:
             return await client.sessions.list(visibility="all", limit=50, order="desc")
 
     rows = asyncio.run(_list())

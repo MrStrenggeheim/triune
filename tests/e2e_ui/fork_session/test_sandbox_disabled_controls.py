@@ -29,7 +29,7 @@ def _patch_sandbox(page: Page, session_id: str, provider: str) -> None:
         body["workspace"] = "/workspace/project"
         # Exercise the provider fallback without the managed snapshot marker.
         body["labels"] = dict(body.get("labels") or {})
-        body["labels"].pop("omnigent.host_type", None)
+        body["labels"].pop("triune.host_type", None)
         route.fulfill(response=response, body=json.dumps(body))
 
     def sessions(route: Route) -> None:

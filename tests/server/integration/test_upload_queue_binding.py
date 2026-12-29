@@ -6,16 +6,16 @@ Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStr
 
 import pytest
 
-from omnigent.server.auth import LEVEL_EDIT, LEVEL_READ
-from omnigent.server.queue_attachments import QUEUE_AUTHOR
-from omnigent.server.routes.sessions import routes_resources
-from omnigent.server.session_harness_accounts import HARNESS_ACCOUNT_LABEL
-from omnigent.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
 from tests.server.helpers import create_test_agent
 from tests.server.integration.test_managed_startup_inputs import auth_app as auth_app
 from tests.server.integration.test_managed_startup_inputs import (
     startup_permissions as startup_permissions,
 )
+from triune.server.auth import LEVEL_EDIT, LEVEL_READ
+from triune.server.queue_attachments import QUEUE_AUTHOR
+from triune.server.routes.sessions import routes_resources
+from triune.server.session_harness_accounts import HARNESS_ACCOUNT_LABEL
+from triune.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
 
 pytestmark = pytest.mark.asyncio
 HEADER = "X-Triune-Expected-Queue-Binding"

@@ -21,15 +21,15 @@ from unittest.mock import patch
 
 import pytest
 
-from omnigent.inner import kimi_executor, kimi_harness
-from omnigent.inner.executor import (
+from triune.inner import kimi_executor, kimi_harness
+from triune.inner.executor import (
     ExecutorError,
     TextChunk,
     ToolCallComplete,
     ToolCallRequest,
     TurnComplete,
 )
-from omnigent.inner.kimi_executor import (
+from triune.inner.kimi_executor import (
     _SESSION_RESUME_RE,
     KimiExecutor,
     _latest_user_text,
@@ -37,8 +37,8 @@ from omnigent.inner.kimi_executor import (
     _resolve_kimi_binary,
     _resolve_skills_dirs,
 )
-from omnigent.runtime.harnesses import _HARNESS_MODULES
-from omnigent.spec._omnigent_compat import OMNIGENT_HARNESS_ALIASES, OMNIGENT_HARNESSES
+from triune.runtime.harnesses import _HARNESS_MODULES
+from triune.spec._triune_compat import TRIUNE_HARNESS_ALIASES, TRIUNE_HARNESSES
 
 # ---------------------------------------------------------------------------
 # Registry / allowlist
@@ -49,23 +49,23 @@ from omnigent.spec._omnigent_compat import OMNIGENT_HARNESS_ALIASES, OMNIGENT_HA
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b09a6791908b9a"
 )
 def test_kimi_in_module_registry() -> None:
-    assert _HARNESS_MODULES.get("kimi") == "omnigent.inner.kimi_harness"
-    assert _HARNESS_MODULES.get("kimi-code") == "omnigent.inner.kimi_harness"
+    assert _HARNESS_MODULES.get("kimi") == "triune.inner.kimi_harness"
+    assert _HARNESS_MODULES.get("kimi-code") == "triune.inner.kimi_harness"
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-02987457d1e871"
 )
-def test_kimi_in_omnigent_harnesses_allowlist() -> None:
-    assert "kimi" in OMNIGENT_HARNESSES
-    assert "kimi-code" in OMNIGENT_HARNESS_ALIASES
+def test_kimi_in_triune_harnesses_allowlist() -> None:
+    assert "kimi" in TRIUNE_HARNESSES
+    assert "kimi-code" in TRIUNE_HARNESS_ALIASES
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-82a0fa45b3e346"
 )
 def test_kimi_canonical_alias_resolution() -> None:
-    from omnigent.harness_aliases import canonicalize_harness
+    from triune.harness_aliases import canonicalize_harness
 
     assert canonicalize_harness("kimi-code") == "kimi"
     assert canonicalize_harness("kimi") == "kimi"
@@ -93,7 +93,7 @@ def test_executor_factory_reads_env_vars(monkeypatch: pytest.MonkeyPatch) -> Non
     monkeypatch.setenv("HARNESS_KIMI_MODEL", "kimi-k2-turbo")
     monkeypatch.setenv("HARNESS_KIMI_CWD", "/tmp/kimi-cwd")
     monkeypatch.setenv("HARNESS_KIMI_PATH", "/custom/bin/kimi")
-    monkeypatch.delenv("OMNIGENT_KIMI_PATH", raising=False)
+    monkeypatch.delenv("TRIUNE_KIMI_PATH", raising=False)
     monkeypatch.setenv("HARNESS_KIMI_PLAN", "yes")
     monkeypatch.setenv("HARNESS_KIMI_CONTINUE_LAST", "true")
     monkeypatch.setenv("HARNESS_KIMI_SKILLS_DIRS", json.dumps(["/a", "/b"]))
@@ -104,7 +104,7 @@ def test_executor_factory_reads_env_vars(monkeypatch: pytest.MonkeyPatch) -> Non
         captured.update(kwargs)
 
     with patch(
-        "omnigent.inner.kimi_harness.KimiExecutor.__init__",
+        "triune.inner.kimi_harness.KimiExecutor.__init__",
         _fake_init,
     ):
         kimi_harness._build_kimi_executor()
@@ -130,9 +130,9 @@ def test_executor_factory_defaults_when_env_unset(monkeypatch: pytest.MonkeyPatc
         "HARNESS_KIMI_SKILLS_DIRS",
         # Cleared too: cwd now falls back to it, so a dev with it exported
         # mustn't flip this default-path assertion.
-        "OMNIGENT_RUNNER_WORKSPACE",
+        "TRIUNE_RUNNER_WORKSPACE",
         # Canonical path env var — would shadow the legacy HARNESS_* delenv above.
-        "OMNIGENT_KIMI_PATH",
+        "TRIUNE_KIMI_PATH",
     ):
         monkeypatch.delenv(var, raising=False)
 
@@ -142,7 +142,7 @@ def test_executor_factory_defaults_when_env_unset(monkeypatch: pytest.MonkeyPatc
         captured.update(kwargs)
 
     with patch(
-        "omnigent.inner.kimi_harness.KimiExecutor.__init__",
+        "triune.inner.kimi_harness.KimiExecutor.__init__",
         _fake_init,
     ):
         kimi_harness._build_kimi_executor()
@@ -161,19 +161,19 @@ def test_executor_factory_defaults_when_env_unset(monkeypatch: pytest.MonkeyPatc
 def test_executor_factory_falls_back_to_runner_workspace_cwd(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """With no HARNESS_KIMI_CWD, kimi runs in OMNIGENT_RUNNER_WORKSPACE — the
+    """With no HARNESS_KIMI_CWD, kimi runs in TRIUNE_RUNNER_WORKSPACE — the
     session workspace the user launched in — not the runner's /tmp cwd.
 
     Regression: kimi lacked the workspace fallback the other SDK harnesses have,
-    so `omni --harness kimi` launched in the repo but kimi's tools reported the
+    so `triune --harness kimi` launched in the repo but kimi's tools reported the
     /tmp launcher dir. An explicit HARNESS_KIMI_CWD still wins over the fallback.
     """
     monkeypatch.delenv("HARNESS_KIMI_CWD", raising=False)
-    monkeypatch.setenv("OMNIGENT_RUNNER_WORKSPACE", "/home/me/project")
+    monkeypatch.setenv("TRIUNE_RUNNER_WORKSPACE", "/home/me/project")
 
     captured: dict[str, Any] = {}
     with patch(
-        "omnigent.inner.kimi_harness.KimiExecutor.__init__",
+        "triune.inner.kimi_harness.KimiExecutor.__init__",
         lambda self, **kwargs: captured.update(kwargs),
     ):
         kimi_harness._build_kimi_executor()
@@ -183,7 +183,7 @@ def test_executor_factory_falls_back_to_runner_workspace_cwd(
     monkeypatch.setenv("HARNESS_KIMI_CWD", "/tmp/explicit")
     captured.clear()
     with patch(
-        "omnigent.inner.kimi_harness.KimiExecutor.__init__",
+        "triune.inner.kimi_harness.KimiExecutor.__init__",
         lambda self, **kwargs: captured.update(kwargs),
     ):
         kimi_harness._build_kimi_executor()
@@ -198,7 +198,7 @@ def test_malformed_os_env_falls_back_to_default(monkeypatch: pytest.MonkeyPatch)
         captured["os_env"] = kwargs["os_env"]
 
     with patch(
-        "omnigent.inner.kimi_harness.KimiExecutor.__init__",
+        "triune.inner.kimi_harness.KimiExecutor.__init__",
         _fake_init,
     ):
         kimi_harness._build_kimi_executor()
@@ -238,7 +238,7 @@ def test_parse_truthy(value: str | None, expected: bool) -> None:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bb704360216bb1"
 )
 def test_resolve_kimi_binary_default(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("OMNIGENT_KIMI_PATH", raising=False)
+    monkeypatch.delenv("TRIUNE_KIMI_PATH", raising=False)
     monkeypatch.delenv("HARNESS_KIMI_PATH", raising=False)
     assert _resolve_kimi_binary() == "kimi"
 
@@ -247,8 +247,8 @@ def test_resolve_kimi_binary_default(monkeypatch: pytest.MonkeyPatch) -> None:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9390fdb94937fd"
 )
 def test_resolve_kimi_binary_explicit_override(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Canonical OMNIGENT_KIMI_PATH wins.
-    monkeypatch.setenv("OMNIGENT_KIMI_PATH", "/opt/bin/kimi")
+    # Canonical TRIUNE_KIMI_PATH wins.
+    monkeypatch.setenv("TRIUNE_KIMI_PATH", "/opt/bin/kimi")
     assert _resolve_kimi_binary() == "/opt/bin/kimi"
 
 
@@ -257,7 +257,7 @@ def test_resolve_kimi_binary_explicit_override(monkeypatch: pytest.MonkeyPatch) 
 )
 def test_resolve_kimi_binary_legacy_override(monkeypatch: pytest.MonkeyPatch) -> None:
     # Deprecated HARNESS_KIMI_PATH still honored as a fallback.
-    monkeypatch.delenv("OMNIGENT_KIMI_PATH", raising=False)
+    monkeypatch.delenv("TRIUNE_KIMI_PATH", raising=False)
     monkeypatch.setenv("HARNESS_KIMI_PATH", "/legacy/bin/kimi")
     assert _resolve_kimi_binary() == "/legacy/bin/kimi"
 
@@ -306,7 +306,7 @@ def test_latest_user_text_drops_image_blocks_with_warning(
 ) -> None:
     import logging
 
-    caplog.set_level(logging.WARNING, logger="omnigent.inner.kimi_executor")
+    caplog.set_level(logging.WARNING, logger="triune.inner.kimi_executor")
     messages = [
         {
             "role": "user",
@@ -422,7 +422,7 @@ def test_build_argv_session_resume() -> None:
 
 
 def test_build_argv_rejects_unverified_continue_last_when_no_session_id() -> None:
-    from omnigent.harnesses.resume_policy import ResumeUnavailable
+    from triune.harnesses.resume_policy import ResumeUnavailable
 
     ex = KimiExecutor(binary_path="kimi", continue_last_session=True)
     with pytest.raises(ResumeUnavailable, match="HARNESS_KIMI_CONTINUE_LAST"):
@@ -525,7 +525,7 @@ def test_translate_event_meta_captures_session_id() -> None:
             "command": "kimi -r session_abc123",
         }
     )
-    assert events == []  # meta events yield no Omnigent-visible events
+    assert events == []  # meta events yield no Triune-visible events
     assert ex._session_id == "session_abc123"
 
 
@@ -834,7 +834,7 @@ def test_run_turn_passes_generous_stream_limit(monkeypatch: pytest.MonkeyPatch) 
 )
 def test_sandbox_launch_path_bare_binary_when_no_sandbox() -> None:
     """No os_env (or sandbox=none) → spawn the bare binary, never a launcher."""
-    from omnigent.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
+    from triune.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
 
     assert KimiExecutor(binary_path="kimi")._sandbox_launch_path(()) == "kimi"
 
@@ -850,8 +850,8 @@ def test_sandbox_launch_path_wraps_when_sandbox_requested(
 ) -> None:
     """A spec requesting confinement routes the binary through the platform
     sandbox launcher so kimi's in-process tools run jailed."""
-    from omnigent.inner import sandbox as sandbox_mod
-    from omnigent.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
+    from triune.inner import sandbox as sandbox_mod
+    from triune.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
 
     class _ActivePolicy:
         active = True
@@ -1120,7 +1120,7 @@ def test_run_turn_missing_wire_log_reports_no_usage(
     and the extraction recovers once the log appears on a later turn."""
     import logging
 
-    caplog.set_level(logging.WARNING, logger="omnigent.inner.kimi_executor")
+    caplog.set_level(logging.WARNING, logger="triune.inner.kimi_executor")
     (tmp_path / "sessions").mkdir()
     events, ex = _run_stubbed_turn(monkeypatch, tmp_path, session_id="session_missing-1")
     turn = next(e for e in events if isinstance(e, TurnComplete))
@@ -1227,7 +1227,7 @@ def test_run_turn_malformed_wire_rows_are_skipped_whole(
 
     import logging
 
-    caplog.set_level(logging.WARNING, logger="omnigent.inner.kimi_executor")
+    caplog.set_level(logging.WARNING, logger="triune.inner.kimi_executor")
     events, _ex = _run_stubbed_turn(
         monkeypatch, tmp_path, session_id="session_mal-1", on_spawn=_write_mixed
     )
@@ -1518,9 +1518,9 @@ def test_sum_wire_usage_unreadable_file_logs_once(
     """An unreadable wire log reports no usage and leaves one diagnostic."""
     import logging
 
-    from omnigent.inner.kimi_executor import _sum_wire_usage
+    from triune.inner.kimi_executor import _sum_wire_usage
 
-    caplog.set_level(logging.WARNING, logger="omnigent.inner.kimi_executor")
+    caplog.set_level(logging.WARNING, logger="triune.inner.kimi_executor")
     unreadable = tmp_path / "wire.jsonl"
     unreadable.mkdir()  # opening a directory as a file raises OSError
 
@@ -1535,7 +1535,7 @@ def test_sum_wire_usage_unreadable_file_logs_once(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-684f03260df681"
 )
 def test_sum_wire_usage_counts_valid_final_row_without_newline(tmp_path: Path) -> None:
-    from omnigent.inner.kimi_executor import _sum_wire_usage
+    from triune.inner.kimi_executor import _sum_wire_usage
 
     wire = tmp_path / "wire.jsonl"
     row = _usage_row(input_other=7, output=2, time_ms=10)
@@ -1557,7 +1557,7 @@ def test_sum_wire_usage_counts_valid_final_row_without_newline(tmp_path: Path) -
 def test_sum_wire_usage_clears_stale_request_at_nonbillable_boundary(
     tmp_path: Path, boundary: str
 ) -> None:
-    from omnigent.inner.kimi_executor import _sum_wire_usage
+    from triune.inner.kimi_executor import _sum_wire_usage
 
     stale_request = {
         "type": "llm.request",
@@ -1663,7 +1663,7 @@ def test_run_turn_warns_once_when_tools_declared(
     """
     import logging
 
-    caplog.set_level(logging.WARNING, logger="omnigent.inner.kimi_executor")
+    caplog.set_level(logging.WARNING, logger="triune.inner.kimi_executor")
 
     def _make_fake() -> _FakeProcess:
         return _FakeProcess(

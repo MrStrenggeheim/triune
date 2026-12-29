@@ -14,7 +14,7 @@ import { getFileComparisonScope, setFileComparisonScope } from "@/lib/workspaceC
 import { WorkbenchWorkspaceProvider, type WorkbenchWorkspace } from "@/lib/workbenchWorkspace";
 import { resolveChatWorkspace, useWorkbenchSelection } from "@/hooks/useWorkbenchSelection";
 import { getCurrentUserId } from "@/lib/identity";
-import { getOmnigentServerIdentity } from "@/lib/host";
+import { getTriuneServerIdentity } from "@/lib/host";
 import { ApiError, type ForkAccount } from "@/lib/sessionsApi";
 import {
   consumeSearchNavigationApproval,
@@ -759,14 +759,14 @@ export function LegacyAppShell() {
   // sessions OR the per-session snapshot (``activeSession``) for ALL
   // sessions including children. The sidebar list omits child (sub-agent)
   // rows, so for a user-added agent ``activeConv`` is null and only the
-  // snapshot carries ``omnigent.ui``/``omnigent.wrapper`` — without
+  // snapshot carries ``triune.ui``/``triune.wrapper`` — without
   // this merge an added claude-native agent loses its terminal-first
   // toggle. Snapshot wins on conflict; spreading undefined is a no-op.
   const sessionLabels = useMemo(
     () => ({ ...activeConv?.labels, ...activeSession?.labels }),
     [activeConv?.labels, activeSession?.labels],
   );
-  const terminalFirst = sessionLabels["omnigent.ui"] === "terminal";
+  const terminalFirst = sessionLabels["triune.ui"] === "terminal";
   const {
     terminals: sessionTerminals,
     agentTerminal,
@@ -786,12 +786,12 @@ export function LegacyAppShell() {
   const openTerminals = workspaceScope
     ? workspaceTerminals.terminals.map(terminalTabKey)
     : sessionOpenTerminals;
-  const isClaudeNative = sessionLabels["omnigent.wrapper"] === "claude-code-native-ui";
+  const isClaudeNative = sessionLabels["triune.wrapper"] === "claude-code-native-ui";
   // Native-CLI wrapper of either family. Keys harness behavior gates
   // (composer slash commands, `/model`); terminal-first SDK sessions
-  // (embedded Omnigent REPL terminal) have NO wrapper label and must
+  // (embedded Triune REPL terminal) have NO wrapper label and must
   // keep regular chat behavior. See TerminalFirstContext.tsx.
-  const isNativeWrapper = isNativeWrapperLabel(sessionLabels["omnigent.wrapper"]);
+  const isNativeWrapper = isNativeWrapperLabel(sessionLabels["triune.wrapper"]);
   // Used for the header "Back to parent" link, which is hidden on
   // top-level sessions. The Subagents tab itself is always visible —
   // it lists the root's children plus a "main" entry, so the user
@@ -900,7 +900,7 @@ export function LegacyAppShell() {
     !isSingleUserMode(serverInfo);
   // Two independent reasons the Share affordance is present-but-disabled: a
   // local server can't produce openable links, and a deployed server whose
-  // admin set OMNIGENT_SHARING_MODE=off reports sharing_mode "off" via
+  // admin set TRIUNE_SHARING_MODE=off reports sharing_mode "off" via
   // /v1/info. Fail open (share enabled) while the capability probe loads.
   const sharingOff = serverInfo !== "loading" && serverInfo.sharing_mode === "off";
   const shareDisabled = canShare && (isCurrentServerLocal() || sharingOff);
@@ -1110,7 +1110,7 @@ export function LegacyAppShell() {
   useEffect(() => {
     if (!supportsBrowser()) return;
     const w = window as unknown as {
-      omnigentDesktop?: {
+      triuneDesktop?: {
         onBrowserElementSelected?: (
           cb: (p: { conversationId?: string; screenshot?: string | null }) => void,
         ) => () => void;
@@ -1131,7 +1131,7 @@ export function LegacyAppShell() {
         ) => Promise<{ ok: boolean; error?: string }>;
       };
     };
-    const desktop = w.omnigentDesktop;
+    const desktop = w.triuneDesktop;
     if (!desktop) return;
 
     const unsubSelected = desktop.onBrowserElementSelected?.((payload) => {
@@ -1217,7 +1217,7 @@ export function LegacyAppShell() {
     (key: string | null) => {
       setPanelInitialKeyState(key);
       if (conversationId) {
-        const storageKey = `omnigent.web.panel-key:${conversationId}`;
+        const storageKey = `triune.web.panel-key:${conversationId}`;
         sessionStorage.setItem(storageKey, key === null ? CHAT_VIEW_STORAGE_VALUE : key);
       }
       if (terminalFirst) {
@@ -1277,7 +1277,7 @@ export function LegacyAppShell() {
     const persisted = readSessionWorkspaceState(conversationId);
     const showAgents = searchParams.get("panel") === "agents";
 
-    const storageKey = `omnigent.web.panel-key:${conversationId}`;
+    const storageKey = `triune.web.panel-key:${conversationId}`;
     const stored = sessionStorage.getItem(storageKey);
     const requestedView = terminalFirst ? searchParams.get("view") : null;
     const terminalKey =
@@ -1434,7 +1434,7 @@ export function LegacyAppShell() {
   useEffect(() => {
     if (!conversationId || !terminalFirst) return;
     const requestedView = searchParams.get("view");
-    const stored = sessionStorage.getItem(`omnigent.web.panel-key:${conversationId}`);
+    const stored = sessionStorage.getItem(`triune.web.panel-key:${conversationId}`);
     const terminalKey =
       agentTerminal === null ? PANEL_NO_TERMINAL_KEY : terminalTabKey(agentTerminal);
     if (requestedView === "chat") {
@@ -1492,7 +1492,7 @@ export function LegacyAppShell() {
       return;
     }
     setPanelInitialKeyState(null);
-    sessionStorage.setItem(`omnigent.web.panel-key:${conversationId}`, CHAT_VIEW_STORAGE_VALUE);
+    sessionStorage.setItem(`triune.web.panel-key:${conversationId}`, CHAT_VIEW_STORAGE_VALUE);
     setSelectedFilePath(null);
     setSelectedTerminalKey(null);
     setExecutionLogsKey(null);
@@ -1717,8 +1717,8 @@ export function LegacyAppShell() {
           { replace: true },
         );
     };
-    window.addEventListener("omnigent:workspace-files-changed", handleFilesChanged);
-    return () => window.removeEventListener("omnigent:workspace-files-changed", handleFilesChanged);
+    window.addEventListener("triune:workspace-files-changed", handleFilesChanged);
+    return () => window.removeEventListener("triune:workspace-files-changed", handleFilesChanged);
   }, [conversationId, workspaceScope?.id, selectedFilePath, clearFileViewerUrl, setSearchParams]);
   const restoreSelectedFileUrl = useCallback(() => {
     if (!selectedFilePath) return;
@@ -1773,8 +1773,8 @@ export function LegacyAppShell() {
         autoFocus: true,
       });
     };
-    window.addEventListener("omnigent:open-content-search", openMobileSearch);
-    return () => window.removeEventListener("omnigent:open-content-search", openMobileSearch);
+    window.addEventListener("triune:open-content-search", openMobileSearch);
+    return () => window.removeEventListener("triune:open-content-search", openMobileSearch);
   }, [
     conversationId,
     workspaceStateId,
@@ -2034,7 +2034,7 @@ export function LegacyAppShell() {
       const request = ++searchNavigationRequestRef.current;
       const sourceSession = serverConversationId;
       const sourceUser = getCurrentUserId();
-      const sourceServer = getOmnigentServerIdentity();
+      const sourceServer = getTriuneServerIdentity();
       const match = /^\/c\/([^/?#]+)/.exec(path);
       const destinationSession = match ? decodeURIComponent(match[1]) : undefined;
       const guards = [...fileNavigationGuardsRef.current];
@@ -2042,7 +2042,7 @@ export function LegacyAppShell() {
         request === searchNavigationRequestRef.current &&
         sourceSession === liveSearchSessionRef.current &&
         sourceUser === getCurrentUserId() &&
-        sourceServer === getOmnigentServerIdentity() &&
+        sourceServer === getTriuneServerIdentity() &&
         isRelevant();
       const commit = (workspaceId: string | null, approved: boolean) => {
         if (!isCurrent()) return;
@@ -2103,7 +2103,7 @@ export function LegacyAppShell() {
     (replace = false) => {
       if (!contentSearchEnabled) return;
       window.dispatchEvent(
-        new CustomEvent("omnigent:open-content-search", {
+        new CustomEvent("triune:open-content-search", {
           detail: {
             conversationId: workspaceStateId ?? conversationId ?? "",
             workspaceId: workspaceScope?.id,

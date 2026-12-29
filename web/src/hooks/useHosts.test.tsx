@@ -207,7 +207,7 @@ describe("useHosts", () => {
 
   // TRIUNE-FULL-AUDIT-b13064039f6ae7
   it.skip("refetches on window focus so a missed readiness push recovers on tab return", async () => {
-    // The common `omni setup` flow is: open the setup dialog, alt-tab to a
+    // The common `triune setup` flow is: open the setup dialog, alt-tab to a
     // terminal to run the command, then tab back. If the hosts_changed WS push
     // is missed (reconnect gap, or the interval poll paused while the tab was
     // hidden), the badge would sit on a stale "needs setup" until a manual

@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Drives `useViewerId` against the real identity module: a first `GET /v1/me`
 // that fails in transit must not leave the viewer unknown for the page's
 // lifetime, since every ownership-gated row action reads this id.

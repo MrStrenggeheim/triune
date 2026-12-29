@@ -1,3 +1,4 @@
+# Modified for Triune.
 from __future__ import annotations
 
 from pathlib import Path
@@ -5,16 +6,6 @@ from typing import Any
 
 import pytest
 
-from omnigent.inner.executor import (
-    ExecutorConfig,
-    ExecutorError,
-    TextChunk,
-    ToolCallComplete,
-    ToolCallRequest,
-    ToolCallStatus,
-    TurnComplete,
-)
-from omnigent.spec.types import RetryPolicy
 from tests.codex_parity.helpers import (
     assert_completed as _assert_completed,
 )
@@ -37,6 +28,16 @@ from tests.codex_parity.helpers import (
 from tests.codex_parity.helpers import (
     run_turn as _run_turn,
 )
+from triune.inner.executor import (
+    ExecutorConfig,
+    ExecutorError,
+    TextChunk,
+    ToolCallComplete,
+    ToolCallRequest,
+    ToolCallStatus,
+    TurnComplete,
+)
+from triune.spec.types import RetryPolicy
 
 
 @pytest.mark.asyncio

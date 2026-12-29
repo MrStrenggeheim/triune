@@ -1,3 +1,4 @@
+# Modified for Triune.
 """
 A Claude question or permission prompt holds a web message instead of failing it.
 
@@ -13,10 +14,10 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.harnesses.claude_native.bridge import ClaudeUserPromptPending
-from omnigent.inner import claude_native_executor
-from omnigent.inner.claude_native_executor import ClaudeNativeExecutor
-from omnigent.inner.executor import ExecutorError, TurnComplete
+from triune.harnesses.claude_native.bridge import ClaudeUserPromptPending
+from triune.inner import claude_native_executor
+from triune.inner.claude_native_executor import ClaudeNativeExecutor
+from triune.inner.executor import ExecutorError, TurnComplete
 
 _REFUSAL = "Answer the pending Claude question or permission request before sending a message."
 

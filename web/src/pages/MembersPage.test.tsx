@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Tests for the admin MembersPage (invite, password reset, delete user).
 //
 // Browser e2e is impractical (admin/accounts-gated — would need a second

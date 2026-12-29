@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { Checkbox } from "@/components/ui/checkbox";
 import { ClipboardCopyIcon, XIcon } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
@@ -109,7 +110,7 @@ function TerminalClipboardPromptContent({
       className="relative flex w-full flex-col overflow-hidden rounded-xl border-2 border-primary/50 bg-card-solid p-5 text-left text-ui text-card-foreground shadow-dialog"
       style={{
         maxHeight:
-          "calc(var(--omnigent-viewport-height, 100dvh) - var(--offset-bottom, 1rem) - var(--omnigent-inset-top, 0px) - var(--offset, 0px) - 1rem)",
+          "calc(var(--triune-viewport-height, 100dvh) - var(--offset-bottom, 1rem) - var(--triune-inset-top, 0px) - var(--offset, 0px) - 1rem)",
       }}
     >
       <Button

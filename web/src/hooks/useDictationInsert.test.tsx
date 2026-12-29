@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Tests for useDictationInsert: caret-positioned insertion plus the
 // replaceable interim region that lets server dictation stream live text
 // into a plain-string draft.

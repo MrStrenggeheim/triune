@@ -82,7 +82,7 @@ export function readChatChoices(session: Session, state: ChatState): ChatChoices
     state.sessionModelOverride &&
       `model ${formatStatusModelLabel(state.sessionModelOverride, state.codexModelOptions)}`,
     session.codexServiceTier === "priority" && "Fast speed",
-    Object.keys(session.labels ?? {}).some((key) => key.startsWith("omnigent.mcp_service.")) &&
+    Object.keys(session.labels ?? {}).some((key) => key.startsWith("triune.mcp_service.")) &&
       "connector accounts",
   ];
   return {

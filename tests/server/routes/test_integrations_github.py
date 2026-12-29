@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the GitHub App integration routes.
 
 Builds a minimal FastAPI app with the integration router, a header-based
@@ -14,11 +15,11 @@ from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 from starlette.responses import JSONResponse
 
-from omnigent.connections.github import GithubConnectionStore
-from omnigent.errors import OmnigentError
-from omnigent.server.github_app import GitHubAppConfig, GitHubTokenSet
-from omnigent.server.routes.connections_base import sanitize_return_to
-from omnigent.server.routes.connections_github import (
+from triune.connections.github import GithubConnectionStore
+from triune.errors import TriuneError
+from triune.server.github_app import GitHubAppConfig, GitHubTokenSet
+from triune.server.routes.connections_base import sanitize_return_to
+from triune.server.routes.connections_github import (
     _derive_state_signing_key,
     create_connections_github_router,
 )
@@ -100,20 +101,20 @@ def _config() -> GitHubAppConfig:
         client_secret="shh",
         private_key=None,
         redirect_uri="https://x/v1/connections/github/callback",
-        slug="omni-app",
+        slug="triune-app",
     )
 
 
 def _app(db_uri: str) -> tuple[TestClient, GithubConnectionStore, GitHubAppConfig, _FakeClient]:
     config = _config()
-    # The store's cipher key is the credential store's own (OMNIGENT_CREDENTIAL_ENC_KEY),
+    # The store's cipher key is the credential store's own (TRIUNE_CREDENTIAL_ENC_KEY),
     # independent of the GitHub App config.
     store = GithubConnectionStore(db_uri, SecretBox("store-enc-key"))
     client = _FakeClient()
     app = FastAPI()
 
-    @app.exception_handler(OmnigentError)
-    async def _handle(request: Request, exc: OmnigentError) -> JSONResponse:
+    @app.exception_handler(TriuneError)
+    async def _handle(request: Request, exc: TriuneError) -> JSONResponse:
         del request
         return JSONResponse(
             status_code=exc.http_status,
@@ -141,7 +142,7 @@ def test_status_unconnected(db_uri: str) -> None:
     assert body["enabled"] is True
     assert body["connected"] is False
     assert body["login"] is None
-    assert body["install_url"] == "https://github.com/apps/omni-app/installations/new"
+    assert body["install_url"] == "https://github.com/apps/triune-app/installations/new"
 
 
 def test_status_requires_auth(db_uri: str) -> None:

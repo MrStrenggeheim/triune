@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tool wire contracts, native discovery, and uncertain delivery handling."""
 
 import json
@@ -8,9 +9,9 @@ from uuid import uuid4
 import httpx
 import pytest
 
-from omnigent.runner.identity import ORCHESTRATION_SOURCE_HEADER
-from omnigent.runner.tool_dispatch import build_native_relay_tool_schemas, execute_tool
-from omnigent.spec.types import AgentSpec
+from triune.runner.identity import ORCHESTRATION_SOURCE_HEADER
+from triune.runner.tool_dispatch import build_native_relay_tool_schemas, execute_tool
+from triune.spec.types import AgentSpec
 
 
 @pytest.mark.parametrize("spec", [AgentSpec(spec_version=1), None])
@@ -26,7 +27,7 @@ def test_native_message_schema(spec):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("placement", ["child", "same_host", "managed"])
 async def test_create_placement(placement, monkeypatch):
-    from omnigent.runner import subagent_work
+    from triune.runner import subagent_work
 
     register = Mock()
     monkeypatch.setattr(subagent_work, "register_child_session", register)
@@ -410,11 +411,11 @@ async def test_independent_initial_message_is_validated_before_creation(placemen
 @pytest.mark.asyncio
 @pytest.mark.parametrize("supported", [False, True])
 async def test_managed_create_routes_to_reserved_host_through_auth_retry(monkeypatch, supported):
-    from omnigent.cli_auth import OMNIGENT_SLICE_KEY_HEADER, open_server_client
-    from omnigent.runner._entry import _RunnerDatabricksAuth
+    from triune.cli_auth import TRIUNE_SLICE_KEY_HEADER, open_server_client
+    from triune.runner._entry import _RunnerDatabricksAuth
 
-    monkeypatch.setenv("OMNIGENT_HOST_SLICE_KEY_ENABLED", "1")
-    monkeypatch.setenv("OMNIGENT_RUNNER_SLICE_KEY", "sender-host")
+    monkeypatch.setenv("TRIUNE_HOST_SLICE_KEY_ENABLED", "1")
+    monkeypatch.setenv("TRIUNE_RUNNER_SLICE_KEY", "sender-host")
     requests = []
 
     def respond(request):
@@ -438,19 +439,19 @@ async def test_managed_create_routes_to_reserved_host_through_auth_retry(monkeyp
                 conversation_id=uuid4().hex,
             )
         )
-        assert client.headers[OMNIGENT_SLICE_KEY_HEADER] == "sender-host"
+        assert client.headers[TRIUNE_SLICE_KEY_HEADER] == "sender-host"
     assert "error" not in result, result
     assert len(requests) == 2
     assert requests[0] == requests[1]
     headers, body = requests[-1]
-    assert headers.get(OMNIGENT_SLICE_KEY_HEADER.lower()) == body.get("host_id")
+    assert headers.get(TRIUNE_SLICE_KEY_HEADER.lower()) == body.get("host_id")
     assert ("host_id" in body) is supported
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("status", [200, 403, 503])
 async def test_buffered_peer_rechecks_authority(status):
-    from omnigent.runner.session_message import peer_delivery_allowed
+    from triune.runner.session_message import peer_delivery_allowed
 
     calls = []
 

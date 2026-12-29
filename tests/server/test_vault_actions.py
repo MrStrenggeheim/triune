@@ -8,10 +8,10 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from omnigent.server.vault_commands import CommandError, Operation, catalog, cli_catalog, executor
-from omnigent.server.vault_commands.models import CommandRequest, CommandResult
 from tests.server.test_vault_commands import _TOKEN, _URL
 from tests.server.test_vault_commands import isolated_commands as isolated_commands
+from triune.server.vault_commands import CommandError, Operation, catalog, cli_catalog, executor
+from triune.server.vault_commands.models import CommandRequest, CommandResult
 
 
 @pytest.mark.parametrize("method", ["GET", "POST", "PUT", "PATCH", "DELETE"])

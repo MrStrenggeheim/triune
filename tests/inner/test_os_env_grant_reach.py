@@ -1,3 +1,4 @@
+# Modified for Triune.
 """File-tool reach grants (#2070).
 
 The runner-local file tools (``sys_os_read`` / ``sys_os_write`` /
@@ -27,10 +28,10 @@ from unittest.mock import patch
 
 import pytest
 
-from omnigent.entities.environment_filesystem import PathUnreachable
-from omnigent.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
-from omnigent.inner.os_env import _handle_helper_request, create_os_environment
-from omnigent.inner.sandbox import (
+from triune.entities.environment_filesystem import PathUnreachable
+from triune.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
+from triune.inner.os_env import _handle_helper_request, create_os_environment
+from triune.inner.sandbox import (
     SandboxPolicy,
     contained_realpath,
     containment_prefix,
@@ -38,7 +39,7 @@ from omnigent.inner.sandbox import (
     reachable_roots,
     resolve_sandbox,
 )
-from omnigent.runner.environment_filesystem import resolve_browse_target
+from triune.runner.environment_filesystem import resolve_browse_target
 
 
 def _grant_policy(
@@ -339,7 +340,7 @@ def delete_mode(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch)
     without a search-only open)."""
     if request.param == "read_only_dirs":
         flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_CLOEXEC", 0)
-        monkeypatch.setattr("omnigent.inner.os_env._DIR_TRAVERSE_FLAGS", flags)
+        monkeypatch.setattr("triune.inner.os_env._DIR_TRAVERSE_FLAGS", flags)
     return request.param
 
 
@@ -446,7 +447,7 @@ def test_delete_refuses_when_safe_traversal_is_unavailable(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str, recursive: bool
 ) -> None:
     """A full helper request must stop before removal when traversal fails."""
-    from omnigent.inner import os_env
+    from triune.inner import os_env
 
     workspace = tmp_path.resolve()
     parent = workspace / "parent"
@@ -529,7 +530,7 @@ def test_delete_refuses_a_component_that_became_a_symlink(
     delete_layout: tuple[Path, Path, Path], delete_mode: str
 ) -> None:
     """The walk after the reach check does not follow a swapped-in link."""
-    from omnigent.inner.os_env import _delete_beneath
+    from triune.inner.os_env import _delete_beneath
 
     workspace, _grant, outside = delete_layout
 
@@ -822,7 +823,7 @@ async def test_unconfined_write_inside_a_read_grant_still_succeeds(tmp_path: Pat
     helper will perform, so treating it as "covered" would deny a write the
     environment is otherwise allowed to make.
     """
-    from omnigent.runner.environment_filesystem import CallerProcessFilesystem
+    from triune.runner.environment_filesystem import CallerProcessFilesystem
 
     cwd = tmp_path / "ws"
     cwd.mkdir()

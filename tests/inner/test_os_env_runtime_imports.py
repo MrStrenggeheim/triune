@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Real tool processes must survive a broken checkout without hiding it from tests."""
 
 from __future__ import annotations
@@ -11,8 +12,8 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
-from omnigent.inner.os_env import (
+from triune.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
+from triune.inner.os_env import (
     CallerProcessOSEnvironment,
     _project_root,
     create_os_environment,
@@ -48,7 +49,7 @@ def test_tools_repair_broken_checkout_with_normal_shell_imports(
     imports, without inheriting the helper's safe-path setting.
     """
     workspace = tmp_path.resolve() / "checkout"
-    package = workspace / "omnigent"
+    package = workspace / "triune"
     package.mkdir(parents=True)
     broken_source = "<<<<<<< HEAD\n=======\n>>>>>>> fix\n"
     module = package / "__init__.py"
@@ -74,7 +75,7 @@ def test_tools_repair_broken_checkout_with_normal_shell_imports(
             fork=scenario == "fork",
             sandbox=OSEnvSandboxSpec(
                 type=backend,
-                read_paths=[str(_project_root() / "omnigent")],
+                read_paths=[str(_project_root() / "triune")],
                 write_paths=["."],
             ),
         )
@@ -92,17 +93,17 @@ def test_tools_repair_broken_checkout_with_normal_shell_imports(
             proc.kill()
             proc.wait(timeout=10)
 
-        source = await env.read("omnigent/__init__.py")
+        source = await env.read("triune/__init__.py")
         assert source.get("content") == broken_source, source
-        broken = await env.shell(f"{python} -c 'import omnigent'")
+        broken = await env.shell(f"{python} -c 'import triune'")
         assert broken.get("exit_code") != 0, broken
         assert "SyntaxError" in broken.get("stderr", ""), broken
 
-        written = await env.write("omnigent/__init__.py", "VALUE = 'before'\n")
+        written = await env.write("triune/__init__.py", "VALUE = 'before'\n")
         assert "error" not in written, written
-        edited = await env.edit("omnigent/__init__.py", old_text="before", new_text="repaired")
+        edited = await env.edit("triune/__init__.py", old_text="before", new_text="repaired")
         assert "error" not in edited, edited
-        repaired = await env.shell(f"{python} -c 'import omnigent; print(omnigent.VALUE)'")
+        repaired = await env.shell(f"{python} -c 'import triune; print(triune.VALUE)'")
         assert repaired.get("exit_code") == 0, repaired
         assert repaired.get("stdout", "").strip() == "repaired", repaired
 
@@ -126,7 +127,7 @@ def test_bwrap_helper_outlives_the_tool_call_thread(tmp_path: Path) -> None:
             type="caller_process",
             cwd=str(tmp_path.resolve()),
             sandbox=OSEnvSandboxSpec(
-                type="linux_bwrap", read_paths=[str(_project_root() / "omnigent")]
+                type="linux_bwrap", read_paths=[str(_project_root() / "triune")]
             ),
         )
     )

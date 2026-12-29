@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Native runtime ownership must be meaningful in the sweeping process's namespace."""
 
 from __future__ import annotations
@@ -7,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.native import owner_claim
+from triune.native import owner_claim
 
 
 def test_owner_claim_round_trip(tmp_path: Path) -> None:

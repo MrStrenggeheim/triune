@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: an empty Pi host catalog is explicit in the pre-launch model picker.
 
 Only the host/agent/model-options edges are stubbed; the real SPA must show
@@ -39,7 +40,7 @@ async def _drive_empty_pi_picker(base_url: str, session_id: str) -> None:
     async with async_playwright() as pw:
         browser = await pw.chromium.launch()
         # An explicit context (not browser.new_page()) so that closing it
-        # finalizes the recorded video reliably when OMNIGENT_E2E_RECORD_DIR is
+        # finalizes the recorded video reliably when TRIUNE_E2E_RECORD_DIR is
         # set — the e2e_ui conftest injects `record_video_dir` into new_context.
         context = await browser.new_context()
         page = await context.new_page()
@@ -88,7 +89,7 @@ async def _drive_empty_pi_picker(base_url: str, session_id: str) -> None:
             # real host (`useHostModelOptions(hostId, "pi-native", !sandbox)`).
             await page.add_init_script(
                 f"""window.localStorage.setItem(
-                    "omnigent:recent-workspaces",
+                    "triune:recent-workspaces",
                     JSON.stringify({{ {_HOST_ID}: ["/work/repo"] }})
                 );"""
             )

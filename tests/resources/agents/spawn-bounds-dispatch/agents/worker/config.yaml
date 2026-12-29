@@ -1,3 +1,4 @@
+# Modified for Triune.
 spec_version: 1
 name: worker
 description: >
@@ -6,7 +7,7 @@ description: >
   these the parent was allowed to dispatch.
 
 executor:
-  type: omnigent
+  type: triune
   model: mock-child-model
   config:
     harness: openai-agents

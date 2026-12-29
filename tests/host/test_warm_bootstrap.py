@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Warm Pod assignment, preparation, and managed-host handoff tests."""
 
 from __future__ import annotations
@@ -16,8 +17,8 @@ from typing import Any
 
 import pytest
 
-from omnigent.host import warm_bootstrap as bootstrap
-from omnigent.host.identity import (
+from triune.host import warm_bootstrap as bootstrap
+from triune.host.identity import (
     HOST_ID_ENV_VAR,
     HOST_NAME_ENV_VAR,
     HOST_TOKEN_ENV_VAR,
@@ -42,7 +43,7 @@ def _payload(**overrides: Any) -> dict[str, Any]:
         "host_id": "978ee4f06941429d955fdfc29712f3aa",
         "host_name": "warm-test-host",
         "token": _TOKEN,
-        "server_url": "https://omnigent.example",
+        "server_url": "https://triune.example",
         "prepare_command": [sys.executable, "-c", "pass"],
         "generation": "assignment-1",
         **overrides,
@@ -302,8 +303,8 @@ def test_host_waits_then_execs_existing_host_command_with_assigned_environment(
     )
     host_code = (
         "import sys\n"
-        "from omnigent.host import warm_bootstrap as bootstrap\n"
-        "from omnigent.onboarding.sandboxes import kubernetes\n"
+        "from triune.host import warm_bootstrap as bootstrap\n"
+        "from triune.onboarding.sandboxes import kubernetes\n"
         "kubernetes._render_host_command = lambda url: "
         f"[sys.executable, {str(executable)!r}, url]\n"
         "sys.exit(bootstrap.main(['host']))\n"
@@ -379,7 +380,7 @@ def test_idle_containers_terminate_promptly(
         code = (
             "from contextlib import contextmanager\n"
             "from pathlib import Path\n"
-            "from omnigent.host import warm_bootstrap as bootstrap\n"
+            "from triune.host import warm_bootstrap as bootstrap\n"
             "original_signals = bootstrap._signals\n"
             "@contextmanager\n"
             "def signals_with_ready_marker():\n"
@@ -400,14 +401,14 @@ def test_readiness_probe_import_avoids_heavy_dependencies() -> None:
     """A warm Pod runs the ``ready`` probe once a second in a fresh interpreter.
 
     Importing this module must stay lightweight: it must not pull in YAML or the
-    ``omnigent.config`` machinery (which the full ``omnigent.host.identity``
+    ``triune.config`` machinery (which the full ``triune.host.identity``
     module does). Those recompile on every cold probe tick and dominate its CPU
     cost, so the probe reads the env-var names from the leaf
-    ``omnigent.host.identity_env`` module instead.
+    ``triune.host.identity_env`` module instead.
     """
     probe = """\
-import sys, omnigent.host.warm_bootstrap
-print(",".join(sorted(m for m in ("yaml", "omnigent.config") if m in sys.modules)))
+import sys, triune.host.warm_bootstrap
+print(",".join(sorted(m for m in ("yaml", "triune.config") if m in sys.modules)))
 """
     result = subprocess.run(
         [sys.executable, "-c", probe],
@@ -472,7 +473,7 @@ def test_disabled_warm_pool_provider_import_does_not_require_fcntl() -> None:
             "-c",
             "import subprocess, sys\n"
             "sys.modules['fcntl'] = None\n"
-            "from omnigent.onboarding.sandboxes.agent_sandbox_warm_pool "
+            "from triune.onboarding.sandboxes.agent_sandbox_warm_pool "
             "import AgentSandboxWarmPoolLauncher\n"
             "launcher = AgentSandboxWarmPoolLauncher(warm_pool=None)\n"
             "assert launcher._warm_pool is None\n",

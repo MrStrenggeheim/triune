@@ -1,8 +1,9 @@
+# Modified for Triune.
 """Small builders for native-session route tests."""
 
 from typing import Any
 
-from omnigent.spec.types import AgentSpec, ExecutorSpec
+from triune.spec.types import AgentSpec, ExecutorSpec
 
 
 def _harness_spec(harness: str, **config: Any) -> AgentSpec:
@@ -10,5 +11,5 @@ def _harness_spec(harness: str, **config: Any) -> AgentSpec:
     return AgentSpec(
         spec_version=1,
         name="t",
-        executor=ExecutorSpec(type="omnigent", config={"harness": harness, **config}),
+        executor=ExecutorSpec(type="triune", config={"harness": harness, **config}),
     )

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Unit tests for the Databricks Sandbox launcher.
 
 The launcher drives the SDK's real ``SandboxAPI``; only the transport beneath
@@ -18,11 +19,11 @@ import pytest
 from databricks.sdk.errors import NotFound
 from databricks.sdk.service.sandbox import SandboxAPI
 
-from omnigent.host.identity import HOST_ID_ENV_VAR, HOST_NAME_ENV_VAR, HOST_TOKEN_ENV_VAR
-from omnigent.onboarding.sandboxes import databricks_sandbox as mod
-from omnigent.onboarding.sandboxes.base import SandboxCapabilityError, SandboxGoneError
-from omnigent.onboarding.sandboxes.databricks_sandbox import DatabricksSandboxLauncher
-from omnigent.util.proxy_bearer import PROXY_BEARER_FILE_ENV_VAR, PROXY_BEARER_SERVER_URL_ENV_VAR
+from triune.host.identity import HOST_ID_ENV_VAR, HOST_NAME_ENV_VAR, HOST_TOKEN_ENV_VAR
+from triune.onboarding.sandboxes import databricks_sandbox as mod
+from triune.onboarding.sandboxes.base import SandboxCapabilityError, SandboxGoneError
+from triune.onboarding.sandboxes.databricks_sandbox import DatabricksSandboxLauncher
+from triune.util.proxy_bearer import PROXY_BEARER_FILE_ENV_VAR, PROXY_BEARER_SERVER_URL_ENV_VAR
 
 _EXEC_PREFIX = "/api/2.0/sandbox-exec/sandboxes/"
 
@@ -353,12 +354,12 @@ def test_keep_alive_refreshes_bearer_via_envs_only_when_running() -> None:
         {
             "status": "EXECUTE_COMMAND_STATUS_COMPLETED",
             "exit_code": 0,
-            "stdout": "/home/u/.omnigent/proxy-bearer",
+            "stdout": "/home/u/.triune/proxy-bearer",
         }
     ]
     assert _launcher(api, proxy_bearer=True).keep_alive("sb-1") is True
     (call,) = api.exec_calls()
-    assert call["body"]["envs"] == {"OMNIGENT_PROXY_BEARER_VALUE": "launcher-token"}
+    assert call["body"]["envs"] == {"TRIUNE_PROXY_BEARER_VALUE": "launcher-token"}
     assert "launcher-token" not in " ".join(call["body"]["args"])
     assert "umask 077" in call["body"]["args"][1]
 
@@ -397,7 +398,7 @@ def test_start_host_bootstraps_and_launches_with_secrets_in_envs() -> None:
     api = _FakeApi()
     api.exec_results = [
         _stdout(""),  # pkill any previous host
-        _stdout("/home/u/.omnigent/proxy-bearer"),  # proxy bearer write
+        _stdout("/home/u/.triune/proxy-bearer"),  # proxy bearer write
         _stdout(""),  # bootstrap command
         _stdout("/home/u"),  # $HOME probe
         _stdout(""),  # mkdir workspace
@@ -412,7 +413,7 @@ def test_start_host_bootstraps_and_launches_with_secrets_in_envs() -> None:
         token="launch-token",
         host_id="host-1",
         host_name="managed-host-1",
-        server_url="https://omnigent.example.com",
+        server_url="https://triune.example.com",
         host_config={},
         on_stage=stages.append,
     )
@@ -422,13 +423,13 @@ def test_start_host_bootstraps_and_launches_with_secrets_in_envs() -> None:
     assert "pkill" in calls[0]["body"]["args"][1]
     assert calls[2]["body"]["args"][1].endswith("echo bootstrap")
     launch = calls[-1]["body"]
-    assert "setsid nohup" in launch["args"][1] and "omnigent host --server" in launch["args"][1]
+    assert "setsid nohup" in launch["args"][1] and "triune host --server" in launch["args"][1]
     assert launch["envs"] == {
         HOST_TOKEN_ENV_VAR: "launch-token",
         HOST_ID_ENV_VAR: "host-1",
         HOST_NAME_ENV_VAR: "managed-host-1",
-        PROXY_BEARER_FILE_ENV_VAR: "/home/u/.omnigent/proxy-bearer",
-        PROXY_BEARER_SERVER_URL_ENV_VAR: "https://omnigent.example.com",
+        PROXY_BEARER_FILE_ENV_VAR: "/home/u/.triune/proxy-bearer",
+        PROXY_BEARER_SERVER_URL_ENV_VAR: "https://triune.example.com",
     }
     for call in calls:
         argv = " ".join(call["body"]["args"])
@@ -444,7 +445,7 @@ def test_start_host_without_proxy_bearer_sets_no_bearer_env() -> None:
         token="launch-token",
         host_id="host-1",
         host_name="managed-host-1",
-        server_url="https://omnigent.example.com",
+        server_url="https://triune.example.com",
     )
     launch = api.exec_calls()[-1]["body"]
     assert PROXY_BEARER_FILE_ENV_VAR not in launch["envs"]
@@ -461,12 +462,12 @@ def test_host_launch_logs_under_home_and_holds_a_lock() -> None:
         token="launch-token",
         host_id="host-1",
         host_name="managed-host-1",
-        server_url="https://omnigent.example.com",
+        server_url="https://triune.example.com",
     )
     launch = api.exec_calls()[-1]["body"]["args"][1]
-    assert 'mkdir -p "$HOME/.omnigent";' in launch
-    assert 'setsid nohup flock -n "$HOME/.omnigent/host.lock" sh -c ' in launch
-    assert '>> "$HOME/.omnigent/host.log"' in launch
+    assert 'mkdir -p "$HOME/.triune";' in launch
+    assert 'setsid nohup flock -n "$HOME/.triune/host.lock" sh -c ' in launch
+    assert '>> "$HOME/.triune/host.log"' in launch
 
 
 @pytest.mark.parametrize(
@@ -538,14 +539,14 @@ def test_stream_exec_streams_merged_output_and_exit_code() -> None:
     command = _FakeCommand(["Visit https://login\n", "done\n"], exit_code=3)
     launcher, started = _streaming(api, command)
 
-    process = launcher.stream_exec("sb-1", "omnigent login https://srv")
+    process = launcher.stream_exec("sb-1", "triune login https://srv")
     assert list(process.lines) == ["Visit https://login\n", "done\n"]
     assert process.wait() == 3
     process.close()
 
     (call,) = started
     assert call["name"] == "sandboxes/sb-1"
-    assert call["args"][1].endswith("omnigent login https://srv")
+    assert call["args"][1].endswith("triune login https://srv")
     assert call["stderr"] is StreamMode.STDOUT
     assert command.closed == 1
     assert api.exec_calls() == []  # finished: nothing to kill
@@ -589,7 +590,7 @@ def test_stream_exec_close_drops_the_stream_when_the_kill_fails(
 def test_stream_exec_refuses_a_pty() -> None:
     launcher, started = _streaming(_FakeApi(), _FakeCommand([]))
     with pytest.raises(SandboxCapabilityError):
-        launcher.stream_exec("sb-1", "omnigent login https://srv", pty=True)
+        launcher.stream_exec("sb-1", "triune login https://srv", pty=True)
     assert started == []
 
 
@@ -618,11 +619,11 @@ def test_exec_foreground_echoes_output_and_returns_the_exit_code(
 ) -> None:
     launcher, started = _streaming(_FakeApi(), _FakeCommand(["host up\n"], exit_code=0))
 
-    assert launcher.exec_foreground("sb-1", "omnigent host --server https://srv") == 0
+    assert launcher.exec_foreground("sb-1", "triune host --server https://srv") == 0
 
     assert "host up" in capsys.readouterr().out
     (call,) = started
-    assert call["args"][1].endswith("exec omnigent host --server https://srv")
+    assert call["args"][1].endswith("exec triune host --server https://srv")
     assert call["envs"] == {"TERM": "xterm-256color"}
 
 
@@ -638,7 +639,7 @@ def test_exec_foreground_ctrl_c_stops_the_remote_command() -> None:
     launcher, _ = _streaming(api, command)
 
     with pytest.raises(KeyboardInterrupt):
-        launcher.exec_foreground("sb-1", "omnigent host --server https://srv")
+        launcher.exec_foreground("sb-1", "triune host --server https://srv")
 
     (kill,) = api.exec_calls()
     assert "kill -TERM 4242" in kill["body"]["args"][1]

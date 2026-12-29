@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Resume permissions tests for Codex session."""
 
 from __future__ import annotations
@@ -8,15 +9,15 @@ from typing import Any
 
 import pytest
 
-from omnigent.harnesses.codex_native import app_server as codex_native_app_server
-from omnigent.harnesses.codex_native.bridge import (
+from tests.harnesses.codex_native.session._support import (
+    _FakeCodexAppServerClient,
+)
+from triune.harnesses.codex_native import app_server as codex_native_app_server
+from triune.harnesses.codex_native.bridge import (
     CodexNativeBridgeState,
     clear_bridge_state,
     read_bridge_state,
     write_bridge_state,
-)
-from tests.harnesses.codex_native.session._support import (
-    _FakeCodexAppServerClient,
 )
 
 
@@ -49,7 +50,7 @@ def test_clear_bridge_state_removes_stale_runtime_state(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("retain_client", [False, True])
-@pytest.mark.parametrize("model_provider", [None, "omnigent_databricks"])
+@pytest.mark.parametrize("model_provider", [None, "triune_databricks"])
 def test_preload_codex_thread_for_resume_manages_subscription(
     monkeypatch: pytest.MonkeyPatch,
     retain_client: bool,
@@ -77,7 +78,7 @@ def test_preload_codex_thread_for_resume_manages_subscription(
         return fake_client
 
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server.CodexAppServerClient",
+        "triune.harnesses.codex_native.app_server.CodexAppServerClient",
         fake_client_factory,
     )
 

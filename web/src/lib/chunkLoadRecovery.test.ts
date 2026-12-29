@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isChunkLoadError, reloadAfterChunkError } from "./chunkLoadRecovery";
@@ -49,7 +50,7 @@ describe("isChunkLoadError", () => {
 describe("reloadAfterChunkError", () => {
   it("records the guard before refreshing the current URL", async () => {
     reload.mockImplementation(() => {
-      expect(sessionStorage.getItem("omnigent:chunk-reload-at")).toBe("1000000");
+      expect(sessionStorage.getItem("triune:chunk-reload-at")).toBe("1000000");
     });
 
     expect(await reloadAfterChunkError()).toBe(true);
@@ -89,9 +90,9 @@ describe("reloadAfterChunkError", () => {
       session.setSessionDraft("chat", { text: "save me", files: [file] });
       const result = recovery.reloadAfterChunkError();
       expect(reload).not.toHaveBeenCalled();
-      expect(sessionStorage.getItem("omnigent:chunk-reload-at")).toBeNull();
+      expect(sessionStorage.getItem("triune:chunk-reload-at")).toBeNull();
       if (outcome === "offline") vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
-      if (outcome === "cooldown") sessionStorage.setItem("omnigent:chunk-reload-at", "999999");
+      if (outcome === "cooldown") sessionStorage.setItem("triune:chunk-reload-at", "999999");
       if (outcome === "edited")
         session.setSessionDraft("chat", { text: "new text", files: [file] });
       if (outcome === "viewer") session.initializeSessionDraftPersistence("other");
@@ -100,7 +101,7 @@ describe("reloadAfterChunkError", () => {
       if (outcome === "viewer") await session.waitForSessionDraftSave();
       expect(reload).toHaveBeenCalledTimes(outcome === "saved" ? 1 : 0);
       if (outcome !== "saved")
-        expect(sessionStorage.getItem("omnigent:chunk-reload-at")).toBe(
+        expect(sessionStorage.getItem("triune:chunk-reload-at")).toBe(
           outcome === "cooldown" ? "999999" : null,
         );
     },
@@ -119,7 +120,7 @@ describe("reloadAfterChunkError", () => {
     vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
     expect(await reloadAfterChunkError()).toBe(false);
     expect(reload).not.toHaveBeenCalled();
-    expect(sessionStorage.getItem("omnigent:chunk-reload-at")).toBeNull();
+    expect(sessionStorage.getItem("triune:chunk-reload-at")).toBeNull();
   });
 
   it.each(["getItem", "setItem"] as const)(

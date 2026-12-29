@@ -1,8 +1,9 @@
+# Modified for Triune.
 """A deterministic in-test ``routes:select`` service.
 
 Replaces the Databricks AI-Gateway ``task_v1`` router for the e2e routing CUJs.
-It speaks the exact wire contract :class:`~omnigent.server.smart_routing.ExternalRoutingClient`
-speaks — the ``omnigent.api.routing.v1`` protos, snake_case JSON, one
+It speaks the exact wire contract :class:`~triune.server.smart_routing.ExternalRoutingClient`
+speaks — the ``triune.api.routing.v1`` protos, snake_case JSON, one
 ``route_selection`` entry plus a ``rationale`` — and reproduces the observed
 task_v1 behaviour the CUJ matrix in this directory is scored against:
 

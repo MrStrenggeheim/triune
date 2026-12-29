@@ -1,3 +1,4 @@
+// Modified for Triune.
 /**
  * Unit tests for buildIframeHtml — the pure, static iframe host page.
  */
@@ -20,7 +21,7 @@ describe("buildIframeHtml", () => {
 
   it("renders an iframe pointed at the base URL", () => {
     const html = buildIframeHtml(baseOpts);
-    expect(html).toContain('id="omnigent-frame"');
+    expect(html).toContain('id="triune-frame"');
     expect(html).toContain('src="http://127.0.0.1:6767"');
   });
 
@@ -39,7 +40,7 @@ describe("buildIframeHtml", () => {
     const html = buildIframeHtml(baseOpts);
     expect(html).not.toContain("<script");
     expect(html).not.toContain("acquireVsCodeApi");
-    expect(html).not.toContain("omnigent/navigate");
+    expect(html).not.toContain("triune/navigate");
   });
 
   it("never injects a token into the iframe URL", () => {

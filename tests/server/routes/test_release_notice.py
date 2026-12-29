@@ -7,8 +7,8 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from omnigent.server.routes import release_notice as notice
-from omnigent.version import VERSION
+from triune.server.routes import release_notice as notice
+from triune.version import VERSION
 
 PATH = "/api/release-notice"
 METADATA = (
@@ -20,7 +20,7 @@ RELEASE = {"tag_name": "triune-v0.1.10", "draft": False, "prerelease": False, "b
 
 @pytest.fixture(params=[True, False], ids=["local", "multi-user"])
 def local(request, monkeypatch):
-    monkeypatch.setenv("OMNIGENT_LOCAL_SINGLE_USER", "1" if request.param else "0")
+    monkeypatch.setenv("TRIUNE_LOCAL_SINGLE_USER", "1" if request.param else "0")
     return request.param
 
 

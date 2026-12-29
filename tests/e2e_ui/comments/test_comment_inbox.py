@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: a file comment surfaces in the Inbox until opened in the file browser.
 
 Journey under test (the comment side of ``/inbox``):

@@ -32,7 +32,7 @@ interface Countdown {
   paused: Set<PauseReason>;
 }
 
-export const SHOW_READ_NOTIFICATIONS_STORAGE_KEY = "omnigent:notifications:show-read";
+export const SHOW_READ_NOTIFICATIONS_STORAGE_KEY = "triune:notifications:show-read";
 
 function readShowReadNotifications(): boolean {
   if (typeof window === "undefined") return true;

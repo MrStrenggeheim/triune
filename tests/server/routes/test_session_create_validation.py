@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the shared session-create validation helper.
 
 Focused on :func:`validate_session_agent`'s owning-session authorization for
@@ -12,14 +13,14 @@ from __future__ import annotations
 
 import pytest
 
-from omnigent.errors import ErrorCode, OmnigentError
-from omnigent.server.auth import LEVEL_READ, RESERVED_USER_LOCAL
-from omnigent.server.routes._session_create_validation import validate_session_agent
-from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
-from omnigent.stores.conversation_store.sqlalchemy_store import (
+from triune.errors import ErrorCode, TriuneError
+from triune.server.auth import LEVEL_READ, RESERVED_USER_LOCAL
+from triune.server.routes._session_create_validation import validate_session_agent
+from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
+from triune.stores.conversation_store.sqlalchemy_store import (
     SqlAlchemyConversationStore,
 )
-from omnigent.stores.permission_store.sqlalchemy_store import (
+from triune.stores.permission_store.sqlalchemy_store import (
     SqlAlchemyPermissionStore,
 )
 
@@ -70,7 +71,7 @@ async def test_single_user_none_authorizes_session_scoped_agent(
     old 401.
     """
     monkeypatch.setattr(
-        "omnigent.server.routes._session_create_validation.local_single_user_enabled",
+        "triune.server.routes._session_create_validation.local_single_user_enabled",
         lambda: True,
     )
     agent_id = _mint_session_agent(conv_store)
@@ -104,12 +105,12 @@ async def test_multi_user_none_still_unauthorized_for_session_scoped_agent(
     guard must still reject — the local fallback must not leak into multi-user.
     """
     monkeypatch.setattr(
-        "omnigent.server.routes._session_create_validation.local_single_user_enabled",
+        "triune.server.routes._session_create_validation.local_single_user_enabled",
         lambda: False,
     )
     agent_id = _mint_session_agent(conv_store)
 
-    with pytest.raises(OmnigentError) as excinfo:
+    with pytest.raises(TriuneError) as excinfo:
         await validate_session_agent(
             user_id=None,
             agent_id=agent_id,
@@ -185,7 +186,7 @@ async def test_read_on_any_session_sharing_an_agent_authorizes_it(
     assert result.id == agent_id
 
     perm_store.ensure_user("carol@example.com")
-    with pytest.raises(OmnigentError) as excinfo:
+    with pytest.raises(TriuneError) as excinfo:
         await validate_session_agent(
             user_id="carol@example.com",
             agent_id=agent_id,
@@ -261,8 +262,8 @@ async def test_sandbox_preview_authorizes_a_shared_agent_like_binding(
     from fastapi import FastAPI, Request
     from fastapi.responses import JSONResponse
 
-    from omnigent.server.auth import UnifiedAuthProvider
-    from omnigent.server.routes.sandbox_inference import create_sandbox_inference_router
+    from triune.server.auth import UnifiedAuthProvider
+    from triune.server.routes.sandbox_inference import create_sandbox_inference_router
 
     agent_id, source_id, fork_id = _owners_session_and_fork(conv_store)
     perm_store.ensure_user("bob@example.com")
@@ -270,7 +271,7 @@ async def test_sandbox_preview_authorizes_a_shared_agent_like_binding(
     agent_store._session_id_for_agent = lambda _agent_id: source_id  # type: ignore[method-assign]
     spec = SimpleNamespace(
         executor=SimpleNamespace(
-            config={"harness": "claude-sdk"}, type="omnigent", auth=None, profile=None
+            config={"harness": "claude-sdk"}, type="triune", auth=None, profile=None
         )
     )
     cache = SimpleNamespace(load=lambda *_args, **_kwargs: SimpleNamespace(spec=spec))
@@ -283,8 +284,8 @@ async def test_sandbox_preview_authorizes_a_shared_agent_like_binding(
     app = FastAPI()
     app.state.inference_catalog = _Service()
 
-    @app.exception_handler(OmnigentError)
-    async def _handle(_request: Request, exc: OmnigentError) -> JSONResponse:
+    @app.exception_handler(TriuneError)
+    async def _handle(_request: Request, exc: TriuneError) -> JSONResponse:
         return JSONResponse(status_code=exc.http_status, content={"error": exc.message})
 
     app.include_router(

@@ -1,4 +1,5 @@
-"""Tests for database engine pool configuration (omnigent/db/utils.py)."""
+# Modified for Triune.
+"""Tests for database engine pool configuration (triune/db/utils.py)."""
 
 from __future__ import annotations
 
@@ -12,7 +13,7 @@ import pytest
 from alembic import command
 from sqlalchemy import create_engine, event, text
 
-from omnigent.db.utils import (
+from triune.db.utils import (
     _LAKEBASE_POOL_RECYCLE_SECONDS,
     _SERVER_POOL_RECYCLE_SECONDS,
     SQLITE_CACHE_SIZE_PRAGMA,
@@ -44,7 +45,7 @@ from omnigent.db.utils import (
     shared_read_scope,
     strip_nul_bytes,
 )
-from omnigent.entities.conversation import (
+from triune.entities.conversation import (
     ErrorData,
     FunctionCallOutputData,
     MessageData,
@@ -81,12 +82,12 @@ def test_non_sqlite_engine_has_pool_settings(
         return mock_engine
 
     monkeypatch.setattr(
-        "omnigent.db.utils.create_engine",
+        "triune.db.utils.create_engine",
         _capturing_create_engine,
     )
     # Skip migrations -- we only care about engine creation kwargs.
     monkeypatch.setattr(
-        "omnigent.db.utils._run_migrations",
+        "triune.db.utils._run_migrations",
         lambda engine, db_uri: None,
     )
 
@@ -117,7 +118,7 @@ def test_cockroachdb_dialect_helpers_and_url() -> None:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-15cccefd455be0"
 )
 def test_cockroachdb_engine_settings(monkeypatch: pytest.MonkeyPatch) -> None:
-    from omnigent.db import utils
+    from triune.db import utils
 
     captured: dict[str, Any] = {}
     mock_engine = MagicMock()
@@ -148,7 +149,7 @@ def test_run_write_transaction_retries_rolled_back_concurrency_failures(
 
     from sqlalchemy.exc import DBAPIError
 
-    from omnigent.db import current_query_name, query_name_scope
+    from triune.db import current_query_name, query_name_scope
 
     class SerializationFailure(Exception):
         sqlstate = "40001"
@@ -157,7 +158,7 @@ def test_run_write_transaction_retries_rolled_back_concurrency_failures(
         def __init__(self) -> None:
             self.engine = MagicMock()
             self.engine.dialect.name = dialect
-            self.query_name_prefix = "omnigent.test"
+            self.query_name_prefix = "triune.test"
             self.sessions: list[MagicMock] = []
 
         @contextmanager
@@ -177,7 +178,7 @@ def test_run_write_transaction_retries_rolled_back_concurrency_failures(
     observed_names: list[str | None] = []
     retry_metrics: list[tuple[str, str]] = []
     monkeypatch.setattr(
-        "omnigent.db.utils.record_transaction_retry",
+        "triune.db.utils.record_transaction_retry",
         lambda operation, outcome: retry_metrics.append((operation, outcome)),
     )
 
@@ -201,10 +202,10 @@ def test_run_write_transaction_retries_rolled_back_concurrency_failures(
     assert result == "committed"
     assert attempts == 3
     assert sleeps == [0.025, 0.05]
-    assert observed_names == ["omnigent.test.write"] * 3
+    assert observed_names == ["triune.test.write"] * 3
     assert retry_metrics == [
-        ("omnigent.test.write", "scheduled"),
-        ("omnigent.test.write", "scheduled"),
+        ("triune.test.write", "scheduled"),
+        ("triune.test.write", "scheduled"),
     ]
     assert [session.rollback.call_count for session in maker.sessions] == [1, 1, 0]
     assert [session.commit.call_count for session in maker.sessions] == [0, 0, 1]
@@ -233,7 +234,7 @@ def test_run_write_transaction_retries_rolled_back_concurrency_failures(
 
     with pytest.raises(DBAPIError):
         run_write_transaction(maker, "exhausted", serialization_failure, max_retries=0)
-    assert retry_metrics[-1] == ("omnigent.test.exhausted", "exhausted")
+    assert retry_metrics[-1] == ("triune.test.exhausted", "exhausted")
 
 
 @pytest.mark.skipif(
@@ -249,21 +250,21 @@ def test_missing_psycopg_translates_to_actionable_error(
     Simulates the driver being absent by making ``create_engine`` raise the
     same ``ModuleNotFoundError`` SQLAlchemy raises when it lazily imports the
     DBAPI. ``_create_engine`` must catch it and re-raise a message that names
-    the install command and the ``omnigent[postgres]`` extra.
+    the install command and the ``triune[postgres]`` extra.
     """
 
     def _raise_missing_driver(uri: str, **_kwargs: Any) -> MagicMock:
         raise ModuleNotFoundError("No module named 'psycopg'", name="psycopg")
 
-    monkeypatch.setattr("omnigent.db.utils.create_engine", _raise_missing_driver)
-    monkeypatch.setattr("omnigent.db.utils._run_migrations", lambda engine, db_uri: None)
+    monkeypatch.setattr("triune.db.utils.create_engine", _raise_missing_driver)
+    monkeypatch.setattr("triune.db.utils._run_migrations", lambda engine, db_uri: None)
 
     with pytest.raises(ModuleNotFoundError) as excinfo:
         get_or_create_engine("postgresql+psycopg://user:pass@host:5432/db")
 
     message = str(excinfo.value)
     # Names the extra and at least one concrete install command.
-    assert "omnigent[postgres]" in message
+    assert "triune[postgres]" in message
     assert "psycopg[binary]" in message
     # ``name`` is preserved so callers keying on the missing module still work.
     assert excinfo.value.name == "psycopg"
@@ -335,7 +336,7 @@ def test_paas_postgres_scheme_is_normalized_by_the_engine_factory(
     ``postgresql+psycopg://`` (spawn-path parity), so a direct
     ``--database-uri`` in the PaaS form simply works.
     """
-    from omnigent.db import utils
+    from triune.db import utils
 
     captured: dict[str, Any] = {}
 
@@ -358,14 +359,14 @@ def test_unnormalizable_postgres_scheme_gets_conversion_guidance() -> None:
     """
     from sqlalchemy.exc import NoSuchModuleError
 
-    from omnigent.db import utils
+    from triune.db import utils
 
     with pytest.raises(NoSuchModuleError) as excinfo:
         utils._create_engine("postgres+asyncpg://user:secret@host:5432/db")
 
     message = str(excinfo.value)
     assert "postgresql+psycopg://" in message
-    assert "omnigent[postgres]" in message
+    assert "triune[postgres]" in message
     assert "secret" not in message
     assert excinfo.value.__cause__ is not None  # original plugin error chained
 
@@ -381,7 +382,7 @@ def test_non_postgres_dialect_error_passes_through() -> None:
     """
     from sqlalchemy.exc import NoSuchModuleError
 
-    from omnigent.db import utils
+    from triune.db import utils
 
     with pytest.raises(NoSuchModuleError) as excinfo:
         utils._create_engine("bogusdb://user@host/db")
@@ -407,8 +408,8 @@ def test_unrelated_import_error_reraises_without_self_cause(
     def _raise_unrelated(uri: str, **_kwargs: Any) -> MagicMock:
         raise original
 
-    monkeypatch.setattr("omnigent.db.utils.create_engine", _raise_unrelated)
-    monkeypatch.setattr("omnigent.db.utils._run_migrations", lambda engine, db_uri: None)
+    monkeypatch.setattr("triune.db.utils.create_engine", _raise_unrelated)
+    monkeypatch.setattr("triune.db.utils._run_migrations", lambda engine, db_uri: None)
 
     with pytest.raises(ModuleNotFoundError) as excinfo:
         get_or_create_engine("postgresql+psycopg://u@h/db")
@@ -429,7 +430,7 @@ def test_sqlite_engine_skips_server_pool_settings_and_enables_wal(
     (``pool_pre_ping`` / ``pool_recycle``) — those are meaningful
     only for multi-connection server databases. They must, however,
     enable WAL journal mode and a 20s ``busy_timeout`` on every
-    connection so multi-process workloads (REPL + Omnigent server +
+    connection so multi-process workloads (REPL + Triune server +
     runner subprocess + DBOS scheduler all hitting the same
     ``chat.db``) don't surface as ``disk I/O error`` /
     ``database is locked`` under default ``journal_mode=DELETE``.
@@ -441,7 +442,7 @@ def test_sqlite_engine_skips_server_pool_settings_and_enables_wal(
     took effect on a fresh DBAPI connection.
     """
     monkeypatch.setattr(
-        "omnigent.db.utils._run_migrations",
+        "triune.db.utils._run_migrations",
         lambda engine, db_uri: None,
     )
 
@@ -483,7 +484,7 @@ def test_startup_statistics_refresh_moves_label_reads_to_the_primary_key(db_uri:
     if engine.dialect.name != "sqlite":
         pytest.skip("SQLite planner statistics")
     rows = [
-        {"conversation": index.to_bytes(16, "big"), "key": f"omnigent.label_{key}"}
+        {"conversation": index.to_bytes(16, "big"), "key": f"triune.label_{key}"}
         for index in range(400)
         for key in range(8)
     ]
@@ -520,7 +521,7 @@ def test_startup_statistics_refresh_moves_label_reads_to_the_primary_key(db_uri:
 def _clear_lakebase_override() -> Any:
     """Ensure the process-wide token provider override never leaks across
     tests (it is module-global state). Clears before and after each test."""
-    from omnigent.db.utils import set_lakebase_token_provider as _set
+    from triune.db.utils import set_lakebase_token_provider as _set
 
     _set(None)
     yield
@@ -536,10 +537,10 @@ def test_static_postgres_uri_path_unchanged(monkeypatch: pytest.MonkeyPatch) -> 
     attached. A regression here would mean the opt-in path leaked into the
     default static-password Postgres deploy.
     """
-    from omnigent.db import utils
+    from triune.db import utils
 
     # No override installed (autouse fixture) and no env var → no token path.
-    monkeypatch.delenv("OMNIGENT_LAKEBASE_INSTANCE", raising=False)
+    monkeypatch.delenv("TRIUNE_LAKEBASE_INSTANCE", raising=False)
     assert _resolve_lakebase_token_provider() is None
 
     engine = utils._create_engine("postgresql+psycopg://user:pass@host:5432/db")
@@ -577,16 +578,16 @@ def test_static_postgres_uri_path_unchanged(monkeypatch: pytest.MonkeyPatch) -> 
 
 def test_resolve_token_provider_env_and_override(monkeypatch: pytest.MonkeyPatch) -> None:
     """
-    The provider resolves from ``OMNIGENT_LAKEBASE_INSTANCE`` when set, and an
+    The provider resolves from ``TRIUNE_LAKEBASE_INSTANCE`` when set, and an
     explicit override installed via :func:`set_lakebase_token_provider` takes
     precedence over the env var.
     """
     # Env var unset → no provider.
-    monkeypatch.delenv("OMNIGENT_LAKEBASE_INSTANCE", raising=False)
+    monkeypatch.delenv("TRIUNE_LAKEBASE_INSTANCE", raising=False)
     assert _resolve_lakebase_token_provider() is None
 
     # Env var set → a provider resolves (the SDK-backed lambda).
-    monkeypatch.setenv("OMNIGENT_LAKEBASE_INSTANCE", "omnigent-db")
+    monkeypatch.setenv("TRIUNE_LAKEBASE_INSTANCE", "triune-db")
     assert callable(_resolve_lakebase_token_provider())
 
     # Explicit override wins over the env var.
@@ -651,7 +652,7 @@ def test_create_engine_wires_token_refresh_and_short_recycle(
     listener (verified by spying on the install helper to confirm it receives
     the resolved provider).
     """
-    from omnigent.db import utils
+    from triune.db import utils
 
     def _override() -> str:
         return "live-token"
@@ -702,7 +703,7 @@ def test_alembic_env_override_preserves_percent_encoded_database_url(
     """The environment override survives Alembic's ConfigParser boundary."""
     uri = f"sqlite:///{tmp_path / 'override%25.db'}"
     config = _build_alembic_config("sqlite:///:memory:")
-    monkeypatch.setenv("OMNIGENT_DB_URL", uri)
+    monkeypatch.setenv("TRIUNE_DB_URL", uri)
 
     command.upgrade(config, "head")
 
@@ -861,7 +862,7 @@ def test_initialize_or_verify_schema_reports_manual_retry_when_auto_migration_fa
     """
     If automatic migration fails, startup still terminates, but with
     an actionable message that includes the stale revision, expected
-    head, DB URL, and manual ``omnigent debug db-upgrade`` retry command.
+    head, DB URL, and manual ``triune debug db-upgrade`` retry command.
     """
     db_path = tmp_path / "stale_failure.db"
     stale_revision = "8a4f1e9c2b07"
@@ -872,7 +873,7 @@ def test_initialize_or_verify_schema_reports_manual_retry_when_auto_migration_fa
     def _fail_migration(*_args: object, **_kwargs: object) -> None:
         raise RuntimeError("boom")
 
-    monkeypatch.setattr("omnigent.db.utils._run_migrations", _fail_migration)
+    monkeypatch.setattr("triune.db.utils._run_migrations", _fail_migration)
 
     engine = create_engine(uri)
     try:
@@ -889,7 +890,7 @@ def test_initialize_or_verify_schema_reports_manual_retry_when_auto_migration_fa
     assert head in msg, (
         f"Error message must include the expected head so the operator knows the gap. Got: {msg!r}"
     )
-    assert "omnigent debug db-upgrade" in msg, (
+    assert "triune debug db-upgrade" in msg, (
         f"Error message must include the literal upgrade command "
         f"the operator can run manually. Got: {msg!r}"
     )
@@ -934,7 +935,7 @@ def test_initialize_or_verify_schema_does_not_migrate_database_from_newer_build(
     """Startup must leave a database from a newer build untouched."""
     uri = _make_db_at_unknown_revision(tmp_path / "newer.db", "deadbeef1234")
     run_migrations = MagicMock()
-    monkeypatch.setattr("omnigent.db.utils._run_migrations", run_migrations)
+    monkeypatch.setattr("triune.db.utils._run_migrations", run_migrations)
 
     engine = create_engine(uri)
     try:
@@ -1000,8 +1001,8 @@ def test_item_type_id_and_data_registries_cover_the_same_types() -> None:
     loud unit-test failure instead of a per-item production traceback — exactly
     how ``resource_event`` slipped through (added to the data map, forgotten in
     the id map)."""
-    from omnigent.db.utils import _ITEM_TYPES
-    from omnigent.entities.conversation import ITEM_TYPE_TO_DATA_CLS
+    from triune.db.utils import _ITEM_TYPES
+    from triune.entities.conversation import ITEM_TYPE_TO_DATA_CLS
 
     assert set(_ITEM_TYPES) == set(ITEM_TYPE_TO_DATA_CLS), (
         "item-type registries diverged — "
@@ -1418,7 +1419,7 @@ def test_run_migrations_with_retry_succeeds_first_try(
     def _migrate(_engine: Any, _uri: str) -> None:
         calls["migrate"] += 1
 
-    monkeypatch.setattr("omnigent.db.utils._run_migrations", _migrate)
+    monkeypatch.setattr("triune.db.utils._run_migrations", _migrate)
     slept: list[float] = []
 
     run_migrations_with_retry(
@@ -1458,7 +1459,7 @@ def test_run_migrations_with_retry_recovers_after_cold_start(
         if attempts["n"] < 3:
             raise _operational_error()
 
-    monkeypatch.setattr("omnigent.db.utils._run_migrations", _migrate)
+    monkeypatch.setattr("triune.db.utils._run_migrations", _migrate)
     slept: list[float] = []
 
     run_migrations_with_retry(
@@ -1489,7 +1490,7 @@ def test_run_migrations_with_retry_raises_after_exhaustion(
     def _always_cold(_engine: Any, _uri: str) -> None:
         raise _operational_error()
 
-    monkeypatch.setattr("omnigent.db.utils._run_migrations", _always_cold)
+    monkeypatch.setattr("triune.db.utils._run_migrations", _always_cold)
     engines: list[MagicMock] = []
     slept: list[float] = []
 
@@ -1525,7 +1526,7 @@ def test_run_migrations_with_retry_propagates_non_operational_error(
     def _bad_migration(_engine: Any, _uri: str) -> None:
         raise ValueError("bad revision")
 
-    monkeypatch.setattr("omnigent.db.utils._run_migrations", _bad_migration)
+    monkeypatch.setattr("triune.db.utils._run_migrations", _bad_migration)
     engine = MagicMock()
     slept: list[float] = []
 

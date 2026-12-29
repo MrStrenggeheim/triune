@@ -18,25 +18,25 @@ import pytest
 import pytest_asyncio
 from fastapi import FastAPI
 
-from omnigent.db.utils import builtin_agent_id
-from omnigent.native.native_coding_agents import CLAUDE_NATIVE_AGENT_NAME
-from omnigent.runtime.agent_cache import AgentCache
-from omnigent.server.app import create_app
-from omnigent.server.feature_flags import resolve_feature_flags
-from omnigent.server.routes import scheduled_tasks as scheduled_tasks_routes
-from omnigent.server.scheduled.dispatch_scheduler import (
+from tests.server.conftest import ControllableMockClient
+from triune.db.utils import builtin_agent_id
+from triune.native.native_coding_agents import CLAUDE_NATIVE_AGENT_NAME
+from triune.runtime.agent_cache import AgentCache
+from triune.server.app import create_app
+from triune.server.feature_flags import resolve_feature_flags
+from triune.server.routes import scheduled_tasks as scheduled_tasks_routes
+from triune.server.scheduled.dispatch_scheduler import (
     PersistentTaskScheduler,
     ScheduledTaskDispatchHooks,
 )
-from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
-from omnigent.stores.artifact_store.local import LocalArtifactStore
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
-from omnigent.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
-from omnigent.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
-from omnigent.stores.scheduled_task_store.sqlalchemy_store import (
+from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
+from triune.stores.artifact_store.local import LocalArtifactStore
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
+from triune.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
+from triune.stores.scheduled_task_store.sqlalchemy_store import (
     SqlAlchemyScheduledTaskStore,
 )
-from tests.server.conftest import ControllableMockClient
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("frozen_recurrence_clock")]
 
@@ -46,9 +46,9 @@ def _stub_host_workspace_validation(monkeypatch: pytest.MonkeyPatch) -> None:
     async def _validate_workspace(**kwargs: object) -> str:
         workspace = kwargs["workspace"]
         if not isinstance(workspace, str) or not workspace.startswith("/"):
-            from omnigent.errors import ErrorCode, OmnigentError
+            from triune.errors import ErrorCode, TriuneError
 
-            raise OmnigentError(
+            raise TriuneError(
                 "workspace must be an absolute path starting with /",
                 code=ErrorCode.INVALID_INPUT,
             )
@@ -65,8 +65,8 @@ def _stub_host_workspace_validation(monkeypatch: pytest.MonkeyPatch) -> None:
 def auth_app(
     runtime_init: None, db_uri: str, tmp_path: Path, request: pytest.FixtureRequest
 ) -> FastAPI:
-    from omnigent.server.auth import UnifiedAuthProvider
-    from omnigent.stores.host_store import HostStore
+    from triune.server.auth import UnifiedAuthProvider
+    from triune.stores.host_store import HostStore
 
     persistent = getattr(request, "param", False)
     artifact_store = LocalArtifactStore(str(tmp_path / "artifacts"))
@@ -84,7 +84,7 @@ def auth_app(
         host_store=HostStore(db_uri),
         auth_provider=UnifiedAuthProvider(source="header"),
         feature_flags=resolve_feature_flags(
-            {"OMNIGENT_FEATURES": "automations_v2" if persistent else "-automations_v2"}
+            {"TRIUNE_FEATURES": "automations_v2" if persistent else "-automations_v2"}
         ),
         server_config={"scheduled_task_scheduler": {"startup_retry_seconds": 0.01}},
         scheduled_task_dispatch=(
@@ -114,8 +114,8 @@ async def auth_client(
     mock_llm: ControllableMockClient,
     tmp_path: Path,
 ) -> AsyncIterator[httpx.AsyncClient]:
-    from omnigent.runtime import set_harness_process_manager
-    from omnigent.runtime.harnesses.process_manager import HarnessProcessManager
+    from triune.runtime import set_harness_process_manager
+    from triune.runtime.harnesses.process_manager import HarnessProcessManager
 
     pm = HarnessProcessManager(tmp_parent=tmp_path / "harness_pm")
     await pm.start()
@@ -178,7 +178,7 @@ async def _create_reviewed(client: httpx.AsyncClient, **overrides: object) -> ht
 async def test_create_rejects_stale_inherited_permissions_and_account(
     auth_client: httpx.AsyncClient, auth_app: FastAPI
 ) -> None:
-    from omnigent.stores.harness_identity_store import Profile
+    from triune.stores.harness_identity_store import Profile
 
     tasks = "/v1/scheduled-tasks"
     payload = _create_body()
@@ -229,15 +229,15 @@ async def test_create_rejects_stale_inherited_permissions_and_account(
 async def test_shared_agent_review_binds_the_copy_only_after_acceptance(
     auth_client: httpx.AsyncClient, db_uri: str
 ) -> None:
-    from omnigent.server.auth import LEVEL_READ
-    from omnigent.server.execution_defaults import TaskSettings
     from tests.server.helpers import create_test_agent
+    from triune.server.auth import LEVEL_READ
+    from triune.server.execution_defaults import TaskSettings
 
     _make_user(db_uri, "bob@example.com")
     shared = await create_test_agent(
         auth_client,
         user="bob@example.com",
-        executor={"type": "omnigent", "config": {"harness": "claude-native"}},
+        executor={"type": "triune", "config": {"harness": "claude-native"}},
         include_llm=False,
     )
     SqlAlchemyPermissionStore(db_uri).grant("alice@example.com", shared["_session_id"], LEVEL_READ)
@@ -304,7 +304,7 @@ async def test_personal_execution_defaults_and_task_inheritance(
 async def test_defaults_reject_what_could_not_launch(
     auth_client: httpx.AsyncClient, auth_app: FastAPI, db_uri: str
 ) -> None:
-    from omnigent.stores.harness_identity_store import Profile
+    from triune.stores.harness_identity_store import Profile
 
     agent = builtin_agent_id(CLAUDE_NATIVE_AGENT_NAME)
     _make_user(db_uri, "bob@example.com")
@@ -350,7 +350,7 @@ async def test_widening_an_agent_default_needs_consent_again_on_its_tasks(
     auth_client: httpx.AsyncClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from omnigent.server.routes import _session_create_validation as validation
+    from triune.server.routes import _session_create_validation as validation
 
     monkeypatch.setattr(
         validation,
@@ -419,8 +419,8 @@ async def test_widening_an_agent_default_needs_consent_again_on_its_tasks(
 async def test_reapproval_requires_the_latest_saved_directories(
     auth_client: httpx.AsyncClient, db_uri: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from omnigent.server.execution_defaults import TaskSettings
-    from omnigent.server.routes import _session_create_validation as validation
+    from triune.server.execution_defaults import TaskSettings
+    from triune.server.routes import _session_create_validation as validation
 
     monkeypatch.setattr(
         validation,
@@ -548,7 +548,7 @@ async def test_schedule_validation_keeps_requests_responsive(
             return 0
         return 1
 
-    monkeypatch.setattr("omnigent.server.scheduled._bounded_rrule.monotonic", recurrence_clock)
+    monkeypatch.setattr("triune.server.scheduled._bounded_rrule.monotonic", recurrence_clock)
     pending = asyncio.create_task(auth_client.request(method, url, json=body, headers=_headers()))
     try:
         assert await asyncio.to_thread(entered.wait, 2)
@@ -597,9 +597,9 @@ async def test_create_lists_and_gets(auth_client: httpx.AsyncClient, db_uri: str
 async def test_durable_manual_handoff_and_recovery(auth_client, auth_app, db_uri, monkeypatch):
     import asyncio
 
-    from omnigent.server.routes import _session_create_validation as validation
-    from omnigent.server.scheduled import fire
-    from omnigent.server.startup_inputs import initial_input_id
+    from triune.server.routes import _session_create_validation as validation
+    from triune.server.scheduled import fire
+    from triune.server.startup_inputs import initial_input_id
 
     monkeypatch.setattr(
         fire,
@@ -650,15 +650,15 @@ async def test_automation_requires_current_owner_account_and_grant(
     import asyncio
     from types import SimpleNamespace
 
-    from omnigent.host.frames import CAP_MCP_REGISTRY
-    from omnigent.mcp_selection import MCP_SELECTION_PREFIX
-    from omnigent.server.mcp_access import account_access, automation_grant
-    from omnigent.server.mcp_registry import McpRegistry, McpRegistryConfig
-    from omnigent.server.routes.connections_base import ConnectionError
-    from omnigent.server.scheduled import fire
-    from omnigent.stores.credential_store.sqlalchemy_store import CredentialStore
     from tests.server.test_credential_store import _FakeCipher
     from tests.server.test_mcp_registry import service
+    from triune.host.frames import CAP_MCP_REGISTRY
+    from triune.mcp_selection import MCP_SELECTION_PREFIX
+    from triune.server.mcp_access import account_access, automation_grant
+    from triune.server.mcp_registry import McpRegistry, McpRegistryConfig
+    from triune.server.routes.connections_base import ConnectionError
+    from triune.server.scheduled import fire
+    from triune.stores.credential_store.sqlalchemy_store import CredentialStore
 
     owner = "alice@example.com"
     credentials = CredentialStore(db_uri, _FakeCipher())
@@ -709,7 +709,7 @@ async def test_automation_requires_current_owner_account_and_grant(
     assert "synthetic-private" not in str(conv.labels)
     from dataclasses import replace
 
-    from omnigent.server.mcp_access import SCHEDULED_GRANT_PREFIX
+    from triune.server.mcp_access import SCHEDULED_GRANT_PREFIX
 
     unbound = dict(conv.labels)
     del unbound[SCHEDULED_GRANT_PREFIX + entry.id]
@@ -1165,7 +1165,7 @@ async def test_update_switches_the_bound_agent(
     An existing automation must be switchable in place — the alternative is
     recreating it, which loses the task id and its run history.
     """
-    from omnigent.native.native_coding_agents import CODEX_NATIVE_AGENT_NAME
+    from triune.native.native_coding_agents import CODEX_NATIVE_AGENT_NAME
 
     _make_user(db_uri)
     created = (
@@ -1198,7 +1198,7 @@ async def test_update_agent_switch_clears_the_old_harnesss_settings(
     so carrying them onto a codex task would break the fire with an unknown
     ``--permission-mode`` / a model its CLI has never heard of.
     """
-    from omnigent.native.native_coding_agents import CODEX_NATIVE_AGENT_NAME
+    from triune.native.native_coding_agents import CODEX_NATIVE_AGENT_NAME
 
     _make_user(db_uri)
     created = (
@@ -1237,7 +1237,7 @@ async def test_update_agent_switch_revalidates_workspace_against_the_new_agent(
     boundary check runs against — asserting a 200 alone would pass even if the
     route kept checking the old agent.
     """
-    from omnigent.native.native_coding_agents import CODEX_NATIVE_AGENT_NAME
+    from triune.native.native_coding_agents import CODEX_NATIVE_AGENT_NAME
 
     _make_user(db_uri)
     created = (
@@ -1272,7 +1272,7 @@ async def test_update_agent_switch_keeps_settings_resent_in_the_same_patch(
     auth_client: httpx.AsyncClient, db_uri: str
 ) -> None:
     """Settings sent alongside a switch are kept and gated on the NEW agent."""
-    from omnigent.native.native_coding_agents import CODEX_NATIVE_AGENT_NAME
+    from triune.native.native_coding_agents import CODEX_NATIVE_AGENT_NAME
 
     _make_user(db_uri)
     created = (
@@ -1302,7 +1302,7 @@ async def test_update_agent_switch_gates_permission_mode_on_the_new_agent(
     auth_client: httpx.AsyncClient, db_uri: str
 ) -> None:
     """A Claude-only mode sent with a switch to codex is rejected, not persisted."""
-    from omnigent.native.native_coding_agents import CODEX_NATIVE_AGENT_NAME
+    from triune.native.native_coding_agents import CODEX_NATIVE_AGENT_NAME
 
     _make_user(db_uri)
     created = (
@@ -1365,7 +1365,7 @@ async def test_create_rejects_permission_mode_for_non_claude_agent(
     itself is a valid Claude mode — the rejection is purely about the agent's
     harness.
     """
-    from omnigent.native.native_coding_agents import CODEX_NATIVE_AGENT_NAME
+    from triune.native.native_coding_agents import CODEX_NATIVE_AGENT_NAME
 
     _make_user(db_uri)
     resp = await auth_client.post(
@@ -1490,7 +1490,7 @@ async def test_delete_removes_task(
     store = SqlAlchemyScheduledTaskStore(db_uri)
     if claimed:
         task = store.get(task_id)
-        from omnigent.server.scheduled.schedule import next_scheduled_time
+        from triune.server.scheduled.schedule import next_scheduled_time
 
         assert store.initialize_next_run_at(task, next_scheduled_time(task, task.created_at))
         task = store.get(task_id)
@@ -1577,8 +1577,8 @@ async def test_schedule_search_failure_returns_400_and_rolls_back(
     monkeypatch,
     operation,
 ):
-    from omnigent.server.scheduled.rrule import RRuleSearchError
-    from omnigent.stores.scheduled_task_store import sqlalchemy_store
+    from triune.server.scheduled.rrule import RRuleSearchError
+    from triune.stores.scheduled_task_store import sqlalchemy_store
 
     store = auth_app.state.scheduled_task_scheduler._store
     store.configure_dispatch(True)
@@ -1692,7 +1692,7 @@ def _seed_run(db_uri: str, task_id: str, run_id: str, **overrides: object) -> No
     Tests run at the default workspace (no tenant middleware), matching the
     route's read scope.
     """
-    from omnigent.stores.scheduled_task_store.sqlalchemy_store import (
+    from triune.stores.scheduled_task_store.sqlalchemy_store import (
         SqlAlchemyScheduledTaskStore,
     )
 
@@ -1864,7 +1864,7 @@ async def test_list_runs_force_fails_stale_running_run(
     import time
     import uuid
 
-    from omnigent.server.scheduled.run_reconciler import STALE_RUN_MAX_AGE_SECONDS
+    from triune.server.scheduled.run_reconciler import STALE_RUN_MAX_AGE_SECONDS
 
     _make_user(db_uri)
     created = (
@@ -1946,7 +1946,7 @@ async def test_list_tasks_force_fails_stale_running_run(
     import time
     import uuid
 
-    from omnigent.server.scheduled.run_reconciler import STALE_RUN_MAX_AGE_SECONDS
+    from triune.server.scheduled.run_reconciler import STALE_RUN_MAX_AGE_SECONDS
 
     _make_user(db_uri)
     created = (
@@ -2036,7 +2036,7 @@ def _seed_running_run_for_conv(db_uri: str, conversation_id: str) -> tuple[str, 
     """
     import uuid
 
-    from omnigent.stores.scheduled_task_store.sqlalchemy_store import (
+    from triune.stores.scheduled_task_store.sqlalchemy_store import (
         SqlAlchemyScheduledTaskStore,
     )
 
@@ -2074,7 +2074,7 @@ def _wait_for_run_status(
     """
     import time
 
-    from omnigent.stores.scheduled_task_store.sqlalchemy_store import (
+    from triune.stores.scheduled_task_store.sqlalchemy_store import (
         SqlAlchemyScheduledTaskStore,
     )
 
@@ -2110,10 +2110,10 @@ async def test_publish_status_idle_edge_transitions_scheduled_run_to_succeeded(
     """
     import uuid
 
-    from omnigent.server import session_live_state
-    from omnigent.server.routes.sessions import _publish_status, _session_status_cache
-    from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
-    from omnigent.stores.scheduled_task_store.sqlalchemy_store import (
+    from triune.server import session_live_state
+    from triune.server.routes.sessions import _publish_status, _session_status_cache
+    from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+    from triune.stores.scheduled_task_store.sqlalchemy_store import (
         SqlAlchemyScheduledTaskStore,
     )
 
@@ -2146,10 +2146,10 @@ async def test_publish_status_idle_after_cache_loss_completes_run(
     """Run completion still works after a restart loses cached session status."""
     import uuid
 
-    from omnigent.server import session_live_state
-    from omnigent.server.routes.sessions import _publish_status, _session_status_cache
-    from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
-    from omnigent.stores.scheduled_task_store.sqlalchemy_store import (
+    from triune.server import session_live_state
+    from triune.server.routes.sessions import _publish_status, _session_status_cache
+    from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+    from triune.stores.scheduled_task_store.sqlalchemy_store import (
         SqlAlchemyScheduledTaskStore,
     )
 
@@ -2177,10 +2177,10 @@ async def test_publish_status_idle_after_waiting_completes_run(db_uri: str) -> N
     """An idle that follows ``waiting`` (e.g. Stop while parked) completes the run."""
     import uuid
 
-    from omnigent.server import session_live_state
-    from omnigent.server.routes.sessions import _publish_status, _session_status_cache
-    from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
-    from omnigent.stores.scheduled_task_store.sqlalchemy_store import (
+    from triune.server import session_live_state
+    from triune.server.routes.sessions import _publish_status, _session_status_cache
+    from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+    from triune.stores.scheduled_task_store.sqlalchemy_store import (
         SqlAlchemyScheduledTaskStore,
     )
 
@@ -2244,11 +2244,11 @@ async def test_publish_status_failed_edge_transitions_scheduled_run_to_failed(
     """
     import uuid
 
-    from omnigent.server import session_live_state
-    from omnigent.server.routes.sessions import _publish_status, _session_status_cache
-    from omnigent.server.schemas import ErrorDetail
-    from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
-    from omnigent.stores.scheduled_task_store.sqlalchemy_store import (
+    from triune.server import session_live_state
+    from triune.server.routes.sessions import _publish_status, _session_status_cache
+    from triune.server.schemas import ErrorDetail
+    from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+    from triune.stores.scheduled_task_store.sqlalchemy_store import (
         SqlAlchemyScheduledTaskStore,
     )
 
@@ -2369,7 +2369,7 @@ async def test_run_now_triggers_and_records_a_run(
     import time
     import uuid
 
-    from omnigent.stores.scheduled_task_store.sqlalchemy_store import (
+    from triune.stores.scheduled_task_store.sqlalchemy_store import (
         SqlAlchemyScheduledTaskStore,
     )
 

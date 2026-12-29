@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Transient attachment reads recover without losing the referenced bytes."""
 
 import asyncio
@@ -9,8 +10,8 @@ from collections import Counter
 import httpx
 import pytest
 
-from omnigent.debug_logging import record_to_row
-from omnigent.inner import native_attachments
+from triune.debug_logging import record_to_row
+from triune.inner import native_attachments
 
 
 @pytest.mark.asyncio

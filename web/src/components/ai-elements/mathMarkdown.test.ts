@@ -41,14 +41,14 @@ describe("normalizeExplicitMathDelimiters — dollar handling", () => {
     expect(normalizeExplicitMathDelimiters("Set $LLM_API_KEY")).toBe("Set $LLM_API_KEY");
     const unresolved =
       "Unresolved environment variable '$LLM_API_KEY' referenced by 'env:LLM_API_KEY'. " +
-      "Set $LLM_API_KEY or $OMNIGENT_LLM_API_KEY in the environment.";
+      "Set $LLM_API_KEY or $TRIUNE_LLM_API_KEY in the environment.";
     expect(normalizeExplicitMathDelimiters(unresolved)).toBe(unresolved);
   });
 
   // TRIUNE-FULL-AUDIT-033834a2f2219e
   it.skip("leaves braced env-var references verbatim", () => {
-    expect(normalizeExplicitMathDelimiters("use ${OMNIGENT_LLM_API_KEY} here")).toBe(
-      "use ${OMNIGENT_LLM_API_KEY} here",
+    expect(normalizeExplicitMathDelimiters("use ${TRIUNE_LLM_API_KEY} here")).toBe(
+      "use ${TRIUNE_LLM_API_KEY} here",
     );
     expect(normalizeExplicitMathDelimiters("value ${A} here")).toBe("value ${A} here");
   });

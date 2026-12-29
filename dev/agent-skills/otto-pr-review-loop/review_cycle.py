@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Modified for Triune; inherited notices remain applicable.
 """Collect independent reviews and enforce a current-head Resolve review receipt.
 
 A successful review run is evidence of coverage, not of correctness. Resolve
@@ -19,8 +20,7 @@ from urllib.parse import urlencode
 from zipfile import BadZipFile, ZipFile
 
 REVIEWERS = {"polly": "polly-review.yml", "ocr": "open-code-review.yml"}
-REVIEW_BOTS = {"github-actions[bot]", "omnigent-ci[bot]"}
-RESOLVE_BOT = "omni-resolve-agent[bot]"
+REVIEW_BOT = "github-actions[bot]"
 # The permission endpoint reports legacy roles only; maintain is reported as write.
 PERMISSIONS = {"admin", "write"}
 # Success outcomes per agent: Resolve and the feature agent.
@@ -217,7 +217,7 @@ def completed_zero_findings(repository, number, head, comments, artifacts):
     summary_urls = {
         f"https://github.com/{repository}/pull/{number}#issuecomment-{item['id']}"
         for item in comments
-        if actor(item) == "github-actions[bot]"
+        if actor(item) == REVIEW_BOT
         and re.fullmatch(
             r"<!-- ocr-summary -->\n✅ \*\*OpenCodeReview\*\*: Review complete: "
             r"0 finding\(s\) across \d+ selected item\(s\)\.",
@@ -268,9 +268,9 @@ def snapshot(repository: str, number: int, request=gh_json):
 
     def trusted(item):
         login = actor(item)
-        if login in REVIEW_BOTS:
+        if login == REVIEW_BOT:
             return True
-        if not login or login == RESOLVE_BOT or login.endswith("[bot]"):
+        if not login or login.endswith("[bot]"):
             return False
         if login not in permissions:
             try:
@@ -294,7 +294,7 @@ def snapshot(repository: str, number: int, request=gh_json):
                 if body in {"/review", "/review force", "/ocr", "/ocr force"}:
                     continue
                 # Keep review summaries, but exclude unrelated bot chatter.
-                if actor(item) in REVIEW_BOTS and not (
+                if actor(item) == REVIEW_BOT and not (
                     "<!-- polly-review-bot -->" in body.splitlines()
                     or "<!-- ocr-summary -->" in body.splitlines()
                 ):
@@ -318,7 +318,7 @@ def snapshot(repository: str, number: int, request=gh_json):
     feedback.sort(key=lambda item: item["key"])
     completed = {
         "polly": any(
-            actor(item) in REVIEW_BOTS
+            actor(item) == REVIEW_BOT
             and str(item.get("body") or "").splitlines()[:2]
             == ["<!-- polly-review-bot -->", f"<!-- polly-reviewed-sha: {head} -->"]
             and any(
@@ -328,7 +328,7 @@ def snapshot(repository: str, number: int, request=gh_json):
             for item in comments
         ),
         "ocr": any(
-            actor(item) == "github-actions[bot]"
+            actor(item) == REVIEW_BOT
             and any(
                 str(item.get("body") or "").splitlines()[:2]
                 == ["<!-- ocr-summary -->", f"<!-- ocr-summary-run:{run} -->"]

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the local mirror of Codex's provider-auth readiness logic."""
 
 from __future__ import annotations
@@ -7,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.onboarding.codex_auth_readiness import (
+from triune.onboarding.codex_auth_readiness import (
     codex_config_effective_auth,
     effective_codex_model_provider,
     load_codex_config,

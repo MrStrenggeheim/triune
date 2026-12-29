@@ -6,9 +6,9 @@ import json
 
 import pytest
 
-from omnigent.errors import OmnigentError
-from omnigent.runtime.approval_receipts import ApprovalReceipts
-from omnigent.server.schemas import ElicitationResult
+from triune.errors import TriuneError
+from triune.runtime.approval_receipts import ApprovalReceipts
+from triune.server.schemas import ElicitationResult
 
 
 @pytest.mark.asyncio
@@ -57,7 +57,7 @@ async def test_foreign_expired_or_replaced_request_never_consumes_a_future(misma
         identity["owner_instance_id"] = "b" * 64
     elif mismatch == "expired":
         future.cancel()
-    with pytest.raises(OmnigentError):
+    with pytest.raises(TriuneError):
         registry.deliver(
             "foreign" if mismatch == "session" else "session",
             "question",
@@ -84,7 +84,7 @@ async def test_receipt_capacity_fails_before_consumption_and_never_evicts_unknow
     first = {**registry.describe("session", "0"), "attempt_id": "a" * 64}
     registry.deliver("session", "0", first, ElicitationResult(action="decline"))
     second = {**registry.describe("session", "1"), "attempt_id": "b" * 64}
-    with pytest.raises(OmnigentError):
+    with pytest.raises(TriuneError):
         registry.deliver("session", "1", second, ElicitationResult(action="decline"))
     assert not futures[1].done()
     assert registry.query("session", "0", "a" * 64)["accepted"]

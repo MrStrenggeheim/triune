@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Git SSH clone through an active OS sandbox and the parent-side broker."""
 
 from __future__ import annotations
@@ -10,12 +11,12 @@ from pathlib import Path
 
 import pytest
 
-import omnigent.inner.os_env as os_env_module
-import omnigent.inner.terminal as terminal_module
-from omnigent.inner.datamodel import GitSshBinding, OSEnvSandboxSpec, OSEnvSpec, TerminalEnvSpec
-from omnigent.inner.os_env import create_os_environment
-from omnigent.inner.terminal import create_terminal_instance
+import triune.inner.os_env as os_env_module
+import triune.inner.terminal as terminal_module
 from tests.inner.sandbox.conftest import run_async
+from triune.inner.datamodel import GitSshBinding, OSEnvSandboxSpec, OSEnvSpec, TerminalEnvSpec
+from triune.inner.os_env import create_os_environment
+from triune.inner.terminal import create_terminal_instance
 
 
 def _startup_binding(tmp_path: Path) -> GitSshBinding:

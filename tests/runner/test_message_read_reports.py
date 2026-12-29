@@ -16,10 +16,6 @@ import httpx
 import pytest
 from fastapi import FastAPI, Response
 
-from omnigent.runner import app as runner_app
-from omnigent.runner import create_runner_app
-from omnigent.runner.native.interrupt import NativeInterruptRunner
-from omnigent.spec.types import AgentSpec, ExecutorSpec
 from tests._helpers.polling import poll_until_async
 from tests.runner.conftest import (
     NullServerClient,
@@ -28,6 +24,10 @@ from tests.runner.conftest import (
     _ScriptedHarnessClient,
     _sse,
 )
+from triune.runner import app as runner_app
+from triune.runner import create_runner_app
+from triune.runner.native.interrupt import NativeInterruptRunner
+from triune.spec.types import AgentSpec, ExecutorSpec
 
 pytestmark = pytest.mark.asyncio
 
@@ -231,7 +231,7 @@ class _Typing(_ScriptedHarnessClient):
 
 
 def _native_app(harness: str, client: _Typing) -> FastAPI:
-    executor = ExecutorSpec(type="omnigent", config={"harness": harness})
+    executor = ExecutorSpec(type="triune", config={"harness": harness})
 
     async def resolve(agent_id: str, session_id: str | None = None) -> AgentSpec:
         return AgentSpec(spec_version=1, name="t", executor=executor)
@@ -251,7 +251,7 @@ async def test_stop_gives_up_what_was_still_being_typed(
         return True
 
     monkeypatch.setattr(runner_app, "_launch_native_terminal", terminal_exists)
-    bridge = importlib.import_module(f"omnigent.harnesses.{harness}_native.bridge")
+    bridge = importlib.import_module(f"triune.harnesses.{harness}_native.bridge")
     monkeypatch.setattr(bridge, "kill_session", lambda *_, **__: None)
     typing = _Typing()
     app = _native_app(f"{harness}-native", typing)

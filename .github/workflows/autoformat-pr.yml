@@ -1,3 +1,4 @@
+# Modified for Triune.
 name: PR Autoformat
 
 # Manual PR hygiene helper: a human comments `/autoformat` to assign the PR
@@ -22,6 +23,7 @@ jobs:
   autoformat:
     name: PR Autoformat
     if: >-
+      github.event.comment.author_association == 'OWNER' &&
       !endsWith(github.actor, '[bot]') &&
       github.event.issue.pull_request != null &&
       contains(github.event.comment.body, '/autoformat')

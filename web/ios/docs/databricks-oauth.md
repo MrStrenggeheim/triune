@@ -1,77 +1,38 @@
 # Databricks OAuth on iOS
 
-Workspace-hosted Omnigent uses native OAuth, Keychain credentials, and session-cookie
-bootstrap before loading its WebView. Each workspace context has an isolated,
-persistent WebKit data store. Databricks Apps keep inline platform sign-in. Other
-servers follow [OIDC sign-in](../README.md#oidc-sign-in), which reuses the same
-sign-in sheet and "Sign in again?" prompt but never reads Databricks credentials.
+<!-- Modified for Triune. -->
 
-A workspace connection requires the build configuration and HTTPS callback
-association below. Missing configuration returns to setup with an error; it does
-not fall back to inline workspace login. Expired sessions get bounded silent
-recovery; explicit sign-out clears only the selected workspace's local state.
+The store release supports self-hosted servers through [Triune sign-in](../README.md#oidc-sign-in).
+Databricks workspace OAuth is an optional development integration.
+The repository supplies no client, callback or associated domain.
+An unconfigured workspace returns to setup before probing the host or starting OAuth.
+Databricks Apps use inline platform sign-in only in development.
 
 ## Build configuration
 
-Set these user-defined build settings on the **Omnigent** target in Xcode, or
-pass them to `xcodebuild`. Both Debug and Release expose them in the processed
-Info.plist.
+For a separate development build, supply both public settings explicitly.
 
-| Build setting                   | Default                                        | Purpose                                                                                                                 |
-| ------------------------------- | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `DATABRICKS_OAUTH_CLIENT_ID`    | `omnigent`                                     | Public OAuth client ID. Override for a different registered client; empty or unresolved values are rejected at sign-in. |
-| `DATABRICKS_OAUTH_REDIRECT_URL` | `https://login.databricks.com/mobile-redirect` | The exact HTTPS callback registered with that client.                                                                   |
+| Xcode setting                   | Default | Required value                       |
+| ------------------------------- | ------- | ------------------------------------ |
+| `DATABRICKS_OAUTH_CLIENT_ID`    | Empty   | Your registered public client ID     |
+| `DATABRICKS_OAUTH_REDIRECT_URL` | Empty   | Your exact registered HTTPS callback |
 
-These are public configuration, not secrets. Never configure a client secret in
-the app or borrow the Databricks CLI client ID. The redirect must have a path,
-use HTTPS on the default port, and contain no credentials, query, or fragment.
-
-For example, from `web/ios`:
-
-```sh
-xcodebuild build -project Omnigent.xcodeproj -scheme Omnigent \
-  -configuration Debug -destination 'platform=iOS Simulator,name=iPhone 17 Pro Max,OS=26.5' \
-  -derivedDataPath /tmp/omnigent-oauth-config-check \
-  DATABRICKS_OAUTH_CLIENT_ID=your-public-client-id \
-  DATABRICKS_OAUTH_REDIRECT_URL=https://login.databricks.com/mobile-redirect
-
-plutil -extract DatabricksOAuthClientID raw \
-  /tmp/omnigent-oauth-config-check/Build/Products/Debug-iphonesimulator/Omnigent.app/Info.plist
-plutil -extract DatabricksOAuthRedirectURL raw \
-  /tmp/omnigent-oauth-config-check/Build/Products/Debug-iphonesimulator/Omnigent.app/Info.plist
-```
-
-The default client ID and redirect URL are set in the target's Debug and Release
-build configurations, including Fastlane archives. A shell environment variable
-alone is not an Xcode build-setting override. To use a different client, pass
-settings explicitly to the build command or change the target's build configuration.
+Use the default HTTPS port and a nonempty path without credentials, a query or a fragment.
+Keep client secrets out of the application.
 
 ## HTTPS callback association
 
-The browser uses `ASWebAuthenticationSession.Callback.https(host:path:)`, not
-`callbackURLScheme: "https"` or the `omnigent://` conversation-link handler.
+This optional integration uses `ASWebAuthenticationSession.Callback.https(host:path:)`.
+It is independent of Triune’s OIDC callback and conversation links.
 
-The app's `Omnigent/Omnigent.entitlements` declares
-`webcredentials:login.databricks.com` for the default redirect. Before real
-sign-in can complete:
+1. Supply a separate development entitlements file through `CODE_SIGN_ENTITLEMENTS` with `webcredentials:<your-callback-host>`.
+2. Enable Associated Domains for that development App ID and provisioning profile.
+3. Serve the matching `apple-app-site-association` file over HTTPS without redirects under `/.well-known/` on a domain you control.
+4. Verify `webcredentials.apps` includes the signing prefix and bundle ID.
+5. Register the exact callback with your Databricks public client.
 
-1. Enable Associated Domains for the signing App ID/provisioning profile.
-2. The callback domain owner must serve an `apple-app-site-association` file at
-   `https://<callback-host>/.well-known/apple-app-site-association`, over HTTPS
-   without redirects, authorizing the app's application-identifier prefix and
-   bundle ID under `webcredentials.apps`.
-3. Register the exact redirect URL on the Databricks public OAuth client and
-   enable that client for the intended Databricks accounts.
-
-Verify the domain association separately for every shipped bundle ID. This
-repository cannot provision the callback domain's association. Its default URL is **not proof that domain
-association or OAuth registration has been provisioned**.
-
-If you override the redirect **host**, also change the Associated Domains entry
-in the target's entitlements (or supply your own `CODE_SIGN_ENTITLEMENTS` file)
-and provision the new domain's AASA file. Overriding only the path on an already
-associated host requires updating the OAuth registration, not the entitlement.
-Changing the build setting alone does not establish a domain association.
+Verify the processed Info.plist and signed entitlements together.
+Changing a URL alone cannot establish domain ownership.
 
 ## Native flow
 
@@ -203,8 +164,7 @@ context: entered origin, optional `o`, and client ID. Different contexts have se
 cookies and other web storage. New native navigation URLs recreate the WebView while
 retaining that context's store. Supported canonical/alias redirects stay inside the
 same logical store; the native bridge trusts only its active approved page origin.
-No old shared-default-store cookies are copied into a workspace store. Other server
-authentication modes retain their existing store behavior.
+No old shared-default-store cookies are copied into a workspace store. Other servers use dedicated per-origin stores.
 
 Cookie updates are serialized per store, even across canceled/recreated WebViews.
 Before applying a new session, conflicting old cookie names are removed. The caller
@@ -239,7 +199,7 @@ Accepting it preserves the return page; cancelling quietly returns to setup.
 
 **Sign Out of Workspace** is available in the native server menu, which stays
 reachable for workspace connections. Trusted workspace pages can also call
-`window.omnigentNative.signOut()`. That capability is not exposed for other server
+`window.triuneNative.signOut()`. That capability is not exposed for other server
 types. Same-context logout navigation (`/auth/logout`, `/logout`, or an explicit
 `/login.html?logout=1`) is handled as local sign-out, not as a session-expiry loop.
 
@@ -290,7 +250,7 @@ are authorized to access:
 1. Build with a registered public client ID; verify the processed Info.plist and
    associated-domain provisioning for the exact bundle ID.
 2. Connect to a workspace URL, including `o` where required. Complete the system
-   auth sheet and confirm the intended Omnigent page and API access work.
+   auth sheet and confirm the intended Triune page and API access work.
 3. Relaunch and verify it reconnects without another browser prompt while the
    grant remains valid.
 4. Connect to a second workspace (including a different `o` on the same host).

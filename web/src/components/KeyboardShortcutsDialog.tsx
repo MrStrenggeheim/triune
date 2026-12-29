@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { useEffect, useState } from "react";
 import {
   Kbd,
@@ -46,7 +47,7 @@ import { readSubmitWithModEnter } from "@/lib/composerSendShortcutPreferences";
 import { useIsCoarsePointer } from "@/hooks/useIsCoarsePointer";
 import { useIsMobileViewport } from "@/hooks/useIsMobileViewport";
 
-export const KEYBOARD_SHORTCUTS_EVENT = "omnigent:open-keyboard-shortcuts";
+export const KEYBOARD_SHORTCUTS_EVENT = "triune:open-keyboard-shortcuts";
 export function openKeyboardShortcuts(): void {
   window.dispatchEvent(new Event(KEYBOARD_SHORTCUTS_EVENT));
 }

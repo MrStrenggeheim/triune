@@ -18,18 +18,6 @@ import psutil
 import pytest
 import tomlkit
 
-from omnigent.errors import ErrorCode, OmnigentError
-from omnigent.harnesses.codex_egress import CertificateFailure
-from omnigent.harnesses.codex_native.app_server import (
-    CodexAppServerClient,
-    CodexAppServerSilentStartTimeout,
-    CodexNativeAppServer,
-)
-from omnigent.harnesses.codex_native.bridge import (
-    read_certificate_failure,
-    record_certificate_failure,
-)
-from omnigent.process_logging import HARNESS_STDERR_ENABLED_ENV_VAR
 from tests.harnesses.codex_native.app_server._support import (
     _disable_codex_startup_rpc,
     _fake_trust_policy_hooks,
@@ -37,13 +25,25 @@ from tests.harnesses.codex_native.app_server._support import (
     _set_codex_version,
     _test_app_server,
 )
+from triune.errors import ErrorCode, TriuneError
+from triune.harnesses.codex_egress import CertificateFailure
+from triune.harnesses.codex_native.app_server import (
+    CodexAppServerClient,
+    CodexAppServerSilentStartTimeout,
+    CodexNativeAppServer,
+)
+from triune.harnesses.codex_native.bridge import (
+    read_certificate_failure,
+    record_certificate_failure,
+)
+from triune.process_logging import HARNESS_STDERR_ENABLED_ENV_VAR
 
 
 async def test_start_reuses_initialized_readiness_client_for_hook_trust(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Startup trusts hooks over the readiness connection, then closes it."""
-    from omnigent.harnesses.codex_native import app_server as codex_native_app_server
+    from triune.harnesses.codex_native import app_server as codex_native_app_server
 
     source_home = tmp_path / "source-codex-home"
     source_home.mkdir()
@@ -258,14 +258,14 @@ def _respawn_harness(
 
     monkeypatch.setattr(CodexNativeAppServer, "_spawn_app_server_process", _spawn_spy)
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server._terminate_process_tree",
+        "triune.harnesses.codex_native.app_server._terminate_process_tree",
         harness.kill_calls.append,
     )
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server._kill_process_tree", lambda *args: None
+        "triune.harnesses.codex_native.app_server._kill_process_tree", lambda *args: None
     )
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server.unregister_codex_native_process",
+        "triune.harnesses.codex_native.app_server.unregister_codex_native_process",
         lambda *args: None,
     )
     return harness
@@ -435,7 +435,7 @@ async def test_start_respawns_a_silent_app_server_on_the_same_transport(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A real app-server that never listens is replaced on the URL callers already hold."""
-    from omnigent.harnesses.codex_native import app_server as codex_native_app_server
+    from triune.harnesses.codex_native import app_server as codex_native_app_server
 
     source_home = tmp_path / "source-codex-home"
     source_home.mkdir()
@@ -473,9 +473,9 @@ async def test_start_respawns_a_silent_app_server_on_the_same_transport(
         # close() awaited the child, so it is reaped, not merely terminated.
         assert not psutil.pid_exists(silent_pid)
         assert server.proc is not None and server.proc.returncode is None
-        # The runner and ``omnigent codex`` connect with the URL they captured
+        # The runner and ``triune codex`` connect with the URL they captured
         # before start(); the replacement must answer there.
-        client = CodexAppServerClient(ws_url=listen_url, client_name="omnigent-test")
+        client = CodexAppServerClient(ws_url=listen_url, client_name="triune-test")
         await client.connect()
         await client.close()
     finally:
@@ -486,7 +486,7 @@ async def test_start_cancellation_closes_reused_client_and_app_server(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     """Cancellation during hook trust closes both startup resources."""
-    from omnigent.harnesses.codex_native import app_server as codex_native_app_server
+    from triune.harnesses.codex_native import app_server as codex_native_app_server
 
     source_home = tmp_path / "source-codex-home"
     source_home.mkdir()
@@ -540,7 +540,7 @@ def startup_failure_server(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> tuple[CodexNativeAppServer, Path]:
     """Use an owned sleeping child so failure cleanup has live process state."""
-    from omnigent.harnesses.codex_native import app_server as module
+    from triune.harnesses.codex_native import app_server as module
 
     source = tmp_path / "source"
     source.mkdir()
@@ -638,7 +638,7 @@ async def test_start_failure_diagnostics_cannot_mask_error_or_cleanup(
     failure_stage: str,
 ) -> None:
     """Diagnostic collection and logging failures preserve the original startup error."""
-    from omnigent.harnesses.codex_native import app_server as module
+    from triune.harnesses.codex_native import app_server as module
 
     server, _source = startup_failure_server
     failure = RuntimeError("original startup error")
@@ -686,7 +686,7 @@ async def test_wait_until_ready_closes_failed_client_before_reconnect(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A refused readiness attempt is closed before returning its retry."""
-    from omnigent.harnesses.codex_native import app_server as codex_native_app_server
+    from triune.harnesses.codex_native import app_server as codex_native_app_server
 
     @dataclass
     class _ProbeClient:
@@ -737,7 +737,7 @@ async def test_wait_until_ready_cancellation_closes_connecting_client(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Cancellation during initialize closes the half-open startup client."""
-    from omnigent.harnesses.codex_native import app_server as codex_native_app_server
+    from triune.harnesses.codex_native import app_server as codex_native_app_server
 
     connect_started = asyncio.Event()
 
@@ -781,7 +781,7 @@ async def test_wait_until_ready_deadline_is_the_app_server_budget(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A listener ready after the discovery budget but inside the app-server budget succeeds."""
-    from omnigent.harnesses.codex_native import app_server as codex_native_app_server
+    from triune.harnesses.codex_native import app_server as codex_native_app_server
 
     loop = asyncio.get_running_loop()
     real_time = loop.time
@@ -838,7 +838,7 @@ async def test_wait_until_ready_timeout_reports_listen_target_and_budget(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, listen_url: str | None
 ) -> None:
     """A listener that never accepts fails after the app-server budget, naming the target."""
-    from omnigent.harnesses.codex_native import app_server as codex_native_app_server
+    from triune.harnesses.codex_native import app_server as codex_native_app_server
 
     loop = asyncio.get_running_loop()
     real_time = loop.time
@@ -902,7 +902,7 @@ async def test_wait_until_ready_timeout_reports_listen_target_and_budget(
 )
 async def test_wait_until_ready_fails_at_once_when_the_process_exited(tmp_path: Path) -> None:
     """An exited app-server raises a plain RuntimeError, never the respawnable subclass."""
-    from omnigent.harnesses.codex_native import app_server as codex_native_app_server
+    from triune.harnesses.codex_native import app_server as codex_native_app_server
 
     workspace = tmp_path / "workspace"
     workspace.mkdir()
@@ -929,7 +929,7 @@ async def test_standalone_hook_trust_closes_client_when_connect_fails(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A failed standalone trust handshake closes its partially-open client."""
-    from omnigent.harnesses.codex_native import app_server as codex_native_app_server
+    from triune.harnesses.codex_native import app_server as codex_native_app_server
 
     @dataclass
     class _FailingClient:
@@ -985,7 +985,7 @@ async def test_start_can_delegate_global_process_reconciliation(
         return 0
 
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.app_server.reconcile_codex_native_process_registry",
+        "triune.harnesses.codex_native.app_server.reconcile_codex_native_process_registry",
         _record_reconcile,
     )
     server = _test_app_server(
@@ -1006,7 +1006,7 @@ async def test_start_clears_previous_launch_certificate_record(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A certificate record left by an earlier launch must not fail this launch's turns."""
-    from omnigent.harnesses.codex_native import app_server as codex_native_app_server
+    from triune.harnesses.codex_native import app_server as codex_native_app_server
 
     source_home = tmp_path / "source-codex-home"
     source_home.mkdir()
@@ -1037,7 +1037,7 @@ async def test_start_reports_a_removed_workspace_before_any_setup(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A deleted worktree fails as WORKSPACE_MISSING instead of a bare spawn ENOENT."""
-    from omnigent.harnesses.codex_native import app_server as codex_native_app_server
+    from triune.harnesses.codex_native import app_server as codex_native_app_server
 
     source_home = tmp_path / "source-codex-home"
     source_home.mkdir()
@@ -1051,7 +1051,7 @@ async def test_start_reports_a_removed_workspace_before_any_setup(
     codex_home = tmp_path / "codex-home"
     server = _test_app_server(tmp_path, codex_home, tmp_path / "bridge", tmp_path / "removed")
 
-    with pytest.raises(OmnigentError) as failure:
+    with pytest.raises(TriuneError) as failure:
         await server.start()
 
     assert failure.value.code == ErrorCode.WORKSPACE_MISSING
@@ -1073,7 +1073,7 @@ async def test_readiness_failure_records_app_server_state_before_cleanup(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     """A child that never becomes ready is reaped, but its state is logged first."""
-    from omnigent.harnesses.codex_native import app_server as codex_native_app_server
+    from triune.harnesses.codex_native import app_server as codex_native_app_server
 
     source_home = tmp_path / "source-codex-home"
     source_home.mkdir()

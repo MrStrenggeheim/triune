@@ -10,15 +10,15 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-import omnigent._platform as platform_paths
-from omnigent.onboarding import harness_install
-from omnigent.onboarding import managed_cli as cli
+import triune._platform as platform_paths
+from triune.onboarding import harness_install
+from triune.onboarding import managed_cli as cli
 
 
 @pytest.fixture(autouse=True)
 def host(monkeypatch, tmp_path):
     monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path / "config"))
     monkeypatch.setenv("PATH", str(tmp_path / ".local/bin"))
     monkeypatch.setenv("TEST_PRIVATE_KEY", "never-forward")
     monkeypatch.setattr(platform_paths, "_cli_fallback_dirs", lambda: ())
@@ -114,7 +114,7 @@ def test_cursor_keeps_runtime_and_updates_only_a_new_build(host, tmp_path):
 
 def test_host_verifies_published_cursor_symlink(host, monkeypatch):
     monkeypatch.delenv("TEST_PRIVATE_KEY")
-    monkeypatch.delenv("OMNIGENT_CURSOR_PATH", raising=False)
+    monkeypatch.delenv("TRIUNE_CURSOR_PATH", raising=False)
     monkeypatch.delenv("HARNESS_CURSOR_PATH", raising=False)
     cursor(host, "2026.12.15-99da7c2")
     assert harness_install.install_managed_harness("cursor-native", update=False) == "2026.12.15"
@@ -225,7 +225,7 @@ def test_github_releases_require_digest_before_extracting(host, binary, monkeypa
     if binary == "jcode":
         assert (path.resolve().parent / "libssl.so.3").read_bytes() == b"fixture"
         monkeypatch.delenv("TEST_PRIVATE_KEY")
-        monkeypatch.delenv("OMNIGENT_JCODE_PATH", raising=False)
+        monkeypatch.delenv("TRIUNE_JCODE_PATH", raising=False)
         monkeypatch.delenv("HARNESS_JCODE_PATH", raising=False)
         assert harness_install.install_managed_harness("jcode", update=True) == "1.64.0"
 

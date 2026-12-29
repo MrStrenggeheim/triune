@@ -21,12 +21,12 @@ from typing import Any
 
 import httpx
 
-from omnigent.harnesses.codex_native.app_server import (
+from triune.harnesses.codex_native.app_server import (
     CodexAppServerClient,
     CodexNativeAppServer,
     preload_codex_thread_for_resume,
 )
-from omnigent.harnesses.codex_native.main import _ensure_local_codex_resume_rollout
+from triune.harnesses.codex_native.main import _ensure_local_codex_resume_rollout
 
 CANARY_REPLY = "cold resume context accepted"
 
@@ -59,7 +59,7 @@ async def write_cold_resume_rollout(
         )
 
     async with httpx.AsyncClient(
-        base_url="http://omnigent-server.invalid",
+        base_url="http://triune-server.invalid",
         transport=httpx.MockTransport(handler),
     ) as client:
         return await _ensure_local_codex_resume_rollout(
@@ -147,9 +147,7 @@ def clean_codex_env(home: Path) -> dict[str, str]:
     env = {
         key: value
         for key, value in os.environ.items()
-        if not key.startswith(
-            ("OMNIGENT", "RUNNER_", "CODEX", "ANTHROPIC", "DATABRICKS", "OPENAI")
-        )
+        if not key.startswith(("TRIUNE", "RUNNER_", "CODEX", "ANTHROPIC", "DATABRICKS", "OPENAI"))
     }
     env.update(
         {

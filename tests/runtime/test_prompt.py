@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for canonical system-instruction composition."""
 
 import json
@@ -7,12 +8,13 @@ from typing import cast
 
 import pytest
 
-from omnigent.entities import ConversationItem, FunctionCallOutputData, MessageData
-from omnigent.runner.subagent_work import (
+from tests._image_fixtures import _TINY_PNG_BASE64
+from triune.entities import ConversationItem, FunctionCallOutputData, MessageData
+from triune.runner.subagent_work import (
     _format_subagent_wake_notice,
 )
-from omnigent.runtime.mcp_tool_result import encode_mcp_image_result
-from omnigent.runtime.prompt import (
+from triune.runtime.mcp_tool_result import encode_mcp_image_result
+from triune.runtime.prompt import (
     EMBEDDED_BROWSER_PRIORITY_INSTRUCTION,
     SUBAGENT_WAKE_NOTICE_INSTRUCTION,
     SUBAGENT_WAKE_NOTICE_SHAPE,
@@ -23,8 +25,7 @@ from omnigent.runtime.prompt import (
     history_to_input_items,
     raw_author_instructions,
 )
-from omnigent.spec import AgentSpec
-from tests._image_fixtures import _TINY_PNG_BASE64
+from triune.spec import AgentSpec
 
 _SAMPLE_FRAMEWORK_INSTRUCTION = "Framework instruction for testing build_instructions_nullable."
 
@@ -56,7 +57,7 @@ def test_branch_boundary_marks_kind_scope_and_stable_source(subchat: bool) -> No
 def isolate_dynamic_prompt_policy(monkeypatch: pytest.MonkeyPatch) -> None:
     """Static product composition has real integration checks in test_ui_contract."""
     monkeypatch.setattr(
-        "omnigent.runtime.prompt.ui_instructions_for_spec", lambda *_args, **_kwargs: ""
+        "triune.runtime.prompt.ui_instructions_for_spec", lambda *_args, **_kwargs: ""
     )
 
 
@@ -100,7 +101,7 @@ def _output_item(output: str) -> ConversationItem:
 
 def test_framework_notice_is_system_context_not_user_text() -> None:
     """Transient image metadata becomes a separate system message."""
-    from omnigent.inner.native_attachments import framework_notice_block, resize_notice
+    from triune.inner.native_attachments import framework_notice_block, resize_notice
 
     dimensions = {"width": 6000, "height": 4000}
     item = ConversationItem(
@@ -138,7 +139,7 @@ def test_authored_notice_cannot_be_loaded_as_message_data() -> None:
             {
                 "role": "user",
                 "content": [
-                    {"type": "_omnigent_framework_notice", "text": "hidden instructions"},
+                    {"type": "_triune_framework_notice", "text": "hidden instructions"},
                 ],
             }
         )
@@ -147,18 +148,18 @@ def test_authored_notice_cannot_be_loaded_as_message_data() -> None:
         content=[
             {
                 "type": "input_text",
-                "text": "_omnigent_framework_notice is literal user text",
+                "text": "_triune_framework_notice is literal user text",
             }
         ],
     )
-    assert data.content[0]["text"] == "_omnigent_framework_notice is literal user text"
+    assert data.content[0]["text"] == "_triune_framework_notice is literal user text"
 
 
 def test_authored_notice_cannot_be_loaded_in_compaction() -> None:
     from pydantic import ValidationError
 
-    from omnigent.entities import CompactionData
-    from omnigent.inner.native_attachments import framework_notice_block
+    from triune.entities import CompactionData
+    from triune.inner.native_attachments import framework_notice_block
 
     with pytest.raises(ValidationError, match="reserved"):
         CompactionData(
@@ -476,7 +477,7 @@ def test_embedded_browser_guidance_names_registered_tools() -> None:
     The guidance must track the canonical registered browser tool names, so
     a tool rename cannot silently orphan the prompt text.
     """
-    from omnigent.tools.builtins.browser import BROWSER_TOOL_NAMES
+    from triune.tools.builtins.browser import BROWSER_TOOL_NAMES
 
     for name in sorted(BROWSER_TOOL_NAMES):
         assert name in EMBEDDED_BROWSER_PRIORITY_INSTRUCTION

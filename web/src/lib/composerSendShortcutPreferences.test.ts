@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   COMPOSER_SEND_SHORTCUT_STORAGE_KEY,

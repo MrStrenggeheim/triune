@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Desktop keyring grants through runner dispatch and the vendor CLI boundary."""
 
 from __future__ import annotations
@@ -6,11 +7,11 @@ import os
 
 import pytest
 
-from omnigent.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
-from omnigent.inner.goose_executor import GooseExecutor
-from omnigent.runner.app import _build_spawn_env_from_spec
-from omnigent.runtime.harnesses.process_manager import _build_harness_spawn_env
-from omnigent.spec.types import AgentSpec, ExecutorSpec
+from triune.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
+from triune.inner.goose_executor import GooseExecutor
+from triune.runner.app import _build_spawn_env_from_spec
+from triune.runtime.harnesses.process_manager import _build_harness_spawn_env
+from triune.spec.types import AgentSpec, ExecutorSpec
 
 
 @pytest.mark.parametrize("sandbox_type", [None, "none", "auto", "linux_bwrap", "darwin_seatbelt"])
@@ -34,7 +35,7 @@ def test_goose_desktop_grant_requires_unsandboxed_spec(
     spec = AgentSpec(
         spec_version=1,
         name="desktop-test",
-        executor=ExecutorSpec(type="omnigent", config={"harness": "goose"}),
+        executor=ExecutorSpec(type="triune", config={"harness": "goose"}),
         os_env=os_env,
     )
 

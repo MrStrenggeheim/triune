@@ -433,15 +433,15 @@ describe("Explorer tree actions", () => {
       showHidden: true,
       files: [
         file("visible.txt"),
-        file(".omnigent-trash/deleted.txt"),
-        file(".omnigent-upload-123"),
+        file(".triune-trash/deleted.txt"),
+        file(".triune-upload-123"),
         file(".env"),
       ],
     });
     expect(screen.getByText("visible.txt")).toBeInTheDocument();
     expect(screen.getByText(".env")).toBeInTheDocument();
     expect(screen.queryByText("deleted.txt")).not.toBeInTheDocument();
-    expect(screen.queryByText(".omnigent-upload-123")).not.toBeInTheDocument();
+    expect(screen.queryByText(".triune-upload-123")).not.toBeInTheDocument();
   });
 });
 
@@ -801,7 +801,7 @@ describe("Explorer shared comparisons", () => {
       { source: "since", base: "old", target: "WORKTREE" },
     );
     const onBrowse = vi.fn();
-    window.addEventListener("omnigent:browse-location-changed", onBrowse);
+    window.addEventListener("triune:browse-location-changed", onBrowse);
     try {
       renderPanel({
         conversationId: "unrelated-chat",
@@ -826,7 +826,7 @@ describe("Explorer shared comparisons", () => {
       );
       expect(screen.queryByText("Files served by host")).toBeNull();
     } finally {
-      window.removeEventListener("omnigent:browse-location-changed", onBrowse);
+      window.removeEventListener("triune:browse-location-changed", onBrowse);
     }
   });
 

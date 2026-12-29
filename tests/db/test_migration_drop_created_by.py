@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the created_by migration chain on conversation_items.
 
 The column is added by e1c4a7b2f309, dropped by b9c0d1e2f3a4, and re-added
@@ -15,7 +16,7 @@ import sqlalchemy as sa
 from alembic import command as alembic_command
 from alembic.config import Config
 
-from omnigent.db.utils import clear_engine_cache, get_or_create_engine
+from triune.db.utils import clear_engine_cache, get_or_create_engine
 
 
 def _column_names(conn: sa.Connection, table: str) -> list[str]:
@@ -24,7 +25,7 @@ def _column_names(conn: sa.Connection, table: str) -> list[str]:
 
 def _alembic_cfg(uri: str) -> Config:
     cfg = Config()
-    cfg.set_main_option("script_location", "omnigent/db/migrations")
+    cfg.set_main_option("script_location", "triune/db/migrations")
     cfg.set_main_option("sqlalchemy.url", uri)
     return cfg
 

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Real Codex requests authenticate to the endpoint declared by inline auth."""
 
 from __future__ import annotations
@@ -13,13 +14,13 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.harnesses.codex_native.app_server import resolve_native_codex_launch
-from omnigent.inner.codex_harness import _build_codex_executor
-from omnigent.inner.executor import ExecutorError, TurnComplete
-from omnigent.runtime.workflow import _build_codex_spawn_env
-from omnigent.spec.types import AgentSpec, ApiKeyAuth, ExecutorSpec
 from tests.e2e._harness_probes import cli_unavailable_reason
 from tests.e2e.test_codex_gateway_stale_bearer_e2e import FRESH_TOKEN, _FakeGateway
+from triune.harnesses.codex_native.app_server import resolve_native_codex_launch
+from triune.inner.codex_harness import _build_codex_executor
+from triune.inner.executor import ExecutorError, TurnComplete
+from triune.runtime.workflow import _build_codex_spawn_env
+from triune.spec.types import AgentSpec, ApiKeyAuth, ExecutorSpec
 
 
 @pytest.mark.posix_only
@@ -40,7 +41,7 @@ async def test_inline_auth_reaches_endpoint_with_expected_bearer(
     codex_home = tmp_path / "codex-home"
     codex_home.mkdir()
     monkeypatch.setenv("CODEX_HOME", str(codex_home))
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
     monkeypatch.setenv("NO_PROXY", "127.0.0.1,localhost")
     monkeypatch.setenv("no_proxy", "127.0.0.1,localhost")
 
@@ -70,7 +71,7 @@ async def test_inline_auth_reaches_endpoint_with_expected_bearer(
             instructions="Say hello.",
             skills_filter="none",
             executor=ExecutorSpec(
-                type="omnigent",
+                type="triune",
                 config={"harness": harness},
                 model="mock-model",
                 auth=ApiKeyAuth(api_key=FRESH_TOKEN, base_url=f"{gateway.host}/v1"),

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """A native sub-agent's terminal status reported to the parent must not be a guess.
 
 A mock ``openai-agents`` parent dispatches a real ``claude-native`` child through
@@ -39,10 +40,10 @@ import httpx
 import pytest
 import yaml
 
-from omnigent.onboarding.ambient import CLAUDE_CODE_MANAGED_SETTINGS_PATHS
-from omnigent.runner.identity import OMNIGENT_INTERNAL_WS_ORIGIN
 from tests._helpers.server_runner import server_runner
 from tests._helpers.session import bundle_files, post_session_bundle
+from triune.onboarding.ambient import CLAUDE_CODE_MANAGED_SETTINGS_PATHS
+from triune.runner.identity import TRIUNE_INTERNAL_WS_ORIGIN
 
 pytestmark = pytest.mark.timeout(360, method="signal")
 _REPO = Path(__file__).resolve().parents[2]
@@ -128,12 +129,12 @@ def rig(
         }
     }
     env = {
-        "OMNIGENT_CONFIG_HOME": str(config_dir),
-        "OMNIGENT_RUNNER_WORKSPACE": str(workspace),
-        "OMNIGENT_SKIP_ONBOARD": "1",
-        "OMNIGENT_NO_UPDATE_CHECK": "1",
-        "OMNIGENT_SKIP_WEB_UI": "true",
-        "OMNIGENT_CLAUDE_PATH": str(shutil.which("claude")),
+        "TRIUNE_CONFIG_HOME": str(config_dir),
+        "TRIUNE_RUNNER_WORKSPACE": str(workspace),
+        "TRIUNE_SKIP_ONBOARD": "1",
+        "TRIUNE_NO_UPDATE_CHECK": "1",
+        "TRIUNE_SKIP_WEB_UI": "true",
+        "TRIUNE_CLAUDE_PATH": str(shutil.which("claude")),
     }
     with (
         server_runner(
@@ -151,8 +152,8 @@ def rig(
             timeout=30,
             trust_env=False,
             headers={
-                "Origin": OMNIGENT_INTERNAL_WS_ORIGIN,
-                "x-omnigent-background-session-titles": "off",
+                "Origin": TRIUNE_INTERNAL_WS_ORIGIN,
+                "x-triune-background-session-titles": "off",
             },
         ) as client,
     ):

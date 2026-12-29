@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Harness-name round trips through the production client and a loopback router.
 
 The stand-in requires canonical harness names for task_v3 and echoes task_v1
@@ -15,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from omnigent.server.smart_routing import ExternalRoutingClient
+from triune.server.smart_routing import ExternalRoutingClient
 
 # The two canonical harness names the gateway's task_v3 router accepts.
 # Anything else is rejected.

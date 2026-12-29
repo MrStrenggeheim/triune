@@ -31,13 +31,13 @@ def test_session_section_actions(
         **rows[1],
         "id": "child",
         "title": "Nested chat",
-        "labels": {"omnigent.subchat.sidebar_parent_id": first.session_id},
+        "labels": {"triune.subchat.sidebar_parent_id": first.session_id},
     }
     browser_contract.json(
         f"/v1/sessions/{first.session_id}/branch-children", list_payload([child])
     )
     pins = [
-        {**rows[0], "id": name, "title": name, "labels": {"omnigent.pinned": str(index + 1)}}
+        {**rows[0], "id": name, "title": name, "labels": {"triune.pinned": str(index + 1)}}
         for index, name in enumerate(("Pin Z", "Pin A"))
     ]
     browser_contract.json(

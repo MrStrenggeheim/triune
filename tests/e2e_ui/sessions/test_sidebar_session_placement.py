@@ -12,7 +12,7 @@ from playwright.sync_api import Locator, Page, Request, expect
 
 from tests.e2e_ui.conftest import _server_state
 
-PARENT_LABEL = "omnigent.sidebar.parent_id"
+PARENT_LABEL = "triune.sidebar.parent_id"
 
 
 def _row(page: Page, session_id: str) -> Locator:
@@ -68,7 +68,7 @@ def test_sessions_heading_promotes_without_changing_membership(
     project_id = project.json()["id"]
     url = f"{base_url}/v1/sessions/{child_id}"
     placement = url + "/placement"
-    pin = "omnigent.pinned"
+    pin = "triune.pinned"
     try:
         membership = {"project_id": project_id}
         if gesture == "keyboard":

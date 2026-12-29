@@ -1,4 +1,5 @@
-"""Tests for the Codex goal routes (``omnigent/server/routes/codex/sessions.py``).
+# Modified for Triune.
+"""Tests for the Codex goal routes (``triune/server/routes/codex/sessions.py``).
 
 Goal state lives in the Codex app-server, so every route is a thin forward
 to the session's runner with careful handling of the ways that forward can
@@ -19,16 +20,16 @@ import pytest
 from fastapi.responses import JSONResponse
 from starlette.datastructures import State
 
-from omnigent._wrapper_labels import CODEX_NATIVE_WRAPPER_VALUE, WRAPPER_LABEL_KEY
-from omnigent.entities import Conversation
-from omnigent.errors import ErrorCode, OmnigentError
-from omnigent.server.host_registry import RunnerExitReports
-from omnigent.server.routes._sessions.helpers import _HostLaunchAttempt
-from omnigent.server.routes.codex import sessions as codex
-from omnigent.server.routes.sessions import _RunnerForwardResult
-from omnigent.stores import ConversationStore
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 from tests.server.helpers import create_session_for_agent, create_test_agent
+from triune._wrapper_labels import CODEX_NATIVE_WRAPPER_VALUE, WRAPPER_LABEL_KEY
+from triune.entities import Conversation
+from triune.errors import ErrorCode, TriuneError
+from triune.server.host_registry import RunnerExitReports
+from triune.server.routes._sessions.helpers import _HostLaunchAttempt
+from triune.server.routes.codex import sessions as codex
+from triune.server.routes.sessions import _RunnerForwardResult
+from triune.stores import ConversationStore
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 
 SESSION = "conv_goal"
 
@@ -244,7 +245,7 @@ async def test_start_on_bound_host_surfaces_harness_not_configured(
     monkeypatch.setattr(codex, "_launch_runner_on_host", _launch)
     state = State()
     state.host_registry = {"h1": object()}
-    with pytest.raises(OmnigentError) as exc:
+    with pytest.raises(TriuneError) as exc:
         await _start(_conv(host_id="h1"), state)
     assert exc.value.code == ErrorCode.HARNESS_NOT_CONFIGURED
     assert "no codex" in str(exc.value)
@@ -264,7 +265,7 @@ async def test_start_on_bound_host_relaunches_a_managed_sandbox(
     assert await _start(_conv(host_id="managed"), state, _Store(None)) is None
 
     relaunch_outcome["value"] = True
-    with pytest.raises(OmnigentError) as exc:
+    with pytest.raises(TriuneError) as exc:
         await _start(_conv(host_id="managed"), state, _Store(None))
     assert exc.value.code == ErrorCode.NOT_FOUND
 
@@ -279,7 +280,7 @@ async def test_start_on_bound_host_relaunches_a_managed_sandbox(
 async def test_initialize_runner_requires_the_session_and_runs_the_handshake(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    with pytest.raises(OmnigentError) as exc:
+    with pytest.raises(TriuneError) as exc:
         await codex._initialize_codex_goal_runner(SESSION, httpx.AsyncClient(), _Store(None))
     assert exc.value.code == ErrorCode.NOT_FOUND
 
@@ -453,11 +454,11 @@ async def test_forward_wakes_the_runner_then_retries_on_it(
 
 
 async def test_goal_session_guard() -> None:
-    with pytest.raises(OmnigentError) as missing:
+    with pytest.raises(TriuneError) as missing:
         await codex._require_codex_native_goal_session(SESSION, _Store(None))
     assert missing.value.code == ErrorCode.NOT_FOUND
 
-    with pytest.raises(OmnigentError) as wrong:
+    with pytest.raises(TriuneError) as wrong:
         await codex._require_codex_native_goal_session(SESSION, _Store(_conv(labels={})))
     assert wrong.value.code == ErrorCode.INVALID_INPUT
 

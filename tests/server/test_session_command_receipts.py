@@ -6,14 +6,14 @@ import os
 
 import pytest
 
-from omnigent.entities.conversation import ErrorData, MessageData, NewConversationItem
-from omnigent.errors import ErrorCode, OmnigentError
-from omnigent.server.schemas import SessionEventInput
-from omnigent.server.session_command_receipts import (
+from triune.entities.conversation import ErrorData, MessageData, NewConversationItem
+from triune.errors import ErrorCode, TriuneError
+from triune.server.schemas import SessionEventInput
+from triune.server.session_command_receipts import (
     SessionCommandReceipts,
     require_failed_response,
 )
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 
 
 @pytest.mark.asyncio
@@ -38,7 +38,7 @@ async def test_receipt_survives_restart_and_checks_actor_and_target(db_uri):
         SessionCommandReceipts(db_uri).execute(sid, "alice", "abc", command, dispatch)
     )
     await asyncio.wait_for(entered.wait(), 3)
-    with pytest.raises(OmnigentError, match="unconfirmed"):
+    with pytest.raises(TriuneError, match="unconfirmed"):
         await SessionCommandReceipts(db_uri).execute(sid, "alice", "abc", command, dispatch)
     release.set()
     assert await first == {"queued": False}
@@ -46,7 +46,7 @@ async def test_receipt_survives_restart_and_checks_actor_and_target(db_uri):
         sid, "alice", "abc", command, dispatch
     ) == {"queued": False}
     for user, target in (("bob", "turn-a"), ("alice", "turn-b")):
-        with pytest.raises(OmnigentError, match="different request"):
+        with pytest.raises(TriuneError, match="different request"):
             await SessionCommandReceipts(db_uri).execute(
                 sid,
                 user,
@@ -70,24 +70,24 @@ async def test_unknown_delivery_never_replays_and_offline_refusal_retries(db_uri
         raise ConnectionError("ack unavailable")
 
     async def offline():
-        raise OmnigentError("held", code=ErrorCode.HOST_OFFLINE)
+        raise TriuneError("held", code=ErrorCode.HOST_OFFLINE)
 
     async def accepted():
         return {"queued": True}
 
-    with pytest.raises(OmnigentError) as error:
+    with pytest.raises(TriuneError) as error:
         await guard.execute(sid, None, "one", command, unknown)
     assert error.value.code == ErrorCode.COMMAND_OUTCOME_UNKNOWN
-    with pytest.raises(OmnigentError, match="unconfirmed"):
+    with pytest.raises(TriuneError, match="unconfirmed"):
         await SessionCommandReceipts(db_uri).execute(sid, None, "one", command, accepted)
-    with pytest.raises(OmnigentError, match="held"):
+    with pytest.raises(TriuneError, match="held"):
         await guard.execute(sid, None, "two", command, offline)
     assert await guard.execute(sid, None, "two", command, accepted) == {"queued": True}
 
 
 @pytest.mark.asyncio
 async def test_workspace_refusal_releases_only_the_unsent_command(db_uri):
-    from omnigent.server.workspace_transition import require_workspace_ready
+    from triune.server.workspace_transition import require_workspace_ready
 
     store = SqlAlchemyConversationStore(db_uri)
     conversation = store.create_conversation()
@@ -102,7 +102,7 @@ async def test_workspace_refusal_releases_only_the_unsent_command(db_uri):
         sent.append(sid)
         return {"queued": True}
 
-    with pytest.raises(OmnigentError, match="Workspace change") as error:
+    with pytest.raises(TriuneError, match="Workspace change") as error:
         await SessionCommandReceipts(db_uri).execute(sid, None, "one", command, dispatch)
     assert error.value.code == ErrorCode.CONFLICT
     blocked = False
@@ -127,7 +127,7 @@ def test_continue_only_targets_latest_saved_failed_response(db_uri):
         ],
     )
     require_failed_response(store, sid, "failed")
-    with pytest.raises(OmnigentError, match="latest failed"):
+    with pytest.raises(TriuneError, match="latest failed"):
         require_failed_response(store, sid, "older")
     store.append(
         sid,
@@ -137,13 +137,13 @@ def test_continue_only_targets_latest_saved_failed_response(db_uri):
             )
         ],
     )
-    with pytest.raises(OmnigentError, match="latest failed"):
+    with pytest.raises(TriuneError, match="latest failed"):
         require_failed_response(store, sid, "failed")
 
 
 def test_http_retry_receipt_returns_original_ack_without_recovery_again(db_uri, monkeypatch):
-    from omnigent.server.routes.sessions import routes_events
     from tests.server.routes.test_session_event_batches import _make_client
+    from triune.server.routes.sessions import routes_events
 
     store = SqlAlchemyConversationStore(db_uri)
     sid = store.create_conversation().id

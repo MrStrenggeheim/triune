@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
@@ -30,7 +31,7 @@ const TERMINAL_ERROR = [
   "Terminal diagnostics:",
   "terminal: claude:main",
   "command: claude (8 args; argv omitted because terminal args may contain secrets)",
-  "cwd: /Users/corey.zumar",
+  "cwd: /Users/example",
   "shell: /bin/zsh",
   "pid: 48291",
   "runtime: claude-code 1.0.83",
@@ -869,7 +870,7 @@ describe("ErrorBanner", () => {
           "Terminal diagnostics:",
           "pid: 42",
           "",
-          "Last captured output: unavailable. The process exited before Omnigent captured a pane snapshot.",
+          "Last captured output: unavailable. The process exited before Triune captured a pane snapshot.",
         ].join("\n")}
         source="execution"
         code="required_terminal_exited"

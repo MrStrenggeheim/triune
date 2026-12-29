@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Read the current site's cookies out of a local Google Chrome install and
 // replay them into one embedded browser session. Chrome owns the database; this
 // module reads a private copy of it and never writes to Chrome's file. Cookie
@@ -384,7 +385,7 @@ async function listChromeProfiles({ rootDir = defaultChromeRoot(), fsImpl = fs }
  * @returns {Promise<T>}
  */
 async function withCookieSnapshot({ cookieDbPath, fsImpl = fs }, fn) {
-  const workDir = await fsImpl.promises.mkdtemp(path.join(os.tmpdir(), "omnigent-chrome-cookie-"));
+  const workDir = await fsImpl.promises.mkdtemp(path.join(os.tmpdir(), "triune-chrome-cookie-"));
   try {
     const snapshot = path.join(workDir, "Cookies");
     await fsImpl.promises.copyFile(cookieDbPath, snapshot);

@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   normalizeTerminalThemeMode,
@@ -8,7 +9,7 @@ import {
   writeTerminalThemeMode,
 } from "./terminalThemePreferences";
 
-const STORAGE_KEY = "omnigent:terminal-theme";
+const STORAGE_KEY = "triune:terminal-theme";
 
 afterEach(() => {
   localStorage.clear();

@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Browser-local fallback for the selected tab in a session's Workspace rail.
 // A session's remembered tab and file-opening signals take precedence.
 
@@ -6,8 +7,8 @@ import {
   unpinSessionWorkspaceTabs,
 } from "./sessionWorkspaceState";
 
-const STORAGE_KEY = "omnigent:default-workspace-tab";
-export const PINNED_WORKSPACE_TABS_STORAGE_KEY = "omnigent:pinned-workspace-tabs";
+const STORAGE_KEY = "triune:default-workspace-tab";
+export const PINNED_WORKSPACE_TABS_STORAGE_KEY = "triune:pinned-workspace-tabs";
 
 export const defaultWorkspaceTabs = ["files", "changes", "github", "subagents"] as const;
 export type DefaultWorkspaceTab = (typeof defaultWorkspaceTabs)[number];

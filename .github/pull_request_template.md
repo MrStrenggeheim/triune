@@ -1,3 +1,4 @@
+<!-- Modified for Triune. -->
 <!--
 For AI-written descriptions:
 - Follow this template (Related issue, Summary, Test Plan, Demo, Type of change, Test coverage, Coverage notes, Release notes, Changelog).
@@ -13,14 +14,7 @@ For AI-written descriptions:
 ## Related issue
 
 <!--
-Link the issue this PR addresses with a closing keyword so GitHub auto-links it
-(and closes it on merge): e.g. `Closes #123`. One issue per PR. Linking also
-gives this PR the issue's priority in the review queue. If an older, still-open
-community PR already closes the same issue, the newer one may be auto-closed as
-a duplicate (maintainer PRs are exempt).
-
-If this is either a `Refactor / chore`, `Docs`, or `Test / CI` *Type of change* 
-below, then no issue is required to be associated. 
+Link the related issue with a closing keyword such as `Closes #123` when applicable.
 -->
 
 Closes #
@@ -104,7 +98,7 @@ If you chose No, DELETE THIS WHOLE SECTION. The complete changelog will still
 use the PR title and credit the author. A Breaking change must always keep
 this section.
 
-Example:  `omnigent run --watch` reruns an agent when files change
+Example:  `triune run --watch` reruns an agent when files change
 -->
 
 <Add a line to describe the change, else delete this section>

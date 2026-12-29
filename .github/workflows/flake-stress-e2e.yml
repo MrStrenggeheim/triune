@@ -1,24 +1,7 @@
+# Modified for Triune.
 name: Flake stress (E2E)
 
-# Manually-dispatched flake-reproducer for the LLM-backed `tests/e2e/`
-# suite (workflow_dispatch only). Runs a pytest target N times in parallel,
-# each attempt a full run of the target, then renders a pass/fail summary
-# on the run page. failures/N is the observed flake probability for the
-# target + config.
-#
-# Why a SEPARATE workflow from flake-stress.yml: the original was built for
-# NON-LLM (server/unit) targets. It runs creds-stripped (`env -u
-# OPENAI_API_KEY -u ANTHROPIC_API_KEY -u DATABRICKS_TOKEN`) and never passes
-# `--llm-api-key`/`--profile`, so every `tests/e2e/` attempt errors at
-# setup: tests/e2e/conftest.py's session-scoped `llm_api_key` fixture raises
-# `pytest.UsageError("tests/e2e/ requires --llm-api-key <KEY>")`. This
-# variant injects the Databricks gateway credentials exactly like e2e.yml
-# (write ~/.databrickscfg from secrets, set DATABRICKS_BEARER) and runs
-# pytest with `--llm-api-key "$LLM_API_KEY" --profile <profile>` so the e2e
-# fixtures resolve. Use it to verify a de-flaked / un-suppressed e2e test
-# (point at the fix branch, expect 0/N) or quantify a flake rate (point at
-# main). The original flake-stress.yml stays intact for server/unit targets.
-#
+# Repeat an E2E test against the same in-process mock server used by e2e.yml.
 # Examples:
 #   gh workflow run flake-stress-e2e.yml --ref main \
 #     -f test_target=tests/e2e/test_subagents.py
@@ -48,10 +31,6 @@ on:
         description: "pytest-xdist --dist mode (loadfile|worksteal|loadscope|load|each|no, default: loadscope)"
         required: false
         default: "loadscope"
-      profile:
-        description: "Databricks config profile written to ~/.databrickscfg and passed to --profile (default: default)"
-        required: false
-        default: "default"
       extra_pytest_args:
         description: "Extra pytest args appended to the command, e.g. '-x' (default: empty)"
         required: false
@@ -63,12 +42,11 @@ permissions:
 env:
   # No web SPA build during `uv sync`: this job never serves the bundle
   # and the build hits public npm with no registry mirror (mirrors e2e.yml).
-  OMNIGENT_SKIP_WEB_UI: "true"
+  TRIUNE_SKIP_WEB_UI: "true"
   # Pin the PyPI index for uv/pip resolution (same as flake-stress.yml).
   UV_INDEX_URL: https://pypi.org/simple
   PIP_INDEX_URL: https://pypi.org/simple
-  # Never let the test server pick up the runner's own credentials; the
-  # gateway key flows ONLY via ~/.databrickscfg + --llm-api-key (e2e.yml).
+  DATABRICKS_TOKEN: ""
   ANTHROPIC_API_KEY: ""
   OPENAI_API_KEY: ""
   CODEX: ""
@@ -91,12 +69,9 @@ jobs:
           WORKERS: ${{ github.event.inputs.workers }}
           DIST: ${{ github.event.inputs.dist }}
           TEST_TARGET: ${{ github.event.inputs.test_target }}
-          PROFILE: ${{ github.event.inputs.profile }}
           EXTRA_ARGS: ${{ github.event.inputs.extra_pytest_args }}
         run: |
           set -euo pipefail
-          # attempts ∈ [1, 50]; 50 soft-caps runner-pool consumption. Each
-          # attempt makes live gateway calls, so keep N modest to avoid 429s.
           if ! [[ "$ATTEMPTS" =~ ^[1-9][0-9]?$ ]] || (( ATTEMPTS > 50 )); then
             echo "::error::attempts must be an integer in [1, 50], got '$ATTEMPTS'"
             exit 1
@@ -114,12 +89,6 @@ jobs:
               exit 1
               ;;
           esac
-          # profile names a ~/.databrickscfg section header and the
-          # --profile value; restrict to config-section-safe chars.
-          if ! [[ "$PROFILE" =~ ^[a-zA-Z0-9._-]+$ ]]; then
-            echo "::error::profile must match [a-zA-Z0-9._-]+, got '$PROFILE'"
-            exit 1
-          fi
           # test_target / extra_pytest_args reach a shell; restrict to
           # legitimate pytest node-id chars so hostile input can't smuggle
           # command substitution (belt-and-suspenders atop authz dispatch).
@@ -135,23 +104,14 @@ jobs:
             echo "::error::extra_pytest_args contains disallowed characters; allowed: a-zA-Z0-9 . / _ : [ ] - = space"
             exit 1
           fi
-          # SECURITY (additional deny check, layered on the allowlist above):
-          # the run-pytest step deliberately OMITS --showlocals so the
-          # session-scoped llm_api_key fixture / env dicts can't be dumped
-          # into the JUnit <failure>/<system-out> CDATA. But the allowlist
-          # permits letters/hyphens/spaces, so a dispatcher could smuggle
-          # ``--showlocals`` / ``-l`` (or a pytest ini override that re-enables
-          # junit log capture, e.g. ``-o junit_logging=...``) through either
-          # free-form input and re-enable locals dumping. Uploaded ARTIFACTS
-          # are NOT secret-masked by GitHub (only logs are), so that would
-          # leak the gateway key. Reject those tokens in BOTH inputs.
+          # Avoid exposing locals and environment values in uploaded JUnit files.
           # ``set -f`` so bracketed node-ids (``test_x[case1]``) are examined
           # literally instead of glob-expanding during word-splitting.
           set -f
           for tok in $TEST_TARGET $EXTRA_ARGS; do
             case "$tok" in
               -l|--showlocals|--show-locals)
-                echo "::error::--showlocals/-l is forbidden: it dumps locals (incl. the llm_api_key) into the uploaded junit artifact, which GitHub does not secret-mask. Remove it from test_target/extra_pytest_args."
+                echo "::error::--showlocals/-l is forbidden: it dumps locals into the uploaded junit artifact, which GitHub does not secret-mask. Remove it from test_target/extra_pytest_args."
                 set +f; exit 1
                 ;;
               -o|--override-ini|--override-ini=*)
@@ -177,7 +137,7 @@ jobs:
           ARR=$(python3 -c "import json,os; print(json.dumps(list(range(1, int(os.environ['ATTEMPTS'])+1))))")
           echo "attempts_json=$ARR" >> "$GITHUB_OUTPUT"
           echo "Will run $ATTEMPTS attempts of: $TEST_TARGET"
-          echo "Config: -n $WORKERS --dist=$DIST --profile=$PROFILE  extra='$EXTRA_ARGS'"
+          echo "Config: -n $WORKERS --dist=$DIST  extra='$EXTRA_ARGS'"
 
   repro:
     name: Attempt ${{ matrix.attempt }}
@@ -195,6 +155,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           ref: ${{ github.event.inputs.target_branch }}
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -202,7 +163,7 @@ jobs:
           python-version-file: ".python-version"
 
       - name: Set up uv
-        uses: omnigent-ai/omnigent/.github/actions/setup-uv@25521b2eb074b11ebe51fe5e3eaeb494e20101eb # self-contained setup
+        uses: ./.github/actions/setup-uv
         with:
           enable-cache: true
 
@@ -212,31 +173,10 @@ jobs:
           path: .venv
           key: venv-${{ runner.os }}-${{ hashFiles('.python-version') }}-${{ hashFiles('uv.lock') }}
 
-      - name: Set LLM credentials
-        # GitHub masks the secret in logs; bind via $GITHUB_ENV so the
-        # pytest step reads it from env (never a ${{ }} shell interpolation).
-        run: echo "LLM_API_KEY=${{ secrets.LLM_API_KEY }}" >> "$GITHUB_ENV"
-
-      - name: Write gateway profile (~/.databrickscfg)
-        env:
-          GATEWAY_BASE_URL: ${{ secrets.GATEWAY_BASE_URL }}
-          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
-          PROFILE: ${{ github.event.inputs.profile }}
-        run: |
-          # Strip the /serving-endpoints suffix the conftest re-appends.
-          host="${GATEWAY_BASE_URL%/serving-endpoints}"
-          cat > "$HOME/.databrickscfg" <<EOF
-          [$PROFILE]
-          host  = $host
-          token = $LLM_API_KEY
-          EOF
-          # PAT passthrough for the codex / claude-sdk auth commands.
-          echo "DATABRICKS_BEARER=$LLM_API_KEY" >> "$GITHUB_ENV"
-
       - name: Install project and test dependencies
         # Matches e2e.yml; ``--extra all`` pulls the harness SDKs so the
         # executor adapters import at collection time.
-        run: uv sync --extra all --group test
+        run: uv sync --locked --extra all --extra openshell --extra kubernetes --group test
 
       - name: Set up pnpm
         uses: ./.github/actions/setup-pnpm
@@ -250,39 +190,31 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
       - name: Install Claude Code CLI
-        uses: omnigent-ai/omnigent/.github/actions/setup-harness-cli@ae21cbfdc82bc8e97a7443aa07df2772ec127453
+        uses: ./.github/actions/setup-harness-cli
         with:
           harness: claude
 
       - name: Install Codex CLI
-        uses: omnigent-ai/omnigent/.github/actions/setup-harness-cli@ae21cbfdc82bc8e97a7443aa07df2772ec127453
+        uses: ./.github/actions/setup-harness-cli
         with:
           harness: codex
 
       - name: Install Pi CLI
-        uses: omnigent-ai/omnigent/.github/actions/setup-harness-cli@ae21cbfdc82bc8e97a7443aa07df2772ec127453
+        uses: ./.github/actions/setup-harness-cli
         with:
           harness: pi
 
       - name: Run pytest target
         # Inputs validated by prep. Word-splitting on $TEST_TARGET /
         # $EXTRA_ARGS is intentional (multi-token); bound via env (not
-        # ``${{ }}``) to avoid expression injection at the shell. LLM_API_KEY
-        # / DATABRICKS_BEARER arrive from $GITHUB_ENV (set above), so the key
-        # never appears in a ${{ }} interpolation here.
+        # expressions) to avoid expression injection at the shell.
         shell: bash
         timeout-minutes: 40
         env:
           TEST_TARGET: ${{ github.event.inputs.test_target }}
           WORKERS: ${{ github.event.inputs.workers }}
           DIST: ${{ github.event.inputs.dist }}
-          PROFILE: ${{ github.event.inputs.profile }}
           EXTRA_ARGS: ${{ github.event.inputs.extra_pytest_args }}
-          # Spread interchangeable gateway models across tests + drain the
-          # low-quota gpt-5-4 model, so sustained 429s don't masquerade as
-          # flakes (mirrors e2e.yml).
-          OMNIGENT_TEST_MODEL_SPREAD: "1"
-          OMNIGENT_TEST_MODEL_POOL_GPT: ${{ vars.OMNIGENT_CI_E2E_MODEL_POOL_GPT }}
         run: |
           mkdir -p artifacts "artifacts/basetemp-${{ matrix.attempt }}"
           # --junitxml emits per-test results eagerly so diagnostics survive a
@@ -290,15 +222,8 @@ jobs:
           # caps each test; --timeout-method=thread because our pty/subprocess
           # children don't get SIGALRM. --max-worker-restart=0 fails fast
           # rather than letting loadscope requeue deadlock the controller.
-          # NOTE: deliberately NO --showlocals (unlike e2e.yml / flake-stress.yml):
-          # it would dump the llm_api_key fixture / env dicts into the junit
-          # <failure> CDATA, and junit is uploaded as an artifact. --harness
-          # databricks matches e2e.yml (also the conftest default).
           # shellcheck disable=SC2086
           uv run pytest $TEST_TARGET \
-            --llm-api-key "$LLM_API_KEY" \
-            --profile "$PROFILE" \
-            --harness databricks \
             -n "$WORKERS" --dist="$DIST" \
             --max-worker-restart=0 \
             --timeout=180 \
@@ -313,8 +238,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          # Only the junit XML (basetemp holds large per-test DBs / tarballs
-          # and could embed the key); the summarize job needs nothing else.
+          # The summary needs only the JUnit XML.
           name: pytest-attempt-${{ matrix.attempt }}-${{ github.run_id }}
           path: artifacts/pytest-attempt-${{ matrix.attempt }}.xml
           retention-days: 7

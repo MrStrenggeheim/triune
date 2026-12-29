@@ -5,13 +5,13 @@ from __future__ import annotations
 
 import pytest
 
-from omnigent.onboarding import extra_install, harness_install
+from triune.onboarding import extra_install, harness_install
 
 
 @pytest.fixture
 def extra_source(monkeypatch: pytest.MonkeyPatch) -> str:
     """Model a wheel without checkout or VCS metadata and return the expected source."""
-    monkeypatch.setattr("omnigent.update_check._find_repo_root", lambda: None)
+    monkeypatch.setattr("triune.update_check._find_repo_root", lambda: None)
     monkeypatch.setattr(extra_install, "_installed_vcs_url", lambda: None)
     return "git+https://github.com/MrStrenggeheim/triune@main"
 

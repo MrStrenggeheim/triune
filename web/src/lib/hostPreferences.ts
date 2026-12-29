@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Persisted, app-global preference for which host the new-session landing
 // composer starts on.
 //
@@ -19,8 +20,8 @@
 // NewChatDialog dropdown needs no encoding: it holds the provider in its own
 // React state.
 
-const STORAGE_KEY = "omnigent:last-host-choice";
-const SANDBOX_PROVIDER_KEY = "omnigent:last-sandbox-provider";
+const STORAGE_KEY = "triune:last-host-choice";
+const SANDBOX_PROVIDER_KEY = "triune:last-sandbox-provider";
 
 // Stored in place of a host id when the user picked the managed-sandbox option,
 // which has no host id of its own (the server provisions the host at create

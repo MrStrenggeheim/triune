@@ -18,16 +18,6 @@ import pytest
 import pytest_asyncio
 from fastapi import HTTPException
 
-from omnigent.entities import MessageData, NewConversationItem
-from omnigent.errors import ErrorCode, OmnigentError
-from omnigent.runtime import pending_elicitations, pending_inputs, session_stream
-from omnigent.runtime.claude_questions import CLAUDE_QUESTION_EVENT
-from omnigent.server.claude_questions import pending_claude_questions
-from omnigent.server.message_queue import QueuedStartupInputs
-from omnigent.server.routes._sessions.common import _session_status_cache
-from omnigent.server.session_orchestration import PEER_STOP_LABEL
-from omnigent.stores.conversation_store import STARTUP_LABEL
-from omnigent.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
 from tests._helpers.polling import poll_until_async
 from tests.server.helpers import create_test_agent
 from tests.server.integration.test_managed_launch_failure_teardown import _Env
@@ -40,6 +30,16 @@ from tests.server.integration.test_managed_startup_inputs import (
 )
 from tests.server.integration.test_sessions_attribution import _bind_runner
 from tests.server.integration.test_sessions_web_send_stable_id import _stub_runner
+from triune.entities import MessageData, NewConversationItem
+from triune.errors import ErrorCode, TriuneError
+from triune.runtime import pending_elicitations, pending_inputs, session_stream
+from triune.runtime.claude_questions import CLAUDE_QUESTION_EVENT
+from triune.server.claude_questions import pending_claude_questions
+from triune.server.message_queue import QueuedStartupInputs
+from triune.server.routes._sessions.common import _session_status_cache
+from triune.server.session_orchestration import PEER_STOP_LABEL
+from triune.stores.conversation_store import STARTUP_LABEL
+from triune.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
 
 pytestmark = pytest.mark.asyncio
 
@@ -51,7 +51,7 @@ async def queue_env(teardown_env: _Env, monkeypatch):
     async def relay_ready(*args, **kwargs):
         pass
 
-    monkeypatch.setattr("omnigent.server.routes.sessions._ensure_runner_relay_ready", relay_ready)
+    monkeypatch.setattr("triune.server.routes.sessions._ensure_runner_relay_ready", relay_ready)
     startup = env.app.state.startup_inputs
     try:
         yield env
@@ -89,7 +89,7 @@ async def session(env: _Env) -> str:
 
 @pytest.mark.parametrize("latest", ["idle", "running"])
 async def test_enqueue_observes_turn_change_before_insert(queue_env, monkeypatch, latest):
-    from omnigent.server.routes._sessions.common import _session_active_response_cache
+    from triune.server.routes._sessions.common import _session_active_response_cache
 
     env = queue_env
     session_id = await session(env)
@@ -133,9 +133,9 @@ async def test_enqueue_observes_turn_change_before_insert(queue_env, monkeypatch
 async def test_queue_rechecks_only_matching_completed_native_turn(
     queue_env, monkeypatch, reported
 ):
-    from omnigent._wrapper_labels import CODEX_NATIVE_WRAPPER_VALUE, WRAPPER_LABEL_KEY
-    from omnigent.server.routes._sessions.common import _session_active_response_cache
-    from omnigent.server.routes._sessions.helpers import _publish_turn_retry
+    from triune._wrapper_labels import CODEX_NATIVE_WRAPPER_VALUE, WRAPPER_LABEL_KEY
+    from triune.server.routes._sessions.common import _session_active_response_cache
+    from triune.server.routes._sessions.helpers import _publish_turn_retry
 
     env = queue_env
     session_id = await session(env)
@@ -189,12 +189,12 @@ async def test_queue_rechecks_only_matching_completed_native_turn(
 
 @pytest.mark.parametrize("restart", [False, True])
 async def test_missing_native_completion_after_enqueue(queue_env, monkeypatch, restart):
-    from omnigent.server.routes._sessions.common import _session_active_response_cache
+    from triune.server.routes._sessions.common import _session_active_response_cache
 
     env = queue_env
     sid = await session(env)
     startup = env.app.state.startup_inputs
-    monkeypatch.setattr("omnigent.server.message_queue._HEARTBEAT_SECONDS", 0.1)
+    monkeypatch.setattr("triune.server.message_queue._HEARTBEAT_SECONDS", 0.1)
     turn = "codex_current"
     monkeypatch.setitem(_session_active_response_cache, sid, turn)
     forwarded = []
@@ -293,8 +293,8 @@ async def test_fifo_survives_client_close_and_repeated_completion(queue_env: _En
 async def test_ready_queue_waits_for_hold_after_restart(queue_env, monkeypatch, hold):
     from starlette.datastructures import Headers
 
-    from omnigent.server import message_delivery
-    from omnigent.server.schemas import SessionEventInput
+    from triune.server import message_delivery
+    from triune.server.schemas import SessionEventInput
 
     env = queue_env
     sid = await session(env)
@@ -334,7 +334,7 @@ async def test_ready_queue_waits_for_hold_after_restart(queue_env, monkeypatch, 
     resumed.message_queue.authorize = startup.message_queue.authorize
     resumed.dispatch = startup.dispatch
     env.app.state.startup_inputs = resumed
-    monkeypatch.setattr("omnigent.server.message_queue._HEARTBEAT_SECONDS", 0.1)
+    monkeypatch.setattr("triune.server.message_queue._HEARTBEAT_SECONDS", 0.1)
     forwarded = []
     runner = _stub_runner(monkeypatch, forwarded)
     try:
@@ -463,7 +463,7 @@ async def test_scope_failure_and_uncertain_receipt_hold_remaining_queue(
     if change == "host":
         env.conv_store.set_host_id(session_id, uuid4().hex, "/changed")
     else:
-        env.conv_store.set_labels(session_id, {"omnigent.harness_account_id": uuid4().hex})
+        env.conv_store.set_labels(session_id, {"triune.harness_account_id": uuid4().hex})
     await queue.status(env.app, session_id, "idle", "first-turn")
     rows = (await env.client.get(path)).json()["data"]
     assert rows[0]["requiresRetry"] and "scope" in rows[0]["deliveryError"]
@@ -526,8 +526,8 @@ async def test_legacy_queue_requires_consistent_target_and_waits_for_status(queu
 async def test_queue_rechecks_sender_after_runner_setup(
     auth_app, auth_client, startup_permissions, monkeypatch, change
 ):
-    from omnigent.server.auth import LEVEL_READ
-    from omnigent.server.session_harness_accounts import HARNESS_ACCOUNT_LABEL
+    from triune.server.auth import LEVEL_READ
+    from triune.server.session_harness_accounts import HARNESS_ACCOUNT_LABEL
 
     auth_client.headers["X-Forwarded-Email"] = "alice"
     agent = await create_test_agent(auth_client)
@@ -548,7 +548,7 @@ async def test_queue_rechecks_sender_after_runner_setup(
         else:
             startup.conversations.set_labels(sid, {HARNESS_ACCOUNT_LABEL: uuid4().hex})
 
-    monkeypatch.setattr("omnigent.server.routes.sessions._ensure_runner_relay_ready", change_owner)
+    monkeypatch.setattr("triune.server.routes.sessions._ensure_runner_relay_ready", change_owner)
     forwarded = []
     try:
         async with _stub_runner(monkeypatch, forwarded):
@@ -785,7 +785,7 @@ async def test_messages_sent_from_the_shelf_wait_in_the_chat_one_behind_the_othe
 async def test_server_stream_completion_drives_queue_without_an_http_subscriber(
     queue_env: _Env, monkeypatch, mid_turn
 ):
-    from omnigent.server.routes._sessions.common import _session_active_response_cache
+    from triune.server.routes._sessions.common import _session_active_response_cache
 
     env = queue_env
     session_id = await session(env)
@@ -880,8 +880,8 @@ async def test_revoked_access_and_failed_turn_require_explicit_review(queue_env:
     "failure",
     [
         HTTPException(503),
-        OmnigentError("Unavailable", code=ErrorCode.INTERNAL_ERROR),
-        OmnigentError("Upstream", code=ErrorCode.UPSTREAM_PERMISSION_DENIED),
+        TriuneError("Unavailable", code=ErrorCode.INTERNAL_ERROR),
+        TriuneError("Upstream", code=ErrorCode.UPSTREAM_PERMISSION_DENIED),
         ValueError(),
     ],
 )
@@ -899,7 +899,7 @@ async def test_permission_lookup_failure_retains_fifo(queue_env, monkeypatch, fa
     queue.authorize = AsyncMock(side_effect=failure)
     await queue.status(env.app, sid, "idle", "prior-turn")
     assert not env.conv_store.list_pending_inputs(sid)
-    with pytest.raises(OmnigentError, match="before switching"):
+    with pytest.raises(TriuneError, match="before switching"):
         queue.store.require_empty_for_switch(sid)
     queue.authorize = authorize
     await queue.recover(env.app, sid)
@@ -915,7 +915,7 @@ async def test_permission_lookup_failure_retains_fifo(queue_env, monkeypatch, fa
     state = queue.store.read(sid)
     assert state["inflight"] == first["stableId"]
     assert [row["text"] for row in state["messages"]] == ["first", "second"]
-    with pytest.raises(OmnigentError, match="before switching"):
+    with pytest.raises(TriuneError, match="before switching"):
         queue.store.require_empty_for_switch(sid)
 
 
@@ -977,7 +977,7 @@ async def test_two_users_keep_queued_drafts_private_and_cannot_mutate_each_other
     startup_permissions,
     monkeypatch,
 ):
-    from omnigent.server.auth import LEVEL_EDIT, LEVEL_READ
+    from triune.server.auth import LEVEL_EDIT, LEVEL_READ
 
     auth_client.headers["X-Forwarded-Email"] = "alice"
     info = (await auth_client.get("/v1/info")).json()
@@ -1042,8 +1042,8 @@ async def test_two_users_keep_queued_drafts_private_and_cannot_mutate_each_other
 async def test_suspended_drafts_require_author_review_after_restart(
     auth_app, auth_client, startup_permissions, monkeypatch, changed_scope
 ):
-    from omnigent.server.auth import LEVEL_EDIT, LEVEL_READ
-    from omnigent.server.session_harness_accounts import account_switches
+    from triune.server.auth import LEVEL_EDIT, LEVEL_READ
+    from triune.server.session_harness_accounts import account_switches
 
     auth_client.headers["X-Forwarded-Email"] = "owner"
     editor = {"X-Forwarded-Email": "editor"}
@@ -1076,7 +1076,7 @@ async def test_suspended_drafts_require_author_review_after_restart(
     assert (await auth_client.post(url + "/send", headers=editor)).status_code == 403
     startup_permissions.grant("editor", sid, LEVEL_EDIT)
     if changed_scope:
-        startup.conversations.set_labels(sid, {"omnigent.harness_account_id": uuid4().hex})
+        startup.conversations.set_labels(sid, {"triune.harness_account_id": uuid4().hex})
     replica = QueuedStartupInputs(startup.conversations, startup.hosts)
     replica.message_queue.authorize = queue.authorize
     try:
@@ -1089,7 +1089,7 @@ async def test_suspended_drafts_require_author_review_after_restart(
     if not changed_scope:
         from starlette.datastructures import Headers
 
-        from omnigent.server.schemas import SessionEventInput
+        from triune.server.schemas import SessionEventInput
 
         repeated = await auth_client.post(path, headers=editor, json=second)
         assert repeated.json()["data"] == rows
@@ -1138,7 +1138,7 @@ async def test_suspended_drafts_require_author_review_after_restart(
         assert [row["text"] for row in queue.store.read(sid)["suspended"]] == ["private two"]
         assert (await auth_client.delete(f"{path}/{second['queueId']}", headers=editor)).is_success
     assert "suspended" not in queue.store.read(sid)
-    with pytest.raises(OmnigentError, match="before switching"):
+    with pytest.raises(TriuneError, match="before switching"):
         queue.store.require_empty_for_switch(sid)
     await startup.shutdown()
 
@@ -1146,8 +1146,8 @@ async def test_suspended_drafts_require_author_review_after_restart(
 async def test_followup_snapshot_and_recall_are_private(
     auth_app, auth_client, startup_permissions
 ):
-    from omnigent.server import message_delivery
-    from omnigent.server.auth import LEVEL_EDIT
+    from triune.server import message_delivery
+    from triune.server.auth import LEVEL_EDIT
 
     auth_client.headers["X-Forwarded-Email"] = "alice"
     agent = await create_test_agent(auth_client)
@@ -1232,9 +1232,9 @@ async def test_browser_queue_command_checks_the_same_target(client, monkeypatch,
 async def test_browser_queue_file_stays_private_until_accepted(
     auth_app, auth_client, startup_permissions, db_uri, monkeypatch
 ):
-    from omnigent.server.auth import LEVEL_EDIT
-    from omnigent.server.queue_attachments import QUEUE_AUTHOR
-    from omnigent.server.session_harness_accounts import HARNESS_ACCOUNT_LABEL
+    from triune.server.auth import LEVEL_EDIT
+    from triune.server.queue_attachments import QUEUE_AUTHOR
+    from triune.server.session_harness_accounts import HARNESS_ACCOUNT_LABEL
 
     auth_client.headers["X-Forwarded-Email"] = "alice"
     agent = await create_test_agent(auth_client)
@@ -1267,7 +1267,7 @@ async def test_browser_queue_file_stays_private_until_accepted(
     assert original != current and current != other
     calls = []
     runner = _stub_runner(monkeypatch, calls, status=501)
-    monkeypatch.setattr("omnigent.server.routes.sessions._ensure_runner_relay_ready", AsyncMock())
+    monkeypatch.setattr("triune.server.routes.sessions._ensure_runner_relay_ready", AsyncMock())
     try:
         for headers in (
             {header: original},
@@ -1296,7 +1296,7 @@ async def test_browser_queue_file_stays_private_until_accepted(
 
         with monkeypatch.context() as race:
             race.setattr(
-                "omnigent.server.routes.sessions._ensure_runner_relay_ready", change_account
+                "triune.server.routes.sessions._ensure_runner_relay_ready", change_account
             )
             stale = await auth_client.post(path + "/events", json=event, headers=headers)
             assert stale.status_code == 409, stale.text
@@ -1405,8 +1405,8 @@ async def test_private_queued_files_stay_hidden_until_original_author_dispatches
     db_uri,
     monkeypatch,
 ):
-    from omnigent.server.auth import LEVEL_EDIT
-    from omnigent.server.queue_attachments import QUEUE_AUTHOR
+    from triune.server.auth import LEVEL_EDIT
+    from triune.server.queue_attachments import QUEUE_AUTHOR
 
     auth_client.headers["X-Forwarded-Email"] = "alice"
     agent = await create_test_agent(auth_client)
@@ -1469,7 +1469,7 @@ async def test_private_queued_files_stay_hidden_until_original_author_dispatches
     async def ready(*args, **kwargs):
         pass
 
-    monkeypatch.setattr("omnigent.server.routes.sessions._ensure_runner_relay_ready", ready)
+    monkeypatch.setattr("triune.server.routes.sessions._ensure_runner_relay_ready", ready)
     try:
         await startup.message_queue.status(
             auth_app, session_id, "idle", "finished-before-private-send"
@@ -1499,8 +1499,8 @@ async def test_private_queue_files_do_not_truncate_visible_file_pages(
     startup_permissions,
     db_uri,
 ):
-    from omnigent.server.auth import LEVEL_READ
-    from omnigent.server.queue_attachments import private_queue_metadata
+    from triune.server.auth import LEVEL_READ
+    from triune.server.queue_attachments import private_queue_metadata
 
     auth_client.headers["X-Forwarded-Email"] = "alice"
     agent = await create_test_agent(auth_client)
@@ -1579,9 +1579,9 @@ async def test_stale_terminal_status_cannot_change_current_queue(queue_env, late
 
 
 async def test_native_status_forward_completion_cannot_rewind_newer_turn(queue_env, monkeypatch):
-    from omnigent._wrapper_labels import CODEX_NATIVE_WRAPPER_VALUE, WRAPPER_LABEL_KEY
-    from omnigent.server.routes._sessions.common import _session_active_response_cache
-    from omnigent.server.routes.sessions import routes_events
+    from triune._wrapper_labels import CODEX_NATIVE_WRAPPER_VALUE, WRAPPER_LABEL_KEY
+    from triune.server.routes._sessions.common import _session_active_response_cache
+    from triune.server.routes.sessions import routes_events
 
     env = queue_env
     session_id = await session(env)
@@ -1625,8 +1625,8 @@ async def test_native_status_forward_completion_cannot_rewind_newer_turn(queue_e
 
 
 async def test_empty_native_queue_retires_observer_and_reenqueue_restores_it(queue_env):
-    from omnigent._wrapper_labels import CODEX_NATIVE_WRAPPER_VALUE, WRAPPER_LABEL_KEY
-    from omnigent.db.db_models import current_workspace_id
+    from triune._wrapper_labels import CODEX_NATIVE_WRAPPER_VALUE, WRAPPER_LABEL_KEY
+    from triune.db.db_models import current_workspace_id
 
     env = queue_env
     session_id = await session(env)
@@ -1651,8 +1651,8 @@ async def test_empty_native_queue_retires_observer_and_reenqueue_restores_it(que
 
 @pytest.mark.parametrize("alias", ["input_stable_id", "settled_input_id"])
 async def test_refresh_after_native_replacement_does_not_resubmit(queue_env, alias):
-    from omnigent.server.routes.sessions import _build_new_item
-    from omnigent.server.schemas import SessionEventInput
+    from triune.server.routes.sessions import _build_new_item
+    from triune.server.schemas import SessionEventInput
 
     env = queue_env
     sid = await session(env)
@@ -1697,7 +1697,7 @@ async def test_refresh_after_native_replacement_does_not_resubmit(queue_env, ali
 
 @pytest.mark.parametrize("completion", ["idle", "heartbeat", "held"])
 async def test_delete_failed_selection_restores_turn_guard(queue_env, monkeypatch, completion):
-    from omnigent.server.routes._sessions.common import _session_active_response_cache
+    from triune.server.routes._sessions.common import _session_active_response_cache
 
     env = queue_env
     sid = await session(env)
@@ -1745,11 +1745,11 @@ async def test_delete_failed_selection_restores_turn_guard(queue_env, monkeypatc
 
 @pytest.mark.parametrize("status", [400, 503, "rejected", "other"])
 async def test_codex_followup_forward_failure(queue_env, monkeypatch, status):
-    from omnigent.errors import OmnigentError
-    from omnigent.server import message_delivery
-    from omnigent.server.routes._sessions import orchestration
-    from omnigent.server.routes._sessions.common import _session_active_response_cache
-    from omnigent.server.schemas import SessionEventInput
+    from triune.errors import TriuneError
+    from triune.server import message_delivery
+    from triune.server.routes._sessions import orchestration
+    from triune.server.routes._sessions.common import _session_active_response_cache
+    from triune.server.schemas import SessionEventInput
 
     env = queue_env
     sid = await session(env)
@@ -1776,7 +1776,7 @@ async def test_codex_followup_forward_failure(queue_env, monkeypatch, status):
                 ),
             )
         ambiguous = status in (503, "other")
-        with contextlib.nullcontext() if ambiguous else pytest.raises(OmnigentError):
+        with contextlib.nullcontext() if ambiguous else pytest.raises(TriuneError):
             result = await orchestration._dispatch_session_event_to_runner_impl(
                 sid,
                 conv,
@@ -1809,9 +1809,9 @@ async def test_codex_followup_forward_failure(queue_env, monkeypatch, status):
 
 
 async def test_codex_interrupted_steer_receipts(queue_env, db_uri, monkeypatch):
-    from omnigent.server.routes._sessions import orchestration
-    from omnigent.server.routes._sessions.common import _session_active_response_cache
-    from omnigent.server.schemas import SessionEventInput
+    from triune.server.routes._sessions import orchestration
+    from triune.server.routes._sessions.common import _session_active_response_cache
+    from triune.server.schemas import SessionEventInput
 
     env = queue_env
     sid = await session(env)
@@ -1925,9 +1925,9 @@ async def test_codex_interrupted_steer_receipts(queue_env, db_uri, monkeypatch):
 
 @pytest.mark.parametrize("terminal", ["idle", "missing", "failed", "interrupted", "recovered"])
 async def test_selected_native_steer_waits_for_same_turn(queue_env, monkeypatch, terminal):
-    from omnigent.server.routes._sessions.common import _session_active_response_cache
-    from omnigent.server.routes.sessions import _build_new_item
-    from omnigent.server.schemas import SessionEventInput
+    from triune.server.routes._sessions.common import _session_active_response_cache
+    from triune.server.routes.sessions import _build_new_item
+    from triune.server.schemas import SessionEventInput
 
     env = queue_env
     sid = await session(env)
@@ -1945,7 +1945,7 @@ async def test_selected_native_steer_waits_for_same_turn(queue_env, monkeypatch,
         assert await context.claim(env.conv_store, target)
         sent.append(event.data["stable_id"])
         if terminal == "recovered":
-            from omnigent.server import message_delivery
+            from triune.server import message_delivery
 
             message_delivery.track(
                 env.conv_store,
@@ -1970,8 +1970,8 @@ async def test_selected_native_steer_waits_for_same_turn(queue_env, monkeypatch,
         receipt = _build_new_item(SessionEventInput.model_validate(selected["event"]), turn)
         stable = selected["stableId"]
         if terminal == "recovered":
-            from omnigent.server import message_delivery
-            from omnigent.server.startup_inputs import restore_pending_inputs
+            from triune.server import message_delivery
+            from triune.server.startup_inputs import restore_pending_inputs
 
             await restore_pending_inputs(env.conv_store, sid)
             assert pending_inputs.resolve_matching_text(sid, selected["text"]).matched is None
@@ -2046,7 +2046,7 @@ async def test_selected_send_keeps_other_drafts_behind_the_selected_turn(queue_e
 
 @pytest.mark.parametrize("terminal", ["completed", "failed"])
 async def test_last_compact_retains_observation_until_control_terminal_event(queue_env, terminal):
-    from omnigent.db.db_models import current_workspace_id
+    from triune.db.db_models import current_workspace_id
 
     env = queue_env
     session_id = await session(env)
@@ -2078,7 +2078,7 @@ async def test_last_compact_retains_observation_until_control_terminal_event(que
 
 
 async def test_shutdown_retires_observer_cancelled_before_first_execution(queue_env):
-    from omnigent.db.db_models import current_workspace_id
+    from triune.db.db_models import current_workspace_id
 
     env = queue_env
     session_id = await session(env)

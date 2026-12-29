@@ -1,9 +1,10 @@
 ---
 name: draft-release-notes
-description: Draft or refresh Omnigent package release notes for the next version using the existing GitHub Actions preview, merged PR material, and release-note composer. Use when preparing release highlights before a tag exists or reviewing a release-note draft; does not cut or publish a release.
+description: Draft or refresh Triune package release notes for the next version using the existing GitHub Actions preview, merged PR material, and release-note composer. Use when preparing release highlights before a tag exists or reviewing a release-note draft; does not cut or publish a release.
 ---
+<!-- Modified for Triune. -->
 
-# Draft the next Omnigent release notes
+# Draft the next Triune release notes
 
 Produce a reviewable release-note draft and a complete changelog preview for a
 specific version and commit range. Use the repository's existing generation
@@ -11,7 +12,7 @@ contract and keep the result unpublished. A drafting request covers the preview
 workflow and local artifacts; tags, version bumps, changelog PRs, and GitHub
 Release writes require a request for those actions.
 
-Run commands from an Omnigent checkout with Git history, authenticated `gh`, and
+Run commands from a Triune checkout with Git history, authenticated `gh`, and
 Python 3.11+ with `packaging`. Preserve unrelated changes; use an isolated
 worktree of the trusted default branch if the current checkout differs.
 
@@ -21,6 +22,8 @@ Read the current sources before drafting; their contract takes precedence over
 the examples below:
 
 - `.github/workflows/draft-release-notes.yml`: preview inputs and artifacts.
+  Verify that the repository guard and source repository both target `MrStrenggeheim/triune` before dispatch.
+  If either targets upstream, skip the remote preview and report that limitation.
 - `.github/agents/release-notes-drafter/config.yaml`: highlight format and voice.
 - `.github/scripts/changelog/generate.py`: release range, PR harvest, and credits.
 - `.github/scripts/changelog/compose_notes.py`: citation validation and footer.
@@ -42,13 +45,13 @@ For an uncut release, pin the current remote `main` SHA, or the user's chosen
 cutoff, as the range head. For an existing release tag, use its commit. Do not
 create a tag just to make the generator accept the upcoming version.
 
-Set `notes_repo` to `omnigent-ai/omnigent`, `notes_version` to the intended
+Set `notes_repo` to `MrStrenggeheim/triune`, `notes_version` to the intended
 version, `notes_head` to that full commit SHA, and `notes_base` to the verified
 base ref. Record the base SHA too. Keep these fixed throughout one draft.
 Create an output directory outside the tracked tree:
 
 ```bash
-notes_dir="$(mktemp -d "${TMPDIR:-/tmp}/omnigent-release-notes.XXXXXX")"
+notes_dir="$(mktemp -d "${TMPDIR:-/tmp}/triune-release-notes.XXXXXX")"
 ```
 
 Record the version, base ref/SHA, head SHA, and snapshot time with timezone in

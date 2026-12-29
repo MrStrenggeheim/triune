@@ -15,7 +15,7 @@
   "links": ["external-navigation-restore"],
   "files": [
     "docs/session-continuity.md",
-    "omnigent/harnesses/replay_budget.py",
+    "triune/harnesses/replay_budget.py",
     "web/src/store/transcriptReplay.ts",
     "web/src/pages/ChatPage.tsx",
     "web/src/components/chat/Transcript.tsx"

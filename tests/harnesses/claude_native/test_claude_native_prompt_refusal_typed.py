@@ -1,3 +1,4 @@
+# Modified for Triune.
 """
 Which pending-prompt refusals let the executor hold the message for an answer.
 
@@ -13,8 +14,8 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.harnesses.claude_native import bridge as claude_native_bridge
-from omnigent.harnesses.claude_native.bridge import ClaudeUserPromptPending, write_tmux_target
+from triune.harnesses.claude_native import bridge as claude_native_bridge
+from triune.harnesses.claude_native.bridge import ClaudeUserPromptPending, write_tmux_target
 
 _RULE = "──────────────────────────────"
 _PERMISSION_PROMPT = (

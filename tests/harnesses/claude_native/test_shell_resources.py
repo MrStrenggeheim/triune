@@ -7,7 +7,7 @@ import os
 
 import pytest
 
-from omnigent.harnesses.claude_native.shell_resources import ClaudeShellResources
+from triune.harnesses.claude_native.shell_resources import ClaudeShellResources
 
 
 @pytest.mark.skipif(

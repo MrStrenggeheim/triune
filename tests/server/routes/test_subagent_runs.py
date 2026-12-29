@@ -8,18 +8,18 @@ from typing import Any
 
 import pytest
 
-from omnigent.entities import MessageData, NewConversationItem
-from omnigent.server.routes import sessions
-from omnigent.server.routes._sessions import common
-from omnigent.server.schemas import ErrorDetail
-from omnigent.server.subagent_activity import (
-    claude_subagent_completion_markers,
-    record_claude_subagent_return,
-)
 from tests.server.routes.test_subagent_status import (  # noqa: F401 - fixture
     _flush_live_state,
     _StatusRoute,
     status_route,
+)
+from triune.entities import MessageData, NewConversationItem
+from triune.server.routes import sessions
+from triune.server.routes._sessions import common
+from triune.server.schemas import ErrorDetail
+from triune.server.subagent_activity import (
+    claude_subagent_completion_markers,
+    record_claude_subagent_return,
 )
 
 _CALL = "toolu_launch"
@@ -37,10 +37,10 @@ class _Agent:
         route.store.set_labels(
             route.child_id,
             {
-                "omnigent.wrapper": "claude-code-native-ui-subagent",
-                "omnigent.claude_native.subagent_id": "worker",
-                "omnigent.claude_native.tool_use_id": _CALL,
-                "omnigent.subagent.dispatch_id": _CALL,
+                "triune.wrapper": "claude-code-native-ui-subagent",
+                "triune.claude_native.subagent_id": "worker",
+                "triune.claude_native.tool_use_id": _CALL,
+                "triune.subagent.dispatch_id": _CALL,
             },
         )
 
@@ -117,12 +117,12 @@ async def test_resumed_agent_replaces_the_earlier_result(agent: _Agent, first: s
 
 @pytest.mark.parametrize("native", [False, True])
 async def test_late_turn_end_cannot_stop_a_resumed_child(agent: _Agent, native: bool) -> None:
-    labels = {"omnigent.wrapper": "codex-native-ui"}
+    labels = {"triune.wrapper": "codex-native-ui"}
     if native:
         labels.update(
             {
-                "omnigent.wrapper": "codex-native-ui-subagent",
-                "omnigent.codex_native.subagent_thread_id": "thread",
+                "triune.wrapper": "codex-native-ui-subagent",
+                "triune.codex_native.subagent_thread_id": "thread",
             }
         )
     agent.route.store.set_labels(agent.route.child_id, labels)
@@ -213,7 +213,7 @@ async def test_start_that_arrives_after_its_end_changes_nothing(agent: _Agent) -
 async def test_child_that_reports_no_runs_keeps_its_own_outcome(agent: _Agent) -> None:
     """A Codex session that Triune manages has turns, but its dispatches decide its state."""
     route = agent.route
-    route.store.set_labels(route.child_id, {"omnigent.wrapper": "codex-native-ui"})
+    route.store.set_labels(route.child_id, {"triune.wrapper": "codex-native-ui"})
     data = {"status": "running", "response_id": "codex_turn"}
     await agent.post({"type": "external_session_status", "data": data})
     assert await agent.state() == (True, "in_progress")

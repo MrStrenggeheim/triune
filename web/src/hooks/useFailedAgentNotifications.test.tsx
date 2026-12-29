@@ -26,7 +26,7 @@ vi.mock("@/lib/identity", () => ({
 
 vi.mock("@/lib/host", async (importOriginal) => ({
   ...(await importOriginal<typeof Host>()),
-  getOmnigentServerIdentity: () => auth.server,
+  getTriuneServerIdentity: () => auth.server,
 }));
 
 let testNumber = 0;

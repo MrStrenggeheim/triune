@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useViewerId } from "@/hooks/useViewerId";
-import { getOmnigentHostConfig, getOmnigentServerIdentity } from "@/lib/host";
+import { getTriuneHostConfig, getTriuneServerIdentity } from "@/lib/host";
 import { authenticatedFetch, getCurrentUserId } from "@/lib/identity";
 import { apiErrorFromResponse } from "@/lib/sessionsApi";
 
@@ -23,8 +23,8 @@ async function readPreference(response: Response): Promise<SessionOrchestrationP
 
 export function useSessionOrchestrationPreference() {
   const accountId = useViewerId();
-  const serverId = getOmnigentServerIdentity();
-  const fetcher = getOmnigentHostConfig().fetcher;
+  const serverId = getTriuneServerIdentity();
+  const fetcher = getTriuneHostConfig().fetcher;
   const queryClient = useQueryClient();
   const client = useMemo(() => {
     const queryKey = ["session-orchestration-preference", serverId, accountId] as const;
@@ -35,7 +35,7 @@ export function useSessionOrchestrationPreference() {
         // Standalone auth reads global state, so reject a superseded scope first.
         if (
           !fetcher &&
-          (getOmnigentServerIdentity() !== serverId || getCurrentUserId() !== accountId)
+          (getTriuneServerIdentity() !== serverId || getCurrentUserId() !== accountId)
         ) {
           throw new Error("Server or account changed. Reload the preference and try again.");
         }

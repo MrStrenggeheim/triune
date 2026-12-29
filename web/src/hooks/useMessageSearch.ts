@@ -2,7 +2,7 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useEffect, useId, useMemo, useRef } from "react";
 import { authenticatedFetch } from "@/lib/identity";
-import { getOmnigentServerIdentity } from "@/lib/host";
+import { getTriuneServerIdentity } from "@/lib/host";
 import { SEARCH_FETCH_TIMEOUT_MS } from "./useConversations";
 import { useViewerId } from "./useViewerId";
 import { useNotificationNotice } from "./useNotificationNotice";
@@ -10,7 +10,7 @@ import type { MessageSearchFilter, MessageSearchPage } from "@/shell/contextSear
 
 export function useMessageSearchIdentity() {
   const viewerId = useViewerId();
-  return `${getOmnigentServerIdentity() ?? ""}:${viewerId ?? ""}`;
+  return `${getTriuneServerIdentity() ?? ""}:${viewerId ?? ""}`;
 }
 
 export class MessageSearchError extends Error {

@@ -1,4 +1,5 @@
-"""Tests for omnigent.onboarding.providers — catalog loading and queries."""
+# Modified for Triune.
+"""Tests for triune.onboarding.providers — catalog loading and queries."""
 
 from __future__ import annotations
 
@@ -10,8 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.onboarding import providers as _providers_mod
-from omnigent.onboarding.providers import (
+from triune.onboarding import providers as _providers_mod
+from triune.onboarding.providers import (
     ModelInfo,
     ProviderConfig,
     default_chat_model,
@@ -182,7 +183,7 @@ def real_catalog_loader(
     del mock_catalog
     monkeypatch.setattr(_providers_mod, "_fetch_provider_catalog", _REAL_FETCH_PROVIDER_CATALOG)
     monkeypatch.setattr(_providers_mod, "_catalog_cache_root", lambda: tmp_path)
-    monkeypatch.delenv("OMNIGENT_DISABLE_CATALOG_LOOKUP", raising=False)
+    monkeypatch.delenv("TRIUNE_DISABLE_CATALOG_LOOKUP", raising=False)
     _providers_mod._catalog_cache.clear()
     return tmp_path
 
@@ -222,7 +223,7 @@ def test_get_all_providers_contains_major_providers() -> None:
 )
 def test_get_all_providers_popular_first() -> None:
     """Popular providers must appear before the rest."""
-    from omnigent.onboarding.providers import COMMON_PROVIDERS
+    from triune.onboarding.providers import COMMON_PROVIDERS
 
     providers = get_all_providers()
     # The first entries should be the popular providers (in order).
@@ -346,7 +347,7 @@ def test_kimi_native_forwarder_ids_price_and_size_from_the_catalog() -> None:
     its ``databricks-kimi-k3`` serving row; a kimi CLI alias such as
     ``kimi-k3-databricks`` resolves to the Moonshot family row.
     """
-    from omnigent.llms.context_window import fetch_model_pricing, find_model_context_window
+    from triune.llms.context_window import fetch_model_pricing, find_model_context_window
 
     databricks = fetch_model_pricing("system.ai.kimi-k3")
     assert databricks is not None
@@ -682,7 +683,7 @@ def test_disabled_catalog_lookup_bypasses_memory_disk_and_network(
     )
     _REAL_FETCH_PROVIDER_CATALOG("anthropic")
     assert (real_catalog_loader / "anthropic.json").is_file()
-    monkeypatch.setenv("OMNIGENT_DISABLE_CATALOG_LOOKUP", "1")
+    monkeypatch.setenv("TRIUNE_DISABLE_CATALOG_LOOKUP", "1")
 
     def _unexpected(*_args: object) -> None:
         raise AssertionError("disabled lookup must bypass every catalog cache tier")
@@ -761,7 +762,7 @@ def test_get_chat_models_sorted_newest_first() -> None:
     # gpt-5.x models should appear before gpt-4.x models, which
     # should appear before gpt-3.5 models. Check that the first
     # model has a higher version than the last.
-    from omnigent.onboarding.providers import _extract_model_version
+    from triune.onboarding.providers import _extract_model_version
 
     first_version = _extract_model_version(chat_models[0].name)
     last_version = _extract_model_version(chat_models[-1].name)
@@ -791,7 +792,7 @@ def test_extract_model_version_ignores_dates_sizes_and_unknown_families(
     name: str, expected: float
 ) -> None:
     """Only vendor version tokens influence newest-first ordering."""
-    from omnigent.onboarding.providers import _extract_model_version
+    from triune.onboarding.providers import _extract_model_version
 
     assert _extract_model_version(name) == expected
 
@@ -848,7 +849,7 @@ def test_default_chat_model_without_catalog_is_none() -> None:
 )
 def test_default_chat_model_dynamic_skips_specialty_variants() -> None:
     """The catalog rule drops specialty modalities."""
-    from omnigent.onboarding.providers import _SPECIALTY_MODEL_TOKENS
+    from triune.onboarding.providers import _SPECIALTY_MODEL_TOKENS
 
     general = [
         m.name

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Terminal tunnel attempts have a final row even when no retry follows."""
 
 import asyncio
@@ -6,8 +7,8 @@ import os
 
 import pytest
 
-from omnigent.runner.transports.ws_tunnel import serve
 from tests.runner.transports.ws_tunnel.test_serve import _Closed, _noop_app
+from triune.runner.transports.ws_tunnel import serve
 
 
 @pytest.mark.asyncio

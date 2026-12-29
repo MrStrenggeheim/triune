@@ -41,6 +41,6 @@ def test_subpackage_stages_canonical_legal_files(package_name: str) -> None:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bc609d5af27887"
 )
 def test_staging_preserves_package_depth_for_relative_paths() -> None:
-    with staged_package(PACKAGE_DIRS["omnigent-client"]) as staged:
+    with staged_package(PACKAGE_DIRS["triune-client"]) as staged:
         assert staged.parent == REPO_ROOT / "sdks"
         assert (staged / "../..").resolve() == REPO_ROOT

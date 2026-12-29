@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: the sidebar Search bubble and the chat-header overflow bubble align.
 
 With the mobile sidebar drawer open, the drawer stops 56px short of the right
@@ -15,7 +16,7 @@ directions:
    Search lands lower than the overflow bubble.
 
 The iOS case runs in Chromium with the CDP safe-area override and the
-``window.omnigentNative`` iOS-bridge stub (same stand-in as the sibling
+``window.triuneNative`` iOS-bridge stub (same stand-in as the sibling
 ``test_ios_*`` tests); the geometry under test is plain CSS layout, not
 WebKit-specific rendering.
 """
@@ -34,7 +35,7 @@ _MOBILE_VIEWPORT = {"width": 390, "height": 844}
 _IOS_SAFE_AREA = {"top": 59, "left": 0, "bottom": 34, "right": 0}
 
 _IOS_SHELL_INIT_SCRIPT = """
-window.omnigentNative = {
+window.triuneNative = {
   kind: "ios",
   setBadgeCount: function () {},
   notify: function () { return Promise.resolve(false); },
@@ -59,14 +60,14 @@ def _new_mobile_page(browser: Browser) -> tuple[BrowserContext, Page]:
         viewport=_MOBILE_VIEWPORT,
         has_touch=True,
         is_mobile=True,
-        record_video_dir=os.environ.get("OMNIGENT_E2E_RECORD_DIR"),
+        record_video_dir=os.environ.get("TRIUNE_E2E_RECORD_DIR"),
     )
     return context, context.new_page()
 
 
 def _beat(page: Page) -> None:
     """Pause briefly between journey steps -- only while filming a clip."""
-    if os.environ.get("OMNIGENT_E2E_RECORD_DIR"):
+    if os.environ.get("TRIUNE_E2E_RECORD_DIR"):
         page.wait_for_timeout(900)
 
 

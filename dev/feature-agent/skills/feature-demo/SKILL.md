@@ -2,6 +2,7 @@
 name: feature-demo
 description: Record at least one captioned demo for every covered CUJ through its real entry point.
 ---
+<!-- Modified for Triune. -->
 
 # Demo recordings
 
@@ -26,7 +27,7 @@ the per-surface mechanics, and captioning. Use the CUJ ID as the facet and
   real CLI or API call and shows its output. Written evidence alone is not a
   demo.
 - Build the SPA before starting the recorder. Inside a server-spawned runner
-  (`OMNIGENT_RUNNER_ID` is set), strip the inherited runner variables as the
+  (`TRIUNE_RUNNER_ID` is set), strip the inherited runner variables as the
   guide describes, and retry before reporting a blocker.
 
 Never commit recordings; upload them to the PR as described in

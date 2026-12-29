@@ -7,12 +7,12 @@ from uuid import uuid4
 
 import pytest
 
-from omnigent.entities.conversation import FunctionCallData, MessageData, NewConversationItem
-from omnigent.runtime import session_stream
-from omnigent.server.routes.sessions import routes_events
-from omnigent.server.session_recovery import SessionRecovery
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 from tests.server.routes.test_session_event_batches import _make_client
+from triune.entities.conversation import FunctionCallData, MessageData, NewConversationItem
+from triune.runtime import session_stream
+from triune.server.routes.sessions import routes_events
+from triune.server.session_recovery import SessionRecovery
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 
 
 @pytest.mark.parametrize("versioned", [False, True])

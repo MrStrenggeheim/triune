@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Unit tests for native-worker YOLO ``terminal_launch_args`` derivation.
 
 Nessie's native sub-agent workers (claude-native / codex-native /
@@ -30,8 +31,8 @@ import os
 
 import pytest
 
-from omnigent.server.routes.sessions import _derive_terminal_launch_args_from_spec
-from omnigent.spec.types import AgentSpec, ExecutorSpec
+from triune.server.routes.sessions import _derive_terminal_launch_args_from_spec
+from triune.spec.types import AgentSpec, ExecutorSpec
 
 
 def _spec_with_config(config: dict[str, object]) -> AgentSpec:
@@ -49,7 +50,7 @@ def _spec_with_config(config: dict[str, object]) -> AgentSpec:
     return AgentSpec(
         spec_version=1,
         name="impl",
-        executor=ExecutorSpec(type="omnigent", config=config),
+        executor=ExecutorSpec(type="triune", config=config),
     )
 
 

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for UTF-8-safe ``sys_os_*`` tool result serialization."""
 
 from __future__ import annotations
@@ -8,9 +9,9 @@ from typing import cast
 
 import pytest
 
-from omnigent.inner.os_env import OSEnvironment
-from omnigent.tools.base import ToolContext
-from omnigent.tools.builtins.os_env import SysOsReadTool
+from triune.inner.os_env import OSEnvironment
+from triune.tools.base import ToolContext
+from triune.tools.builtins.os_env import SysOsReadTool
 
 
 class _FakeOSEnvironment:
@@ -50,7 +51,7 @@ def test_invoke_error_keeps_unicode_readable_and_surrogates_transport_safe(
     error = RuntimeError("ошибка для recording-\udcff.txt")
     tool = SysOsReadTool(cast(OSEnvironment, _FakeOSEnvironment(error=error)))
 
-    caplog.set_level(logging.CRITICAL + 1, logger="omnigent.tools.builtins.os_env")
+    caplog.set_level(logging.CRITICAL + 1, logger="triune.tools.builtins.os_env")
     serialized = tool.invoke(json.dumps({"path": "recording.txt"}), tool_ctx)
 
     assert "ошибка" in serialized

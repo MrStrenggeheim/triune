@@ -1,11 +1,12 @@
+# Modified for Triune; inherited notices remain applicable.
 # feature-agent (local). See `description:` below for what it does.
-# Usage: python dev/feature.py https://linear.app/omnigent/issue/OMNI-1234/slug
-# The brain runs on the Claude Agent SDK; configure a provider first (`omnigent setup`).
+# Usage: python dev/feature.py https://linear.app/example/issue/ENG-1234/slug
+# The brain runs on the Claude Agent SDK; configure a provider first (`triune setup`).
 
 spec_version: 1
 name: feature_agent
 description: >-
-  Builds one feature from a Linear feature ticket on omnigent-ai/omnigent. It
+  Builds one feature from a Linear feature ticket on MrStrenggeheim/triune. It
   writes down the requirements and target CUJs, chooses a design and records the
   alternatives it rejected, implements it with tests at the lowest reliable
   layer, and records at least one captioned demo per covered CUJ. It then opens
@@ -17,7 +18,7 @@ description: >-
   requests on its own PRs. It does not merge.
 
 executor:
-  type: omnigent
+  type: triune
   context_window: 1000000
   reasoning_effort: high
   config:
@@ -50,6 +51,6 @@ guardrails:
       type: function
       on: [tool_call]
       function:
-        path: omnigent.inner.nessie.policies.blast_radius
+        path: triune.inner.nessie.policies.blast_radius
         arguments:
           gate_pushes: false

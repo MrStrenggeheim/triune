@@ -1,3 +1,4 @@
+# Modified for Triune.
 """
 Repro for ``DELETE /v1/sessions/{id}`` with ``?delete_branch=true``
 while the session's host is offline.
@@ -27,11 +28,11 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from omnigent.server.auth import RESERVED_USER_LOCAL
-from omnigent.stores.conversation_store.sqlalchemy_store import (
+from triune.server.auth import RESERVED_USER_LOCAL
+from triune.stores.conversation_store.sqlalchemy_store import (
     SqlAlchemyConversationStore,
 )
-from omnigent.stores.host_store import HostStore
+from triune.stores.host_store import HostStore
 
 pytestmark = pytest.mark.asyncio
 

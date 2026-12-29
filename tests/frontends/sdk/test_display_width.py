@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Unit tests for ``_display_width``, ``_term_width``, and ``_term_height``.
 
 Exercises CJK/emoji width handling via ``wcswidth``, the ``len()``
@@ -10,7 +11,7 @@ from __future__ import annotations
 import os
 
 import pytest
-from omnigent_ui_sdk.terminal._host import (
+from triune_ui_sdk.terminal._host import (
     _display_width,
     _term_height,
     _term_width,

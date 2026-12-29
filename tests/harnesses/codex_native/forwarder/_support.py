@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Shared support for Codex forwarder tests."""
 
 from __future__ import annotations
@@ -6,7 +7,7 @@ from pathlib import Path
 
 import httpx
 
-from omnigent.harnesses.codex_native.bridge import (
+from triune.harnesses.codex_native.bridge import (
     codex_home_for_bridge_dir,
 )
 

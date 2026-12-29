@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Integration tests for the MCP proxy endpoint ``POST /v1/sessions/{id}/mcp``.
 
 Covers JSON-RPC validation, method routing, and error paths that do
@@ -123,7 +124,7 @@ async def test_mcp_initialize_returns_capabilities(
     result = payload["result"]
     assert result["protocolVersion"] == "2024-11-05"
     assert "tools" in result["capabilities"]
-    assert result["serverInfo"]["name"] == "omnigent-mcp-proxy"
+    assert result["serverInfo"]["name"] == "triune-mcp-proxy"
     # Echoes the request id.
     assert payload["id"] == 1
 

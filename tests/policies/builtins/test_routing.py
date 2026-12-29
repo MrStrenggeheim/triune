@@ -1,5 +1,6 @@
+# Modified for Triune.
 """
-Tests for :mod:`omnigent.policies.builtins.routing`.
+Tests for :mod:`triune.policies.builtins.routing`.
 
 Covers:
 
@@ -26,7 +27,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from omnigent.policies.builtins.routing import (
+from triune.policies.builtins.routing import (
     _CACHE_KEY_PREFIX,
     _CLASSIFICATION_SCHEMA,
     _INTENT_CHECK_PREFIX,
@@ -45,7 +46,7 @@ _EXPENSIVE = ["databricks-claude-opus-4-6", "openai/o3"]
 
 class _FakeResponse:
     """
-    Minimal stand-in for ``omnigent.llms.types.Response``.
+    Minimal stand-in for ``triune.llms.types.Response``.
 
     Exposes ``output_text`` which is what the routing policy reads.
     For structured output, the text is a JSON string.
@@ -546,13 +547,13 @@ def test_registry_entry_well_formed() -> None:
     required ``expensive_models`` parameter.
     """
     handlers = {e["handler"] for e in POLICY_REGISTRY}
-    assert "omnigent.policies.builtins.routing.deny_trivial_to_expensive_model" in handlers
-    assert "omnigent.policies.builtins.routing.intent_based_authorization" in handlers
+    assert "triune.policies.builtins.routing.deny_trivial_to_expensive_model" in handlers
+    assert "triune.policies.builtins.routing.intent_based_authorization" in handlers
 
     trivial_entry = next(
         e
         for e in POLICY_REGISTRY
-        if e["handler"] == "omnigent.policies.builtins.routing.deny_trivial_to_expensive_model"
+        if e["handler"] == "triune.policies.builtins.routing.deny_trivial_to_expensive_model"
     )
     assert trivial_entry["kind"] == "factory"
     schema = trivial_entry["params_schema"]
@@ -562,7 +563,7 @@ def test_registry_entry_well_formed() -> None:
     intent_entry = next(
         e
         for e in POLICY_REGISTRY
-        if e["handler"] == "omnigent.policies.builtins.routing.intent_based_authorization"
+        if e["handler"] == "triune.policies.builtins.routing.intent_based_authorization"
     )
     assert intent_entry["kind"] == "factory"
     assert intent_entry["params_schema"]["required"] == []

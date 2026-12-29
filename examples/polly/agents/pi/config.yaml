@@ -1,3 +1,4 @@
+# Modified for Triune.
 spec_version: 1
 name: pi
 description: Pi coding sub-agent — the multi-model third worker; reviews, explores, or implements a scoped task headlessly, on any gateway model picked per dispatch.
@@ -6,7 +7,7 @@ description: Pi coding sub-agent — the multi-model third worker; reviews, expl
 # behind the harness RPC contract, and its shell access flows through the
 # bridged sys_os_* tools, so every command passes the policy layer.
 executor:
-  type: omnigent
+  type: triune
   config:
     harness: pi
 
@@ -23,9 +24,6 @@ prompt: |
     typecheck for the code you touched.
   - When you report test results, include the exact command and file set. If
     you mention counts, distinguish collected test cases from test functions.
-  - Co-sign every commit you author: end each commit message with a blank line
-    followed by this exact trailer as its final line —
-    `Co-authored-by: omnigent <noreply@omnigent.ai>`
   - When green, push your task branch and open a PR with `gh pr create` (clear
     title, what changed, how you verified). Never push to a protected branch
     (e.g. main) or force-push — open a PR and let it be reviewed/merged.
@@ -63,6 +61,6 @@ guardrails:
       type: function
       on: [tool_call]
       function:
-        path: omnigent.inner.nessie.policies.blast_radius
+        path: triune.inner.nessie.policies.blast_radius
         arguments:
           gate_pushes: false

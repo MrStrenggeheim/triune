@@ -1,6 +1,6 @@
 // Modified for Triune.
 import { conversationPage } from "@/test/sidebarMockHelpers";
-import wordmarkAsset from "@/assets/omnigent-wordmark.svg";
+import wordmarkAsset from "@/assets/triune-wordmark.svg";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/hooks/useScopeCache", () => import("@/test/mockScopeCache"));

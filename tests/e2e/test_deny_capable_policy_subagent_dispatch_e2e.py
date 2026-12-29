@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Verify deny-capable tool policies do not break sub-agent dispatch."""
 
 from __future__ import annotations
@@ -72,7 +73,7 @@ def test_policy_allows_subagent_dispatch(
                     "type": "function",
                     "on": ["tool_call"],
                     "function": {
-                        "path": "omnigent.policies.builtins.cel.cel_policy",
+                        "path": "triune.policies.builtins.cel.cel_policy",
                         "arguments": {"expression": expression},
                     },
                 }

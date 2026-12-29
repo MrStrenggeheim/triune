@@ -1,5 +1,6 @@
+# Modified for Triune.
 """Route-level tests for the runner's ``/mcp/execute``, ``/v1/summarize`` and
-``/v1/elicitations`` endpoints (``omnigent/runner/mcp_routes.py``).
+``/v1/elicitations`` endpoints (``triune/runner/mcp_routes.py``).
 
 The routes are registered on a bare FastAPI app with every collaborator
 replaced by a small fake, so each branch — MCP manager missing, spec missing,
@@ -21,15 +22,15 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from omnigent.errors import ErrorCode, OmnigentError
-from omnigent.runner import mcp_routes
-from omnigent.runner.mcp_execution_registry import McpExecutionRegistry
-from omnigent.runner.mcp_manager import McpSchemasResult
-from omnigent.runner.native.orchestration import ResolvedSpec
-from omnigent.runner.resource_registry import SessionResourceRegistry
-from omnigent.runtime.harnesses.process_manager import NoLiveHarnessError
-from omnigent.spec.types import AgentSpec, ApiKeyAuth, DatabricksAuth, ExecutorSpec, ProviderAuth
-from omnigent.tools.mcp import McpElicitationRequired
+from triune.errors import ErrorCode, TriuneError
+from triune.runner import mcp_routes
+from triune.runner.mcp_execution_registry import McpExecutionRegistry
+from triune.runner.mcp_manager import McpSchemasResult
+from triune.runner.native.orchestration import ResolvedSpec
+from triune.runner.resource_registry import SessionResourceRegistry
+from triune.runtime.harnesses.process_manager import NoLiveHarnessError
+from triune.spec.types import AgentSpec, ApiKeyAuth, DatabricksAuth, ExecutorSpec, ProviderAuth
+from triune.tools.mcp import McpElicitationRequired
 
 pytestmark = pytest.mark.asyncio
 
@@ -407,7 +408,7 @@ async def test_builtin_tool_dispatch_passes_session_context(
         seen.update(kwargs)
         return "listed"
 
-    monkeypatch.setattr("omnigent.runner.tool_dispatch.execute_tool", _execute_tool)
+    monkeypatch.setattr("triune.runner.tool_dispatch.execute_tool", _execute_tool)
     h = Harness()
     spec = _spec()
     h.spec_cache[SESSION] = ResolvedSpec(spec=spec, workdir=Path("/tmp/bundle"))
@@ -434,7 +435,7 @@ async def test_sys_read_inbox_recovers_undrained_results_first(
         order.append("dispatch")
         return "[]"
 
-    monkeypatch.setattr("omnigent.runner.tool_dispatch.execute_tool", _execute_tool)
+    monkeypatch.setattr("triune.runner.tool_dispatch.execute_tool", _execute_tool)
     h = Harness()
     h.spec_cache[SESSION] = _spec()
     original = h.recovered
@@ -462,7 +463,7 @@ async def test_builtin_tool_resolves_the_spec_entry_when_uncached(
         seen.update(kwargs)
         return "ok"
 
-    monkeypatch.setattr("omnigent.runner.tool_dispatch.execute_tool", _execute_tool)
+    monkeypatch.setattr("triune.runner.tool_dispatch.execute_tool", _execute_tool)
     h = Harness(spec_resolver=object())
     spec = _spec()
     h.resolved_entry = ResolvedSpec(spec=spec, workdir=Path("/tmp/resolved"))
@@ -483,9 +484,9 @@ async def test_builtin_tool_tolerates_a_failed_spec_resolution(
         seen.update(kwargs)
         return "ok"
 
-    monkeypatch.setattr("omnigent.runner.tool_dispatch.execute_tool", _execute_tool)
+    monkeypatch.setattr("triune.runner.tool_dispatch.execute_tool", _execute_tool)
     h = Harness(spec_resolver=object())
-    h.resolve_error = OmnigentError("agent gone", code=ErrorCode.NOT_FOUND)
+    h.resolve_error = TriuneError("agent gone", code=ErrorCode.NOT_FOUND)
     status, body = await h.execute(_call("sys_list_files"))
     assert status == 200
     assert body == {"result": {"output": "ok"}}
@@ -499,7 +500,7 @@ async def test_builtin_tool_failure_is_generic_to_the_client(
     async def _execute_tool(**kwargs: Any) -> str:
         raise RuntimeError("/etc/shadow unreadable")
 
-    monkeypatch.setattr("omnigent.runner.tool_dispatch.execute_tool", _execute_tool)
+    monkeypatch.setattr("triune.runner.tool_dispatch.execute_tool", _execute_tool)
     h = Harness()
     h.spec_cache[SESSION] = _spec()
     status, body = await h.execute(_call("sys_list_files"))
@@ -508,7 +509,7 @@ async def test_builtin_tool_failure_is_generic_to_the_client(
     assert "/etc/shadow" not in body["error"]["message"]
 
 
-# ── tools/call: retained operations (``_omnigent_operation``) ──────────────
+# ── tools/call: retained operations (``_triune_operation``) ──────────────
 
 
 @pytest.mark.parametrize(
@@ -519,7 +520,7 @@ async def test_builtin_tool_failure_is_generic_to_the_client(
 async def test_invalid_operation_metadata_is_rejected(operation: Any) -> None:
     h = Harness(mcp_manager=_FakeMcpManager())
     h.spec_cache[SESSION] = _spec()
-    status, body = await h.execute({**_call("jira__search"), "_omnigent_operation": operation})
+    status, body = await h.execute({**_call("jira__search"), "_triune_operation": operation})
     assert status == 200
     assert body["error"]["message"] == "Invalid runner MCP operation metadata"
 
@@ -530,7 +531,7 @@ async def test_retained_operation_runs_once_and_replays_its_result() -> None:
     h.spec_cache[SESSION] = _spec()
     body = {
         **_call("jira__search", arguments={"q": 1}),
-        "_omnigent_operation": {"id": "op-1", "step": "call"},
+        "_triune_operation": {"id": "op-1", "step": "call"},
     }
     first = await h.execute(body)
     second = await h.execute(body)  # a reconnecting client re-sends the same step
@@ -543,9 +544,9 @@ async def test_retained_operation_with_changed_params_is_a_conflict() -> None:
     h = Harness(mcp_manager=manager)
     h.spec_cache[SESSION] = _spec()
     op = {"id": "op-2", "step": "call"}
-    await h.execute({**_call("jira__search", arguments={"q": 1}), "_omnigent_operation": op})
+    await h.execute({**_call("jira__search", arguments={"q": 1}), "_triune_operation": op})
     status, body = await h.execute(
-        {**_call("jira__search", arguments={"q": 2}), "_omnigent_operation": op}
+        {**_call("jira__search", arguments={"q": 2}), "_triune_operation": op}
     )
     assert status == 200
     assert body["error"]["code"] == -32000
@@ -661,7 +662,7 @@ async def test_summarize_resolves_databricks_auth_to_serving_endpoints(
     llm: _FakeLlm, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
-        "omnigent.runtime.credentials.databricks.resolve_databricks_workspace",
+        "triune.runtime.credentials.databricks.resolve_databricks_workspace",
         lambda profile: SimpleNamespace(host=f"https://{profile}.cloud/", token="dapi"),
     )
     h = Harness()
@@ -682,7 +683,7 @@ async def test_summarize_tolerates_an_unresolvable_databricks_profile(
         raise OSError("no Databricks profile configured")
 
     monkeypatch.setattr(
-        "omnigent.runtime.credentials.databricks.resolve_databricks_workspace", _boom
+        "triune.runtime.credentials.databricks.resolve_databricks_workspace", _boom
     )
     h = Harness()
     h.spec_cache[SESSION] = _spec(DatabricksAuth(profile="prod"))
@@ -695,9 +696,9 @@ def _providers(monkeypatch: pytest.MonkeyPatch, entries: dict[str, Any] | Except
             raise entries
         return entries
 
-    monkeypatch.setattr("omnigent.onboarding.provider_config.load_config", dict)
-    monkeypatch.setattr("omnigent.onboarding.detected.effective_config_with_detected", lambda c: c)
-    monkeypatch.setattr("omnigent.onboarding.provider_config.load_providers", _load_providers)
+    monkeypatch.setattr("triune.onboarding.provider_config.load_config", dict)
+    monkeypatch.setattr("triune.onboarding.detected.effective_config_with_detected", lambda c: c)
+    monkeypatch.setattr("triune.onboarding.provider_config.load_providers", _load_providers)
 
 
 def _provider_entry(**families: Any) -> Any:
@@ -776,7 +777,7 @@ async def test_summarize_databricks_provider_uses_its_profile(
         {"dbx": SimpleNamespace(kind="databricks", profile="team", family=lambda n: None)},
     )
     monkeypatch.setattr(
-        "omnigent.runtime.credentials.databricks.resolve_databricks_workspace",
+        "triune.runtime.credentials.databricks.resolve_databricks_workspace",
         lambda profile: SimpleNamespace(host=f"https://{profile}", token="t"),
     )
     h = Harness()
@@ -808,16 +809,16 @@ async def test_summarize_uses_global_auth_when_the_spec_declares_none(
     h = Harness()
     h.spec_cache[SESSION] = _spec()
     monkeypatch.setattr(
-        "omnigent.runtime.workflow._load_global_auth",
+        "triune.runtime.workflow._load_global_auth",
         lambda: ApiKeyAuth(api_key="g", base_url="https://g"),
     )
     assert await _connection_for(h, llm) == {"api_key": "g", "base_url": "https://g"}
 
     monkeypatch.setattr(
-        "omnigent.runtime.workflow._load_global_auth", lambda: DatabricksAuth(profile="glob")
+        "triune.runtime.workflow._load_global_auth", lambda: DatabricksAuth(profile="glob")
     )
     monkeypatch.setattr(
-        "omnigent.runtime.credentials.databricks.resolve_databricks_workspace",
+        "triune.runtime.credentials.databricks.resolve_databricks_workspace",
         lambda profile: SimpleNamespace(host=f"https://{profile}", token="t"),
     )
     assert await _connection_for(h, llm) == {
@@ -825,7 +826,7 @@ async def test_summarize_uses_global_auth_when_the_spec_declares_none(
         "api_key": "t",
     }
 
-    monkeypatch.setattr("omnigent.runtime.workflow._load_global_auth", lambda: None)
+    monkeypatch.setattr("triune.runtime.workflow._load_global_auth", lambda: None)
     assert await _connection_for(h, llm) is None
 
 
@@ -836,7 +837,7 @@ async def test_summarize_databricks_model_uses_the_legacy_profile(
     llm: _FakeLlm, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
-        "omnigent.runtime.credentials.databricks.resolve_databricks_workspace",
+        "triune.runtime.credentials.databricks.resolve_databricks_workspace",
         lambda profile: SimpleNamespace(host=f"https://{profile}", token="t"),
     )
     h = Harness()
@@ -874,7 +875,7 @@ def test_runner_llm_client_is_created_once(monkeypatch: pytest.MonkeyPatch) -> N
         def __init__(self) -> None:
             created.append(self)
 
-    monkeypatch.setattr("omnigent.llms.Client", _Client)
+    monkeypatch.setattr("triune.llms.Client", _Client)
     monkeypatch.setattr(mcp_routes, "_runner_llm_client", None)
     first = mcp_routes._get_runner_llm_client()
     assert mcp_routes._get_runner_llm_client() is first

@@ -20,7 +20,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from omnigent.inner.codex_executor import (
+from triune.inner.codex_executor import (
     _TURN_EVENT_WARN_SECONDS,
     CodexExecutor,
     _build_initial_prompt,
@@ -38,12 +38,12 @@ from omnigent.inner.codex_executor import (
     _require_brokered_codex_version,
     _to_codex_input_items,
 )
-from omnigent.inner.codex_goal_command import (
+from triune.inner.codex_goal_command import (
     GOAL_OBJECTIVE_MAX_CHARS,
     goal_objective_length_error,
 )
-from omnigent.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
-from omnigent.inner.executor import (
+from triune.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
+from triune.inner.executor import (
     ExecutorConfig,
     ExecutorError,
     ReasoningChunk,
@@ -54,12 +54,12 @@ from omnigent.inner.executor import (
     TurnComplete,
     TurnRetry,
 )
-from omnigent.inner.model_auth import ProviderAuthRequired
-from omnigent.inner.model_egress import FrozenModelRoute
-from omnigent.inner.model_signer import SignerLaunchConfig, SubprocessModelSigner
-from omnigent.models.codex_model_vocabulary import codex_spawn_model
-from omnigent.models.model_fallbacks import CODEX_DEFAULT_MODEL
-from omnigent.native import _native_forwarder_health as native_forwarder_health
+from triune.inner.model_auth import ProviderAuthRequired
+from triune.inner.model_egress import FrozenModelRoute
+from triune.inner.model_signer import SignerLaunchConfig, SubprocessModelSigner
+from triune.models.codex_model_vocabulary import codex_spawn_model
+from triune.models.model_fallbacks import CODEX_DEFAULT_MODEL
+from triune.native import _native_forwarder_health as native_forwarder_health
 
 
 def _run(coro):
@@ -196,7 +196,7 @@ class TestCodexExecutor(unittest.TestCase):
             auth_command=('databricks auth token --host "https://example.cloud.databricks.com"'),
         )
         self.assertIn('model="databricks-gpt-5-4-mini"', overrides)
-        self.assertIn('model_provider="omnigent_databricks"', overrides)
+        self.assertIn('model_provider="triune_databricks"', overrides)
         self.assertIn("model_supports_reasoning_summaries=true", overrides)
         self.assertTrue(any("/ai-gateway/codex/v1" in item for item in overrides))
         self.assertFalse(any("/serving-endpoints" in item for item in overrides))
@@ -228,7 +228,7 @@ class TestCodexExecutor(unittest.TestCase):
         # The whole payload round-trips as the literal model name.
         self.assertEqual(parsed["model"], payload)
         # The injected auth command did not survive — the legit one did.
-        provider = parsed["model_providers"]["omnigent_databricks"]
+        provider = parsed["model_providers"]["triune_databricks"]
         self.assertEqual(provider["auth"]["args"], ["-c", real_auth])
 
     @unittest.skipUnless(
@@ -236,9 +236,9 @@ class TestCodexExecutor(unittest.TestCase):
     )
     def test_constructor_databricks_flag_with_profile(self):
         with (
-            patch("omnigent.inner.codex_executor._find_codex_cli", return_value="/usr/bin/codex"),
+            patch("triune.inner.codex_executor._find_codex_cli", return_value="/usr/bin/codex"),
             patch(
-                "omnigent.inner.codex_executor._databricks_gateway_host",
+                "triune.inner.codex_executor._databricks_gateway_host",
                 return_value="https://example.cloud.databricks.com",
             ),
         ):
@@ -250,14 +250,14 @@ class TestCodexExecutor(unittest.TestCase):
         )
         self.assertNotIn("DATABRICKS_TOKEN", executor._env)
         self.assertIn("model=", executor._codex_config_overrides[0])
-        self.assertIn('model_provider="omnigent_databricks"', executor._codex_config_overrides[1])
+        self.assertIn('model_provider="triune_databricks"', executor._codex_config_overrides[1])
 
     @unittest.skipUnless(
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-abe0c08e9a77fb"
     )
     def test_constructor_does_not_force_codex_debug_env_by_default(self):
         with (
-            patch("omnigent.inner.codex_executor._find_codex_cli", return_value="/usr/bin/codex"),
+            patch("triune.inner.codex_executor._find_codex_cli", return_value="/usr/bin/codex"),
             patch.dict("os.environ", {}, clear=True),
         ):
             executor = CodexExecutor()
@@ -267,10 +267,10 @@ class TestCodexExecutor(unittest.TestCase):
 
     def test_constructor_databricks_flag_with_profile_uses_profile_credentials(self):
         with (
-            patch("omnigent.inner.codex_executor._find_codex_cli", return_value="/usr/bin/codex"),
+            patch("triune.inner.codex_executor._find_codex_cli", return_value="/usr/bin/codex"),
             patch.dict("os.environ", {}, clear=True),
             patch(
-                "omnigent.inner.codex_executor._databricks_gateway_host",
+                "triune.inner.codex_executor._databricks_gateway_host",
                 return_value="https://example-profile-workspace.cloud.databricks.com",
             ),
         ):
@@ -320,9 +320,9 @@ class TestCodexExecutor(unittest.TestCase):
 
     def test_constructor_databricks_flag_with_host_override_skips_profile_lookup(self):
         with (
-            patch("omnigent.inner.codex_executor._find_codex_cli", return_value="/usr/bin/codex"),
+            patch("triune.inner.codex_executor._find_codex_cli", return_value="/usr/bin/codex"),
             patch.dict("os.environ", {}, clear=True),
-            patch("omnigent.inner.codex_executor._databricks_gateway_host") as gateway_host,
+            patch("triune.inner.codex_executor._databricks_gateway_host") as gateway_host,
         ):
             executor = CodexExecutor(
                 gateway=True,
@@ -353,7 +353,7 @@ class TestCodexExecutor(unittest.TestCase):
     )
     def test_constructor_databricks_flag_with_host_override_requires_base_url(self):
         with (
-            patch("omnigent.inner.codex_executor._find_codex_cli", return_value="/usr/bin/codex"),
+            patch("triune.inner.codex_executor._find_codex_cli", return_value="/usr/bin/codex"),
             patch.dict("os.environ", {}, clear=True),
             self.assertRaisesRegex(OSError, "GATEWAY_BASE_URL"),
         ):
@@ -368,7 +368,7 @@ class TestCodexExecutor(unittest.TestCase):
     )
     def test_constructor_databricks_flag_with_host_override_requires_auth_command(self):
         with (
-            patch("omnigent.inner.codex_executor._find_codex_cli", return_value="/usr/bin/codex"),
+            patch("triune.inner.codex_executor._find_codex_cli", return_value="/usr/bin/codex"),
             patch.dict("os.environ", {}, clear=True),
             self.assertRaisesRegex(OSError, "GATEWAY_AUTH_COMMAND"),
         ):
@@ -383,9 +383,9 @@ class TestCodexExecutor(unittest.TestCase):
     )
     def test_constructor_databricks_flag_no_creds_raises(self):
         with (
-            patch("omnigent.inner.codex_executor._find_codex_cli", return_value="/usr/bin/codex"),
+            patch("triune.inner.codex_executor._find_codex_cli", return_value="/usr/bin/codex"),
             patch.dict("os.environ", {}, clear=True),
-            patch("omnigent.inner.codex_executor._databricks_gateway_host", return_value=None),
+            patch("triune.inner.codex_executor._databricks_gateway_host", return_value=None),
         ):
             with self.assertRaises(EnvironmentError):
                 CodexExecutor(gateway=True)
@@ -547,7 +547,7 @@ class TestCodexExecutor(unittest.TestCase):
         async def _t():
             fake_session = _FakeAppSession([[TurnComplete(response="done")]])
             with patch(
-                "omnigent.inner.codex_executor._databricks_gateway_host",
+                "triune.inner.codex_executor._databricks_gateway_host",
                 return_value="https://example.cloud.databricks.com",
             ):
                 executor = CodexExecutor(
@@ -754,7 +754,7 @@ class TestCodexExecutor(unittest.TestCase):
                 cwd="/tmp/workspace",
                 env={},
                 tool_executor=None,
-                thread_model_provider="omnigent_brokered",
+                thread_model_provider="triune_brokered",
             )
             session.start = AsyncMock()
             session._proc = _FakeProcess()
@@ -787,7 +787,7 @@ class TestCodexExecutor(unittest.TestCase):
             self.assertEqual(thread_start.args[0], "thread/start")
             self.assertEqual(
                 thread_start.args[1]["modelProvider"],
-                "omnigent_brokered",
+                "triune_brokered",
             )
 
         _run(_t())
@@ -1281,7 +1281,7 @@ class TestCodexExecutor(unittest.TestCase):
             session._proc = _FakeProcess()
             session._started = True
 
-            with patch("omnigent.inner.codex_executor._terminate_process_tree") as terminate_tree:
+            with patch("triune.inner.codex_executor._terminate_process_tree") as terminate_tree:
                 await session.close()
 
             terminate_tree.assert_called_once()
@@ -1497,7 +1497,7 @@ class TestCodexExecutor(unittest.TestCase):
                 session._request = AsyncMock(return_value={"result": {}})
 
                 with patch(
-                    "omnigent.inner.codex_executor._create_subprocess_exec",
+                    "triune.inner.codex_executor._create_subprocess_exec",
                     new=_fake_create_subprocess_exec,
                 ):
                     await session.start()
@@ -1531,7 +1531,7 @@ class TestCodexExecutor(unittest.TestCase):
                 session._request = AsyncMock(return_value={"result": {}})
 
                 with patch(
-                    "omnigent.inner.codex_executor._create_subprocess_exec",
+                    "triune.inner.codex_executor._create_subprocess_exec",
                     new=_fake_create_subprocess_exec,
                 ):
                     await session.start()
@@ -1539,7 +1539,7 @@ class TestCodexExecutor(unittest.TestCase):
                     self.assertIn("CODEX_HOME", recorded_env)
                     codex_home = Path(recorded_env["CODEX_HOME"])
                     self.assertTrue(codex_home.is_dir())
-                    self.assertTrue(codex_home.name.startswith("omnigent-codex-home-"))
+                    self.assertTrue(codex_home.name.startswith("triune-codex-home-"))
                     self.assertTrue(
                         codex_home.is_relative_to(Path(tempfile.gettempdir()).resolve())
                     )
@@ -1620,7 +1620,7 @@ class TestCodexExecutor(unittest.TestCase):
             session._request = AsyncMock(return_value={"result": {"turn": {"id": "turn-1"}}})
 
             original_warn = _TURN_EVENT_WARN_SECONDS
-            import omnigent.inner.codex_executor as codex_executor_module
+            import triune.inner.codex_executor as codex_executor_module
 
             codex_executor_module._TURN_EVENT_WARN_SECONDS = 0.05
             try:
@@ -1650,7 +1650,7 @@ class TestCodexExecutor(unittest.TestCase):
                     )
 
                 inject_task = asyncio.create_task(_inject_final_after_warning())
-                with self.assertLogs("omnigent.inner.codex_executor", level="WARNING") as cm:
+                with self.assertLogs("triune.inner.codex_executor", level="WARNING") as cm:
                     events = [
                         event
                         async for event in session.run_turn(
@@ -2112,7 +2112,7 @@ class TestCodexExecutor(unittest.TestCase):
         """The inner executor's ``TurnComplete`` yield site notifies the
         shared usage observer so integration tests that drive the codex
         executor directly populate the per-test token-usage artifact."""
-        from omnigent.llms import _usage_observer
+        from triune.llms import _usage_observer
 
         async def _t():
             session = _CodexAppServerSession(
@@ -2365,7 +2365,7 @@ class TestCodexExecutor(unittest.TestCase):
     def test_app_server_run_turn_reasoning_deltas_yield_reasoning_chunks(self):
         """item/reasoning/textDelta and item/reasoning/summaryTextDelta events
         yield ReasoningChunk events so the idle watchdog resets during long
-        think phases (regression guard for omnigent-ai/omnigent#738)."""
+        think phases."""
 
         async def _t():
             session = _CodexAppServerSession(
@@ -3130,7 +3130,7 @@ def test_format_codex_error_params_extracts_provider_error_from_nested_error() -
     report was exactly this: codex+claude-opus-4-6 on Databricks
     surfaced as "Codex App Server error" with zero diagnostic info.
     """
-    from omnigent.inner.codex_executor import _format_codex_error_params
+    from triune.inner.codex_executor import _format_codex_error_params
 
     params = {
         "error": {
@@ -3170,7 +3170,7 @@ def test_format_codex_error_params_falls_back_to_raw_when_no_known_fields() -> N
     params dict. We never want the user to see a bare
     "Codex App Server error" with no hint about what went wrong.
     """
-    from omnigent.inner.codex_executor import _format_codex_error_params
+    from triune.inner.codex_executor import _format_codex_error_params
 
     params = {"someField": "someValue", "willRetry": False}
     result = _format_codex_error_params(params)
@@ -3186,7 +3186,7 @@ def test_format_codex_error_params_handles_missing_params() -> None:
     None / empty / non-dict params must produce a stable fallback
     string — never crash, never empty.
     """
-    from omnigent.inner.codex_executor import _format_codex_error_params
+    from triune.inner.codex_executor import _format_codex_error_params
 
     assert "no params" in _format_codex_error_params(None)
     assert "no params" in _format_codex_error_params({})
@@ -3205,7 +3205,7 @@ def test_extract_codex_last_turn_usage_splits_cached_out_of_input() -> None:
     tokens at the full input rate. If ``input_tokens`` came back as 7 (not 6)
     and there were no ``cache_read_input_tokens`` key, the split regressed.
     """
-    from omnigent.inner.codex_executor import _extract_codex_last_turn_usage
+    from triune.inner.codex_executor import _extract_codex_last_turn_usage
 
     params = {
         "threadId": "t1",
@@ -3239,7 +3239,7 @@ def test_extract_codex_last_turn_usage_no_cache_key_when_uncached() -> None:
     Guards against synthesizing a phantom cache bucket (which would shrink
     the non-cached input the server bills at the full rate).
     """
-    from omnigent.inner.codex_executor import _extract_codex_last_turn_usage
+    from triune.inner.codex_executor import _extract_codex_last_turn_usage
 
     params = {"tokenUsage": {"last": {"inputTokens": 7, "outputTokens": 3, "totalTokens": 10}}}
     assert _extract_codex_last_turn_usage(params, "gpt-5.4-mini") == {
@@ -3263,7 +3263,7 @@ def test_extract_codex_last_turn_usage_stamps_resolved_model() -> None:
     accumulates, but ``session_usage.by_model`` silently never gets an entry
     for it (see ``_extract_codex_last_turn_usage``'s docstring).
     """
-    from omnigent.inner.codex_executor import _extract_codex_last_turn_usage
+    from triune.inner.codex_executor import _extract_codex_last_turn_usage
 
     params = {"tokenUsage": {"last": {"inputTokens": 7, "outputTokens": 3, "totalTokens": 10}}}
     assert _extract_codex_last_turn_usage(params, "databricks-gpt-5-5") == {
@@ -3285,7 +3285,7 @@ def test_extract_codex_last_turn_usage_stamps_resolved_model() -> None:
 )
 def test_extract_codex_last_turn_usage_handles_missing_or_malformed() -> None:
     """Missing or non-dict shapes return None rather than raising."""
-    from omnigent.inner.codex_executor import _extract_codex_last_turn_usage
+    from triune.inner.codex_executor import _extract_codex_last_turn_usage
 
     assert _extract_codex_last_turn_usage(None, "gpt-5.4-mini") is None
     assert _extract_codex_last_turn_usage("not a dict", "gpt-5.4-mini") is None
@@ -3299,7 +3299,7 @@ def test_extract_codex_last_turn_usage_handles_missing_or_malformed() -> None:
 )
 def test_extract_codex_thread_total_usage_reads_cumulative_counters() -> None:
     """``tokenUsage.total`` yields the raw cumulative thread counters."""
-    from omnigent.inner.codex_executor import _extract_codex_thread_total_usage
+    from triune.inner.codex_executor import _extract_codex_thread_total_usage
 
     params = {
         "tokenUsage": {
@@ -3325,7 +3325,7 @@ def test_extract_codex_thread_total_usage_reads_cumulative_counters() -> None:
 )
 def test_extract_codex_thread_total_usage_rejects_missing_or_malformed() -> None:
     """Payloads without a usable ``total`` breakdown return None."""
-    from omnigent.inner.codex_executor import _extract_codex_thread_total_usage
+    from triune.inner.codex_executor import _extract_codex_thread_total_usage
 
     assert _extract_codex_thread_total_usage(None) is None
     assert _extract_codex_thread_total_usage("not a dict") is None
@@ -3345,7 +3345,7 @@ def test_extract_codex_thread_total_usage_rejects_missing_or_malformed() -> None
 )
 def test_codex_turn_usage_from_totals_diffs_against_baseline() -> None:
     """Turn usage is the growth of cumulative counters, cached split out."""
-    from omnigent.inner.codex_executor import _codex_turn_usage_from_totals
+    from triune.inner.codex_executor import _codex_turn_usage_from_totals
 
     latest = {
         "inputTokens": 2200,
@@ -3388,7 +3388,7 @@ def test_codex_turn_usage_from_totals_diffs_against_baseline() -> None:
 )
 def test_codex_turn_usage_from_totals_clamps_counter_resets() -> None:
     """Counters that shrank below the baseline clamp to zero, never negative."""
-    from omnigent.inner.codex_executor import _codex_turn_usage_from_totals
+    from triune.inner.codex_executor import _codex_turn_usage_from_totals
 
     latest = {
         "inputTokens": 50,
@@ -3416,7 +3416,7 @@ def test_codex_turn_usage_from_totals_clamps_counter_resets() -> None:
 def test_extract_codex_context_tokens_reads_last_total() -> None:
     """context_tokens is the latest ``last`` total (window fill), inclusive
     of cached tokens, independent of the cumulative ``total`` breakdown."""
-    from omnigent.inner.codex_executor import _extract_codex_context_tokens
+    from triune.inner.codex_executor import _extract_codex_context_tokens
 
     params = {
         "tokenUsage": {
@@ -3440,7 +3440,7 @@ def test_extract_codex_context_tokens_reads_last_total() -> None:
 def test_extract_codex_context_tokens_recomputes_when_total_absent() -> None:
     """With no ``last.totalTokens``, fill recomputes from input + output
     (input already includes cached, which occupies the window)."""
-    from omnigent.inner.codex_executor import _extract_codex_context_tokens
+    from triune.inner.codex_executor import _extract_codex_context_tokens
 
     params = {"tokenUsage": {"last": {"inputTokens": 100, "outputTokens": 25}}}
     assert _extract_codex_context_tokens(params) == 125
@@ -3451,7 +3451,7 @@ def test_extract_codex_context_tokens_recomputes_when_total_absent() -> None:
 )
 def test_extract_codex_context_tokens_rejects_missing_or_malformed() -> None:
     """No usable ``last`` breakdown yields None (meter keeps its prior value)."""
-    from omnigent.inner.codex_executor import _extract_codex_context_tokens
+    from triune.inner.codex_executor import _extract_codex_context_tokens
 
     assert _extract_codex_context_tokens(None) is None
     assert _extract_codex_context_tokens("not a dict") is None
@@ -3488,7 +3488,7 @@ def test_populate_codex_skills_all(tmp_path: Path) -> None:
     the per-conversation ``$CODEX_HOME/skills/`` so codex's
     auto-discovery surfaces them all.
     """
-    from omnigent.inner.codex_executor import _populate_codex_skills
+    from triune.inner.codex_executor import _populate_codex_skills
 
     host_skills = tmp_path / "host"
     bundle_skills = tmp_path / "bundle"
@@ -3518,11 +3518,11 @@ def test_populate_codex_skills_none(tmp_path: Path) -> None:
 
     Codex's discovery walks ``$CODEX_HOME/skills/`` — if the
     directory doesn't exist, no skills load. This is the
-    hermetic-agent regression-pin: Omnigent must produce no skill
+    hermetic-agent regression-pin: Triune must produce no skill
     surface for ``skills: none`` even when host
     ``~/.codex/skills/`` is populated.
     """
-    from omnigent.inner.codex_executor import _populate_codex_skills
+    from triune.inner.codex_executor import _populate_codex_skills
 
     host_skills = tmp_path / "host"
     target = tmp_path / "codex_home_skills"
@@ -3550,7 +3550,7 @@ def test_populate_codex_skills_named_subset(tmp_path: Path) -> None:
     first-listed source (so callers can express priority by
     ordering ``sources``).
     """
-    from omnigent.inner.codex_executor import _populate_codex_skills
+    from triune.inner.codex_executor import _populate_codex_skills
 
     host_skills = tmp_path / "host"
     bundle_skills = tmp_path / "bundle"
@@ -3592,7 +3592,7 @@ def test_populate_codex_skills_from_bundle_links_bundle_skills(tmp_path: Path) -
     populated no skills). Fails if the bundle source isn't scanned or the
     target isn't created under ``<codex_home>/skills``.
     """
-    from omnigent.inner.codex_executor import populate_codex_skills_from_bundle
+    from triune.inner.codex_executor import populate_codex_skills_from_bundle
 
     bundle = tmp_path / "bundle"
     _make_skill_dir(bundle / "skills", "authoring")
@@ -3618,7 +3618,7 @@ def test_populate_codex_skills_copy_mode_materializes_real_directories(
     bundle directory dangles inside the tool namespace, reproducing the
     discoverable-but-unreadable failure the copy mode exists to prevent.
     """
-    from omnigent.inner.codex_executor import _populate_codex_skills
+    from triune.inner.codex_executor import _populate_codex_skills
 
     bundle_skills = tmp_path / "bundle"
     target = tmp_path / "codex_home_skills"
@@ -3645,7 +3645,7 @@ def test_populate_codex_skills_copy_mode_keeps_skill_symlinks_as_links(
     host credential file — into a mounted tree. Copied as a link, an escaping
     target simply dangles inside the namespace and stays unreadable.
     """
-    from omnigent.inner.codex_executor import _populate_codex_skills
+    from triune.inner.codex_executor import _populate_codex_skills
 
     secret = tmp_path / "host-secret.json"
     secret.write_text('{"token": "never-copy-into-a-mounted-tree"}')
@@ -3673,7 +3673,7 @@ def test_populate_codex_skills_copy_mode_never_materializes_linked_skills(
     ``copytree`` follows a linked *source*, which would copy an external
     directory's private files into the tree sandboxes are granted.
     """
-    from omnigent.inner.codex_executor import _populate_codex_skills
+    from triune.inner.codex_executor import _populate_codex_skills
 
     external = tmp_path / "external"
     _make_skill_dir(external, "alpha")
@@ -3708,8 +3708,8 @@ def test_populate_codex_skills_uses_junction_fallback_for_linked_skills(
     tmp_path: Path, linked_entry: str, copy_skills: bool
 ) -> None:
     """Linked skills use the directory-link fallback, never a materializing copy."""
-    from omnigent.inner import codex_staging
-    from omnigent.inner.codex_executor import _populate_codex_skills
+    from triune.inner import codex_staging
+    from triune.inner.codex_executor import _populate_codex_skills
 
     source = tmp_path / "source"
     skill = _make_skill_dir(source, "alpha")
@@ -3728,7 +3728,7 @@ def test_populate_codex_skills_uses_junction_fallback_for_linked_skills(
                 )
             },
         ),
-        patch("omnigent.inner.codex_executor.shutil.copytree") as copy,
+        patch("triune.inner.codex_executor.shutil.copytree") as copy,
     ):
         _populate_codex_skills(target, "all", [source], copy_skills=copy_skills)
 
@@ -3741,8 +3741,8 @@ def test_populate_codex_skills_never_copies_linked_sources_when_links_fail(
     tmp_path: Path, copy_skills: bool
 ) -> None:
     """Failure to preserve a directory link cannot authorize copying its target."""
-    from omnigent.inner import codex_staging
-    from omnigent.inner.codex_executor import _populate_codex_skills
+    from triune.inner import codex_staging
+    from triune.inner.codex_executor import _populate_codex_skills
 
     source = tmp_path / "source"
     skill = _make_skill_dir(source, "alpha")
@@ -3750,7 +3750,7 @@ def test_populate_codex_skills_never_copies_linked_sources_when_links_fail(
         patch.object(Path, "is_junction", lambda path: path == skill),
         patch.object(Path, "symlink_to", side_effect=OSError("links unavailable")),
         patch.object(codex_staging, "sys", SimpleNamespace(platform="linux")),
-        patch("omnigent.inner.codex_executor.shutil.copytree") as copy,
+        patch("triune.inner.codex_executor.shutil.copytree") as copy,
     ):
         _populate_codex_skills(tmp_path / "granted", "all", [source], copy_skills=copy_skills)
 
@@ -3762,7 +3762,7 @@ def test_populate_codex_skills_copy_mode_skips_junctions_at_every_depth(
     tmp_path: Path, relative_path: str, caplog: pytest.LogCaptureFixture
 ) -> None:
     """A traversable directory marked as a junction is excluded before copying."""
-    from omnigent.inner.codex_executor import _populate_codex_skills
+    from triune.inner.codex_executor import _populate_codex_skills
 
     source = tmp_path / "source"
     skill = _make_skill_dir(source, "alpha")
@@ -3786,7 +3786,7 @@ def test_populate_codex_skills_preserves_linked_junctions_without_symlink_privil
     """Real Windows junction-backed skills remain discoverable without symlink privilege."""
     import _winapi
 
-    from omnigent.inner.codex_executor import _populate_codex_skills
+    from triune.inner.codex_executor import _populate_codex_skills
 
     external = tmp_path / "external"
     skill = _make_skill_dir(external, "alpha")
@@ -3815,7 +3815,7 @@ def test_populate_codex_skills_copy_mode_skips_nested_junctions(
     """Copying an ordinary skill never traverses a real nested Windows junction."""
     import _winapi
 
-    from omnigent.inner.codex_executor import _populate_codex_skills
+    from triune.inner.codex_executor import _populate_codex_skills
 
     external = tmp_path / "external"
     external.mkdir()
@@ -3848,7 +3848,7 @@ def test_populate_codex_skills_from_bundle_sources_from_codex_home(tmp_path: Pat
     so a host skill under a custom ``$CODEX_HOME`` is picked up only when the
     override is supplied.
     """
-    from omnigent.inner.codex_executor import populate_codex_skills_from_bundle
+    from triune.inner.codex_executor import populate_codex_skills_from_bundle
 
     custom_codex_home = tmp_path / "custom-codex"
     _make_skill_dir(custom_codex_home / "skills", "host-skill")
@@ -3869,7 +3869,7 @@ def test_populate_codex_skills_from_bundle_none_leaves_no_dir(tmp_path: Path) ->
     ``skills_filter="none"`` produces no ``skills/`` dir even when the
     bundle ships skills — the codex-native parity for a hermetic agent.
     """
-    from omnigent.inner.codex_executor import populate_codex_skills_from_bundle
+    from triune.inner.codex_executor import populate_codex_skills_from_bundle
 
     bundle = tmp_path / "bundle"
     _make_skill_dir(bundle / "skills", "authoring")
@@ -3922,11 +3922,11 @@ async def test_embedded_codex_materializes_provider_auth_outside_argv(
 
     with (
         patch(
-            "omnigent.inner.codex_executor._create_subprocess_exec",
+            "triune.inner.codex_executor._create_subprocess_exec",
             new=_fake_create_subprocess_exec,
         ),
         patch(
-            "omnigent.inner.codex_executor._codex_home_config_source_from_env",
+            "triune.inner.codex_executor._codex_home_config_source_from_env",
             return_value=source_home,
         ),
     ):
@@ -3936,14 +3936,14 @@ async def test_embedded_codex_materializes_provider_auth_outside_argv(
         config = tomllib.loads(config_path.read_text(encoding="utf-8"))
 
         assert all("sk-sentinel-do-not-use" not in arg for arg in captured_argv)
-        assert 'model_provider="omnigent_provider"' in captured_argv
+        assert 'model_provider="triune_provider"' in captured_argv
         assert 'model="test-model"' in captured_argv
-        assert config["model_providers"]["omnigent_provider"]["auth"]["args"] == [
+        assert config["model_providers"]["triune_provider"]["auth"]["args"] == [
             "-c",
             auth_command,
         ]
-        assert config["model_providers"]["omnigent_provider"]["auth"]["timeout_ms"] == 15000
-        assert config["model_providers"]["omnigent_provider"]["wire_api"] == "responses"
+        assert config["model_providers"]["triune_provider"]["auth"]["timeout_ms"] == 15000
+        assert config["model_providers"]["triune_provider"]["wire_api"] == "responses"
         assert stat.S_IMODE(codex_home.stat().st_mode) == 0o700
         assert stat.S_IMODE(config_path.stat().st_mode) == 0o600
         await session.close()
@@ -3964,7 +3964,7 @@ def test_populate_codex_home_config_symlinks_auth_and_config(tmp_path: Path) -> 
     in-TUI ``/model`` command writes only to the session's private copy and
     never mutates the shared ``~/.codex/config.toml``.
     """
-    from omnigent.inner.codex_executor import _populate_codex_home_config
+    from triune.inner.codex_executor import _populate_codex_home_config
 
     source = tmp_path / "real_codex_home"
     source.mkdir()
@@ -3998,7 +3998,7 @@ def test_populate_codex_home_config_hard_links_remote_mcp_oauth(tmp_path: Path) 
     and rewrites it through an ``O_NOFOLLOW`` open that fails on a symlink
     with ELOOP, so those servers never start.
     """
-    from omnigent.inner.codex_executor import _populate_codex_home_config
+    from triune.inner.codex_executor import _populate_codex_home_config
 
     source = tmp_path / "real_codex_home"
     source.mkdir()
@@ -4030,7 +4030,7 @@ def test_populate_codex_home_config_copies_remote_mcp_oauth_across_filesystems(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Where the store cannot be hard-linked, it is bridged as a private copy."""
-    from omnigent.inner.codex_executor import _populate_codex_home_config
+    from triune.inner.codex_executor import _populate_codex_home_config
 
     def _cross_device_link(*_args: object, **_kwargs: object) -> None:
         raise OSError(errno.EXDEV, "Invalid cross-device link")
@@ -4056,7 +4056,7 @@ def test_populate_codex_home_config_copies_remote_mcp_oauth_across_filesystems(
 
 def test_populate_codex_home_config_replaces_legacy_credentials_symlink(tmp_path: Path) -> None:
     """A native session home reused from before hard-linking drops its symlink."""
-    from omnigent.inner.codex_executor import _populate_codex_home_config
+    from triune.inner.codex_executor import _populate_codex_home_config
 
     source = tmp_path / "real_codex_home"
     source.mkdir()
@@ -4081,7 +4081,7 @@ def test_populate_codex_home_config_symlinks_memories(tmp_path: Path) -> None:
     user-defined rules in ``rules/``. Without symlinking them a private home
     starts with no memories and ignores the user's rules.
     """
-    from omnigent.inner.codex_executor import _populate_codex_home_config
+    from triune.inner.codex_executor import _populate_codex_home_config
 
     source = tmp_path / "real_codex_home"
     source.mkdir()
@@ -4119,7 +4119,7 @@ def test_populate_codex_home_config_symlinks_plugins_cache(tmp_path: Path) -> No
     home; sharing the one real cache keeps each session small. Only the
     ``cache`` subdir is shared — sibling scratch dirs stay session-local.
     """
-    from omnigent.inner.codex_executor import _populate_codex_home_config
+    from triune.inner.codex_executor import _populate_codex_home_config
 
     source = tmp_path / "real_codex_home"
     source.mkdir()
@@ -4146,7 +4146,7 @@ def test_populate_codex_home_config_symlinks_plugins_cache(tmp_path: Path) -> No
 )
 def test_populate_codex_home_config_minimal_mode_skips_plugins_cache(tmp_path: Path) -> None:
     """Minimal (title-sidecar) mode does not link plugins — it runs no plugins."""
-    from omnigent.inner.codex_executor import _populate_codex_home_config
+    from triune.inner.codex_executor import _populate_codex_home_config
 
     source = tmp_path / "real_codex_home"
     source.mkdir()
@@ -4166,7 +4166,7 @@ def test_populate_codex_home_config_minimal_mode_keeps_only_provider_routing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Title sidecars retain auth/provider config without loading extensions."""
-    from omnigent.inner.codex_executor import _populate_codex_home_config
+    from triune.inner.codex_executor import _populate_codex_home_config
 
     source = tmp_path / "real_codex_home"
     source.mkdir()
@@ -4205,7 +4205,7 @@ def test_populate_codex_home_config_config_toml_copy_is_isolated(tmp_path: Path)
     ``~/.codex/config.toml`` and silently change another session's model or
     cost-policy enforcement.
     """
-    from omnigent.inner.codex_executor import _populate_codex_home_config
+    from triune.inner.codex_executor import _populate_codex_home_config
 
     source = tmp_path / "real_codex_home"
     source.mkdir()
@@ -4235,7 +4235,7 @@ def test_populate_codex_home_config_normalizes_deprecated_effort(tmp_path: Path)
     (a) the user's real config stays untouched and (b) keys inside tables
     are never rewritten.
     """
-    from omnigent.inner.codex_executor import _populate_codex_home_config
+    from triune.inner.codex_executor import _populate_codex_home_config
 
     source = tmp_path / "real_codex_home"
     source.mkdir()
@@ -4265,7 +4265,7 @@ def test_populate_codex_home_config_normalizes_deprecated_effort(tmp_path: Path)
 )
 def test_populate_codex_home_config_keeps_valid_effort(tmp_path: Path) -> None:
     """A supported top-level effort value is copied verbatim."""
-    from omnigent.inner.codex_executor import _populate_codex_home_config
+    from triune.inner.codex_executor import _populate_codex_home_config
 
     source = tmp_path / "real_codex_home"
     source.mkdir()
@@ -4284,8 +4284,8 @@ def test_populate_codex_home_config_keeps_valid_effort(tmp_path: Path) -> None:
 )
 def test_populate_codex_home_config_preserves_native_effort(tmp_path: Path) -> None:
     """Native Codex sessions preserve max and ultra reasoning effort."""
-    from omnigent.inner.codex_executor import _populate_codex_home_config
-    from omnigent.util.reasoning_effort import CODEX_NATIVE_EFFORTS
+    from triune.inner.codex_executor import _populate_codex_home_config
+    from triune.util.reasoning_effort import CODEX_NATIVE_EFFORTS
 
     source = tmp_path / "real_codex_home"
     source.mkdir()
@@ -4317,7 +4317,7 @@ def test_populate_codex_home_config_normalizes_effort_after_multiline_array(
     arrays), which must not be mistaken for a table header -- otherwise the
     still-top-level ``model_reasoning_effort`` past the array is skipped.
     """
-    from omnigent.inner.codex_executor import _populate_codex_home_config
+    from triune.inner.codex_executor import _populate_codex_home_config
 
     source = tmp_path / "real_codex_home"
     source.mkdir()
@@ -4355,7 +4355,7 @@ def test_populate_codex_home_config_missing_source_dir(tmp_path: Path) -> None:
     Handles the case where codex has never been run locally — the
     populator must no-op cleanly rather than raising on a missing path.
     """
-    from omnigent.inner.codex_executor import _populate_codex_home_config
+    from triune.inner.codex_executor import _populate_codex_home_config
 
     source = tmp_path / "nonexistent"
     target = tmp_path / "temp_codex_home"
@@ -4368,7 +4368,7 @@ def test_populate_codex_home_config_missing_source_dir(tmp_path: Path) -> None:
 
 def test_populate_codex_home_config_symlinks_hooks_json(tmp_path: Path) -> None:
     """``hooks.json`` is symlinked so user hooks fire inside the private home."""
-    from omnigent.inner.codex_executor import _populate_codex_home_config
+    from triune.inner.codex_executor import _populate_codex_home_config
 
     source = tmp_path / "real_codex_home"
     source.mkdir()
@@ -4387,7 +4387,7 @@ def test_populate_codex_home_config_hooks_json_skipped_in_minimal_mode(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """``hooks.json`` is not symlinked in minimal mode (title worker)."""
-    from omnigent.inner.codex_executor import _populate_codex_home_config
+    from triune.inner.codex_executor import _populate_codex_home_config
 
     source = tmp_path / "real_codex_home"
     source.mkdir()
@@ -4408,7 +4408,7 @@ def test_populate_codex_home_config_partial_files(tmp_path: Path) -> None:
     opt-in via ``codex auth``); ``config.toml`` is optional too. The
     populator must skip missing files silently.
     """
-    from omnigent.inner.codex_executor import _populate_codex_home_config
+    from triune.inner.codex_executor import _populate_codex_home_config
 
     source = tmp_path / "real_codex_home"
     source.mkdir()
@@ -4426,8 +4426,8 @@ def test_populate_codex_home_config_partial_files(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     "user_agent,direct_tools,settings,steering_default",
     [
-        ("omnigent/0.141.0 (macOS 15.6.1)", False, None, None),
-        ("omnigent/0.142.0", True, None, None),
+        ("triune/0.141.0 (macOS 15.6.1)", False, None, None),
+        ("triune/0.142.0", True, None, None),
         ("codex_cli_rs/0.154.0", True, None, None),
         ("custom-client/0.154.0-alpha.1 (client/0.1)", True, None, None),
         ("unknown (client/0.154.0)", False, None, None),
@@ -4454,11 +4454,11 @@ def test_app_server_negotiates_thread_defaults_from_server_version(
 ) -> None:
     """Apply supported defaults without overriding user or profile steering choices."""
     monkeypatch.setattr(
-        "omnigent.inner.codex_executor._codex_home_config_source_from_env",
+        "triune.inner.codex_executor._codex_home_config_source_from_env",
         lambda: tmp_path / "empty-config",
     )
     monkeypatch.setattr(
-        "omnigent.inner.codex_executor.populate_codex_skills_from_bundle",
+        "triune.inner.codex_executor.populate_codex_skills_from_bundle",
         lambda *_args, **_kwargs: None,
     )
 
@@ -4487,7 +4487,7 @@ def test_app_server_negotiates_thread_defaults_from_server_version(
             ]
         )
         with patch(
-            "omnigent.inner.codex_executor._create_subprocess_exec",
+            "triune.inner.codex_executor._create_subprocess_exec",
             new=AsyncMock(return_value=fake_process),
         ):
             try:
@@ -4524,7 +4524,7 @@ def test_app_server_start_uses_real_home_for_private_inherited_codex_home(
     """
     Empty inherited ``CODEX_HOME`` does not hide the real user login at startup.
 
-    Omnigent itself can be launched from a Codex-managed environment
+    Triune itself can be launched from a Codex-managed environment
     where ``CODEX_HOME`` points at an isolated private home. If that
     inherited home lacks Codex auth/config files, app-server startup must
     bridge from the user's real ``~/.codex`` equivalent so Codex sessions
@@ -4537,7 +4537,7 @@ def test_app_server_start_uses_real_home_for_private_inherited_codex_home(
     """
     home = tmp_path / "home"
     monkeypatch.setenv("HOME", str(home))
-    inherited = home / ".omnigent" / "codex-native" / "abc123" / "codex-home"
+    inherited = home / ".triune" / "codex-native" / "abc123" / "codex-home"
     inherited.mkdir(parents=True)
     monkeypatch.setenv("CODEX_HOME", str(inherited))
     real_codex_home = home / ".codex"
@@ -4586,7 +4586,7 @@ def test_app_server_start_uses_real_home_for_private_inherited_codex_home(
         session._request = AsyncMock(return_value={"result": {}})
 
         with patch(
-            "omnigent.inner.codex_executor._create_subprocess_exec",
+            "triune.inner.codex_executor._create_subprocess_exec",
             new=_fake_create_subprocess_exec,
         ):
             await session.start()
@@ -4606,7 +4606,7 @@ def test_app_server_start_preserves_custom_home_from_inherited_private_symlink(
     Nested startup preserves a parent's custom Codex home source.
 
     A top-level launch may bridge auth/config from an explicit custom
-    ``CODEX_HOME`` into an Omnigent private home. A nested launch inherits
+    ``CODEX_HOME`` into a Triune private home. A nested launch inherits
     only that private path, so it must infer the original custom source from
     the existing symlink targets instead of falling back to ``~/.codex``.
 
@@ -4625,7 +4625,7 @@ def test_app_server_start_preserves_custom_home_from_inherited_private_symlink(
     default_home.mkdir(parents=True)
     (default_home / "auth.json").write_text('{"auth_mode": "default"}')
     (default_home / "config.toml").write_text('model_provider = "default"')
-    inherited = home / ".omnigent" / "codex-native" / "abc123" / "codex-home"
+    inherited = home / ".triune" / "codex-native" / "abc123" / "codex-home"
     inherited.mkdir(parents=True)
     (inherited / "auth.json").symlink_to(custom_home / "auth.json")
     (inherited / "config.toml").symlink_to(custom_home / "config.toml")
@@ -4663,7 +4663,7 @@ def test_app_server_start_preserves_custom_home_from_inherited_private_symlink(
         session._request = AsyncMock(return_value={"result": {}})
 
         with patch(
-            "omnigent.inner.codex_executor._create_subprocess_exec",
+            "triune.inner.codex_executor._create_subprocess_exec",
             new=_fake_create_subprocess_exec,
         ):
             await session.start()
@@ -4676,7 +4676,7 @@ def test_codex_home_source_preserves_custom_home_from_inherited_credentials_hard
     tmp_path: Path,
 ) -> None:
     """A nested launch resolves a custom home with no ``auth.json`` or memories symlink."""
-    from omnigent.inner.codex_executor import (
+    from triune.inner.codex_executor import (
         _populate_codex_home_config,
         _resolve_codex_home_config_source,
     )
@@ -4685,7 +4685,7 @@ def test_codex_home_source_preserves_custom_home_from_inherited_credentials_hard
     custom_home.mkdir()
     (custom_home / "config.toml").write_text('model_provider = "custom"')
     (custom_home / ".credentials.json").write_text('{"linear|abc": {"access_token": "t"}}')
-    inherited = tmp_path / "home" / ".omnigent" / "codex-native" / "abc123" / "codex-home"
+    inherited = tmp_path / "home" / ".triune" / "codex-native" / "abc123" / "codex-home"
     inherited.mkdir(parents=True)
 
     _populate_codex_home_config(inherited, custom_home)
@@ -4702,7 +4702,7 @@ def test_populate_codex_home_config_does_not_overwrite_existing(tmp_path: Path) 
     Guards against double-start races or manual overrides placed
     in the temp dir before the populator runs.
     """
-    from omnigent.inner.codex_executor import _populate_codex_home_config
+    from triune.inner.codex_executor import _populate_codex_home_config
 
     source = tmp_path / "real_codex_home"
     source.mkdir()
@@ -4732,7 +4732,7 @@ def test_populate_codex_home_config_does_not_overwrite_existing(tmp_path: Path) 
 def test_materialize_codex_provider_config_applies_default_retry_policy(
     tmp_path: Path, provider_config: str
 ) -> None:
-    """Private Codex providers receive Omnigent's retry budget.
+    """Private Codex providers receive Triune's retry budget.
 
     Codex does not honor the speculative ``OPENAI_MAX_RETRIES`` environment
     variable. Its native provider settings must be written into the private
@@ -4741,8 +4741,8 @@ def test_materialize_codex_provider_config_applies_default_retry_policy(
     """
     import tomllib
 
-    from omnigent.inner.codex_executor import materialize_codex_provider_config
-    from omnigent.spec.types import RetryPolicy
+    from triune.inner.codex_executor import materialize_codex_provider_config
+    from triune.spec.types import RetryPolicy
 
     codex_home = tmp_path / "codex-home"
     codex_home.mkdir()
@@ -4764,8 +4764,8 @@ def test_materialize_codex_provider_config_applies_custom_retry_policy(tmp_path:
     """Agent-specific retry values override Codex provider defaults."""
     import tomllib
 
-    from omnigent.inner.codex_executor import materialize_codex_provider_config
-    from omnigent.spec.types import RetryPolicy
+    from triune.inner.codex_executor import materialize_codex_provider_config
+    from triune.spec.types import RetryPolicy
 
     codex_home = tmp_path / "codex-home"
     retry_policy = RetryPolicy(max_retries=13, timeout_per_request_s=300)
@@ -4795,8 +4795,8 @@ def test_materialize_codex_provider_config_leaves_builtin_provider_tables_untouc
     """Built-in provider tables get no retry stamping; custom tables in the same config do."""
     import tomllib
 
-    from omnigent.inner.codex_executor import materialize_codex_provider_config
-    from omnigent.spec.types import RetryPolicy
+    from triune.inner.codex_executor import materialize_codex_provider_config
+    from triune.spec.types import RetryPolicy
 
     codex_home = tmp_path / "codex-home"
     codex_home.mkdir()
@@ -4820,10 +4820,10 @@ def test_materialize_codex_provider_config_leaves_builtin_provider_tables_untouc
 def test_materialize_codex_provider_config_attributes_unity_gateway_providers(
     tmp_path: Path,
 ) -> None:
-    """Unity Gateway providers name Codex and Omnigent (plus ug for its own table)."""
+    """Unity Gateway providers name Codex and Triune (plus ug for its own table)."""
     import tomllib
 
-    from omnigent.inner.codex_executor import (
+    from triune.inner.codex_executor import (
         _databricks_codex_config_overrides,
         materialize_codex_provider_config,
     )
@@ -4849,11 +4849,11 @@ def test_materialize_codex_provider_config_attributes_unity_gateway_providers(
     assert providers["Databricks"]["http_headers"] == {
         "User-Agent": "ucode/0.1.0 codex/0.145.0",
         "Databricks-Custom-Coding-Agent": "codex",
-        "Databricks-Custom-Client-Surfaces": "omnigent, ug",
+        "Databricks-Custom-Client-Surfaces": "triune, ug",
     }
-    assert providers["omnigent_databricks"]["http_headers"] == {
+    assert providers["triune_databricks"]["http_headers"] == {
         "Databricks-Custom-Coding-Agent": "codex",
-        "Databricks-Custom-Client-Surfaces": "omnigent",
+        "Databricks-Custom-Client-Surfaces": "triune",
     }
     assert "http_headers" not in providers["other"]
 
@@ -4872,7 +4872,7 @@ def test_clean_codex_env_excludes_openai_api_key(monkeypatch) -> None:
     ``OPENAI_API_KEY`` into the subprocess would charge the user's
     developer account instead of their subscription plan.
     """
-    from omnigent.inner.codex_executor import _clean_codex_env
+    from triune.inner.codex_executor import _clean_codex_env
 
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test-secret")
     monkeypatch.setenv("OPENAI_MAX_RETRIES", "3")
@@ -4891,22 +4891,22 @@ def test_clean_codex_env_excludes_openai_api_key(monkeypatch) -> None:
 @pytest.mark.parametrize(
     ("inherited", "expected"),
     [
-        (None, "launch_mode=omni"),
-        ("", "launch_mode=omni"),
-        (" , ", "launch_mode=omni"),
-        ("deployment=example,user=alice", "deployment=example,user=alice,launch_mode=omni"),
-        ("launch_mode=direct,user=alice", "user=alice,launch_mode=omni"),
-        ("user=alice,launch_mode=omni", "user=alice,launch_mode=omni"),
+        (None, "launch_mode=triune"),
+        ("", "launch_mode=triune"),
+        (" , ", "launch_mode=triune"),
+        ("deployment=example,user=alice", "deployment=example,user=alice,launch_mode=triune"),
+        ("launch_mode=direct,user=alice", "user=alice,launch_mode=triune"),
+        ("user=alice,launch_mode=triune", "user=alice,launch_mode=triune"),
         (
             "launch_mode=direct,user=al%2Cice, launch_mode =other",
-            "user=al%2Cice,launch_mode=omni",
+            "user=al%2Cice,launch_mode=triune",
         ),
     ],
 )
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d1697bef644b9b"
 )
-def test_clean_codex_env_tags_omni_launch(
+def test_clean_codex_env_tags_triune_launch(
     monkeypatch: pytest.MonkeyPatch, inherited: str | None, expected: str
 ) -> None:
     if inherited is None:
@@ -4934,7 +4934,7 @@ def test_clean_codex_env_keeps_otel_exporter_settings_filtered(
     env = _clean_codex_env()
 
     assert {key: value for key, value in env.items() if key.startswith("OTEL_")} == {
-        "OTEL_RESOURCE_ATTRIBUTES": "deployment=example,launch_mode=omni"
+        "OTEL_RESOURCE_ATTRIBUTES": "deployment=example,launch_mode=triune"
     }
 
 
@@ -4943,7 +4943,7 @@ def test_clean_codex_env_includes_databricks_bearer(monkeypatch) -> None:
 
     :param monkeypatch: Pytest monkeypatch fixture.
     """
-    from omnigent.inner.codex_executor import _clean_codex_env
+    from triune.inner.codex_executor import _clean_codex_env
 
     monkeypatch.setenv("DATABRICKS_BEARER", "ci-bearer")
     monkeypatch.setenv("DATABRICKS_TOKEN", "stale-token")
@@ -4957,26 +4957,26 @@ def test_clean_codex_env_includes_databricks_bearer(monkeypatch) -> None:
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-58776148df06c0"
 )
-def test_clean_codex_env_includes_omnigent_session_marker(monkeypatch) -> None:
-    """The ``OMNIGENT`` session marker survives the codex env scrub.
+def test_clean_codex_env_includes_triune_session_marker(monkeypatch) -> None:
+    """The ``TRIUNE`` session marker survives the codex env scrub.
 
     The marker (set once on the runner) must reach the codex CLI so the
-    shell commands codex runs can detect they are inside an Omnigent
+    shell commands codex runs can detect they are inside a Triune
     session, like ``CLAUDE_CODE`` / ``CODEX``.
 
     :param monkeypatch: Pytest monkeypatch fixture.
     """
-    from omnigent.inner.codex_executor import _clean_codex_env
-    from omnigent.runner.identity import (
-        OMNIGENT_SESSION_ENV_VALUE,
-        OMNIGENT_SESSION_ENV_VAR,
+    from triune.inner.codex_executor import _clean_codex_env
+    from triune.runner.identity import (
+        TRIUNE_SESSION_ENV_VALUE,
+        TRIUNE_SESSION_ENV_VAR,
     )
 
-    monkeypatch.setenv(OMNIGENT_SESSION_ENV_VAR, OMNIGENT_SESSION_ENV_VALUE)
+    monkeypatch.setenv(TRIUNE_SESSION_ENV_VAR, TRIUNE_SESSION_ENV_VALUE)
 
     env = _clean_codex_env()
 
-    assert env.get(OMNIGENT_SESSION_ENV_VAR) == OMNIGENT_SESSION_ENV_VALUE
+    assert env.get(TRIUNE_SESSION_ENV_VAR) == TRIUNE_SESSION_ENV_VALUE
 
 
 # ---------------------------------------------------------------------------
@@ -5165,7 +5165,7 @@ async def test_codex_cli_version_parses_output(
     async def _fake_exec(*_args: Any, **_kwargs: Any) -> _FakeVersionProcess:
         return _FakeVersionProcess(stdout=output)
 
-    monkeypatch.setattr("omnigent.inner.codex_executor._create_subprocess_exec", _fake_exec)
+    monkeypatch.setattr("triune.inner.codex_executor._create_subprocess_exec", _fake_exec)
     assert await _codex_cli_version("/usr/local/bin/codex") == expected
 
 
@@ -5186,7 +5186,7 @@ async def test_codex_cli_version_returns_none_on_oserror(
     async def _boom(*_args: Any, **_kwargs: Any) -> None:
         raise OSError("no such binary")
 
-    monkeypatch.setattr("omnigent.inner.codex_executor._create_subprocess_exec", _boom)
+    monkeypatch.setattr("triune.inner.codex_executor._create_subprocess_exec", _boom)
     assert await _codex_cli_version("/usr/local/bin/codex") is None
 
 
@@ -5228,8 +5228,8 @@ async def test_codex_cli_version_times_out_and_kills_proc(
         return proc
 
     # Shrink the probe budget so the test does not actually wait the full 5s.
-    monkeypatch.setattr("omnigent.inner.codex_executor._CODEX_VERSION_PROBE_TIMEOUT_SECONDS", 0.05)
-    monkeypatch.setattr("omnigent.inner.codex_executor._create_subprocess_exec", _fake_exec)
+    monkeypatch.setattr("triune.inner.codex_executor._CODEX_VERSION_PROBE_TIMEOUT_SECONDS", 0.05)
+    monkeypatch.setattr("triune.inner.codex_executor._create_subprocess_exec", _fake_exec)
 
     assert await _codex_cli_version("/usr/local/bin/codex") is None
     # The stuck process was killed, not leaked.
@@ -5260,7 +5260,7 @@ async def test_brokered_codex_version_gate_rejects_old_and_unstable_versions_bef
     async def _fake_exec(*_args: Any, **_kwargs: Any) -> _FakeVersionProcess:
         return _FakeVersionProcess(stdout=output)
 
-    monkeypatch.setattr("omnigent.inner.codex_executor._create_subprocess_exec", _fake_exec)
+    monkeypatch.setattr("triune.inner.codex_executor._create_subprocess_exec", _fake_exec)
 
     with pytest.raises(RuntimeError, match="unsupported Codex wire version"):
         await _require_brokered_codex_version("/usr/local/bin/codex")
@@ -5283,7 +5283,7 @@ async def test_brokered_codex_version_gate_accepts_stable_releases_from_0146(
     async def _fake_exec(*_args: Any, **_kwargs: Any) -> _FakeVersionProcess:
         return _FakeVersionProcess(stdout=output)
 
-    monkeypatch.setattr("omnigent.inner.codex_executor._create_subprocess_exec", _fake_exec)
+    monkeypatch.setattr("triune.inner.codex_executor._create_subprocess_exec", _fake_exec)
 
     await _require_brokered_codex_version("/usr/local/bin/codex")
 
@@ -5295,7 +5295,7 @@ async def test_brokered_version_failure_precedes_signer_session_construction(
     version_gate = AsyncMock(side_effect=RuntimeError("unsupported Codex wire version"))
     app_session_factory = AsyncMock()
     monkeypatch.setattr(
-        "omnigent.inner.codex_executor._require_brokered_codex_version", version_gate
+        "triune.inner.codex_executor._require_brokered_codex_version", version_gate
     )
     signer_config = SignerLaunchConfig(
         binding_id="test-fake-provider-v1",
@@ -5340,7 +5340,7 @@ def test_model_provider_override_appends_pin() -> None:
     reaches the codex CLI, so the bridged config.toml's default provider
     silently routes the session instead.
     """
-    with patch("omnigent.inner.codex_executor._find_codex_cli", return_value="/usr/bin/codex"):
+    with patch("triune.inner.codex_executor._find_codex_cli", return_value="/usr/bin/codex"):
         executor = CodexExecutor(model_provider_override="Databricks")
     assert executor._codex_config_overrides == ['model_provider="Databricks"']
 
@@ -5353,7 +5353,7 @@ def test_model_provider_override_with_gateway_raises() -> None:
     means a misconfigured AP producer ships an ambiguous launch.
     """
     with (
-        patch("omnigent.inner.codex_executor._find_codex_cli", return_value="/usr/bin/codex"),
+        patch("triune.inner.codex_executor._find_codex_cli", return_value="/usr/bin/codex"),
         pytest.raises(OSError, match="mutually exclusive"),
     ):
         CodexExecutor(
@@ -5377,7 +5377,7 @@ def _mk_codex_skill(skills_dir: Path, name: str) -> None:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-06764ddf0515d6"
 )
 def test_select_codex_skill_dirs_all_first_source_wins(tmp_path: Path) -> None:
-    from omnigent.inner.codex_executor import select_codex_skill_dirs
+    from triune.inner.codex_executor import select_codex_skill_dirs
 
     a, b = tmp_path / "a", tmp_path / "b"
     _mk_codex_skill(a, "shared")
@@ -5392,7 +5392,7 @@ def test_select_codex_skill_dirs_all_first_source_wins(tmp_path: Path) -> None:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fd7e56b52252f6"
 )
 def test_select_codex_skill_dirs_none_and_list(tmp_path: Path) -> None:
-    from omnigent.inner.codex_executor import select_codex_skill_dirs
+    from triune.inner.codex_executor import select_codex_skill_dirs
 
     a = tmp_path / "a"
     _mk_codex_skill(a, "x")
@@ -5406,7 +5406,7 @@ def test_select_codex_skill_dirs_none_and_list(tmp_path: Path) -> None:
 )
 def test_codex_skill_sources_order_bundle_then_host(tmp_path: Path) -> None:
     """Bundle and Codex-specific skills take precedence over shared skills."""
-    from omnigent.inner.codex_executor import codex_skill_sources
+    from triune.inner.codex_executor import codex_skill_sources
 
     bundle = tmp_path / "bundle"
     (bundle / "skills").mkdir(parents=True)
@@ -5425,7 +5425,7 @@ def test_codex_skill_sources_order_bundle_then_host(tmp_path: Path) -> None:
 )
 def test_codex_skill_sources_omits_absent_dirs(tmp_path: Path) -> None:
     """Only existing dirs are returned (bundle absent → host only)."""
-    from omnigent.inner.codex_executor import codex_skill_sources
+    from triune.inner.codex_executor import codex_skill_sources
 
     home = tmp_path / "home"
     (home / ".codex" / "skills").mkdir(parents=True)
@@ -5434,7 +5434,7 @@ def test_codex_skill_sources_omits_absent_dirs(tmp_path: Path) -> None:
 
 
 def test_clean_codex_env_honors_extra_allow(monkeypatch):
-    from omnigent.inner.codex_executor import _clean_codex_env
+    from triune.inner.codex_executor import _clean_codex_env
 
     monkeypatch.setenv("CRAWL4AI_API_TOKEN", "secret-tok")
     monkeypatch.setenv("COMPANIES_HOUSE_API_KEY", "ch-key")
@@ -5447,7 +5447,7 @@ def test_clean_codex_env_honors_extra_allow(monkeypatch):
 
 
 def test_clean_codex_env_deny_wins_over_extra_allow(monkeypatch):
-    from omnigent.inner.codex_executor import _clean_codex_env
+    from triune.inner.codex_executor import _clean_codex_env
 
     monkeypatch.setenv("OPENAI_API_KEY", "sk-stripped")
     # the deny rule (subscription auth) wins even if a caller declares it
@@ -5460,8 +5460,8 @@ def test_clean_codex_env_deny_wins_over_extra_allow(monkeypatch):
 def test_declared_passthrough_reads_sandbox_env_passthrough():
     # Codex consumes the shared helper in agent_env rather than keeping its own
     # copy; this still covers the codex spawn path's source of extra_allowed.
-    from omnigent.inner.agent_env import declared_passthrough as _declared_passthrough
-    from omnigent.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
+    from triune.inner.agent_env import declared_passthrough as _declared_passthrough
+    from triune.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
 
     # env_passthrough lives on os_env.sandbox, not os_env directly
     spec = OSEnvSpec(
@@ -5481,9 +5481,9 @@ def test_declared_passthrough_reads_sandbox_env_passthrough():
 )
 def test_find_codex_cli_delegates_to_shared_resolver(monkeypatch):
     """``_find_codex_cli`` resolves codex via the shared resolver with the
-    OMNIGENT_CODEX_PATH override. (The resolver's own PATH/override/fallback
+    TRIUNE_CODEX_PATH override. (The resolver's own PATH/override/fallback
     behavior is covered in tests/inner/test_proc_and_platform.py.)"""
-    from omnigent.inner import codex_executor as ce
+    from triune.inner import codex_executor as ce
 
     captured = {}
 
@@ -5494,7 +5494,7 @@ def test_find_codex_cli_delegates_to_shared_resolver(monkeypatch):
 
     monkeypatch.setattr(ce, "resolve_cli_binary", fake_resolve)
     assert ce._find_codex_cli() == "/opt/homebrew/bin/codex"
-    assert captured == {"name": "codex", "env_var": "OMNIGENT_CODEX_PATH"}
+    assert captured == {"name": "codex", "env_var": "TRIUNE_CODEX_PATH"}
 
 
 class TestCodexAppServerSessionHomeStaging(unittest.TestCase):
@@ -5533,14 +5533,14 @@ class TestCodexAppServerSessionHomeStaging(unittest.TestCase):
                 tool_executor=None,
             )
             with (
-                patch("omnigent.inner.codex_executor.populate_codex_skills_from_bundle"),
-                patch("omnigent.inner.codex_executor._populate_codex_home_config"),
+                patch("triune.inner.codex_executor.populate_codex_skills_from_bundle"),
+                patch("triune.inner.codex_executor._populate_codex_home_config"),
                 patch(
-                    "omnigent.inner.codex_executor._codex_home_config_source_from_env",
+                    "triune.inner.codex_executor._codex_home_config_source_from_env",
                     return_value=None,
                 ),
                 patch(
-                    "omnigent.inner.codex_executor._create_subprocess_exec",
+                    "triune.inner.codex_executor._create_subprocess_exec",
                     new_callable=AsyncMock,
                     side_effect=RuntimeError("stop"),
                 ),
@@ -5561,7 +5561,7 @@ class TestCodexAppServerSessionHomeStaging(unittest.TestCase):
         """
         import tempfile as _tempfile
 
-        from omnigent.inner.codex_staging import codex_home_staging_root
+        from triune.inner.codex_staging import codex_home_staging_root
 
         with _tempfile.TemporaryDirectory() as writable_dir:
             dir_used = self._run_start_and_capture_mkdtemp_dir(writable_dir)
@@ -5577,7 +5577,7 @@ class TestCodexAppServerSessionHomeStaging(unittest.TestCase):
         with (
             _tempfile.TemporaryDirectory() as writable_dir,
             patch(
-                "omnigent.inner.codex_executor.codex_home_staging_root",
+                "triune.inner.codex_executor.codex_home_staging_root",
                 side_effect=OSError("unwritable temp dir"),
             ),
         ):
@@ -5603,13 +5603,13 @@ class TestCodexAppServerSessionHomeStaging(unittest.TestCase):
                     **session_kwargs,
                 )
                 with (
-                    patch("omnigent.inner.codex_executor._populate_codex_home_config"),
+                    patch("triune.inner.codex_executor._populate_codex_home_config"),
                     patch(
-                        "omnigent.inner.codex_executor._codex_home_config_source_from_env",
+                        "triune.inner.codex_executor._codex_home_config_source_from_env",
                         return_value=None,
                     ),
                     patch(
-                        "omnigent.inner.codex_executor._create_subprocess_exec",
+                        "triune.inner.codex_executor._create_subprocess_exec",
                         new_callable=AsyncMock,
                         side_effect=_stop_before_spawn,
                     ) as spawn,
@@ -5630,7 +5630,7 @@ class TestCodexAppServerSessionHomeStaging(unittest.TestCase):
             skills = codex_home / "skills"
             self.assertTrue(skills.is_dir())
             self.assertTrue(skills.is_symlink())
-            self.assertTrue(skills.resolve().name.startswith("omnigent-codex-skills-"))
+            self.assertTrue(skills.resolve().name.startswith("triune-codex-skills-"))
             self.assertEqual(list(skills.iterdir()), [])
 
         self._start_until_worker_spawn(_check, skills_filter="none")
@@ -5643,7 +5643,7 @@ class TestCodexAppServerSessionHomeStaging(unittest.TestCase):
         """Windows without Developer Mode refuses symlinks. Startup must still
         succeed, with the published skill path inside the session's grant.
         """
-        from omnigent.inner import codex_staging
+        from triune.inner import codex_staging
 
         def _junction(target: str, link: str) -> None:
             os.symlink(target, link, target_is_directory=True)
@@ -5651,7 +5651,7 @@ class TestCodexAppServerSessionHomeStaging(unittest.TestCase):
         def _check(codex_home: Path) -> None:
             manifest = (codex_home / "skills" / "alpha" / "SKILL.md").resolve()
             self.assertTrue(manifest.is_file())
-            self.assertTrue(manifest.parents[1].name.startswith("omnigent-codex-skills-"))
+            self.assertTrue(manifest.parents[1].name.startswith("triune-codex-skills-"))
 
         with tempfile.TemporaryDirectory() as root:
             bundle = Path(root) / "bundle"
@@ -5670,7 +5670,7 @@ class TestCodexAppServerSessionHomeStaging(unittest.TestCase):
         """Without any directory link, Codex must still start and discover the
         bundle's skills, and the degraded sandbox visibility must be reported.
         """
-        from omnigent.inner import codex_staging
+        from triune.inner import codex_staging
 
         def _check(codex_home: Path) -> None:
             skills = codex_home / "skills"
@@ -5683,7 +5683,7 @@ class TestCodexAppServerSessionHomeStaging(unittest.TestCase):
             with (
                 patch.object(Path, "symlink_to", side_effect=OSError(1314, "privilege not held")),
                 patch.object(codex_staging, "sys", SimpleNamespace(platform="linux")),
-                self.assertLogs("omnigent.inner.codex_executor", level="WARNING") as logs,
+                self.assertLogs("triune.inner.codex_executor", level="WARNING") as logs,
             ):
                 self._start_until_worker_spawn(_check, bundle_dir=bundle, skills_filter=["alpha"])
         self.assertTrue(any("restricted reads" in line for line in logs.output), logs.output)

@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Desktop chat links: an opted-in plain click routes to the embedded browser;
 // everything else keeps the shell's external default.
 
@@ -20,14 +21,14 @@ let openOrNavigate: ReturnType<typeof vi.fn>;
 beforeEach(() => {
   openOrNavigate = vi.fn().mockResolvedValue({ ok: true });
   Object.assign(window, {
-    omnigentDesktop: { kind: "electron", browserOpenOrNavigate: openOrNavigate },
+    triuneDesktop: { kind: "electron", browserOpenOrNavigate: openOrNavigate },
   });
   writeOpenLinksInApp(true);
 });
 
 afterEach(() => {
   cleanup();
-  delete (window as { omnigentDesktop?: unknown }).omnigentDesktop;
+  delete (window as { triuneDesktop?: unknown }).triuneDesktop;
   window.localStorage.clear();
 });
 

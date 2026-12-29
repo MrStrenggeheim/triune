@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: a pi-native cold resume (real server + runner) must synthesize one Pi
 ``toolResult`` per ``toolCallId`` even when history holds two outputs for one call.
 """
@@ -15,9 +16,9 @@ from pathlib import Path
 import httpx
 import pytest
 
-from omnigent.harnesses.pi_native.main import _SESSION_LABELS, _materialize_pi_agent_spec
 from tests._helpers.server_runner import server_runner
 from tests._helpers.session import bundle_files, post_session_bundle
+from triune.harnesses.pi_native.main import _SESSION_LABELS, _materialize_pi_agent_spec
 
 # Every HTTP call targets 127.0.0.1; bypass any CI egress proxy autodetection.
 _http = httpx.Client(trust_env=False)
@@ -41,7 +42,7 @@ pytestmark = pytest.mark.skipif(
 
 
 def _create_pi_native_session(base_url: str) -> str:
-    """Create a pi-native wrapper session (production spec + labels) like ``omnigent pi``."""
+    """Create a pi-native wrapper session (production spec + labels) like ``triune pi``."""
     with tempfile.TemporaryDirectory() as tmp:
         spec = _materialize_pi_agent_spec(Path(tmp))
         bundle = bundle_files({spec.name: spec.read_bytes()})
@@ -60,13 +61,13 @@ def _seed_history_with_duplicate_output(database_uri: str, session_id: str) -> N
     """Seed one function_call plus two function_call_output items for one call_id,
     the history left behind when the pi extension mirrors a tool result twice.
     """
-    from omnigent.entities import (
+    from triune.entities import (
         FunctionCallData,
         FunctionCallOutputData,
         MessageData,
         NewConversationItem,
     )
-    from omnigent.stores.conversation_store.sqlalchemy_store import (
+    from triune.stores.conversation_store.sqlalchemy_store import (
         SqlAlchemyConversationStore,
     )
 
@@ -115,10 +116,10 @@ def _seed_history_with_duplicate_output(database_uri: str, session_id: str) -> N
 
 def _written_pi_session_file(runner_home: Path, session_id: str) -> Path | None:
     """Locate the synthesized Pi session JSONL under the runner's bridge dir,
-    ``$HOME/.omnigent/pi-native/<sha256(id)[:32]>/sessions/<stamp>_<sid>.jsonl``.
+    ``$HOME/.triune/pi-native/<sha256(id)[:32]>/sessions/<stamp>_<sid>.jsonl``.
     """
     digest = hashlib.sha256(session_id.encode("utf-8")).hexdigest()[:32]
-    sessions_dir = runner_home / ".omnigent" / "pi-native" / digest / "sessions"
+    sessions_dir = runner_home / ".triune" / "pi-native" / digest / "sessions"
     if not sessions_dir.is_dir():
         return None
     for entry in sessions_dir.iterdir():
@@ -157,7 +158,7 @@ def test_cold_resume_does_not_replay_duplicate_tool_result(tmp_path: Path) -> No
         stack.start_runner(
             env={
                 "PATH": f"{stub_bin}{os.pathsep}{os.environ.get('PATH', '')}",
-                "OMNIGENT_PI_PATH": str(stub),
+                "TRIUNE_PI_PATH": str(stub),
             }
         )
 

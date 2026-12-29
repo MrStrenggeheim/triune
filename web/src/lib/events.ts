@@ -2,7 +2,7 @@
 import type { RunnerApprovalDelivery } from "./runnerApprovalDelivery";
 import type { MessageCommunication } from "./messageCommunication";
 import type { NativePermissionDelivery } from "./nativePermissionDelivery";
-// Mirrors sdks/python-client/omnigent_client/_events.py.
+// Mirrors sdks/python-client/triune_client/_events.py.
 //
 // Hand-ported. When _events.py changes, update this file and the
 // matching reducer logic in blockStream.ts. See web/README.md
@@ -518,7 +518,7 @@ export interface ClientTaskCancel {
 // ── Session lifecycle events (session.*) ─────────────────
 //
 // Emitted on `GET /v1/sessions/{id}/stream`. Wire shapes vary —
-// see `omnigent/server/schemas.py` for canonical Pydantic models:
+// see `triune/server/schemas.py` for canonical Pydantic models:
 //
 // - `session.status` / `session.created` /
 //   `session.resource.created` / `session.resource.deleted` use a
@@ -616,7 +616,7 @@ export interface SessionUsageEvent {
 /**
  * `session.model` — active-model switch from a claude-native session.
  *
- * Emitted by the Omnigent server when the claude-native forwarder observes a
+ * Emitted by the Triune server when the claude-native forwarder observes a
  * `/model` change made inside the Claude Code terminal (a typed command
  * or the in-TUI picker). Carries the tier alias (`"fable"` / `"opus"` /
  * `"sonnet"` / `"haiku"`) the session is now on so the model picker
@@ -631,7 +631,7 @@ export interface SessionModelEvent {
 /**
  * `session.title` — session rename from a claude-native session.
  *
- * Emitted by the Omnigent server when the claude-native forwarder observes a
+ * Emitted by the Triune server when the claude-native forwarder observes a
  * `/rename` typed inside the Claude Code terminal. Carries the operator's
  * new title so the session list stops showing the auto-generated one.
  */
@@ -645,7 +645,7 @@ export interface SessionTitleEvent {
  * `session.reasoning_effort` — active thinking-level switch from a native
  * session.
  *
- * Emitted by the Omnigent server after a native wrapper reports an effort
+ * Emitted by the Triune server after a native wrapper reports an effort
  * change observed outside the Web UI: Claude-native mirrors terminal/TUI
  * changes, and Codex-native mirrors Codex app-server/config state. Carries
  * `null` when the native runtime cleared back to its model default.
@@ -726,7 +726,7 @@ export interface SessionCodexSideChatAvailabilityChangedEvent {
 /**
  * `session.todos` — todo-list update from a claude-native session.
  *
- * Emitted by the Omnigent server when the claude-native forwarder receives
+ * Emitted by the Triune server when the claude-native forwarder receives
  * a `PostToolUse`/`TodoWrite` hook event from Claude Code. Clients
  * should replace their cached todo list entirely on each event (the
  * payload is the full current list, not a diff).

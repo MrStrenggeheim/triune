@@ -1,7 +1,9 @@
-# Omnigent Desktop (Electron)
+# Triune Desktop (Electron)
+
+<!-- Modified for Triune. -->
 
 A thin [Electron](https://www.electronjs.org) desktop shell around the
-existing Omnigent web UI. It shows the **same** UI you get in a browser, but
+existing Triune web UI. It shows the **same** UI you get in a browser, but
 adds native niceties:
 
 - **OS-native desktop notifications** (via the main-process `Notification`
@@ -26,7 +28,7 @@ adds native niceties:
   frontmost app _can_ produce: it **bounces the macOS dock icon** (or flashes
   the taskbar frame on Windows/Linux), and on macOS it **plays the chosen sound
   itself** (via `afplay`) instead of the suppressed notification sound. Because
-  the shell plays it, the alert is audible **whether Omnigent is backgrounded or
+  the shell plays it, the alert is audible **whether Triune is backgrounded or
   in front** — and the toast's own sound is muted so the cue never doubles.
 - **Multiple windows** (**Server → New Window**, `Cmd/Ctrl+N`). Each window is
   an independent view, opening on the current window's URL so you can then
@@ -35,7 +37,7 @@ adds native niceties:
   servers" below). Notifications and the dock badge are app-wide (one badge
   for all windows); a notification click focuses the window that fired it.
 - **macOS Managed Preferences for MDM-provided servers.** Administrators can
-  publish an HTTPS `serverUrls` list in the `ai.omnigent.desktop` preference
+  publish an HTTPS `serverUrls` list in the `io.github.mrstrenggeheim.triune.desktop` preference
   domain. The connect screen and in-app switcher show those choices under
   **Provided by your organization** without auto-connecting or preventing a
   manually entered server. See [Managed Preferences](docs/managed-preferences.md).
@@ -50,8 +52,9 @@ adds native niceties:
   C, V, X, Z — work inside the webview's text fields. **Settings…** uses the
   native `Cmd+,` accelerator on macOS (`Ctrl+,` elsewhere) and routes the
   focused connected window through the SPA without reloading it. On macOS,
-  **About Omnigent** opens a shell-owned modal showing the platform app and
-  detected CLI versions; the CLI section points users to `omni update`.
+  **About Triune** opens a shell-owned modal showing the platform app and
+  detected CLI versions.
+  Update the CLI using the [original installation method](../../docs/custom-fork.md).
   **Check for Updates…** in
   the Server menu opens the same modal and starts a check. **Update now** in the
   shell update prompt opens the modal, hides the prompt, and starts the download;
@@ -101,9 +104,8 @@ The desktop app does **not** ship a copy of the server web UI. It bundles small
 shell-owned pages for connecting to a server and native utilities such as the
 About modal. On launch:
 
-1. If no server URL is saved yet, it shows the setup page (one input +
-   Connect). You enter your Omnigent server URL (default
-   `http://localhost:8000`).
+1. If no server URL is saved yet, the classic setup page suggests `http://localhost:6767`.
+   Enter your Triune server URL and choose **Connect**.
 2. It persists that URL to the per-user app data dir (`settings.json` under
    Electron's `userData` path) and **loads the server's own origin**, where
    the server serves the real SPA (the production `web` build, the same
@@ -126,12 +128,16 @@ Open another view with **Server → New Window** (`Cmd/Ctrl+N`). It clones the
 focused window's current URL onto a new window against the same server, so two
 conversations can be watched at once.
 
-## Databricks sign-in and embedded-auth rollback
+## Optional Databricks sign-in
 
-HTTPS Databricks workspace and account URLs use **system-browser OAuth** by
-default. Databricks Apps (`*.databricksapps.com`), localhost, and other servers
-keep their existing authentication behavior; the workspace session bridge is
-not used for them.
+Triune ships without a Databricks OAuth client ID.
+When someone enters a Databricks workspace or account URL, the desktop uses embedded sign-in by default.
+The macOS CLI installer also omits optional Databricks dependencies.
+
+To enable **system-browser OAuth** for HTTPS workspace and account URLs, register a public PKCE client with a `http://localhost` redirect and ephemeral port support.
+Set `TRIUNE_DATABRICKS_OAUTH_CLIENT_ID` in the desktop process environment before launch.
+The optional `TRIUNE_DATABRICKS_OAUTH_SCOPES` defaults to `all-apis offline_access`.
+Databricks Apps (`*.databricksapps.com`), localhost and other servers keep their existing authentication behavior.
 
 The desktop completes browser sign-in and creates a DBAUTH cookie before loading
 the workspace. It renews the cookie before its known expiry and on cookie removal.
@@ -160,11 +166,11 @@ wait while the Mac is offline without counting, and waking or unlocking the Mac
 starts the 5s retries over. Cancel, or running out of retries, returns to the
 setup page with the reason.
 
-For the packaged macOS app, explicitly roll back to embedded Databricks sign-in:
+To use embedded sign-in with a configured client on packaged macOS builds, set this preference.
 
 ```bash
-# Quit Omnigent first, then set the preference and reopen it.
-defaults write ai.omnigent.desktop DatabricksBrowserAuthEnabled -bool false
+# Quit Triune first, then set the preference and reopen it.
+defaults write io.github.mrstrenggeheim.triune.desktop DatabricksBrowserAuthEnabled -bool false
 ```
 
 This selects the entire legacy lifecycle: no browser OAuth, no OAuth-based cookie
@@ -172,15 +178,14 @@ renewal, and the existing embedded login/return-banner behavior. It is not a
 fallback after a browser-auth failure. The preference is read once per process;
 restart the app after changing it. It does not delete saved credentials.
 
-To restore browser authentication, quit Omnigent and remove the override:
+To restore browser authentication with a configured client, quit Triune and remove the override.
 
 ```bash
-defaults delete ai.omnigent.desktop DatabricksBrowserAuthEnabled
+defaults delete io.github.mrstrenggeheim.triune.desktop DatabricksBrowserAuthEnabled
 ```
 
-An explicit `-bool true` also enables browser authentication. Unset defaults and
-non-macOS platforms use browser mode. Development Electron uses its own bundle's
-NSUserDefaults domain, not the packaged app's `ai.omnigent.desktop` domain.
+The preference alone cannot enable OAuth without a client ID.
+Development Electron uses its own bundle's NSUserDefaults domain for this preference.
 
 ### Manual verification
 
@@ -199,9 +204,9 @@ node --test web/electron/test/setup_connect.test.js
 node --test --test-name-pattern='interactive OAuth cancellation' web/electron/test/databricks-oauth.test.js
 ```
 
-- Run `just electron-dev`, use **Server → Change Server…**, and connect to an
+- With the test client configured, run `just electron-dev`, use **Server → Change Server…**, and connect to an
   OAuth-enabled Databricks test workspace. Complete system-browser sign-in and
-  confirm the desktop opens Omnigent. Terminal output must include
+  confirm the desktop opens Triune. Terminal output must include
   `databricks session: signed in to ...`; merely reaching a login page is not success.
 - Before completing browser sign-in, click the trailing **×** beside
   **Authenticating…**. The form should immediately return to Connect with the
@@ -225,7 +230,7 @@ node --test --test-name-pattern='interactive OAuth cancellation' web/electron/te
 - Test unavailable OAuth and cancel the account workspace picker: the shell
   should offer Connect/retry without loading embedded SSO.
 - Build with `just electron-build` and open the packaged app. Verify account-first
-  sign-in shows a working workspace picker. Apply the macOS rollback preference,
+  sign-in shows a working workspace picker. Apply the macOS embedded sign-in preference,
   restart, and verify embedded sign-in works without opening the browser. Remove
   the preference and restart to verify browser-only behavior returns.
 
@@ -236,13 +241,13 @@ Diagnostics…**. This works in packaged builds without Developer Mode or a
 terminal. It saves a bounded JSON Lines file (current log plus two rotated
 files, up to 3 MiB) from Electron's per-user logs directory, including desktop
 connection and authentication milestones. On macOS the directory is under
-`~/Library/Logs/Omnigent/` (or `Omnigent Dev` for development). This is an
+`~/Library/Logs/Triune/` (or `Triune Dev` for development). This is an
 application log, **not** the macOS Unified Log or a collection of system-wide
 logs. The export excludes renderer console, CLI/server output, cookies and token
 stores; it does not include server-side diagnostics. The native Server menu is
 available even if the app is stuck on the connect screen.
 
-For development, `just electron-dev` still prints `[omnigent] databricks`
+For development, `just electron-dev` still prints `[triune] databricks`
 lines in the terminal. Launching a packaged executable from a terminal also
 shows its stdout/stderr. No extra logging flag is required.
 
@@ -272,13 +277,13 @@ logs separately.
 
 ## OIDC sign-in through the system browser
 
-Omnigent servers that sign in with OIDC (`OMNIGENT_AUTH_PROVIDER=oidc`) open
+Triune servers that sign in with OIDC (`TRIUNE_AUTH_PROVIDER=oidc`) open
 their identity provider in your **system browser**, not inside the app window.
 Google sign-in (which rejects embedded browsers), passkeys, password managers,
 and the browser's existing IdP session all work there.
 
 Before loading a server, the shell reads its unauthenticated
-`/.well-known/omnigent.json` manifest. Only `auth.mode: "oidc"` switches to
+`/.well-known/triune.json` manifest. Only `auth.mode: "oidc"` switches to
 browser sign-in:
 
 | Server                                                     | Sign-in                                         |
@@ -314,7 +319,7 @@ browser sign-in:
 - **Cancel** (the × beside **Authenticating…**) stops the attempt and the
   loopback listener. A browser tab that finishes later reaches nothing.
 
-The refresh grant is stored per server in `~/.omnigent/oidc_tokens.json`,
+The refresh grant is stored per server in `~/.triune/oidc_tokens.json`,
 encrypted with the OS keychain (`safeStorage`). Development builds also offer
 **Debug → Authentication → Simulate Session Expiry** (clears the session cookie;
 the lifecycle renews it) and **Invalidate Cached Refresh Token** for OIDC
@@ -327,7 +332,7 @@ sign-in has a passkey step), then `just electron-dev`:
 
 1. **Server → Change Server…**, enter the server URL, and select **Connect**.
    The setup page shows **Authenticating…**, your browser opens the IdP, and
-   after sign-in the browser tab says "Return to Omnigent". The app comes to the
+   after sign-in the browser tab says "Return to Triune". The app comes to the
    front, signed in. The IdP page never appears inside the app.
 2. Select the × during **Authenticating…**: the form returns to Connect. Retry
    works.
@@ -344,18 +349,18 @@ sign-in has a passkey step), then `just electron-dev`:
 ## Debugging a packaged macOS build
 
 Developer Tools are disabled by default in the production app. To opt in, quit
-Omnigent, set its macOS user default, and reopen it:
+Triune, set its macOS user default, and reopen it:
 
 ```bash
-defaults write ai.omnigent.desktop DeveloperMode -bool true
+defaults write io.github.mrstrenggeheim.triune.desktop DeveloperMode -bool true
 ```
 
 The packaged app then exposes **Debug → Authentication** session/token
 simulations and **Debug → Developer Tools**. To turn production debugging off
-again, quit Omnigent and remove the override:
+again, quit Triune and remove the override:
 
 ```bash
-defaults delete ai.omnigent.desktop DeveloperMode
+defaults delete io.github.mrstrenggeheim.triune.desktop DeveloperMode
 ```
 
 Development (`pnpm --dir web/electron dev`) builds keep Developer Tools enabled
@@ -364,7 +369,7 @@ relax production update security checks.
 
 The native enhancements live on the web side in
 [`../src/lib/nativeBridge.ts`](../src/lib/nativeBridge.ts). It detects the
-Electron shell at runtime (the preload exposes `window.omnigentDesktop`
+Electron shell at runtime (the preload exposes `window.triuneDesktop`
 with `kind: "electron"`) and routes notifications/badge through the IPC
 bridge; in a plain browser it falls back to the Web Notifications path. So the
 one `web` bundle works both in a browser and under Electron.
@@ -375,14 +380,14 @@ one `web` bundle works both in a browser and under Electron.
 electron/
   package.json             # Electron + electron-builder deps and build config
   src/main.js              # main process: window, settings, menu, IPC, badge, notify
-  src/preload.js           # contextBridge: window.omnigentDesktop + omnigentSetup
+  src/preload.js           # contextBridge: window.triuneDesktop + triuneSetup
   src/about_window.js      # shell-owned About modal + guarded update IPC
   src/about_preload.js     # narrow contextBridge for the About modal
   src/managed_preferences.js # read/validate macOS MDM server choices
-  src/find_preload.js      # contextBridge for the find bar: window.omnigentFind
+  src/find_preload.js      # contextBridge for the find bar: window.triuneFind
   src/browserViewRegistry.js  # per-conversation WebContentsView registry (browser pane)
   src/browserViewBounds.js    # CSS-px → window-DIP bounds conversion (browser pane)
-  src/browserIpc.js           # omnigent:browser-* IPC handlers (extracted from main.js)
+  src/browserIpc.js           # triune:browser-* IPC handlers (extracted from main.js)
   src/chromeCookieStore.js    # per-site Chrome cookie import for the browser pane
   src/loopback-oauth.js       # RFC 8252 loopback listener shared by browser sign-ins
   src/oidc-credentials.js     # OIDC loopback sign-in, refresh, and revoke
@@ -426,7 +431,7 @@ dismisses.
     `notify` / `setBadgeCount` only work when both the calling frame _and_
     the window's top-level page are on the pinned origin (so a pinned-origin
     iframe embedded in a hostile page gets nothing); the setup bridge
-    (`omnigentSetup`) only works for the bundled setup page itself, so a
+    (`triuneSetup`) only works for the bundled setup page itself, so a
     server page can never read or silently re-point the saved server URL.
     Foreign pages get an inert bridge.
   - The microphone permission grant is likewise scoped: only the audio set,
@@ -480,7 +485,7 @@ positioned over a placeholder `<div>` the SPA measures — not an in-page elemen
 ```mermaid
 sequenceDiagram
     participant A as Agent (runner — any host)
-    participant S as Omnigent server
+    participant S as Triune server
     participant R as Renderer / BrowserPane (this PR)
     participant V as WebContentsView (local Chromium)
 
@@ -588,7 +593,7 @@ against its local Chromium, and the result is posted back.
   window device-independent pixels (they diverge after `Cmd+/Cmd-` zoom).
 - `src/main.js` — instantiates one registry **per shell window** and injects it
   (plus the `isPinnedOriginSender` trust gate) into `registerBrowserIpc(...)`.
-- `src/browserIpc.js` — the whole `ipcMain.handle('omnigent:browser-*')` surface,
+- `src/browserIpc.js` — the whole `ipcMain.handle('triune:browser-*')` surface,
   extracted out of `main.js` so that file stays bounded:
   `open-or-navigate`, `set-active`, `resize`, `screenshot`
   (`capturePage().toPNG()` → base64), `perform-action`, `has-view`, `close`, plus the
@@ -615,7 +620,7 @@ against its local Chromium, and the result is posted back.
   subscriptions `onBrowserViewCreated` / `onBrowserHostActiveChanged` /
   `onBrowserViewClosed` / `onBrowserUrlChanged` / `onBrowserNavState` +
   `onBrowserElementSelected` / `onBrowserElementPromptSubmit` /
-  `onBrowserElementPromptDismiss` to `window.omnigentDesktop`, each a thin
+  `onBrowserElementPromptDismiss` to `window.triuneDesktop`, each a thin
   `ipcRenderer.invoke` / `ipcRenderer.on`.
 - Renderer side (in `web/src`): `hooks/useBrowserAgentRelay.ts` receives the
   `browser.action_request` SSE event (emitted by the separate agent-tools PR),
@@ -663,8 +668,8 @@ even when the Browser tab isn't mounted) builds a `[Design Mode — …]` prompt
 attaches the screenshot as a `File`, and sends it through the _normal_ chat
 path (`chatStore.send`, targeting the conversation's own bound agent). It then
 calls `browserSignalDesignResult` so the popup paints green/red feedback. The
-picker markers are `__omni_element_select__` / `__omni_element_prompt_submit__`
-/ `__omni_element_dismiss__`, and the per-view
+picker markers are `__triune_element_select__` / `__triune_element_prompt_submit__`
+/ `__triune_element_dismiss__`, and the per-view
 console listener is stored on the registry entry
 (`designModeListener` / `designModeWebContents`) so `browserViewRegistry`'s
 `close()` detaches it on teardown. Electron-only (needs `executeJavaScript` +
@@ -743,28 +748,13 @@ Scope is deliberately narrow:
   you on that site while they're loaded — the dialog says so. For real SSO use
   system-browser sign-in above.
 
-**JS trust boundary:** `omnigent:browser-perform-action` accepts only snapshot,
+**JS trust boundary:** `triune:browser-perform-action` accepts only snapshot,
 click and type requests. Main validates their arguments and builds fixed scripts,
 without granting a synthetic user gesture. Clipboard, popup and other
 gesture-gated page APIs still require native user interaction.
 
-**Desktop/UI transition (through v0.20).** Desktop and the served UI can upgrade
-in either order. An updated UI prefers `browserPerformAction`; on a pre-typed
-v0.18 desktop it sends only the fixed v0.18 action templates through the existing
-`browserExecute` bridge. Older desktops retain their existing execution behavior
-until upgraded. An updated desktop also accepts a v0.18 UI: its legacy adapter
-recognizes the complete snapshot/click/type templates, extracts only JSON data,
-validates the same argument limits, and reconstructs the action in main. It never
-evaluates the submitted script. Other scripts are rejected with an update message.
-
-Both adapters are deprecated for removal in v0.21. Update desktop and server UI
-before that release. The supported combinations during this transition are:
-
-| Desktop | Served UI | Action transport                                         |
-| ------- | --------- | -------------------------------------------------------- |
-| Updated | Updated   | Typed actions                                            |
-| Updated | v0.18     | Validated legacy templates → typed actions in main       |
-| v0.18   | Updated   | Fixed v0.18 templates through the older desktop's bridge |
+Triune requires `browserPerformAction` for snapshot, click and type requests.
+Update both the desktop shell and server UI together.
 
 **Availability.** The pane is always on in this build — this shell machinery
 activates the moment a `browser.action_request` arrives (the agent-side
@@ -789,7 +779,7 @@ pnpm install     # installs electron + electron-builder
 pnpm start        # launches the Electron shell
 ```
 
-The shell opens on the bundled setup page. Point it at a running Omnigent
+The shell opens on the bundled setup page. Point it at a running Triune
 server (see below), Connect, and you're in.
 
 > Note: this loads the UI from whatever server URL you give it — it does
@@ -802,7 +792,7 @@ To override the current version used by development update checks, launch the
 unpackaged app with a valid semantic version:
 
 ```bash
-OMNIGENT_DESKTOP_VERSION_OVERRIDE=0.9.0 pnpm start
+TRIUNE_DESKTOP_VERSION_OVERRIDE=0.9.0 pnpm start
 ```
 
 The override controls both the **Current version** shown in update prompts and
@@ -810,7 +800,7 @@ the baseline `electron-updater` uses to decide whether a production release is
 newer. It does not change Electron's real app/package version. Packaged builds
 ignore it. `pnpm start` rebuilds the shell-owned update overlay before launching
 it. Unpackaged runs read `dev-app-update.yml`, which intentionally checks the
-same production HTTPS update server as packaged builds.
+same Triune GitHub release feed as packaged release builds.
 
 ## Build a distributable
 
@@ -824,11 +814,11 @@ pnpm run build:linux       # AppImage + .deb
 pnpm run build:win         # NSIS installer
 ```
 
-Local packages use the `ai.omnigent.desktop-dev` app ID and the **Triune Dev**
+Local packages use the `io.github.mrstrenggeheim.triune.desktop-dev` app ID and the **Triune Dev**
 name; output lands in `electron/dist-dev/` (the DMG is named
 `Triune Dev-<version>-<arch>.dmg`). They keep their own app data and do not
 install production desktop updates. `build:mac:release` retains
-`ai.omnigent.desktop`, **Triune**, and `electron/dist/`. For the full
+`io.github.mrstrenggeheim.triune.desktop`, **Triune**, and `electron/dist/`. For the full
 cross-platform publishing and update-feed checklist, see [the desktop release
 runbook](RELEASING.md).
 
@@ -836,18 +826,18 @@ macOS apps, including unpackaged development, default to V2 onboarding only when
 `databricksInternalFeaturesEnabled` is `true`, for both new and existing profiles.
 Public macOS users and Windows/Linux keep the legacy
 default. The setup-page switch still persists an explicit choice on every
-platform, and `OMNIGENT_SERVER_SELECTOR_V2=1` forces V2 regardless of the saved
+platform, and `TRIUNE_SERVER_SELECTOR_V2=1` forces V2 regardless of the saved
 choice. A saved server still reconnects on launch.
 
 Unpackaged `pnpm start` / `just electron-dev` runs inside Electron's own macOS
-bundle, but reads local preferences from `ai.omnigent.desktop-dev` explicitly
-and stores settings in **Omnigent Dev** app data. To try a managed preference,
+bundle, but reads local preferences from `io.github.mrstrenggeheim.triune.desktop-dev` explicitly
+and stores settings in **Triune Dev** app data. To try a managed preference,
 use the packaged local build instead (see `docs/managed-preferences.md`).
 
 ## macOS code signing & notarization
 
 The mac build is configured for Apple's **hardened runtime** with the
-entitlements Electron needs (`build/entitlements.mac.plist`: V8 JIT plus
+entitlements Electron needs (`signing/entitlements.mac.plist`: V8 JIT plus
 microphone for dictation). Signing is driven entirely by what credentials
 are present — there are no code changes between a dev build and a release
 build:
@@ -926,20 +916,18 @@ so a release artifact can't silently ship unsigned or unnotarized.
 
 ## Getting a server to point at
 
-Any reachable Omnigent server works. For a quick local target, run the
-server from this repo:
+For a local target, use the [Triune CLI](../../README.md#run-on-your-machine).
 
 ```bash
-# from the repo root, with the project venv:
-.venv/bin/python -m omnigent.server   # serves on http://localhost:8000
+triune start --server "" --no-open
 ```
 
-Then enter `http://localhost:8000` in the setup page.
+Then enter `http://localhost:6767` in the setup page.
 
 ## Managing servers and hosting
 
 Beyond pointing at an already-running server, the shell can drive the local
-`omnigent` CLI to start a server and register this machine as a **host** (a
+`triune` CLI to start a server and register this machine as a **host** (a
 machine that runs the agent work a server dispatches). Two concepts stay
 deliberately separate:
 
@@ -956,13 +944,8 @@ deliberately separate:
 
 ### Detecting the CLI and customizing its path
 
-The CLI ships under two names that resolve to the same entry point — `omnigent`
-(canonical) and `omni` (short alias) — and the shell probes **both**:
-`settings.omnigent_path` first, then `PATH` (`omnigent` then `omni`), then the
-well-known install locations (`~/.local/bin`, `~/.cargo/bin`, Homebrew,
-`/usr/local/bin`, each tried under both names). A GUI-launched app inherits a
-minimal `PATH`, which is why the install locations are probed directly. The path
-is resolved once at startup and cached in-memory for the session.
+The shell checks `settings.triune_path`, then looks for `triune` on `PATH`.
+GUI apps can inherit a minimal `PATH`, so the shell also checks `~/.local/bin`, `~/.cargo/bin`, `/opt/homebrew/bin` and `/usr/local/bin` in order.
 
 You can see and change which binary is used in two places:
 
@@ -970,23 +953,20 @@ You can see and change which binary is used in two places:
   opens a small modal. The resolved/auto-detected path shows as the field's
   **placeholder** (the value stays empty until you type an override); set it via
   free-text or a native file picker. When nothing is found the gear gets an
-  accent dot and the modal shows the install one-liner
-  ```bash
-  curl -fsSL https://raw.githubusercontent.com/omnigent-ai/omnigent/main/scripts/install_oss.sh | sh
-  ```
+  accent dot and the modal links to the [installation instructions](../../README.md#run-on-your-machine).
 - **In-app** — **Settings → Local CLI** (desktop only): shows the resolved path
   and version, a **Change…** button (native file picker) and **Reset to
   auto-detected**. For safety the in-app surface exposes **no free-text setter**
   — a connected server must not be able to silently repoint the CLI at an
   arbitrary binary, so changing it requires a user-driven OS dialog.
 
-A configured path is saved to `settings.json` (`omnigent_path`) only once it
+A configured path is saved to `settings.json` (`triune_path`) only once it
 validates as a runnable CLI; clearing it reverts to auto-detection. Connecting
 to a **remote** server never needs the CLI — only "Start locally" and hosting do.
 
 ### Start locally
 
-**"Start a server on this machine"** runs `omnigent server --background` (idempotent —
+**"Start a server on this machine"** runs `triune server --background` (idempotent —
 reuses a healthy one) and then connects this window to its
 `http://127.0.0.1:<port>` URL through the normal connect flow. It does not
 connect this machine as a runner — that stays an explicit step in the app.
@@ -999,18 +979,18 @@ menu (when starting a chat) tags this machine and offers to connect it. Choosing
 it calls `controlHost("start")` over the bridge. Because that call originates in
 server-served code, the main process does not treat it as the user's consent: on
 the first `start`/`restart` for a server origin it shows a **native confirmation
-dialog** ("Allow _host_ to manage Omnigent on this machine?") with **Don't Allow**
+dialog** ("Allow _host_ to manage Triune on this machine?") with **Don't Allow**
 (default) / **Allow Once** / **Always Allow**. Only after approval does it — once
 the CLI is authenticated for the server (remote only; local needs none) — either
 adopt a daemon already serving that server (one you started by hand) or spawn
-`omnigent host --server <url>`. **Allow Once** connects this time and re-prompts
+`triune host --server <url>`. **Allow Once** connects this time and re-prompts
 next time; **Always Allow** records the origin in `settings.json`
 (`allowed_hosting_origins`) so later connects skip the prompt. `stop` is
 fail-safe and needs no confirmation. The same bridge exposes `stop` / `restart`.
 
 Status is read live (host connected = a live daemon process **and** an online
 host tunnel; the shell never caches it). The host surface goes through the JS
-bridge — `window.omnigentDesktop` → `getHostStatus` / `getHostIdentity` /
+bridge — `window.triuneDesktop` → `getHostStatus` / `getHostIdentity` /
 `onHostStatusChanged` (read + live) and `controlHost` (start/stop/restart),
 typed in [`../src/lib/nativeBridge.ts`](../src/lib/nativeBridge.ts) and gated to
 the window's **pinned origin** like the badge/notification bridge.
@@ -1084,7 +1064,7 @@ hand-add its origin to `settings.json`:
 ```
 
 (`settings.json` lives in Electron's per-user `userData` dir — on macOS,
-`~/Library/Application Support/Omnigent/settings.json`.)
+`~/Library/Application Support/Triune/settings.json`.)
 
 ## Multiple servers
 
@@ -1099,18 +1079,18 @@ count and notification titles are prefixed with the firing server's hostname.
 
 ## Deep links
 
-An `omnigent://<hostname>/c/<session_id>` URL opens that session on that
+An `triune://<hostname>/c/<session_id>` URL opens that session on that
 server in the desktop app — the way a browser deep link opens a page:
 
 ```
-omnigent://localhost:8000/c/conv_abc              → http://localhost:8000/c/conv_abc
-omnigent://my-workspace.cloud.databricks.com/c/x → https://…/omnigent/c/x
+triune://localhost:8000/c/conv_abc              → http://localhost:8000/c/conv_abc
+triune://my-workspace.cloud.databricks.com/c/x → https://…/triune/c/x
 ```
 
 The link names a server by **host** (with port if non-default) and carries no
 `http`/`https` — the shell infers the scheme with the same rule the setup page
 uses (`http` for loopback, `https` for a remote host), so a deep link and a
-pasted URL can never disagree. The Databricks workspace mount (`/omnigent`)
+pasted URL can never disagree. The Databricks workspace mount (`/triune`)
 is **not** in the link; it is server-determined and discovered the same way a
 pasted workspace URL is. v1 accepts only `/c/<session_id>`; other paths are
 ignored.
@@ -1144,7 +1124,7 @@ cancel an unknown-server prompt, a normal launch window opens instead.
 **Registration.** The scheme is registered two ways: the build manifest
 (`build.protocols` in `package.json`, which writes `CFBundleURLSchemes` on
 macOS, a `.desktop` `MimeType` on Linux, and registry entries on Windows) for
-packaged installs, plus a runtime `app.setAsDefaultProtocolClient("omnigent")`
+packaged installs, plus a runtime `app.setAsDefaultProtocolClient("triune")`
 call so `electron .` dev clicks route to the running dev instance.
 
 The decision logic (parse + window selection) is pure and unit-tested in
@@ -1154,7 +1134,7 @@ The decision logic (parse + window selection) is pure and unit-tested in
 
 - **Runtime:** bundled Chromium (so the build is ~100+ MB, but the renderer
   matches Chrome's behavior exactly — no OS-webview quirks).
-- **Native bridge detection:** `window.omnigentDesktop` (`kind: "electron"`),
+- **Native bridge detection:** `window.triuneDesktop` (`kind: "electron"`),
   exposed by the preload. The web-side `nativeBridge.ts` routes the badge to
   `app.setBadgeCount` and notifications to the main-process `Notification` API
   via IPC; in a plain browser it falls back to the Web Notifications path.

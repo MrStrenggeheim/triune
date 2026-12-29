@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: the command palette is a full-screen sheet at a phone viewport.
 
 ``CommandPalette.tsx`` renders two layouts off ``useIsMobileViewport()``:

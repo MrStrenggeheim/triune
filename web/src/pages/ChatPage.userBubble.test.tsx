@@ -408,14 +408,14 @@ describe("UserBubble copy button", () => {
       dispatchEvent: () => false,
     })) as typeof window.matchMedia;
     const onToast = vi.fn();
-    window.addEventListener("omnigent:toast", onToast);
+    window.addEventListener("triune:toast", onToast);
 
     try {
       renderBubble(userBubble("copy me please"));
       fireEvent.click(screen.getByRole("button", { name: "Copy" }));
       await waitFor(() => expect(onToast).toHaveBeenCalled());
     } finally {
-      window.removeEventListener("omnigent:toast", onToast);
+      window.removeEventListener("triune:toast", onToast);
       window.matchMedia = real;
     }
   });
@@ -549,7 +549,7 @@ describe("UserBubble @-mention attachment chips", () => {
   it.skip("does not chip an absolute upload marker (already shown via its file block)", () => {
     renderBubble(
       userBubble(
-        "[Attached: /var/folders/x/omnigent-1/claude-native/abc/uploads/image.png]\n\nwhat is this",
+        "[Attached: /var/folders/x/triune-1/claude-native/abc/uploads/image.png]\n\nwhat is this",
       ),
     );
     // No "@…" chip for the absolute upload path.
@@ -565,9 +565,9 @@ describe("UserBubble @-mention attachment chips", () => {
   // (drive-letter or UNC root), where the marker wouldn't start with "/".
   // TRIUNE-FULL-AUDIT-7abbc05e417f96
   it.skip.each([
-    ["C:\\Users\\me\\AppData\\Local\\Temp\\omnigent\\uploads\\image.png", "drive (backslash)"],
-    ["C:/Users/me/AppData/Local/Temp/omnigent/uploads/image.png", "drive (forward slash)"],
-    ["\\\\host\\share\\omnigent\\uploads\\image.png", "UNC"],
+    ["C:\\Users\\me\\AppData\\Local\\Temp\\triune\\uploads\\image.png", "drive (backslash)"],
+    ["C:/Users/me/AppData/Local/Temp/triune/uploads/image.png", "drive (forward slash)"],
+    ["\\\\host\\share\\triune\\uploads\\image.png", "UNC"],
   ])("does not chip a Windows-style absolute upload marker (%s)", (path) => {
     renderBubble(userBubble(`[Attached: ${path}]\n\nwhat is this`));
     expect(screen.queryByText(/uploads/)).toBeNull();
@@ -578,7 +578,7 @@ describe("UserBubble @-mention attachment chips", () => {
   it.skip("chips a relative @-mention but not an absolute upload in the same message", () => {
     renderBubble(
       userBubble(
-        "[Attached: /tmp/omnigent/claude-native/abc/uploads/image.png]\n" +
+        "[Attached: /tmp/triune/claude-native/abc/uploads/image.png]\n" +
           "[Attached: src/server.ts]\n\ncompare",
       ),
     );

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """
 Tests for :meth:`PolicyEngine.apply_label_writes` schema
 validation (POLICIES.md §10 / §13).
@@ -8,7 +9,7 @@ Silent-drop semantics:
 - Unknown key (no LabelDef) → set freely.
 - Valid write → persisted via the store.
 
-The drop path is silent by design (matches omnigent) —
+The drop path is silent by design (matches triune) —
 a runtime validation failure does NOT raise. The surviving
 writes still land atomically.
 """
@@ -19,9 +20,9 @@ import os
 
 import pytest
 
-from omnigent.runtime.policies.engine import PolicyEngine
-from omnigent.spec.types import LabelDef
-from omnigent.stores.conversation_store.sqlalchemy_store import (
+from triune.runtime.policies.engine import PolicyEngine
+from triune.spec.types import LabelDef
+from triune.stores.conversation_store.sqlalchemy_store import (
     SqlAlchemyConversationStore,
 )
 
@@ -98,7 +99,7 @@ def test_apply_label_writes_schemaless_keys_pass_freely(
     conversation_store: SqlAlchemyConversationStore,
 ) -> None:
     """Keys with no LabelDef are set freely — the
-    omnigent-parity behavior that lets policies write
+    triune-parity behavior that lets policies write
     ad-hoc labels without declaring a schema first
     (POLICIES.md §10)."""
     engine = _build_engine_with_defs(

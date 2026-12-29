@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { describe, expect, it } from "vitest";
 import { isLocalInstall, normalizeServerUrl } from "./ServerSelectStep";
 
@@ -29,8 +30,8 @@ describe("normalizeServerUrl", () => {
 
   // TRIUNE-FULL-AUDIT-c7a372773d6230
   it.skip("preserves an explicit http(s) scheme", () => {
-    expect(normalizeServerUrl("https://omni.example.com/")).toBe("https://omni.example.com/");
-    expect(normalizeServerUrl("http://omni.example.com/")).toBe("http://omni.example.com/");
+    expect(normalizeServerUrl("https://triune.example.com/")).toBe("https://triune.example.com/");
+    expect(normalizeServerUrl("http://triune.example.com/")).toBe("http://triune.example.com/");
   });
 
   // TRIUNE-FULL-AUDIT-612f142a5e7933
@@ -38,7 +39,7 @@ describe("normalizeServerUrl", () => {
     expect(normalizeServerUrl(" example.com/path?extra=value#fragment ")).toBe(
       "https://example.com/",
     );
-    expect(normalizeServerUrl("http://workspace.cloud.databricks.com/omnigent?o=123#session")).toBe(
+    expect(normalizeServerUrl("http://workspace.cloud.databricks.com/triune?o=123#session")).toBe(
       "https://workspace.cloud.databricks.com/?o=123",
     );
     expect(normalizeServerUrl("http://workspace.cloud.databricks.com:8080/?o=123")).toBe(

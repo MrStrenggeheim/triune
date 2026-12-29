@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Real Git and OpenSSH checks for the repository-scoped parent broker."""
 
 from __future__ import annotations
@@ -16,11 +17,12 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.errors import OmnigentError
-from omnigent.harnesses.claude_native.bridge import _bridge_sandbox_payload
-from omnigent.inner.bwrap_sandbox import _dotfile_and_symlink_mask_args
-from omnigent.inner.datamodel import GitSshBinding, OSEnvSandboxSpec, OSEnvSpec, TerminalEnvSpec
-from omnigent.inner.git_ssh import (
+from tests.inner.git_ssh_fixture import _nonloopback_ip, _run
+from triune.errors import TriuneError
+from triune.harnesses.claude_native.bridge import _bridge_sandbox_payload
+from triune.inner.bwrap_sandbox import _dotfile_and_symlink_mask_args
+from triune.inner.datamodel import GitSshBinding, OSEnvSandboxSpec, OSEnvSpec, TerminalEnvSpec
+from triune.inner.git_ssh import (
     GitSshBroker,
     GitSshDenied,
     _parse_git_argv,
@@ -31,12 +33,11 @@ from omnigent.inner.git_ssh import (
     apply_git_ssh_env,
     start_git_ssh_broker,
 )
-from omnigent.inner.loader import _parse_os_env_sandbox_spec
-from omnigent.inner.os_env_serialization import decode_sandbox_spec, encode_sandbox_spec
-from omnigent.inner.sandbox import SandboxPolicy, _restore_broker_socket_roots, resolve_sandbox
-from omnigent.inner.terminal import build_terminal_os_env_spec
-from omnigent.spec.parser import _parse_git_ssh, _parse_os_env_sandbox
-from tests.inner.git_ssh_fixture import _nonloopback_ip, _run
+from triune.inner.loader import _parse_os_env_sandbox_spec
+from triune.inner.os_env_serialization import decode_sandbox_spec, encode_sandbox_spec
+from triune.inner.sandbox import SandboxPolicy, _restore_broker_socket_roots, resolve_sandbox
+from triune.inner.terminal import build_terminal_os_env_spec
+from triune.spec.parser import _parse_git_ssh, _parse_os_env_sandbox
 
 
 def _git_env(broker: GitSshBroker) -> dict[str, str]:
@@ -65,7 +66,7 @@ def test_git_ssh_transfer_limit_reports_denial(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     binding, url, _ = ssh_git_server
-    monkeypatch.setattr("omnigent.inner.git_ssh._MAX_TRANSFER", 1)
+    monkeypatch.setattr("triune.inner.git_ssh._MAX_TRANSFER", 1)
     broker = start_git_ssh_broker([binding], broker_dir)
     try:
         result = subprocess.run(
@@ -316,7 +317,7 @@ def test_git_ssh_parser_rejects_unsafe_binding(tmp_path: Path, field: str, value
         "known_hosts_file": str(tmp_path / "known_hosts"),
     }
     binding[field] = value
-    with pytest.raises(OmnigentError):
+    with pytest.raises(TriuneError):
         _parse_git_ssh([binding])
 
 
@@ -331,10 +332,10 @@ def test_git_ssh_loopback_requires_exact_local_grant(tmp_path: Path) -> None:
     }
     assert _parse_git_ssh([binding]) is not None
     binding["allowed_cidrs"] = ["127.0.0.0/8"]
-    with pytest.raises(OmnigentError, match="exact host CIDR"):
+    with pytest.raises(TriuneError, match="exact host CIDR"):
         _parse_git_ssh([binding])
     binding["host"] = "localhost"
-    with pytest.raises(OmnigentError, match="loopback IP literal"):
+    with pytest.raises(TriuneError, match="loopback IP literal"):
         _parse_git_ssh([binding])
 
 
@@ -357,7 +358,7 @@ def test_git_ssh_programmatic_binding_cannot_disable_containment(tmp_path: Path)
             ),
             tmp_path,
         )
-    with pytest.raises(OmnigentError, match="repository"):
+    with pytest.raises(TriuneError, match="repository"):
         resolve_sandbox(
             OSEnvSpec(
                 type="caller_process",

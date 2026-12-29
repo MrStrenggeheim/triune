@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Runner dispatch and native-relay coverage for session renaming."""
 
 from __future__ import annotations
@@ -8,13 +9,13 @@ import os
 import httpx
 import pytest
 
-from omnigent.runner.tool_dispatch import (
+from triune.runner.tool_dispatch import (
     build_native_relay_tool_schemas,
     dispatch_tool_locally,
     execute_tool,
 )
-from omnigent.spec.types import AgentSpec
-from omnigent.tools.builtins.session_rename import SysSessionRenameTool
+from triune.spec.types import AgentSpec
+from triune.tools.builtins.session_rename import SysSessionRenameTool
 
 _TITLE_MAX_CHARS: int = SysSessionRenameTool().get_schema()["function"]["parameters"][
     "properties"

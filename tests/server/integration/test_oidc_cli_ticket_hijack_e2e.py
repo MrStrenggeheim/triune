@@ -11,14 +11,14 @@ import httpx
 import jwt
 import pytest
 
-from omnigent.server.device_grant_store import DeviceGrantStore
-from omnigent.server.oidc import derive_code_challenge, generate_code_verifier
 from tests.server.integration.oidc_fixtures import (
     TEST_SIGNING_KEY,
 )
 from tests.server.integration.oidc_fixtures import (
     build_oidc_transport as _build_oidc_app,
 )
+from triune.server.device_grant_store import DeviceGrantStore
+from triune.server.oidc import derive_code_challenge, generate_code_verifier
 
 pytestmark = pytest.mark.asyncio
 
@@ -101,7 +101,7 @@ async def test_attacker_ticket_not_redeemable_after_passive_victim_signin(
         # 4. Victim returns from the IdP and signs in normally. There is no
         # explicit "approve this CLI login" step in this journey.
         with patch(
-            "omnigent.server.routes.auth.httpx.AsyncClient",
+            "triune.server.routes.auth.httpx.AsyncClient",
             return_value=_mock_idp_for(_VICTIM_EMAIL),
         ):
             callback = await victim_browser.get(

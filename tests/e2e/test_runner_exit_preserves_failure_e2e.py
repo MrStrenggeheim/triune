@@ -1,3 +1,4 @@
+# Modified for Triune.
 """A real host exit report preserves an earlier failure across server restart."""
 
 from __future__ import annotations
@@ -10,10 +11,10 @@ import httpx
 import pytest
 from websockets.asyncio.client import connect
 
-from omnigent.host.frames import HostHelloFrame, HostRunnerExitedFrame, encode_host_frame
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 from tests._helpers.live_server import isolated_local_server
 from tests._helpers.native_session import create_native_session
+from triune.host.frames import HostHelloFrame, HostRunnerExitedFrame, encode_host_frame
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 
 
 @pytest.mark.asyncio
@@ -22,7 +23,7 @@ from tests._helpers.native_session import create_native_session
 async def test_runner_exit_preserves_original_failure(tmp_path: Path, restart: bool) -> None:
     server_root = tmp_path / "server"
     log_path = server_root / "runtime.log"
-    server_env = {"OMNIGENT_PROCESS_LOG_FILE": str(log_path)}
+    server_env = {"TRIUNE_PROCESS_LOG_FILE": str(log_path)}
     runner_id = "runner_never_connected"
     original = {"code": "native_turn_error", "message": "Synthetic provider rejection"}
     with contextlib.ExitStack() as stack:
@@ -93,7 +94,7 @@ async def test_runner_exit_preserves_original_failure(tmp_path: Path, restart: b
             assert {key: error[key] for key in original} == original
             refreshed = store.get_conversation(session_id)
             assert refreshed is not None and refreshed.live_status == "failed"
-            assert refreshed.labels["omnigent.last_task_error_code"] == original["code"]
+            assert refreshed.labels["triune.last_task_error_code"] == original["code"]
             # Re-read after the snapshot GET so a late sweep- or snapshot-path
             # turn failure is captured, not only the log up to the decision.
             log = log_path.read_text(errors="replace")

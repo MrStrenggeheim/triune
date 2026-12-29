@@ -1,3 +1,4 @@
+# Modified for Triune.
 """
 Tests for the agent-sandbox launcher.
 
@@ -20,8 +21,8 @@ from types import SimpleNamespace
 
 import pytest
 
-import omnigent.onboarding.sandboxes.kubernetes as k8s
-from omnigent.onboarding.sandboxes.agent_sandbox import (
+import triune.onboarding.sandboxes.kubernetes as k8s
+from triune.onboarding.sandboxes.agent_sandbox import (
     API_GROUP,
     API_VERSION,
     DEFAULT_SHUTDOWN_WINDOW_S,
@@ -36,22 +37,22 @@ from omnigent.onboarding.sandboxes.agent_sandbox import (
     resolve_shutdown_window_s,
     resolve_workspace_volume,
 )
-from omnigent.onboarding.sandboxes.base import SandboxGoneError
+from triune.onboarding.sandboxes.base import SandboxGoneError
 
-_SANDBOX_ID = "omnigent-managed-abc-1a2b3c"
+_SANDBOX_ID = "triune-managed-abc-1a2b3c"
 _MANIFEST_KW = {
     "job_name": _SANDBOX_ID,
-    "namespace": "omnigent-sandboxes",
-    "image": "ghcr.io/omnigent-ai/omnigent-host:latest",
-    "service_account": "omnigent-runner",
+    "namespace": "triune-sandboxes",
+    "image": "registry.invalid/triune-host:test",
+    "service_account": "triune-runner",
     "host_id": "host_abcdef",
     "host_name": "managed-abcdef",
     "server_url": "http://srv.example.com",
     "token_secret_name": f"{_SANDBOX_ID}-token",
-    "harness_secret": "omnigent-creds",
+    "harness_secret": "triune-creds",
     "env_literals": {},
     "node_selector": None,
-    "workspace": "/home/omnigent/workspace",
+    "workspace": "/home/triune/workspace",
 }
 
 
@@ -189,7 +190,7 @@ def fake_clients(monkeypatch: pytest.MonkeyPatch) -> tuple[_FakeCore, _FakeCusto
 def _launcher() -> AgentSandboxLauncher:
     """A launcher pinned to in-cluster config with explicit, env-free settings."""
     return AgentSandboxLauncher(
-        in_cluster=True, namespace="omnigent-sandboxes", secret_name="omnigent-creds", env=()
+        in_cluster=True, namespace="triune-sandboxes", secret_name="triune-creds", env=()
     )
 
 
@@ -217,6 +218,7 @@ def test_sandbox_manifest_carries_the_pod_template_verbatim() -> None:
     assert sandbox["spec"]["podTemplate"] is job["spec"]["template"]  # type: ignore[index]
     # The credential + security decisions ride along rather than being restated.
     pod_spec = sandbox["spec"]["podTemplate"]["spec"]  # type: ignore[index]
+    assert pod_spec["containers"][0]["image"] == _MANIFEST_KW["image"]
     assert pod_spec["automountServiceAccountToken"] is False
     assert pod_spec["securityContext"]["runAsNonRoot"] is True
     assert pod_spec["restartPolicy"] == "OnFailure"
@@ -365,7 +367,7 @@ def test_default_window_is_floored_when_interval_is_raised(
     be floored, or a busy sandbox suspends between refreshes.
     """
     # 1000s interval (under the 3600 cap) -> floor 2000, above the 300 default.
-    monkeypatch.setenv("OMNIGENT_MANAGED_KEEPALIVE_INTERVAL_S", "1000")
+    monkeypatch.setenv("TRIUNE_MANAGED_KEEPALIVE_INTERVAL_S", "1000")
     monkeypatch.delenv(SHUTDOWN_WINDOW_ENV_VAR, raising=False)  # default path
     assert min_shutdown_window_s() == 2000
     assert resolve_shutdown_window_s() == 2000
@@ -385,9 +387,9 @@ def test_non_finite_interval_falls_back_instead_of_crashing(
     "nan"/"inf" parse as floats but blow up in ceil(2 * x); they must fail safe
     to the default, not crash launch/keepalive.
     """
-    from omnigent.onboarding.sandboxes.base import resolve_managed_keepalive_interval_s
+    from triune.onboarding.sandboxes.base import resolve_managed_keepalive_interval_s
 
-    monkeypatch.setenv("OMNIGENT_MANAGED_KEEPALIVE_INTERVAL_S", bad)
+    monkeypatch.setenv("TRIUNE_MANAGED_KEEPALIVE_INTERVAL_S", bad)
     # falls back to the provider-scoped default (agent_sandbox: 60)
     assert resolve_managed_keepalive_interval_s("agent_sandbox") == 60.0
     assert min_shutdown_window_s() == 120  # no OverflowError / ValueError
@@ -401,7 +403,7 @@ def test_lowering_the_interval_lowers_the_floor(monkeypatch: pytest.MonkeyPatch)
     The experimentation path: a low keepalive interval lets a correspondingly low
     window through, so a sandbox can be watched suspending seconds after it idles.
     """
-    monkeypatch.setenv("OMNIGENT_MANAGED_KEEPALIVE_INTERVAL_S", "15")
+    monkeypatch.setenv("TRIUNE_MANAGED_KEEPALIVE_INTERVAL_S", "15")
     assert min_shutdown_window_s() == 30
     monkeypatch.setenv(SHUTDOWN_WINDOW_ENV_VAR, "30")
     assert resolve_shutdown_window_s() == 30
@@ -418,7 +420,7 @@ def test_keep_alive_extend_is_logged_at_debug(
     is emitted by the server keepalive loop (see test_managed_host_keepalive),
     because onboarding-layer loggers do not surface in the server log.
     """
-    with caplog.at_level(logging.DEBUG, logger="omnigent.onboarding.sandboxes.agent_sandbox"):
+    with caplog.at_level(logging.DEBUG, logger="triune.onboarding.sandboxes.agent_sandbox"):
         _launcher().keep_alive(_SANDBOX_ID)
     matching = [r for r in caplog.records if "extended agent-sandbox" in r.getMessage()]
     # pins the level, not just the text: an INFO here would double-log with the
@@ -507,11 +509,11 @@ def test_backing_pod_is_read_by_sandbox_name(
     core, _ = fake_clients
     launcher = _launcher()
 
-    assert launcher._find_job_pod("omnigent-sandboxes", _SANDBOX_ID) == _SANDBOX_ID
+    assert launcher._find_job_pod("triune-sandboxes", _SANDBOX_ID) == _SANDBOX_ID
     assert core.calls == ["read_pod"]
 
     core.read_pod_error = _FakeApiException(status=404, reason="NotFound")
-    assert launcher._find_job_pod("omnigent-sandboxes", _SANDBOX_ID) is None
+    assert launcher._find_job_pod("triune-sandboxes", _SANDBOX_ID) is None
 
 
 @pytest.mark.skipif(
@@ -526,7 +528,7 @@ def test_rbac_gap_on_pod_read_surfaces_as_itself(
     core, _ = fake_clients
     core.read_pod_error = _FakeApiException(status=403, reason="Forbidden")
     with pytest.raises(click.ClickException, match="read sandbox pod"):
-        _launcher()._find_job_pod("omnigent-sandboxes", _SANDBOX_ID)
+        _launcher()._find_job_pod("triune-sandboxes", _SANDBOX_ID)
 
 
 def test_terminate_deletes_the_sandbox_and_its_token_secret(
@@ -578,7 +580,7 @@ def test_create_workload_creates_a_fresh_sandbox(
     _, custom = fake_clients
     monkeypatch.setenv(WORKSPACE_SIZE_ENV_VAR, "20Gi")
     job = k8s.build_job_manifest(**_MANIFEST_KW)  # type: ignore[arg-type]
-    _launcher()._create_workload("omnigent-sandboxes", job)
+    _launcher()._create_workload("triune-sandboxes", job)
 
     assert custom.calls == ["create"]
     assert "volumeClaimTemplates" in custom.created[0]["spec"]
@@ -596,7 +598,7 @@ def test_create_workload_wakes_an_existing_sandbox_instead_of_failing(
     custom.create_error = _FakeApiException(status=409, reason="AlreadyExists")
     monkeypatch.setenv(WORKSPACE_SIZE_ENV_VAR, "20Gi")
     job = k8s.build_job_manifest(**_MANIFEST_KW)  # type: ignore[arg-type]
-    _launcher()._create_workload("omnigent-sandboxes", job)
+    _launcher()._create_workload("triune-sandboxes", job)
 
     assert custom.calls == ["create", "patch"]
     name, body = custom.patches[0]
@@ -622,7 +624,7 @@ def test_create_workload_still_raises_on_a_real_error(
     custom.create_error = _FakeApiException(status=403, reason="Forbidden")
     job = k8s.build_job_manifest(**_MANIFEST_KW)  # type: ignore[arg-type]
     with pytest.raises(_FakeApiException):
-        _launcher()._create_workload("omnigent-sandboxes", job)
+        _launcher()._create_workload("triune-sandboxes", job)
 
 
 def test_resume_keeps_the_sandbox_and_clears_only_what_is_re_minted(
@@ -685,10 +687,10 @@ def test_terminating_pod_counts_as_absent(
     """
     core, _ = fake_clients
     launcher = _launcher()
-    assert launcher._find_job_pod("omnigent-sandboxes", _SANDBOX_ID) == _SANDBOX_ID
+    assert launcher._find_job_pod("triune-sandboxes", _SANDBOX_ID) == _SANDBOX_ID
 
     core.pod_deletion_timestamp = "2026-09-02T12:00:00Z"
-    assert launcher._find_job_pod("omnigent-sandboxes", _SANDBOX_ID) is None
+    assert launcher._find_job_pod("triune-sandboxes", _SANDBOX_ID) is None
 
 
 def test_terminate_still_hard_deletes(
@@ -705,13 +707,13 @@ def test_terminate_still_hard_deletes(
 def test_initial_window_floors_at_boot_grace(monkeypatch: pytest.MonkeyPatch) -> None:
     """A steady window shorter than the boot grace still gets a boot-safe initial
     (create/wake) deadline, so a short window never reaps a still-booting pod."""
-    from omnigent.onboarding.sandboxes.agent_sandbox import (
+    from triune.onboarding.sandboxes.agent_sandbox import (
         _BOOT_GRACE_S,
         initial_shutdown_window_s,
     )
 
     # A short steady window (below the boot grace); interval low so it clears the floor.
-    monkeypatch.setenv("OMNIGENT_MANAGED_KEEPALIVE_INTERVAL_S", "10")
+    monkeypatch.setenv("TRIUNE_MANAGED_KEEPALIVE_INTERVAL_S", "10")
     monkeypatch.setenv(SHUTDOWN_WINDOW_ENV_VAR, "30")
     assert resolve_shutdown_window_s() == 30
     assert resolve_shutdown_window_s() < _BOOT_GRACE_S

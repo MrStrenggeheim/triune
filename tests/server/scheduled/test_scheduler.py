@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for :class:`ScheduledTaskScheduler`.
 
 Exercises boot-load from ``list_active_all_workspaces()``, per-task arming, the
@@ -16,7 +17,7 @@ from dataclasses import dataclass, field, replace
 
 import pytest
 
-from omnigent.server.scheduled.scheduler import (
+from triune.server.scheduled.scheduler import (
     MISFIRE_GRACE_TIME_S,
     ScheduledTaskScheduler,
 )
@@ -350,7 +351,7 @@ async def test_rearm_work_limit_clears_next_run(
     scheduler, clock, seam, fired = _make([_task("a")])
     await scheduler.start()
     clock.advance(seam.live()[0].delay)
-    monkeypatch.setattr("omnigent.server.scheduled.rrule._MAX_SEARCH_STEPS", 0)
+    monkeypatch.setattr("triune.server.scheduled.rrule._MAX_SEARCH_STEPS", 0)
     await seam.fire_latest()
     assert fired.calls == [(0, "a")]
     assert scheduler.next_run_at("a") is None

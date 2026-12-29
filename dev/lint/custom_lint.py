@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Single entry point for the repo's custom (project-specific) lint rules.
 
 One pre-commit hook (``custom-lint``) runs this, so adding a new project lint

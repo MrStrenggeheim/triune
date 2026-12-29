@@ -8,5 +8,5 @@ patches/*.patch -whitespace
 # schema. Mark them generated so review/code-quality tooling skips them (Ruff
 # excludes them and Pyrefly ignores generated-code errors); the protoc output isn't
 # hand-editable, so its unused-import/global artifacts are expected.
-omnigent/api/**/*_pb2.py linguist-generated=true
-omnigent/api/**/*_pb2.pyi linguist-generated=true
+triune/api/**/*_pb2.py linguist-generated=true
+triune/api/**/*_pb2.pyi linguist-generated=true

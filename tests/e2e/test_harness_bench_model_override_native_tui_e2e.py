@@ -1,7 +1,8 @@
+# Modified for Triune.
 """Harness-bench ``model_override`` verdict on the native-TUI transport.
 
 Runs the real ``python -m tests.harness_bench --harness pi-native --dimension
-model_override --live`` command against the real Pi CLI, with Pi's omnigent
+model_override --live`` command against the real Pi CLI, with Pi's triune
 provider pointed at a local mock model endpoint that records every request. If
 the caller-specified bench model never reached the endpoint, the probe must not
 report ``SUPPORTED``. Skips when pi or tmux is unavailable or the basic turn
@@ -118,9 +119,9 @@ def _provider_config(base_url: str) -> str:
 def _bench_env(config_home: Path) -> dict[str, str]:
     # A leaked runner/host identity would make the bench's own server and host
     # daemon take the zygote path instead of booting clean.
-    stripped = ("OMNIGENT_RUNNER_", "OMNIGENT_HOST_", "RUNNER_SERVER_URL")
+    stripped = ("TRIUNE_RUNNER_", "TRIUNE_HOST_", "RUNNER_SERVER_URL")
     env = {k: v for k, v in os.environ.items() if not k.startswith(stripped)}
-    env["OMNIGENT_CONFIG_HOME"] = str(config_home)
+    env["TRIUNE_CONFIG_HOME"] = str(config_home)
     # Every bench child (server, host daemon, runner) must import this checkout,
     # whatever cwd it runs from.
     env["PYTHONPATH"] = str(_REPO_ROOT)
@@ -139,7 +140,7 @@ def test_native_tui_model_override_is_not_supported_when_model_never_sent(
     if reason is not None:
         pytest.skip(reason)
 
-    config_home = tmp_path / "omnigent-config"
+    config_home = tmp_path / "triune-config"
     config_home.mkdir()
     (config_home / "config.yaml").write_text(
         _provider_config(mock_model_endpoint), encoding="utf-8"

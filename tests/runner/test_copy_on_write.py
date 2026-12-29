@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Session ownership and harness transport for disposable sandbox writes."""
 
 from dataclasses import replace
@@ -6,8 +7,8 @@ from unittest.mock import Mock
 
 import pytest
 
-from omnigent.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec, WritePathSpec
-from omnigent.runner.resource_registry import SessionResourceRegistry
+from triune.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec, WritePathSpec
+from triune.runner.resource_registry import SessionResourceRegistry
 
 
 @pytest.fixture
@@ -63,19 +64,19 @@ async def test_terminal_consumers_close_before_owner(spec, tmp_path, monkeypatch
 
 
 def test_harness_spawn_transports_prepared_session_namespace(spec, tmp_path, monkeypatch):
-    from omnigent.inner.sandbox import SandboxPolicy
-    from omnigent.runner.app import _build_spawn_env_from_spec
-    from omnigent.sandbox.copy_on_write import SHARED_ENVIRONMENT_VAR, attach_shared_environment
-    from omnigent.spec.types import AgentSpec, ExecutorSpec
+    from triune.inner.sandbox import SandboxPolicy
+    from triune.runner.app import _build_spawn_env_from_spec
+    from triune.sandbox.copy_on_write import SHARED_ENVIRONMENT_VAR, attach_shared_environment
+    from triune.spec.types import AgentSpec, ExecutorSpec
 
     agent = AgentSpec(
         spec_version=1,
         name="cow-test",
         os_env=spec.os_env,
-        executor=ExecutorSpec(type="omnigent", config={"harness": "openai-agents"}),
+        executor=ExecutorSpec(type="triune", config={"harness": "openai-agents"}),
     )
     monkeypatch.setattr(
-        "omnigent.runtime.workflow._build_openai_agents_sdk_spawn_env", lambda spec: {}
+        "triune.runtime.workflow._build_openai_agents_sdk_spawn_env", lambda spec: {}
     )
     policy = SandboxPolicy(
         backend_type="linux_bwrap",
@@ -110,7 +111,7 @@ def test_harness_spawn_transports_prepared_session_namespace(spec, tmp_path, mon
 def test_terminal_materialization_keeps_same_environment(
     spec, tmp_path, monkeypatch, cwd, terminal_first
 ):
-    from omnigent.tools.builtins.sys_terminal import _synthesize_parent_os_env
+    from triune.tools.builtins.sys_terminal import _synthesize_parent_os_env
 
     agent = SimpleNamespace(os_env=replace(spec.os_env, cwd=cwd))
     parent = _synthesize_parent_os_env(agent.os_env, str(tmp_path))
@@ -127,14 +128,14 @@ def test_terminal_materialization_keeps_same_environment(
 
 @pytest.mark.parametrize("harness", ["codex", "codex-native", "claude-sdk", "pi", "unknown"])
 def test_unsupported_harness_rejected_before_spawn(spec, harness):
-    from omnigent.runner.app import _build_spawn_env_from_spec
-    from omnigent.spec.types import AgentSpec, ExecutorSpec
+    from triune.runner.app import _build_spawn_env_from_spec
+    from triune.spec.types import AgentSpec, ExecutorSpec
 
     agent = AgentSpec(
         spec_version=1,
         name="cow",
         os_env=spec.os_env,
-        executor=ExecutorSpec(type="omnigent", config={"harness": harness}),
+        executor=ExecutorSpec(type="triune", config={"harness": harness}),
     )
     with pytest.raises(ValueError, match="openai-agents"):
         _build_spawn_env_from_spec(agent, harness)
@@ -156,7 +157,7 @@ async def test_host_filesystem_tools_rejected_in_cow_session(spec, name, args):
     import json
     from unittest.mock import AsyncMock
 
-    from omnigent.runner.tool_dispatch import execute_tool
+    from triune.runner.tool_dispatch import execute_tool
 
     client = AsyncMock()
     result = await execute_tool(
@@ -173,7 +174,7 @@ async def test_host_filesystem_tools_rejected_in_cow_session(spec, name, args):
 
 @pytest.mark.asyncio
 async def test_cached_cow_still_rejects_host_io_when_spec_unavailable(spec, tmp_path, monkeypatch):
-    from omnigent.runner.tool_dispatch import execute_tool
+    from triune.runner.tool_dispatch import execute_tool
 
     registry = SessionResourceRegistry(runner_workspace=tmp_path)
     shared = Mock(sandbox=SimpleNamespace(copy_on_write_roots=[tmp_path]))
@@ -193,8 +194,8 @@ async def test_cached_cow_still_rejects_host_io_when_spec_unavailable(spec, tmp_
 async def test_tool_grant_probe_keeps_session_relative_cow_configuration(tmp_path, monkeypatch):
     from unittest.mock import AsyncMock
 
-    from omnigent.runner import tool_dispatch
-    from omnigent.spec.types import AgentSpec, BuiltinToolConfig, ExecutorSpec, ToolsConfig
+    from triune.runner import tool_dispatch
+    from triune.spec.types import AgentSpec, BuiltinToolConfig, ExecutorSpec, ToolsConfig
 
     workspace = tmp_path / "workspace"
     (workspace / "dependencies").mkdir(parents=True)
@@ -211,7 +212,7 @@ async def test_tool_grant_probe_keeps_session_relative_cow_configuration(tmp_pat
         spec_version=1,
         os_env=os_spec,
         tools=ToolsConfig(builtins=[BuiltinToolConfig(name="upload_file")]),
-        executor=ExecutorSpec(type="omnigent", config={"harness": "openai-agents"}),
+        executor=ExecutorSpec(type="triune", config={"harness": "openai-agents"}),
     )
     execute = AsyncMock(return_value="session file")
     monkeypatch.setattr(tool_dispatch, "_execute_os_env_tool", execute)
@@ -240,16 +241,16 @@ async def test_tool_grant_probe_keeps_session_relative_cow_configuration(tmp_pat
 async def test_stream_setup_errors_are_sanitized_before_spawn(
     spec, tmp_path, monkeypatch, harness
 ):
-    from omnigent.runner import create_runner_app
-    from omnigent.spec.types import AgentSpec, ExecutorSpec
     from tests.runner.conftest import _FakeProcessManager, _runner_client, _ScriptedHarnessClient
     from tests.runner.helpers import NullServerClient
+    from triune.runner import create_runner_app
+    from triune.spec.types import AgentSpec, ExecutorSpec
 
     agent = AgentSpec(
         spec_version=1,
         name="cow",
         os_env=spec.os_env,
-        executor=ExecutorSpec(type="omnigent", config={"harness": "openai-agents"}),
+        executor=ExecutorSpec(type="triune", config={"harness": "openai-agents"}),
     )
 
     async def resolver(agent_id, session_id=None):
@@ -290,17 +291,17 @@ async def test_background_turn_registers_tools_from_shared_environment(
 ):
     import asyncio
 
-    from omnigent.inner.sandbox import SandboxPolicy
-    from omnigent.runner import create_runner_app
-    from omnigent.spec.types import AgentSpec, ExecutorSpec
     from tests.runner.conftest import _FakeProcessManager, _runner_client, _ScriptedHarnessClient
     from tests.runner.helpers import NullServerClient
+    from triune.inner.sandbox import SandboxPolicy
+    from triune.runner import create_runner_app
+    from triune.spec.types import AgentSpec, ExecutorSpec
 
     agent = AgentSpec(
         spec_version=1,
         name="cow",
         os_env=replace(spec.os_env, cwd="."),
-        executor=ExecutorSpec(type="omnigent", config={"harness": "openai-agents"}),
+        executor=ExecutorSpec(type="triune", config={"harness": "openai-agents"}),
     )
     policy = SandboxPolicy(
         backend_type="linux_bwrap",
@@ -316,10 +317,10 @@ async def test_background_turn_registers_tools_from_shared_environment(
     registry = SessionResourceRegistry(runner_workspace=tmp_path)
     monkeypatch.setattr(registry, "_create_primary_env", Mock(return_value=environment))
     monkeypatch.setattr(
-        "omnigent.runtime.workflow._build_openai_agents_sdk_spawn_env", lambda spec: {}
+        "triune.runtime.workflow._build_openai_agents_sdk_spawn_env", lambda spec: {}
     )
     monkeypatch.setattr(
-        "omnigent.inner.os_env.create_os_environment",
+        "triune.inner.os_env.create_os_environment",
         Mock(side_effect=ValueError("unresolved cwd")),
     )
 

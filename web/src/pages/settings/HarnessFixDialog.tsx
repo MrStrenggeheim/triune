@@ -474,7 +474,7 @@ export function HarnessFixDialog(props: HarnessFixDialogProps) {
                   <DialogDescription>
                     {guided
                       ? `Continue in your browser to sign in on ${hostName}.`
-                      : auth?.detail && !/(omni|omnigent|triune) setup/i.test(auth.detail)
+                      : auth?.detail && !/\btriune setup/i.test(auth.detail)
                         ? auth.detail
                         : loginCommand
                           ? `Run this in a terminal on ${hostName} and follow the sign-in prompts.`

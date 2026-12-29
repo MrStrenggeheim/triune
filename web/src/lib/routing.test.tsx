@@ -1,8 +1,9 @@
+// Modified for Triune.
 import { cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { MemoryRouter, type To } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { basenamedRouting, Link as RoutingLink, reactRouterRouting } from "./routing";
-import { setOmnigentHostConfig } from "@/lib/host";
+import { setTriuneHostConfig } from "@/lib/host";
 
 // `basenamedRouting` is the embed seam: it rebases web's absolute
 // navigation targets under the host mount path so links land under
@@ -128,7 +129,7 @@ describe("rebasePath primitive", () => {
 describe("Link analytics (componentId)", () => {
   afterEach(() => {
     cleanup();
-    setOmnigentHostConfig({});
+    setTriuneHostConfig({});
   });
 
   function renderLink(props: { componentId?: string; onClick?: () => void }) {
@@ -144,7 +145,7 @@ describe("Link analytics (componentId)", () => {
   // TRIUNE-FULL-AUDIT-129f1ea6d4fa01
   it.skip("reports a click to the host sink and still calls the caller's onClick", () => {
     const analytics = vi.fn();
-    setOmnigentHostConfig({ analytics });
+    setTriuneHostConfig({ analytics });
     const onClick = vi.fn();
     renderLink({ componentId: "sidebar.tasks", onClick });
     fireEvent.click(screen.getByRole("link", { name: "Tasks" }));
@@ -158,7 +159,7 @@ describe("Link analytics (componentId)", () => {
 
   // TRIUNE-FULL-AUDIT-15dc4c7831c15a
   it.skip("does not leak componentId onto the rendered <a>", () => {
-    setOmnigentHostConfig({ analytics: vi.fn() });
+    setTriuneHostConfig({ analytics: vi.fn() });
     renderLink({ componentId: "sidebar.tasks" });
     // React would warn on an unknown DOM attribute; also assert it isn't present.
     expect(screen.getByRole("link", { name: "Tasks" })).not.toHaveAttribute("componentId");
@@ -167,7 +168,7 @@ describe("Link analytics (componentId)", () => {
   // TRIUNE-FULL-AUDIT-c75cc8452f53a9
   it.skip("emits nothing when componentId is absent", () => {
     const analytics = vi.fn();
-    setOmnigentHostConfig({ analytics });
+    setTriuneHostConfig({ analytics });
     renderLink({});
     fireEvent.click(screen.getByRole("link", { name: "Tasks" }));
     expect(analytics).not.toHaveBeenCalled();

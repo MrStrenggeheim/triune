@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Regression test: gateway pi-native sessions emit bare model entries.
 
 pi-native sessions with a generic OpenAI-compatible gateway provider produce a
@@ -5,7 +6,7 @@ bare ``{"id": "<model>"}`` entry in ``models.json``, with no ``contextWindow``,
 ``maxTokens``, ``reasoning``, or cost metadata.  Pi then falls back to its own
 defaults (128k context / 16k output / reasoning disabled / zero cost).
 
-The defect is in ``_inline_family_pi_provider`` (omnigent/pi_native_credentials.py):
+The defect is in ``_inline_family_pi_provider`` (triune/pi_native_credentials.py):
 it constructs a ``PiProviderConfig`` without ``extra_models``, so
 ``to_models_config`` appends only ``{"id": ...}`` instead of a full entry.
 
@@ -18,7 +19,7 @@ Steps to reproduce (adapted from the bug report):
    (e.g. glm-5.2 with 1M context).
 2. Resolve the pi-native provider config via ``resolve_pi_native_provider``.
 3. Call ``to_models_config()`` to render the ``models.json`` content.
-4. Observe that the entry under the ``omnigent`` provider is ``{"id": "glm-5.2"}``
+4. Observe that the entry under the ``triune`` provider is ``{"id": "glm-5.2"}``
    only -- no ``contextWindow``, ``maxTokens``, ``reasoning``, or cost.
 """
 
@@ -28,7 +29,7 @@ import os
 
 import pytest
 
-from omnigent.harnesses.pi_native import credentials as creds
+from triune.harnesses.pi_native import credentials as creds
 
 # ---------------------------------------------------------------------------
 # Helpers / fixtures
@@ -141,7 +142,7 @@ def test_generic_gateway_chat_wire_models_json_is_bare() -> None:
     assert provider.model == "glm-5.2"
 
     cfg = provider.to_models_config()
-    models = cfg["providers"]["omnigent"]["models"]
+    models = cfg["providers"]["triune"]["models"]
     assert len(models) == 1
     entry = models[0]
 
@@ -177,7 +178,7 @@ def test_generic_gateway_chat_wire_reasoning_disabled() -> None:
     assert provider.api == "openai-completions"
 
     cfg = provider.to_models_config()
-    entry = cfg["providers"]["omnigent"]["models"][0]
+    entry = cfg["providers"]["triune"]["models"][0]
 
     # Bug: reasoning is absent.  After the fix, the entry must carry
     # ``reasoning: true`` for a reasoning-model id.
@@ -210,7 +211,7 @@ def test_generic_gateway_responses_wire_models_json_is_bare() -> None:
     assert provider.model == "gpt-4o-mini"
 
     cfg = provider.to_models_config()
-    entry = cfg["providers"]["omnigent"]["models"][0]
+    entry = cfg["providers"]["triune"]["models"][0]
 
     assert "contextWindow" in entry, (
         "gateway bare entry reproduced (responses wire): models.json entry has no "
@@ -247,7 +248,7 @@ def test_generic_gateway_anthropic_proxy_lacks_context_limits() -> None:
     assert provider.model == "glm-5.2"
 
     cfg = provider.to_models_config()
-    entry = cfg["providers"]["omnigent"]["models"][0]
+    entry = cfg["providers"]["triune"]["models"][0]
 
     # reasoning is already set (because api==anthropic-messages), but
     # contextWindow and maxTokens are absent — Pi truncates at 128k/16k.
@@ -288,7 +289,7 @@ def test_fix_contract_extra_models_propagate_to_models_json() -> None:
         "reasoning": True,
     }
     provider = creds.PiProviderConfig(
-        provider_id="omnigent",
+        provider_id="triune",
         base_url="https://api.example.com",
         api="openai-completions",
         model="glm-5.2",
@@ -298,7 +299,7 @@ def test_fix_contract_extra_models_propagate_to_models_json() -> None:
     )
 
     cfg = provider.to_models_config()
-    entry = cfg["providers"]["omnigent"]["models"][0]
+    entry = cfg["providers"]["triune"]["models"][0]
 
     assert entry["contextWindow"] == 1_048_575
     assert entry["maxTokens"] == 131_072

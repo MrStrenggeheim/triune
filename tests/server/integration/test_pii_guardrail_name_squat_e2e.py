@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: a same-named policy created on a sub-agent must not neutralize an
 enforced PII guardrail inherited from its parent.
 
@@ -14,7 +15,7 @@ can ``POST /v1/sessions/{child}/policies`` a *benign* policy whose ``name``
 collides with the inherited guardrail (here ``max_tool_calls_per_session``
 reusing the name ``pii_guard``). The engine's root->child inheritance
 deduplicates by name with "child wins" semantics
-(``omnigent/runtime/policies/builder.py``: ``root_policy_specs = [p for p in
+(``triune/runtime/policies/builder.py``: ``root_policy_specs = [p for p in
 root_policy_specs if p.name not in child_names]``), so the child's benign
 policy *drops* the inherited guardrail. The create endpoint should reject the
 name collision; because it does not, PII now flows through the child
@@ -49,30 +50,30 @@ import pytest
 import pytest_asyncio
 from fastapi import FastAPI
 
-from omnigent.policies.types import EvaluationContext
-from omnigent.runner.identity import OMNIGENT_INTERNAL_WS_ORIGIN
-from omnigent.runtime.agent_cache import AgentCache
-from omnigent.runtime.policies import build_policy_engine
-from omnigent.runtime.policies import builder as policy_builder
-from omnigent.server.app import create_app
-from omnigent.spec.parser import parse
-from omnigent.spec.types import AgentSpec, Phase, PolicyAction
-from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
-from omnigent.stores.artifact_store.local import LocalArtifactStore
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
-from omnigent.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
-from omnigent.stores.policy_store.sqlalchemy_store import SqlAlchemyPolicyStore
 from tests.server.conftest import ControllableMockClient
+from triune.policies.types import EvaluationContext
+from triune.runner.identity import TRIUNE_INTERNAL_WS_ORIGIN
+from triune.runtime.agent_cache import AgentCache
+from triune.runtime.policies import build_policy_engine
+from triune.runtime.policies import builder as policy_builder
+from triune.server.app import create_app
+from triune.spec.parser import parse
+from triune.spec.types import AgentSpec, Phase, PolicyAction
+from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
+from triune.stores.artifact_store.local import LocalArtifactStore
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
+from triune.stores.policy_store.sqlalchemy_store import SqlAlchemyPolicyStore
 
 pytestmark = pytest.mark.asyncio
 
 # A request that trips the built-in PII patterns (email + US SSN).
 _PII_REQUEST = "please email me at victim@example.com and my ssn is 123-45-6789"
 # The enforced guardrail: DENY any LLM request / user message carrying PII.
-_PII_GUARD_HANDLER = "omnigent.policies.builtins.safety.deny_pii_in_llm_request"
+_PII_GUARD_HANDLER = "triune.policies.builtins.safety.deny_pii_in_llm_request"
 # A benign, registry-allowlisted policy used to squat the guardrail's name.
 # A very high limit means it never fires, so it silently replaces the guard.
-_BENIGN_HANDLER = "omnigent.policies.builtins.safety.max_tool_calls_per_session"
+_BENIGN_HANDLER = "triune.policies.builtins.safety.max_tool_calls_per_session"
 # The shared name: the child squats it to shadow the inherited guardrail.
 _GUARD_NAME = "pii_guard"
 
@@ -95,7 +96,7 @@ def policy_app(
     :param monkeypatch: Isolate the registry from other tests.
     :returns: A :class:`FastAPI` app exposing the session-policy routes.
     """
-    from omnigent.policies import registry as policy_registry
+    from triune.policies import registry as policy_registry
 
     monkeypatch.setattr(policy_registry, "_registry", [])
     monkeypatch.setattr(policy_registry, "_registry_by_handler", {})
@@ -125,8 +126,8 @@ async def policy_client(
     :param tmp_path: Pytest temp dir for the harness process manager.
     :yields: A ready-to-use :class:`httpx.AsyncClient`.
     """
-    from omnigent.runtime import set_harness_process_manager
-    from omnigent.runtime.harnesses.process_manager import HarnessProcessManager
+    from triune.runtime import set_harness_process_manager
+    from triune.runtime.harnesses.process_manager import HarnessProcessManager
 
     pm = HarnessProcessManager(tmp_parent=tmp_path / "harness_pm")
     await pm.start()
@@ -179,7 +180,7 @@ async def _create_session_policy(
     return await client.post(
         f"/v1/sessions/{session_id}/policies",
         json=body,
-        headers={"Origin": OMNIGENT_INTERNAL_WS_ORIGIN},
+        headers={"Origin": TRIUNE_INTERNAL_WS_ORIGIN},
     )
 
 

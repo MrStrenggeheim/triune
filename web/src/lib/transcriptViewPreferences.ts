@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Persisted default surface for terminal-first chat transcripts.
 //
 // Terminal-first sessions expose both the rendered Chat transcript and the
@@ -5,7 +6,7 @@
 // session has no per-tab view selection; AppShell's sessionStorage state still
 // wins after the user switches a particular chat.
 
-const STORAGE_KEY = "omnigent:default-transcript-view";
+const STORAGE_KEY = "triune:default-transcript-view";
 
 export const transcriptViewDefaults = ["chat", "terminal"] as const;
 export type TranscriptViewDefault = (typeof transcriptViewDefaults)[number];

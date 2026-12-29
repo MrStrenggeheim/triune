@@ -1,3 +1,4 @@
+# Modified for Triune.
 """
 Integration tests for git worktree creation on ``POST /v1/sessions``.
 
@@ -22,7 +23,8 @@ import pytest
 import pytest_asyncio
 from fastapi import FastAPI
 
-from omnigent.host.frames import (
+from tests.server.helpers import create_test_agent
+from triune.host.frames import (
     HOST_CAPABILITIES,
     HostCreateWorktreeFrame,
     HostHelloFrame,
@@ -31,10 +33,9 @@ from omnigent.host.frames import (
     HostStatFrame,
     decode_host_frame,
 )
-from omnigent.server.auth import RESERVED_USER_LOCAL
-from omnigent.server.host_registry import HostConnection
-from omnigent.stores.host_store import HostStore
-from tests.server.helpers import create_test_agent
+from triune.server.auth import RESERVED_USER_LOCAL
+from triune.server.host_registry import HostConnection
+from triune.stores.host_store import HostStore
 
 pytestmark = pytest.mark.asyncio
 
@@ -319,7 +320,7 @@ async def test_create_with_existing_worktree_persists_without_creating(
     cap = register_worktree_host()
     agent = await create_test_agent(client, name="wt-existing-agent")
     if select_registry:
-        from omnigent.server.mcp_registry import McpRegistry, McpRegistryConfig, McpService
+        from triune.server.mcp_registry import McpRegistry, McpRegistryConfig, McpService
 
         app.state.mcp_registry = McpRegistry(
             McpRegistryConfig(
@@ -358,7 +359,7 @@ async def test_create_with_existing_worktree_persists_without_creating(
     assert body["git_branch"] == "feature/existing"
     assert body["workspace"] == _SOURCE_REPO
     if select_registry:
-        assert body["labels"]["omnigent.mcp_service.tracker"] == "1"
+        assert body["labels"]["triune.mcp_service.tracker"] == "1"
         selected = await client.get(f"/v1/sessions/{body['id']}/agent")
         assert selected.status_code == 200, selected.text
         assert selected.json()["mcp_servers"][0]["name"] == "tracker"
@@ -403,14 +404,14 @@ async def test_create_failure_never_removes_existing_worktree(
     """A create_conversation failure must NOT destroy the user's worktree.
 
     Regression: the ``existing_worktree`` bind path sets ``git_branch``
-    for a *pre-existing* worktree without Omnigent creating one. The
+    for a *pre-existing* worktree without Triune creating one. The
     create-rollback (``git worktree remove --force`` + ``git branch -D``)
-    is gated on Omnigent having created a worktree, NOT on ``git_branch``
+    is gated on Triune having created a worktree, NOT on ``git_branch``
     being set — otherwise a persistence failure would force-remove the
     user's own worktree and delete their branch. Assert no remove frame
     is sent when ``create_conversation`` raises on this path.
     """
-    from omnigent.stores.conversation_store.sqlalchemy_store import (
+    from triune.stores.conversation_store.sqlalchemy_store import (
         SqlAlchemyConversationStore,
     )
 
@@ -448,20 +449,20 @@ async def test_create_failure_never_removes_existing_worktree(
     )
 
 
-async def test_create_failure_rolls_back_omnigent_created_worktree(
+async def test_create_failure_rolls_back_triune_created_worktree(
     register_worktree_host: RegisterHost,
     client: httpx.AsyncClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A create_conversation failure DOES clean up an Omnigent-made worktree.
+    """A create_conversation failure DOES clean up a Triune-made worktree.
 
-    The counterpart to the data-loss guard: when Omnigent creates the
+    The counterpart to the data-loss guard: when Triune creates the
     worktree (the ``git`` path) and persistence then fails, the orphan
     worktree it just made must be force-removed. Proves the narrowed
-    rollback guard (gated on Omnigent having created a worktree) still
+    rollback guard (gated on Triune having created a worktree) still
     fires for the case it is meant to clean up.
     """
-    from omnigent.stores.conversation_store.sqlalchemy_store import (
+    from triune.stores.conversation_store.sqlalchemy_store import (
         SqlAlchemyConversationStore,
     )
 
@@ -476,7 +477,7 @@ async def test_create_failure_rolls_back_omnigent_created_worktree(
     with pytest.raises(RuntimeError, match="simulated create_conversation failure"):
         await _create_git_session(client, agent["id"], {"branch_name": "feature/orphan"})
 
-    # Omnigent created the worktree, so the rollback force-removed it: one
+    # Triune created the worktree, so the rollback force-removed it: one
     # remove frame for the worktree it just made, deleting the branch too.
     assert len(cap.create) == 1, cap.create
     assert len(cap.remove) == 1, f"expected a create-rollback remove frame, got {cap.remove}"
@@ -496,7 +497,7 @@ async def test_create_failure_rollback_preserves_existing_branch(
     after the worktree was recreated, rollback still removes the
     directory but must NOT ``git branch -D`` the user's branch.
     """
-    from omnigent.stores.conversation_store.sqlalchemy_store import (
+    from triune.stores.conversation_store.sqlalchemy_store import (
         SqlAlchemyConversationStore,
     )
 
@@ -548,7 +549,7 @@ async def test_create_preserves_selected_subdirectory(
     detail = await client.get(f"/v1/sessions/{response.json()['id']}")
     assert detail.status_code == 200, detail.text
     assert detail.json()["workspace"] == workspace
-    from omnigent.server.routes._host_worktree import (
+    from triune.server.routes._host_worktree import (
         WORKTREE_ROOT_LABEL_KEY,
         worktree_root_fingerprint,
     )
@@ -562,7 +563,7 @@ async def test_create_rejects_forged_worktree_identity(
     client: httpx.AsyncClient,
 ) -> None:
     """Clients cannot redirect the server-owned cleanup identity."""
-    from omnigent.server.routes._host_worktree import WORKTREE_ROOT_LABEL_KEY
+    from triune.server.routes._host_worktree import WORKTREE_ROOT_LABEL_KEY
 
     agent = await create_test_agent(client, name="forged-root-agent")
     response = await client.post(
@@ -575,12 +576,12 @@ async def test_create_rejects_forged_worktree_identity(
 async def test_registry_create_persists_overrides_and_worktree_atomically(
     register_worktree_host, client, app, monkeypatch
 ):
-    from omnigent.server.mcp_registry import McpRegistry, McpRegistryConfig, McpService
-    from omnigent.server.routes._host_worktree import (
+    from triune.server.mcp_registry import McpRegistry, McpRegistryConfig, McpService
+    from triune.server.routes._host_worktree import (
         WORKTREE_ROOT_LABEL_KEY,
         worktree_root_fingerprint,
     )
-    from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+    from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 
     app.state.mcp_registry = McpRegistry(
         McpRegistryConfig(
@@ -639,5 +640,5 @@ async def test_registry_create_persists_overrides_and_worktree_atomically(
         assert initial[key] == value
         assert getattr(stored, key) == value
     assert initial["labels"] == stored.labels
-    assert stored.labels["omnigent.mcp_service.tracker"] == "1"
+    assert stored.labels["triune.mcp_service.tracker"] == "1"
     assert stored.labels[WORKTREE_ROOT_LABEL_KEY] == worktree_root_fingerprint(workspace)

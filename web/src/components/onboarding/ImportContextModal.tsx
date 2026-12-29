@@ -1,12 +1,12 @@
 // Modified for Triune.
 import { ContentSkeleton, OperationStatus } from "@/components/ui/loading";
 // Post-setup "Your setup is ready" modal: one tab per harness, showing the
-// credential Omnigent adopted and the MCP servers, skills, and plugins found
+// credential Triune adopted and the MCP servers, skills, and plugins found
 // there. Review only: sessions already load these, so nothing is selected.
 
 import type { ReactNode } from "react";
 import { ArrowRight, Check, XIcon } from "lucide-react";
-import omnigentLogo from "@/assets/omnigent-starfish-icon.png";
+import { TriuneLogo } from "@/components/TriuneLogo";
 import BlobGraphic from "@/components/onboarding/BlobGraphic";
 import {
   BRAND_HARNESSES,
@@ -36,7 +36,7 @@ import { Link } from "@/lib/routing";
 export type ImportHarness = BrandHarness;
 export type ImportContext = HarnessInventoryContext;
 
-/** Harness icons → Omnigent starfish, over the onboarding blob graphic. */
+/** Harness icons → Triune, over the onboarding blob graphic. */
 function ImportBand() {
   return (
     <div className="relative h-[200px] max-h-[25vh] shrink-0 overflow-hidden">
@@ -51,7 +51,7 @@ function ImportBand() {
         </div>
         <ArrowRight className="size-4 text-muted-foreground" />
         <HarnessIconTile>
-          <img src={omnigentLogo} alt="" className="size-8 object-contain" />
+          <TriuneLogo className="size-8 object-contain" />
         </HarnessIconTile>
       </div>
     </div>

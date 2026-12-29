@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: the Codex future-turn picker reads native-observed settings."""
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ from playwright.sync_api import Page, Request, Route, expect
 from tests.e2e_ui.conftest import fetch_with_retry
 
 # Conversation-label key the server stamps after a confirmed switch.
-_APPROVAL_MODE_LABEL_KEY = "omnigent.codex_native.next_turn_permissions_v1"
+_APPROVAL_MODE_LABEL_KEY = "triune.codex_native.next_turn_permissions_v1"
 
 
 def _patch_session_as_codex_native(
@@ -56,7 +57,7 @@ def _patch_session_as_codex_native(
             return
 
         labels = dict(payload.get("labels", {}))
-        labels["omnigent.wrapper"] = "codex-native-ui"
+        labels["triune.wrapper"] = "codex-native-ui"
         if approval_mode is not None:
             labels[_APPROVAL_MODE_LABEL_KEY] = approval_mode
         payload["labels"] = labels
@@ -144,7 +145,7 @@ def test_codex_native_approval_mode_starts_from_label(
 
     Covers the TUI→web direction as the browser sees it: after a
     ``/permissions`` change inside Codex the server stamps
-    ``omnigent.codex_native.next_turn_permissions_v1``, and the picker reflects it on
+    ``triune.codex_native.next_turn_permissions_v1``, and the picker reflects it on
     load instead of the unset placeholder.
 
     :param page: Playwright page fixture.

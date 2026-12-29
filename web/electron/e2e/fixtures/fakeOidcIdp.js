@@ -1,3 +1,4 @@
+// Modified for Triune.
 // A minimal OpenID Connect provider for desktop e2e runs: it signs the user in
 // at once, issues an RS256 id_token, serves its JWKS, and records every
 // authorize request so a test can tell which client reached it.
@@ -104,20 +105,20 @@ async function startFakeOidcIdp({
   };
 }
 
-/** Server env for an OIDC-mode `omnigent server` signing in at `idp`. */
+/** Server env for an OIDC-mode `triune server` signing in at `idp`. */
 function oidcServerEnv(idp, serverUrl) {
   return {
-    OMNIGENT_AUTH_PROVIDER: "oidc",
-    OMNIGENT_OIDC_ISSUER: idp.issuer,
-    OMNIGENT_OIDC_CLIENT_ID: idp.clientId,
-    OMNIGENT_OIDC_CLIENT_SECRET: idp.clientSecret,
+    TRIUNE_AUTH_PROVIDER: "oidc",
+    TRIUNE_OIDC_ISSUER: idp.issuer,
+    TRIUNE_OIDC_CLIENT_ID: idp.clientId,
+    TRIUNE_OIDC_CLIENT_SECRET: idp.clientSecret,
     // Pinned so an ambient setting can't conflict with the client secret.
-    OMNIGENT_OIDC_TOKEN_ENDPOINT_AUTH_METHOD: "client_secret_post",
-    OMNIGENT_OIDC_REDIRECT_URI: `${serverUrl}/auth/callback`,
-    OMNIGENT_OIDC_COOKIE_SECRET: "ab".repeat(32),
-    OMNIGENT_OIDC_AUTHORIZATION_ENDPOINT: `${idp.issuer}/authorize`,
-    OMNIGENT_OIDC_TOKEN_ENDPOINT: `${idp.issuer}/token`,
-    OMNIGENT_OIDC_JWKS_URI: `${idp.issuer}/jwks`,
+    TRIUNE_OIDC_TOKEN_ENDPOINT_AUTH_METHOD: "client_secret_post",
+    TRIUNE_OIDC_REDIRECT_URI: `${serverUrl}/auth/callback`,
+    TRIUNE_OIDC_COOKIE_SECRET: "ab".repeat(32),
+    TRIUNE_OIDC_AUTHORIZATION_ENDPOINT: `${idp.issuer}/authorize`,
+    TRIUNE_OIDC_TOKEN_ENDPOINT: `${idp.issuer}/token`,
+    TRIUNE_OIDC_JWKS_URI: `${idp.issuer}/jwks`,
   };
 }
 

@@ -1,3 +1,4 @@
+// Modified for Triune.
 // TanStack Query hooks for the comments API:
 // POST/GET/PATCH/DELETE /v1/sessions/{id}/comments
 // POST /v1/sessions/{id}/comments/deliver

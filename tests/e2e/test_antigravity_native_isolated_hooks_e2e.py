@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Check that real agy loads global hooks from the seeded session directory.
 
 Requires agy and a POSIX terminal. Checks startup logs without signing in
@@ -14,12 +15,12 @@ from pathlib import Path
 import pexpect
 import pytest
 
-from omnigent.harnesses.antigravity_native.bridge import (
+from triune.harnesses.antigravity_native.bridge import (
     agy_gemini_dir,
     seed_isolated_agy_home,
     write_mcp_config,
 )
-from omnigent.harnesses.antigravity_native.launch import agy_binary_path
+from triune.harnesses.antigravity_native.launch import agy_binary_path
 
 try:
     _AGY_BIN: str | None = agy_binary_path()

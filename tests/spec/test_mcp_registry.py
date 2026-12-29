@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Catalog declarations survive spec translation without creating local transports."""
 
 from __future__ import annotations
@@ -7,12 +8,12 @@ import os
 import pytest
 import yaml
 
-from omnigent.errors import OmnigentError
-from omnigent.inner.loader import load_agent_def
-from omnigent.runner.mcp_manager import RunnerMcpManager
-from omnigent.spec import load
-from omnigent.spec.omnigent import agent_def_to_agent_spec, agent_spec_to_agent_def
-from omnigent.spec.parser import _parse_inline_mcp_servers, _parse_registry_mcp_server
+from triune.errors import TriuneError
+from triune.inner.loader import load_agent_def
+from triune.runner.mcp_manager import RunnerMcpManager
+from triune.spec import load
+from triune.spec.parser import _parse_inline_mcp_servers, _parse_registry_mcp_server
+from triune.spec.triune import agent_def_to_agent_spec, agent_spec_to_agent_def
 
 
 def registry_spec(tmp_path):
@@ -48,7 +49,7 @@ def test_registry_round_trip_keeps_reference_and_tool_restriction(tmp_path):
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fed98203d1fd75"
 )
 def test_inline_registry_rejects_connection_overrides(override):
-    with pytest.raises(OmnigentError, match="cannot override"):
+    with pytest.raises(TriuneError, match="cannot override"):
         _parse_inline_mcp_servers(
             {"tracker": {"type": "mcp", "transport": "registry", override: "override"}}
         )
@@ -82,9 +83,9 @@ async def test_runner_does_not_start_a_local_transport_for_catalog_services(tmp_
 
 
 def test_registry_selection_is_isolated_and_preserves_authored_restrictions(tmp_path):
-    from omnigent.mcp_selection import registry_selection_labels, selected_mcp_spec
-    from omnigent.server.mcp_compatibility import registry_services
-    from omnigent.spec.types import AgentSpec, MCPServerConfig
+    from triune.mcp_selection import registry_selection_labels, selected_mcp_spec
+    from triune.server.mcp_compatibility import registry_services
+    from triune.spec.types import AgentSpec, MCPServerConfig
 
     source = registry_spec(tmp_path)
     source.sub_agents = [

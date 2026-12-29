@@ -3,10 +3,10 @@
 Server-side wake delivery for the sub-agent block notifier.
 
 These tests exercise the *server* half of the feature —
-:func:`omnigent.server.routes.sessions.configure_subagent_block_notifier`
+:func:`triune.server.routes.sessions.configure_subagent_block_notifier`
 plus the ``_wake_parent_for_blocked_child`` delivery it wires — driven
 through the real
-:func:`omnigent.runtime.pending_elicitations.record_publish` chokepoint
+:func:`triune.runtime.pending_elicitations.record_publish` chokepoint
 (the single point every elicitation publish funnels through). Only the
 two boundaries the wake *reuses* are stubbed: ``_get_runner_client``
 (runner resolution) and ``_dispatch_session_event_to_runner`` (the
@@ -30,11 +30,11 @@ from typing import Any
 import pytest
 import pytest_asyncio
 
-from omnigent.entities.conversation import Conversation
-from omnigent.runtime import pending_elicitations, subagent_block_notifier
-from omnigent.server.routes import sessions as sessions_module
-from omnigent.server.schemas import SessionEventInput
-from omnigent.stores.conversation_store.sqlalchemy_store import (
+from triune.entities.conversation import Conversation
+from triune.runtime import pending_elicitations, subagent_block_notifier
+from triune.server.routes import sessions as sessions_module
+from triune.server.schemas import SessionEventInput
+from triune.stores.conversation_store.sqlalchemy_store import (
     SqlAlchemyConversationStore,
 )
 
@@ -43,7 +43,7 @@ async def _instant_sleep(_seconds: float) -> None:
     """
     No-op stand-in for the notifier's ``_sleep`` retry backoff.
 
-    Patched over :func:`omnigent.runtime.subagent_block_notifier._sleep`
+    Patched over :func:`triune.runtime.subagent_block_notifier._sleep`
     (the module's own helper, not the global ``asyncio.sleep``) so the
     bounded wake retry adds no real wall-clock wait in these tests.
 
@@ -180,8 +180,8 @@ async def test_record_publish_delivers_wake_message_to_parent(
 
     from types import SimpleNamespace
 
-    from omnigent.server.host_registry import HostRegistry
-    from omnigent.server.startup_inputs import ManagedStartupInputs
+    from triune.server.host_registry import HostRegistry
+    from triune.server.startup_inputs import ManagedStartupInputs
 
     startup = ManagedStartupInputs(conv_store, HostRegistry())
     app = SimpleNamespace(state=SimpleNamespace(startup_inputs=startup))
@@ -308,8 +308,8 @@ async def test_record_publish_no_wake_when_no_runner_bound(
 
     from types import SimpleNamespace
 
-    from omnigent.server.host_registry import HostRegistry
-    from omnigent.server.startup_inputs import ManagedStartupInputs
+    from triune.server.host_registry import HostRegistry
+    from triune.server.startup_inputs import ManagedStartupInputs
 
     startup = ManagedStartupInputs(conv_store, HostRegistry())
     app = SimpleNamespace(state=SimpleNamespace(startup_inputs=startup))

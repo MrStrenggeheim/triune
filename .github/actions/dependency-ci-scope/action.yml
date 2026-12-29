@@ -1,3 +1,4 @@
+# Modified for Triune.
 name: Dependency CI scope
 description: Select affected consumers for isolated dependency changes, otherwise run full CI.
 outputs:
@@ -31,9 +32,9 @@ outputs:
   e2e:
     description: Run server E2E journeys.
     value: ${{ steps.scope.outputs.e2e }}
-  omnidev:
+  triunedev:
     description: Build and test the Rust development supervisor.
-    value: ${{ steps.scope.outputs.omnidev }}
+    value: ${{ steps.scope.outputs.triunedev }}
   sidecar:
     description: Build and run Codex parity tests.
     value: ${{ steps.scope.outputs.sidecar }}

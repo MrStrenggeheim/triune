@@ -1,4 +1,5 @@
-// Tests for the setup-terminal log tail helpers (src/omnigent_cli.js), run with
+// Modified for Triune.
+// Tests for the setup-terminal log tail helpers (src/triune_cli.js), run with
 // `node --test`. Focus: the line splitter's partial-line buffering across chunk
 // boundaries (the classic tail bug — never emit a half line), CRLF trimming,
 // ANSI stripping, live-log discovery (freshest file, stale rejected), and the
@@ -15,7 +16,7 @@ const {
   stripAnsi,
   findLiveServerLog,
   tailLocalServerLog,
-} = require("../src/omnigent_cli");
+} = require("../src/triune_cli");
 
 describe("makeLineSplitter", () => {
   // TRIUNE-FULL-AUDIT-bb4028dc2536c1
@@ -72,22 +73,22 @@ describe("stripAnsi", () => {
   });
 });
 
-// findLiveServerLog + tailLocalServerLog read from <OMNIGENT_DATA_DIR>/logs/server,
+// findLiveServerLog + tailLocalServerLog read from <TRIUNE_DATA_DIR>/logs/server,
 // so point the env var at a temp dir and lay out server-*.log files.
 describe("findLiveServerLog", () => {
   let dataDir;
   let logDir;
-  const prevEnv = process.env.OMNIGENT_DATA_DIR;
+  const prevEnv = process.env.TRIUNE_DATA_DIR;
 
   before(() => {
-    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "omnigent-logtail-"));
-    process.env.OMNIGENT_DATA_DIR = dataDir;
+    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "triune-logtail-"));
+    process.env.TRIUNE_DATA_DIR = dataDir;
     logDir = path.join(dataDir, "logs", "server");
     fs.mkdirSync(logDir, { recursive: true });
   });
   after(() => {
-    if (prevEnv === undefined) delete process.env.OMNIGENT_DATA_DIR;
-    else process.env.OMNIGENT_DATA_DIR = prevEnv;
+    if (prevEnv === undefined) delete process.env.TRIUNE_DATA_DIR;
+    else process.env.TRIUNE_DATA_DIR = prevEnv;
     fs.rmSync(dataDir, { recursive: true, force: true });
   });
   beforeEach(() => {
@@ -136,17 +137,17 @@ describe("findLiveServerLog", () => {
 describe("tailLocalServerLog", () => {
   let dataDir;
   let logDir;
-  const prevEnv = process.env.OMNIGENT_DATA_DIR;
+  const prevEnv = process.env.TRIUNE_DATA_DIR;
 
   before(() => {
-    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "omnigent-logtail-run-"));
-    process.env.OMNIGENT_DATA_DIR = dataDir;
+    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "triune-logtail-run-"));
+    process.env.TRIUNE_DATA_DIR = dataDir;
     logDir = path.join(dataDir, "logs", "server");
     fs.mkdirSync(logDir, { recursive: true });
   });
   after(() => {
-    if (prevEnv === undefined) delete process.env.OMNIGENT_DATA_DIR;
-    else process.env.OMNIGENT_DATA_DIR = prevEnv;
+    if (prevEnv === undefined) delete process.env.TRIUNE_DATA_DIR;
+    else process.env.TRIUNE_DATA_DIR = prevEnv;
     fs.rmSync(dataDir, { recursive: true, force: true });
   });
   beforeEach(() => {

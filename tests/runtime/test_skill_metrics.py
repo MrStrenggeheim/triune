@@ -1,4 +1,5 @@
-"""Tests for skill-execution metrics (``omnigent.runtime.skill_metrics``)."""
+# Modified for Triune.
+"""Tests for skill-execution metrics (``triune.runtime.skill_metrics``)."""
 
 from __future__ import annotations
 
@@ -8,8 +9,8 @@ from dataclasses import dataclass, field
 import pytest
 from opentelemetry.util.types import Attributes
 
-from omnigent.runtime import skill_metrics
-from omnigent.runtime.skill_metrics import (
+from triune.runtime import skill_metrics
+from triune.runtime.skill_metrics import (
     EXECUTION_DURATION_METRIC_NAME,
     INVOCATIONS_METRIC_NAME,
     TOOL_CALLS_METRIC_NAME,
@@ -94,7 +95,7 @@ def test_records_invocation_duration_and_tool_calls() -> None:
 def test_module_recorders_no_op_when_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
     """The ``@telemetry_guarded`` module functions do nothing (and never raise)
     when telemetry is disabled."""
-    monkeypatch.setenv("OMNIGENT_TELEMETRY_ENABLED", "false")
+    monkeypatch.setenv("TRIUNE_TELEMETRY_ENABLED", "false")
     meter = _Meter()
     instrument_lookups: list[None] = []
 
@@ -118,7 +119,7 @@ def test_module_recorders_no_op_when_disabled(monkeypatch: pytest.MonkeyPatch) -
 )
 def test_module_recorders_emit_when_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
     """When telemetry is on, module recorders write through to the instruments."""
-    monkeypatch.setenv("OMNIGENT_TELEMETRY_ENABLED", "1")
+    monkeypatch.setenv("TRIUNE_TELEMETRY_ENABLED", "1")
     meter = _Meter()
     monkeypatch.setattr(skill_metrics, "_default_metrics", lambda: SkillMetrics(meter=meter))
 

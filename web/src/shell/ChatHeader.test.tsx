@@ -11,7 +11,7 @@ import type { Conversation } from "@/hooks/useConversations";
 import type * as NativeBridgeModule from "@/lib/nativeBridge";
 import { CapabilitiesProvider } from "@/lib/CapabilitiesContext";
 import { FALLBACK_SERVER_INFO, type ServerInfo } from "@/lib/capabilities";
-import { setOmnigentHostConfig } from "@/lib/host";
+import { setTriuneHostConfig } from "@/lib/host";
 import type { Session } from "@/lib/types";
 import { ChatHeader } from "./ChatHeader";
 import { MobileWorkspaceProvider, type MobileWorkspaceTab } from "./MobileWorkspace";
@@ -181,7 +181,7 @@ function renderHeader(props: {
 
 afterEach(() => {
   cleanup();
-  setOmnigentHostConfig({});
+  setTriuneHostConfig({});
   isIOSShellMock.mockReturnValue(false);
   isAndroidShellMock.mockReturnValue(false);
   isMobileMock.mockReturnValue(false);
@@ -515,7 +515,7 @@ describe("ChatHeader — conversation breadcrumb", () => {
   // TRIUNE-FULL-AUDIT-c003fb66042727
   it.skip("names the product, not the internal wrapper row, on a native sub-agent", () => {
     // A Claude Code Task child is bound to its parent's `claude-native-ui`
-    // agent — an Omnigent internal the server hides everywhere else
+    // agent — a Triune internal the server hides everywhere else
     // (`public_agent_name`). The wrapper label names the product instead.
     renderHeader({
       sidebarOpen: true,
@@ -943,7 +943,7 @@ describe("ChatHeader — title-adjacent conversation actions", () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
-    setOmnigentHostConfig({ transformShareLink: (path) => `https://preview.example.test${path}` });
+    setTriuneHostConfig({ transformShareLink: (path) => `https://preview.example.test${path}` });
     isMobileMock.mockReturnValue(example.mobile);
     try {
       renderHeader({
@@ -1074,7 +1074,7 @@ describe("ChatHeader — title-adjacent conversation actions", () => {
     // The owner-managed session hides the legacy Share · Agent info menu that
     // used to report these ids, so the kebab it yields to must report them.
     const analytics = vi.fn();
-    setOmnigentHostConfig({ analytics });
+    setTriuneHostConfig({ analytics });
     isMobileMock.mockReturnValue(true);
     renderHeader({
       sidebarOpen: true,

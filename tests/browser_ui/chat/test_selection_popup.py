@@ -41,7 +41,7 @@ def test_selection_follows_shelves(
     chat.contract.json("/v1/context-references/chats", {"data": [], "has_more": False})
     page.set_viewport_size({"width": 402, "height": 874})
     page.emulate_media(reduced_motion="reduce")
-    page.add_init_script(f"localStorage.setItem('omnigent:list-density', '{density}')")
+    page.add_init_script(f"localStorage.setItem('triune:list-density', '{density}')")
     page.goto(chat.url)
     chat.wait_for_stream()
     answer = page.get_by_text("Selected passage", exact=True)
@@ -110,7 +110,7 @@ def test_subchat_selection(
     )
     contract.json(f"/v1/hosts/{parent.host_id}/runners", {"runner_id": "child"}, method="POST")
     if density:
-        page.add_init_script(f"localStorage.setItem('omnigent:list-density', '{density}')")
+        page.add_init_script(f"localStorage.setItem('triune:list-density', '{density}')")
     page.set_viewport_size({"width": 402 if density else 1440, "height": 874})
     page.goto(parent.url)
     parent.wait_for_stream()

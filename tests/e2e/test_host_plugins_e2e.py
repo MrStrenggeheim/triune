@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Installed plugin metadata travels from a real host daemon through the REST API."""
 
 from __future__ import annotations
@@ -8,8 +9,8 @@ from pathlib import Path
 import httpx
 import pytest
 
-from omnigent.spec.skill_sources import _plugin_asset_id
 from tests._helpers.host import isolated_host
+from triune.spec.skill_sources import _plugin_asset_id
 
 
 @pytest.mark.min_server_version("0.17.0")

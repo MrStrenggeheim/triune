@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the hosts PK migration to (workspace_id, host_id) (v1a2b3c4d5e6).
 
 Verifies that after upgrade the PK is (workspace_id, host_id) with
@@ -15,7 +16,7 @@ import sqlalchemy as sa
 from alembic import command
 from sqlalchemy.engine import Engine
 
-from omnigent.db.utils import (
+from triune.db.utils import (
     _build_alembic_config,
     clear_engine_cache,
     get_or_create_engine,

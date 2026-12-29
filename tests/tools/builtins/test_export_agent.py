@@ -1,4 +1,5 @@
-"""Unit tests for :mod:`omnigent.tools.builtins.export_agent`."""
+# Modified for Triune.
+"""Unit tests for :mod:`triune.tools.builtins.export_agent`."""
 
 from __future__ import annotations
 
@@ -7,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.tools.base import ToolContext
-from omnigent.tools.builtins.export_agent import ExportAgentTool
+from triune.tools.base import ToolContext
+from triune.tools.builtins.export_agent import ExportAgentTool
 
 
 @pytest.fixture()

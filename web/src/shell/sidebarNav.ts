@@ -5,7 +5,7 @@ import { getOptimisticTitle } from "@/lib/optimisticTitles";
 import { PROJECT_LABEL_KEY, PINNED_LABEL_KEY } from "@/lib/sessionListCache";
 import { retainSidebarUpdatedAt, sidebarUpdatedAt } from "@/lib/sidebarData";
 
-export const PINNED_CONVERSATION_IDS_STORAGE_KEY = "omnigent:pinned-conversation-ids";
+export const PINNED_CONVERSATION_IDS_STORAGE_KEY = "triune:pinned-conversation-ids";
 
 // ── Legacy localStorage pin helpers ───────────────────────────────────────
 //
@@ -91,13 +91,13 @@ export function setLegacyPinnedConversationId(id: string, pinned: boolean): void
 
 // Titles of sidebar sections the user has collapsed, e.g. ["Archived"].
 // Keyed by display title — stable identifiers for these fixed groups.
-export const COLLAPSED_SIDEBAR_SECTIONS_STORAGE_KEY = "omnigent:collapsed-sidebar-sections";
+export const COLLAPSED_SIDEBAR_SECTIONS_STORAGE_KEY = "triune:collapsed-sidebar-sections";
 
 // Names of project folders the user has expanded. Project folders default to
 // COLLAPSED (so the sidebar stays short as project count grows), so this is
 // the inverse of the fixed-section collapse set: a project shows its rows only
 // when its name is present here.
-export const EXPANDED_PROJECT_SECTIONS_STORAGE_KEY = "omnigent:expanded-project-sections";
+export const EXPANDED_PROJECT_SECTIONS_STORAGE_KEY = "triune:expanded-project-sections";
 
 // Snapshot of the active chat's updated_at at the moment the user
 // entered it. Used as the sort key for the active row so subsequent
@@ -174,7 +174,7 @@ export function isOwnedByViewer(conversation: Conversation, viewerId: string | n
 /**
  * Dual-read project membership shared by the sidebar folders and the Canvas
  * tabs: the session carries the first-class ``project_id`` OR the legacy
- * ``omni_project`` label of this name, and — filing being owner-only — the
+ * ``triune_project`` label of this name, and — filing being owner-only — the
  * viewer owns it.
  */
 export function sessionBelongsToProject(
@@ -371,7 +371,7 @@ export function dedupeConversationsById(conversations: readonly Conversation[]):
 
 // Order pinned conversations by when they were pinned, not by `updated_at` —
 // a pinned session holds its slot even when a new message bumps its
-// `updated_at`. The `omnigent.pinned` label value is the epoch-ms pin time,
+// `updated_at`. The `triune.pinned` label value is the epoch-ms pin time,
 // or a value between two neighbours once the user drags to reorder (see
 // `pinOrderWrites`); sort ascending so a freshly pinned session lands at the
 // bottom. A missing/unparseable value sinks to the bottom, stably.
@@ -384,7 +384,7 @@ export function orderByPinnedTimestamp(conversations: readonly Conversation[]): 
   return [...conversations].sort((a, b) => pinnedAt(a) - pinnedAt(b));
 }
 
-/** A pin label rewrite: the new `omnigent.pinned` sort value for one session. */
+/** A pin label rewrite: the new `triune.pinned` sort value for one session. */
 export interface PinOrderWrite {
   id: string;
   pinnedAt: number;

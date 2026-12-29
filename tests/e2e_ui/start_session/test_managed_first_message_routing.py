@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Browser regression for a managed launch whose host connects to another replica.
 
 No browser/API/SSE routes are mocked. Two real server processes share a database
@@ -25,11 +26,11 @@ import httpx
 import pytest
 from playwright.async_api import async_playwright, expect
 
-from omnigent.native.native_coding_agents import CLAUDE_NATIVE_AGENT_NAME, CODEX_NATIVE_AGENT_NAME
 from tests.e2e_ui.conftest import _find_free_port, configure_mock_llm, set_fallback_mock_llm
 from tests.e2e_ui.start_session._managed_replica_server import terminate
 from tests.e2e_ui.start_session.helpers import landing_agent_row, open_landing_harness_list
 from tests.e2e_ui.start_session.test_start_session import _run_in_fresh_loop
+from triune.native.native_coding_agents import CLAUDE_NATIVE_AGENT_NAME, CODEX_NATIVE_AGENT_NAME
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 _PROMPT = "Confirm this first managed message arrived once."
@@ -73,16 +74,16 @@ def managed_replicas(
         **{
             key: value
             for key, value in os.environ.items()
-            if not key.startswith(("OMNIGENT_RUNNER_", "OMNIGENT_HOST_"))
+            if not key.startswith(("TRIUNE_RUNNER_", "TRIUNE_HOST_"))
         },
         "PYTHONPATH": str(_REPO_ROOT),
-        "OMNIGENT_CONFIG_HOME": str(config),
-        "OMNIGENT_CONFIG": "",
-        "OMNIGENT_BUILTIN_AGENT_DIRS": str(tmp_path / "routing_probe.yaml"),
-        "OMNIGENT_DATA_DIR": str(tmp_path / "data"),
-        "OMNIGENT_SKIP_ONBOARD": "1",
-        "OMNIGENT_LOCAL_SINGLE_USER": "1",
-        "OMNIGENT_INTERNAL_WS_ORIGIN": "",
+        "TRIUNE_CONFIG_HOME": str(config),
+        "TRIUNE_CONFIG": "",
+        "TRIUNE_BUILTIN_AGENT_DIRS": str(tmp_path / "routing_probe.yaml"),
+        "TRIUNE_DATA_DIR": str(tmp_path / "data"),
+        "TRIUNE_SKIP_ONBOARD": "1",
+        "TRIUNE_LOCAL_SINGLE_USER": "1",
+        "TRIUNE_INTERNAL_WS_ORIGIN": "",
         "OPENAI_BASE_URL": f"{mock_llm_server_url}/v1",
         "OPENAI_API_KEY": "mock-key",
         "ANTHROPIC_API_KEY": "",
@@ -106,8 +107,8 @@ def managed_replicas(
                 cwd = _REPO_ROOT / "web"
                 process_env = {
                     **env,
-                    "OMNIGENT_URL": urls["ingress"],
-                    "OMNIGENT_AUTH_TOKEN": "",
+                    "TRIUNE_URL": urls["ingress"],
+                    "TRIUNE_AUTH_TOKEN": "",
                     "VITE_DATABRICKS_WORKSPACE": "true",
                 }
             else:
@@ -461,7 +462,7 @@ async def _drive_sharded(rig: ManagedReplicas, model_url: str, *, keyed: bool) -
             assert create["replica"] == replica and create["key"] == host_id
             assert create["status"] == 201
             labels = json.loads(create["body"])["labels"]
-            assert labels.get("omnigent.sandbox.requested_host_id") == host_id
+            assert labels.get("triune.sandbox.requested_host_id") == host_id
             if keyed:
                 assert host_id is not None and re.fullmatch(r"[0-9a-f]{32}", host_id)
             # The create launched there, so that replica holds the provisioning gate.

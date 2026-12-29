@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Tests for PullRequestPanel — the stacked "Files changed" view. The GitHub data
 // hooks and the heavy MonacoDiffViewer are mocked; IntersectionObserver (absent
 // in jsdom) is stubbed to fire immediately so lazy sections mount.
@@ -1038,19 +1039,16 @@ describe("PullRequestPanel", () => {
     state.changes = {
       data: {
         available: true,
-        data: [
-          file("omnigent/runner/app.py", "modified"),
-          file("omnigent/runner/util.py", "created"),
-        ],
+        data: [file("triune/runner/app.py", "modified"), file("triune/runner/util.py", "created")],
       },
       isLoading: false,
       error: null,
       isFetching: false,
     };
     renderChanges();
-    // The lone omnigent → runner chain collapses to a single "omnigent/runner"
+    // The lone triune → runner chain collapses to a single "triune/runner"
     // folder row (exact name; the diff section headers carry the full path).
-    expect(await screen.findByRole("button", { name: "omnigent/runner" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "triune/runner" })).toBeInTheDocument();
     // Each file shows as a leaf keyed by its basename.
     expect(screen.getAllByRole("button", { name: /app\.py/ }).length).toBeGreaterThan(0);
     expect(screen.getAllByRole("button", { name: /util\.py/ }).length).toBeGreaterThan(0);
@@ -1061,14 +1059,14 @@ describe("PullRequestPanel", () => {
     state.changes = {
       data: {
         available: true,
-        data: [file("omnigent/runner/app.py", "modified")],
+        data: [file("triune/runner/app.py", "modified")],
       },
       isLoading: false,
       error: null,
       isFetching: false,
     };
     renderChanges();
-    const folder = await screen.findByRole("button", { name: "omnigent/runner" });
+    const folder = await screen.findByRole("button", { name: "triune/runner" });
     // Before collapse: the sidebar leaf + the diff section header both match.
     expect(screen.getAllByRole("button", { name: /app\.py/ })).toHaveLength(2);
     fireEvent.click(folder);
@@ -1079,13 +1077,13 @@ describe("PullRequestPanel", () => {
   // TRIUNE-FULL-AUDIT-0d88117024a6da
   it.skip("shows a pure rename as a note with an old → new header", async () => {
     state.changes = {
-      data: { available: true, data: [file("omnigent/new_name.py", "renamed")] },
+      data: { available: true, data: [file("triune/new_name.py", "renamed")] },
       isLoading: false,
       error: null,
       isFetching: false,
     };
     state.parsedFiles = [
-      { name: "omnigent/new_name.py", prevName: "omnigent/old_name.py", type: "rename-pure" },
+      { name: "triune/new_name.py", prevName: "triune/old_name.py", type: "rename-pure" },
     ];
     renderChanges();
     // No diff body for a 100%-similarity rename — a note instead.
@@ -1094,7 +1092,7 @@ describe("PullRequestPanel", () => {
     // The section header reads old → new.
     expect(
       screen.getByRole("button", {
-        name: /omnigent\/old_name\.py\s*→\s*omnigent\/new_name\.py/,
+        name: /triune\/old_name\.py\s*→\s*triune\/new_name\.py/,
       }),
     ).toBeInTheDocument();
   });

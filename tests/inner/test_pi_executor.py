@@ -21,8 +21,8 @@ from urllib.parse import urlparse
 
 import pytest
 
-from omnigent.inner.databricks_executor import DatabricksCredentials
-from omnigent.inner.executor import (
+from triune.inner.databricks_executor import DatabricksCredentials
+from triune.inner.executor import (
     ExecutorConfig,
     ExecutorError,
     ReasoningChunk,
@@ -33,7 +33,7 @@ from omnigent.inner.executor import (
     TurnComplete,
     TurnRetry,
 )
-from omnigent.inner.pi_executor import (
+from triune.inner.pi_executor import (
     PiExecutor,
     PiSubprocessConfig,
     _build_models_json,
@@ -48,10 +48,10 @@ from omnigent.inner.pi_executor import (
     _split_pi_prompt,
     _ToolServer,
 )
-from omnigent.models.model_catalog import ModelEntry
-from omnigent.models.model_metadata import ModelCapability, ModelMetadata, ModelWireAPI
-from omnigent.onboarding.providers import ModelInfo
-from omnigent.runtime.harnesses._scaffold import PolicyVerdictPayload
+from triune.models.model_catalog import ModelEntry
+from triune.models.model_metadata import ModelCapability, ModelMetadata, ModelWireAPI
+from triune.onboarding.providers import ModelInfo
+from triune.runtime.harnesses._scaffold import PolicyVerdictPayload
 
 
 def _cancel_all_tasks(loop):
@@ -365,7 +365,7 @@ def test_sanitize_real_sys_session_send_args_collapses_to_object() -> None:
     ``args`` result reproduces the nessie-on-pi dispatch denial
     ("Missing object args with purpose").
     """
-    from omnigent.tools.builtins.spawn import _build_sys_session_send_schema
+    from triune.tools.builtins.spawn import _build_sys_session_send_schema
 
     params = _build_sys_session_send_schema({})["function"]["parameters"]
     object_branch = next(
@@ -957,8 +957,8 @@ def test_ensure_rpc_launch_selector_matches_registration(base_urls, model, expec
             assert model not in [e.get("id") for e in provider["models"]], name
 
     with (
-        patch("omnigent.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"),
-        patch("omnigent.inner.pi_executor._fetch_shell_command_token", return_value="tok"),
+        patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"),
+        patch("triune.inner.pi_executor._fetch_shell_command_token", return_value="tok"),
     ):
         executor = PiExecutor(
             gateway=True,
@@ -1098,7 +1098,7 @@ class TestToolServer(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
-            extension_path = tmp_path / "omnigent_tools.js"
+            extension_path = tmp_path / "triune_tools.js"
             runner_path = tmp_path / "run_bridge.js"
             extension_path.write_text(_generate_extension_js(port, schema, token))
             runner_path.write_text(
@@ -1810,7 +1810,7 @@ class TestPiExecutorConstructor(unittest.TestCase):
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-dbf39af01c8d99"
     )
     def test_constructor_finds_pi(self):
-        with patch("omnigent.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
+        with patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
             executor = PiExecutor()
         self.assertEqual(executor._pi_path, "/usr/bin/pi")
 
@@ -1818,7 +1818,7 @@ class TestPiExecutorConstructor(unittest.TestCase):
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-faaee6ea1c66cf"
     )
     def test_constructor_raises_when_pi_not_found(self):
-        with patch("omnigent.inner.pi_executor._find_pi_cli", return_value=None):
+        with patch("triune.inner.pi_executor._find_pi_cli", return_value=None):
             with self.assertRaises(ImportError):
                 PiExecutor()
 
@@ -1827,9 +1827,9 @@ class TestPiExecutorConstructor(unittest.TestCase):
     )
     def test_constructor_databricks_with_env(self):
         with (
-            patch("omnigent.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"),
+            patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"),
             patch(
-                "omnigent.inner.pi_executor._read_databrickscfg",
+                "triune.inner.pi_executor._read_databrickscfg",
                 return_value=DatabricksCredentials(host="https://h.example.com", token="tok"),
             ),
         ):
@@ -1841,8 +1841,8 @@ class TestPiExecutorConstructor(unittest.TestCase):
 
     def test_constructor_databricks_with_host_override_requires_auth_command(self):
         with (
-            patch("omnigent.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"),
-            patch("omnigent.inner.pi_executor._read_databrickscfg") as read_cfg,
+            patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"),
+            patch("triune.inner.pi_executor._read_databrickscfg") as read_cfg,
         ):
             with self.assertRaisesRegex(OSError, "requires a gateway auth command"):
                 PiExecutor(
@@ -1855,10 +1855,10 @@ class TestPiExecutorConstructor(unittest.TestCase):
 
     def test_constructor_databricks_with_auth_command(self):
         with (
-            patch("omnigent.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"),
-            patch("omnigent.inner.pi_executor._read_databrickscfg") as read_cfg,
+            patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"),
+            patch("triune.inner.pi_executor._read_databrickscfg") as read_cfg,
             patch(
-                "omnigent.inner.pi_executor._fetch_shell_command_token",
+                "triune.inner.pi_executor._fetch_shell_command_token",
                 return_value="command-token",
             ) as fetch_command_token,
         ):
@@ -1886,9 +1886,9 @@ class TestPiExecutorConstructor(unittest.TestCase):
 
     def test_constructor_databricks_no_creds_raises(self):
         with (
-            patch("omnigent.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"),
+            patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"),
             patch.dict("os.environ", {}, clear=True),
-            patch("omnigent.inner.pi_executor._read_databrickscfg", return_value=None),
+            patch("triune.inner.pi_executor._read_databrickscfg", return_value=None),
         ):
             executor = PiExecutor(gateway=True)
             with self.assertRaisesRegex(OSError, "authentication returned no token"):
@@ -1898,7 +1898,7 @@ class TestPiExecutorConstructor(unittest.TestCase):
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-447a29dc560f64"
     )
     def test_constructor_with_model_override(self):
-        with patch("omnigent.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
+        with patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
             executor = PiExecutor(model="my-model")
         self.assertEqual(executor._model_override, "my-model")
 
@@ -1906,7 +1906,7 @@ class TestPiExecutorConstructor(unittest.TestCase):
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-e33579bb29f9b7"
     )
     def test_supports_streaming(self):
-        with patch("omnigent.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
+        with patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
             executor = PiExecutor()
         self.assertTrue(executor.supports_streaming())
 
@@ -1914,7 +1914,7 @@ class TestPiExecutorConstructor(unittest.TestCase):
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-68716a68e5d18f"
     )
     def test_supports_tool_calling(self):
-        with patch("omnigent.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
+        with patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
             executor = PiExecutor()
         self.assertTrue(executor.supports_tool_calling())
 
@@ -1922,7 +1922,7 @@ class TestPiExecutorConstructor(unittest.TestCase):
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-3af0b10fc2ba75"
     )
     def test_handles_tools_internally(self):
-        with patch("omnigent.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
+        with patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
             executor = PiExecutor()
         self.assertTrue(executor.handles_tools_internally())
 
@@ -1930,12 +1930,12 @@ class TestPiExecutorConstructor(unittest.TestCase):
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-8c5dca8fc41cba"
     )
     def test_supports_live_message_queue(self):
-        with patch("omnigent.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
+        with patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
             executor = PiExecutor()
         self.assertTrue(executor.supports_live_message_queue())
 
     def test_no_tools_flag_in_extra_args(self):
-        with patch("omnigent.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
+        with patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
             executor = PiExecutor()
         self.assertIn("--no-tools", executor._extra_args)
 
@@ -1950,14 +1950,14 @@ class TestGateNativeTool(unittest.TestCase):
     ``_policy_evaluator`` and maps the proto verdict to ``{block, reason}``.
 
     This is the security-critical mapping: a TOOL_CALL DENY from the
-    Omnigent policy engine must become ``block=True`` so Pi refuses the
+    Triune policy engine must become ``block=True`` so Pi refuses the
     native tool. ALLOW (and the no-evaluator path) must become
     ``block=False`` so legitimate native tool use isn't broken.
     """
 
     @staticmethod
     def _executor():
-        with patch("omnigent.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
+        with patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
             return PiExecutor()
 
     def test_deny_verdict_blocks_with_reason(self):
@@ -2034,7 +2034,7 @@ class TestResolveModel(unittest.TestCase):
         # precedence, mid-session model overrides would silently
         # no-op on the pi harness. Mirrors ``cfg.model`` precedence
         # in claude-sdk / codex / openai-agents.
-        with patch("omnigent.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
+        with patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
             executor = PiExecutor(model="constructor-default")
         self.assertEqual(
             _run(executor._resolve_model(ExecutorConfig(model="cfg-override"))),
@@ -2048,7 +2048,7 @@ class TestResolveModel(unittest.TestCase):
         # Constructor value acts as the spec-level default when
         # ``cfg.model`` is None (no per-turn ``/model`` override
         # in effect).
-        with patch("omnigent.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
+        with patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
             executor = PiExecutor(model="constructor-default")
         self.assertEqual(
             _run(executor._resolve_model(ExecutorConfig(model=None))),
@@ -2063,7 +2063,7 @@ class TestResolveModel(unittest.TestCase):
         # neither a constructor default nor a per-turn override
         # actively set on the spec, ``cfg.model`` still flows
         # through unchanged.
-        with patch("omnigent.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
+        with patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
             executor = PiExecutor()
         self.assertEqual(
             _run(executor._resolve_model(ExecutorConfig(model="config-model"))),
@@ -2082,9 +2082,9 @@ class TestBuildEnvAndDir(unittest.TestCase):
     )
     def test_databricks_creates_models_json(self):
         with (
-            patch("omnigent.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"),
+            patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"),
             patch(
-                "omnigent.inner.pi_executor._read_databrickscfg",
+                "triune.inner.pi_executor._read_databrickscfg",
                 return_value=DatabricksCredentials(host="https://h.example.com", token="tok"),
             ),
         ):
@@ -2116,7 +2116,7 @@ class TestBuildEnvAndDir(unittest.TestCase):
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-b10e9f66d5cfb7"
     )
     def test_tools_generate_extension_js(self):
-        with patch("omnigent.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
+        with patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
             executor = PiExecutor()
 
         tools = [
@@ -2160,13 +2160,13 @@ def test_gateway_seeds_managed_settings_from_global_agent(
     )
     (global_agent / "npm").mkdir()
     monkeypatch.setattr(
-        "omnigent.inner.pi_settings.DEFAULT_PI_AGENT_DIR",
+        "triune.inner.pi_settings.DEFAULT_PI_AGENT_DIR",
         global_agent,
     )
     with (
-        patch("omnigent.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"),
+        patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"),
         patch(
-            "omnigent.inner.pi_executor._read_databrickscfg",
+            "triune.inner.pi_executor._read_databrickscfg",
             return_value=DatabricksCredentials(host="https://h.example.com", token="tok"),
         ),
     ):
@@ -2202,7 +2202,7 @@ def test_pi_extra_args_disable_native_tools_by_default() -> None:
     no-op, but pi parses ``--tools `` as an error in some flag
     parsers, so we just omit it.
     """
-    with patch("omnigent.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
+    with patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
         executor = PiExecutor()
     config = executor._build_env_and_dir([], None, None, None)
     try:
@@ -2229,7 +2229,7 @@ def test_pi_tools_arg_allowlists_bridged_tool_names() -> None:
     alone wiped out extension tools and the model reported "I
     don't have a calculate tool available."
     """
-    with patch("omnigent.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
+    with patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
         executor = PiExecutor()
     tools = [
         {"name": "calculate", "description": "x", "parameters": {"type": "object"}},
@@ -2268,7 +2268,7 @@ def test_pi_tools_arg_skips_unnamed_entries() -> None:
     can't drift apart and produce a name in one but not the
     other.
     """
-    with patch("omnigent.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
+    with patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
         executor = PiExecutor()
     tools = [
         {"name": "good", "description": "x", "parameters": {"type": "object"}},
@@ -2301,14 +2301,14 @@ def test_pi_tools_arg_skips_unnamed_entries() -> None:
 async def test_gateway_refresh_reuses_process_and_fails_closed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, credential_source: str
 ) -> None:
-    from omnigent.inner import pi_executor
+    from triune.inner import pi_executor
 
     if not shutil.which("node"):
         pytest.skip("node is required for the generated credential client")
     private_dir = tmp_path / "Pi's config"
     private_dir.mkdir()
     monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setattr("omnigent.inner.pi_settings.DEFAULT_PI_AGENT_DIR", tmp_path / "pi-agent")
+    monkeypatch.setattr("triune.inner.pi_settings.DEFAULT_PI_AGENT_DIR", tmp_path / "pi-agent")
     monkeypatch.setattr(tempfile, "tempdir", str(private_dir))
     current_token = "initial-token"
 
@@ -2381,7 +2381,7 @@ async def test_gateway_refresh_reuses_process_and_fails_closed(
 
 @pytest.mark.parametrize("interval", [None, "100", "0"])
 async def test_gateway_cache_honors_ttl_and_serializes_refresh(monkeypatch, interval):
-    from omnigent.inner import pi_executor
+    from triune.inner import pi_executor
 
     fetch = AsyncMock(return_value="first")
     monkeypatch.setattr(pi_executor, "_fetch_shell_command_token", fetch)
@@ -2435,7 +2435,7 @@ def test_gateway_rejects_invalid_refresh_interval(interval):
     ],
 )
 async def test_gateway_helper_failure_is_bounded_and_redacted(monkeypatch, command, error):
-    from omnigent.inner import pi_executor
+    from triune.inner import pi_executor
 
     if error == "timed out":
         monkeypatch.setattr(pi_executor, "_GATEWAY_AUTH_TIMEOUT_S", 0.05)
@@ -2484,7 +2484,7 @@ async def test_gateway_bridge_authenticates_and_cancels_helper_on_shutdown(tmp_p
 async def test_gateway_profile_timeout_does_not_publish_a_late_result(monkeypatch):
     import threading
 
-    from omnigent.inner import pi_executor
+    from triune.inner import pi_executor
 
     release = threading.Event()
     finished = threading.Event()
@@ -2514,7 +2514,7 @@ async def test_gateway_profile_timeout_does_not_publish_a_late_result(monkeypatc
 
 class TestRunTurn(unittest.TestCase):
     def _make_executor(self):
-        with patch("omnigent.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
+        with patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
             return PiExecutor()
 
     @unittest.skipUnless(
@@ -2799,7 +2799,7 @@ class TestRunTurn(unittest.TestCase):
 
             try:
                 with patch(
-                    "omnigent.inner.pi_executor._TURN_STDOUT_IDLE_TIMEOUT_S",
+                    "triune.inner.pi_executor._TURN_STDOUT_IDLE_TIMEOUT_S",
                     0.05,
                 ):
                     events = [
@@ -3162,7 +3162,7 @@ def _executor_with_scripted_rpc(lines: list[str], model: str | None = None) -> P
     :returns: Executor with ``_ensure_rpc`` patched to a fake session
         pre-loaded with ``lines``.
     """
-    with patch("omnigent.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
+    with patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
         executor = PiExecutor(model=model)
     fake_rpc = _PiRpcSession()
     fake_rpc._line_queue = asyncio.Queue()
@@ -3181,9 +3181,9 @@ def _executor_with_scripted_rpc(lines: list[str], model: str | None = None) -> P
 @pytest.mark.parametrize("is_error", [False, True])
 async def test_pi_native_tool_results_survive_adapter_and_persistence(is_error: bool) -> None:
     """Native results pair by Pi ID, including overlapping calls of the same tool."""
-    from omnigent.runtime.harnesses._executor_adapter import ExecutorAdapter
-    from omnigent.runtime.harnesses._scaffold import TurnContext
-    from omnigent.server.routes._sessions.helpers import _extract_persistent_item_from_sse
+    from triune.runtime.harnesses._executor_adapter import ExecutorAdapter
+    from triune.runtime.harnesses._scaffold import TurnContext
+    from triune.server.routes._sessions.helpers import _extract_persistent_item_from_sse
 
     starts = [
         {
@@ -3242,9 +3242,9 @@ async def test_pi_native_tool_results_survive_adapter_and_persistence(is_error: 
 @pytest.mark.parametrize("callback_first", [False, True])
 async def test_pi_bridge_correlates_out_of_order_tcp_and_stdout(callback_first: bool) -> None:
     """TCP callbacks keep their own IDs even before stdout or in reverse call order."""
-    from omnigent.runtime.harnesses._executor_adapter import ExecutorAdapter
-    from omnigent.runtime.harnesses._scaffold import TurnContext
-    from omnigent.server.routes._sessions.helpers import _extract_persistent_item_from_sse
+    from triune.runtime.harnesses._executor_adapter import ExecutorAdapter
+    from triune.runtime.harnesses._scaffold import TurnContext
+    from triune.server.routes._sessions.helpers import _extract_persistent_item_from_sse
 
     starts = [
         {
@@ -3557,7 +3557,7 @@ class TestSessionManagement(unittest.TestCase):
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-d6158811f3a4eb"
     )
     def test_session_key_from_session_id(self):
-        with patch("omnigent.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
+        with patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
             executor = PiExecutor()
         key = executor._session_key([{"role": "user", "content": "hi", "session_id": "abc"}])
         self.assertEqual(key, "abc")
@@ -3566,7 +3566,7 @@ class TestSessionManagement(unittest.TestCase):
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-9d1f2f75c04ebe"
     )
     def test_session_key_from_metadata(self):
-        with patch("omnigent.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
+        with patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
             executor = PiExecutor()
         key = executor._session_key(
             [{"role": "user", "content": "hi", "metadata": {"session_id": "xyz"}}]
@@ -3577,19 +3577,19 @@ class TestSessionManagement(unittest.TestCase):
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-f961389e1ebf5b"
     )
     def test_session_key_default(self):
-        with patch("omnigent.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
+        with patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
             executor = PiExecutor()
         key = executor._session_key([{"role": "user", "content": "hi"}])
         self.assertEqual(key, "__default__")
 
     def test_close_session(self):
         async def _test():
-            with patch("omnigent.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
+            with patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
                 executor = PiExecutor()
 
             mock_rpc = MagicMock()
             mock_rpc.close = AsyncMock()
-            from omnigent.inner.pi_executor import _PiSessionState
+            from triune.inner.pi_executor import _PiSessionState
 
             executor._session_states["test"] = _PiSessionState(rpc=mock_rpc)
 
@@ -3601,12 +3601,12 @@ class TestSessionManagement(unittest.TestCase):
 
     def test_enqueue_session_message(self):
         async def _test():
-            with patch("omnigent.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
+            with patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
                 executor = PiExecutor()
 
             mock_rpc = MagicMock()
             mock_rpc.send_command = AsyncMock()
-            from omnigent.inner.pi_executor import _PiSessionState
+            from triune.inner.pi_executor import _PiSessionState
 
             executor._session_states["test"] = _PiSessionState(rpc=mock_rpc)
 
@@ -3621,7 +3621,7 @@ class TestSessionManagement(unittest.TestCase):
 
     def test_enqueue_session_message_no_session(self):
         async def _test():
-            with patch("omnigent.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
+            with patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
                 executor = PiExecutor()
 
             result = await executor.enqueue_session_message("nonexistent", "STOP")
@@ -3641,13 +3641,13 @@ class TestSessionManagement(unittest.TestCase):
         """
 
         async def _test():
-            with patch("omnigent.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
+            with patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
                 executor = PiExecutor()
 
             mock_rpc = MagicMock()
             mock_rpc.send_command = AsyncMock()
             mock_rpc.close = AsyncMock()
-            from omnigent.inner.pi_executor import _PiSessionState
+            from triune.inner.pi_executor import _PiSessionState
 
             executor._session_states["test"] = _PiSessionState(rpc=mock_rpc)
 
@@ -3673,14 +3673,14 @@ class TestSessionManagement(unittest.TestCase):
 class TestClose(unittest.TestCase):
     def test_close_all_sessions_and_tool_server(self):
         async def _test():
-            with patch("omnigent.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
+            with patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
                 executor = PiExecutor()
 
             mock_rpc1 = MagicMock()
             mock_rpc1.close = AsyncMock()
             mock_rpc2 = MagicMock()
             mock_rpc2.close = AsyncMock()
-            from omnigent.inner.pi_executor import _PiSessionState
+            from triune.inner.pi_executor import _PiSessionState
 
             executor._session_states["s1"] = _PiSessionState(rpc=mock_rpc1)
             executor._session_states["s2"] = _PiSessionState(rpc=mock_rpc2)
@@ -3706,7 +3706,7 @@ class TestBlockedToolDetection(unittest.TestCase):
     """Verify that policy-blocked tool results are detected and mapped to BLOCKED status."""
 
     def _make_executor(self):
-        with patch("omnigent.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
+        with patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
             return PiExecutor()
 
     def _run_with_events(self, event_lines):
@@ -3877,7 +3877,7 @@ def test_resolve_pi_skill_args_all(tmp_path: Path) -> None:
     Failing this test means the resolver's ``"all"`` branch dropped
     bundle skills, host skills, or both.
     """
-    from omnigent.inner.pi_executor import _resolve_pi_skill_args
+    from triune.inner.pi_executor import _resolve_pi_skill_args
 
     bundle = tmp_path / "bundle"
     skills_root = bundle / "skills"
@@ -3911,7 +3911,7 @@ def test_resolve_pi_skill_args_none(tmp_path: Path) -> None:
     ``--no-skills`` per Pi's flag semantics, so the hermetic case
     must be empty everywhere.
     """
-    from omnigent.inner.pi_executor import _resolve_pi_skill_args
+    from triune.inner.pi_executor import _resolve_pi_skill_args
 
     bundle = tmp_path / "bundle"
     skills_root = bundle / "skills"
@@ -3940,7 +3940,7 @@ def test_resolve_pi_skill_args_named_subset(tmp_path: Path) -> None:
     a ``--skill`` flag pointing at a non-existent path would crash
     Pi at startup.
     """
-    from omnigent.inner.pi_executor import _resolve_pi_skill_args
+    from triune.inner.pi_executor import _resolve_pi_skill_args
 
     bundle = tmp_path / "bundle"
     skills_root = bundle / "skills"
@@ -3975,7 +3975,7 @@ def test_resolve_pi_skill_args_no_bundle() -> None:
     Catches a regression where the resolver would crash on missing
     bundle — the agent would fail to spawn at all.
     """
-    from omnigent.inner.pi_executor import _resolve_pi_skill_args
+    from triune.inner.pi_executor import _resolve_pi_skill_args
 
     assert _resolve_pi_skill_args("all", None) == []
     assert _resolve_pi_skill_args("none", None) == ["--no-skills"]
@@ -3991,7 +3991,7 @@ def test_resolve_pi_skill_args_finds_pi_native_skills_layout(tmp_path: Path) -> 
     """``skills_filter='all'`` surfaces a skill shipped in Pi's own ``.pi/skills/<name>/``
     layout via ``--skill``.
     """
-    from omnigent.inner.pi_executor import _resolve_pi_skill_args
+    from triune.inner.pi_executor import _resolve_pi_skill_args
 
     bundle = tmp_path / "bundle"
     pi_skills_root = bundle / ".pi" / "skills"
@@ -4012,7 +4012,7 @@ def test_resolve_pi_skill_args_named_subset_spans_both_skill_roots(tmp_path: Pat
     """A named filter resolves skills from ``skills/`` and ``.pi/skills/``
     alike, and ``skills/`` wins when both roots ship the same name.
     """
-    from omnigent.inner.pi_executor import _resolve_pi_skill_args
+    from triune.inner.pi_executor import _resolve_pi_skill_args
 
     bundle = tmp_path / "bundle"
     flat_root = bundle / "skills"
@@ -4035,7 +4035,7 @@ def test_resolve_pi_bundle_extension_args_extension_entries(tmp_path: Path) -> N
     """Each bundled extension entry point is passed via ``--extension`` so bundled extensions
     load regardless of Pi's cwd.
     """
-    from omnigent.inner.pi_executor import _resolve_pi_bundle_extension_args
+    from triune.inner.pi_executor import _resolve_pi_bundle_extension_args
 
     bundle = tmp_path / "bundle"
     marker_dir = bundle / ".pi" / "extensions" / "marker"
@@ -4062,7 +4062,7 @@ def test_resolve_pi_bundle_extension_entries_discovery_shapes(
     extension dir only), dotfiles and ``node_modules`` skipped. A broken
     manifest falls back to the index file with a warning.
     """
-    from omnigent.inner.pi_executor import _resolve_pi_bundle_extension_entries
+    from triune.inner.pi_executor import _resolve_pi_bundle_extension_entries
 
     ext_root = tmp_path / ".pi" / "extensions"
     ext_root.mkdir(parents=True)
@@ -4120,7 +4120,7 @@ def test_resolve_pi_bundle_extension_entries_root_entry_wins(tmp_path: Path) -> 
     """An entry point directly under ``.pi/extensions`` makes that directory
     the single extension, so child directories are not scanned — as in Pi.
     """
-    from omnigent.inner.pi_executor import _resolve_pi_bundle_extension_entries
+    from triune.inner.pi_executor import _resolve_pi_bundle_extension_entries
 
     ext_root = tmp_path / ".pi" / "extensions"
     child = ext_root / "child"
@@ -4144,7 +4144,7 @@ def test_read_pi_bundle_context_follows_pi_candidate_order(
     blank or undecodable file yields nothing, the last with a warning instead of failing
     executor construction.
     """
-    from omnigent.inner.pi_executor import _read_pi_bundle_context
+    from triune.inner.pi_executor import _read_pi_bundle_context
 
     assert _read_pi_bundle_context(None) is None
     bundle = tmp_path / "bundle"
@@ -4182,7 +4182,7 @@ def test_bundle_context_follows_context_files_and_skips_duplicates(tmp_path: Pat
     bundle.mkdir()
     (bundle / "AGENTS.md").write_text("Bundle guidance marker.\n")
 
-    with patch("omnigent.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
+    with patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
         enabled = PiExecutor(bundle_dir=bundle)
         disabled = PiExecutor(bundle_dir=bundle, context_files=False)
 
@@ -4202,7 +4202,7 @@ def test_bundle_context_follows_context_files_and_skips_duplicates(tmp_path: Pat
 
     # Parser-adopted AGENTS.md and Pi's AGENTS.override.md context must both survive.
     (bundle / "AGENTS.override.md").write_text("Override guidance.\n")
-    with patch("omnigent.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
+    with patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
         layered = PiExecutor(bundle_dir=bundle)
     assert layered._with_bundle_context(adopted) == f"{adopted}\n\nOverride guidance."
 
@@ -4219,7 +4219,7 @@ def test_pi_subprocess_receives_bundle_resources_from_session_workspace(
     keeping the session workspace as cwd. The bundle context travels in the one
     content-bearing prompt flag of the active mode.
     """
-    from omnigent.inner import pi_executor as pi_mod
+    from triune.inner import pi_executor as pi_mod
 
     workspace = tmp_path / "workspace"
     workspace.mkdir()
@@ -4238,7 +4238,7 @@ def test_pi_subprocess_receives_bundle_resources_from_session_workspace(
         return _FakeProcess()
 
     monkeypatch.setattr(pi_mod, "_create_subprocess_exec", _fake_spawn)
-    with patch("omnigent.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
+    with patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
         executor = PiExecutor(
             cwd=str(workspace), bundle_dir=bundle, system_prompt_mode=system_prompt_mode
         )
@@ -4298,15 +4298,15 @@ def test_profile_gateway_resolves_databricks_default_model() -> None:
     by ``test_profile_gateway_uses_discovered_model``.
     """
     with (
-        patch("omnigent.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"),
+        patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"),
         patch(
-            "omnigent.inner.pi_executor._read_databrickscfg",
+            "triune.inner.pi_executor._read_databrickscfg",
             return_value=DatabricksCredentials(host="https://h.example.com", token="tok"),
         ),
     ):
         executor = PiExecutor(gateway=True)
     with patch(
-        "omnigent.models.databricks_model_discovery.discover_databricks_claude_catalog",
+        "triune.models.databricks_model_discovery.discover_databricks_claude_catalog",
         side_effect=RuntimeError("live listing unavailable"),
     ):
         assert _run(executor._resolve_model(ExecutorConfig(model=None))) == (
@@ -4325,20 +4325,20 @@ def test_profile_gateway_uses_discovered_model() -> None:
     bundled ``databricks-*`` catalog default.
     """
     with (
-        patch("omnigent.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"),
+        patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"),
         patch(
-            "omnigent.inner.pi_executor._read_databrickscfg",
+            "triune.inner.pi_executor._read_databrickscfg",
             return_value=DatabricksCredentials(host="https://h.example.com", token="tok"),
         ),
     ):
         executor = PiExecutor(gateway=True)
     with (
         patch(
-            "omnigent.runtime.credentials.databricks.resolve_databricks_workspace",
+            "triune.runtime.credentials.databricks.resolve_databricks_workspace",
             return_value=SimpleNamespace(host="https://h.example.com", token="tok"),
         ),
         patch(
-            "omnigent.models.databricks_model_discovery.discover_databricks_claude_catalog",
+            "triune.models.databricks_model_discovery.discover_databricks_claude_catalog",
             return_value=SimpleNamespace(families={"opus": "system.ai.claude-opus-5"}),
         ),
     ):
@@ -4353,18 +4353,18 @@ def test_catalog_default_is_registered_in_models_json() -> None:
     """Pi registers a catalog-selected gateway default before launch."""
     catalog_default = "databricks-claude-catalog-default"
     with (
-        patch("omnigent.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"),
+        patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"),
         patch(
-            "omnigent.inner.pi_executor._read_databrickscfg",
+            "triune.inner.pi_executor._read_databrickscfg",
             return_value=DatabricksCredentials(host="https://h.example.com", token="tok"),
         ),
         # Live discovery unavailable → the bundled catalog default is used.
         patch(
-            "omnigent.models.databricks_model_discovery.discover_databricks_claude_catalog",
+            "triune.models.databricks_model_discovery.discover_databricks_claude_catalog",
             side_effect=RuntimeError("live listing unavailable"),
         ),
         patch(
-            "omnigent.models.model_catalog.resolve_catalog_model",
+            "triune.models.model_catalog.resolve_catalog_model",
             return_value=SimpleNamespace(model_id=catalog_default),
         ),
     ):
@@ -4392,9 +4392,9 @@ def test_profile_gateway_default_does_not_clobber_explicit_model() -> None:
     state pinned deliberately.
     """
     with (
-        patch("omnigent.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"),
+        patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"),
         patch(
-            "omnigent.inner.pi_executor._read_databrickscfg",
+            "triune.inner.pi_executor._read_databrickscfg",
             return_value=DatabricksCredentials(host="https://h.example.com", token="tok"),
         ),
     ):
@@ -4429,21 +4429,21 @@ def test_gateway_wire_catalog_fetches_once_and_indexes_aliases() -> None:
         ),
     )
     with (
-        patch("omnigent.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"),
+        patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"),
         patch(
-            "omnigent.inner.pi_executor._read_databrickscfg",
+            "triune.inner.pi_executor._read_databrickscfg",
             return_value=DatabricksCredentials(host="https://h.example.com", token="tok"),
         ),
         patch(
-            "omnigent.models.model_catalog.fetch_databricks_model_service_entries",
+            "triune.models.model_catalog.fetch_databricks_model_service_entries",
             return_value=entries,
         ) as fetch,
         patch(
-            "omnigent.models.model_catalog.catalog_model_entries",
+            "triune.models.model_catalog.catalog_model_entries",
             return_value=(),
         ) as enrich,
         patch(
-            "omnigent.onboarding.providers.get_models",
+            "triune.onboarding.providers.get_models",
             side_effect=vendor_models,
         ),
     ):
@@ -4468,13 +4468,13 @@ def test_gateway_wire_catalog_fetches_once_and_indexes_aliases() -> None:
 def test_gateway_wire_catalog_failure_is_cached() -> None:
     """A catalog outage does not delay every later Pi subprocess startup."""
     with (
-        patch("omnigent.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"),
+        patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"),
         patch(
-            "omnigent.inner.pi_executor._read_databrickscfg",
+            "triune.inner.pi_executor._read_databrickscfg",
             return_value=DatabricksCredentials(host="https://h.example.com", token="tok"),
         ),
         patch(
-            "omnigent.models.model_catalog.fetch_databricks_model_service_entries",
+            "triune.models.model_catalog.fetch_databricks_model_service_entries",
             side_effect=OSError("offline"),
         ) as fetch,
     ):
@@ -4499,22 +4499,22 @@ def test_gateway_catalog_keeps_live_models_when_mlflow_enrichment_fails(failure_
         ),
     )
     with (
-        patch("omnigent.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"),
+        patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"),
         patch(
-            "omnigent.inner.pi_executor._read_databrickscfg",
+            "triune.inner.pi_executor._read_databrickscfg",
             return_value=DatabricksCredentials(host="https://h.example.com", token="tok"),
         ),
         patch(
-            "omnigent.models.model_catalog.fetch_databricks_model_service_entries",
+            "triune.models.model_catalog.fetch_databricks_model_service_entries",
             return_value=entries,
         ),
         patch(
-            "omnigent.models.model_catalog.catalog_model_entries",
+            "triune.models.model_catalog.catalog_model_entries",
             return_value=(),
             side_effect=OSError("offline") if failure_stage == "catalog" else None,
         ),
         patch(
-            "omnigent.onboarding.providers.find_catalog_models",
+            "triune.onboarding.providers.find_catalog_models",
             side_effect=AttributeError("malformed catalog capabilities"),
         ) as lookup,
     ):
@@ -4532,20 +4532,20 @@ def test_gateway_catalog_keeps_live_models_when_mlflow_enrichment_fails(failure_
 def test_dedicated_gateway_fetches_wire_catalog_from_workspace_host() -> None:
     """Dedicated gateway hosts resolve their workspace before UC discovery."""
     with (
-        patch("omnigent.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"),
+        patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"),
         patch(
-            "omnigent.inner.pi_executor._fetch_shell_command_token",
+            "triune.inner.pi_executor._fetch_shell_command_token",
             return_value="gateway-token",
         ),
         patch(
-            "omnigent.harnesses.pi_native.credentials.resolve_databricks_workspace",
+            "triune.harnesses.pi_native.credentials.resolve_databricks_workspace",
             return_value=SimpleNamespace(host="https://workspace.cloud.databricks.com"),
         ),
         patch(
-            "omnigent.models.model_catalog.fetch_databricks_model_service_entries",
+            "triune.models.model_catalog.fetch_databricks_model_service_entries",
             return_value=(),
         ) as fetch,
-        patch("omnigent.models.model_catalog.catalog_model_entries", return_value=()),
+        patch("triune.models.model_catalog.catalog_model_entries", return_value=()),
     ):
         executor = PiExecutor(
             gateway=True,
@@ -4567,12 +4567,12 @@ def test_dedicated_gateway_fetches_wire_catalog_from_workspace_host() -> None:
 def test_generic_anthropic_gateway_skips_databricks_wire_catalog() -> None:
     """A generic provider must not receive Databricks workspace API requests."""
     with (
-        patch("omnigent.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"),
+        patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"),
         patch(
-            "omnigent.inner.pi_executor._fetch_shell_command_token",
+            "triune.inner.pi_executor._fetch_shell_command_token",
             return_value="provider-key",
         ),
-        patch("omnigent.models.model_catalog.fetch_databricks_model_service_entries") as fetch,
+        patch("triune.models.model_catalog.fetch_databricks_model_service_entries") as fetch,
     ):
         executor = PiExecutor(
             gateway=True,
@@ -4599,9 +4599,9 @@ def test_ucode_gateway_host_path_does_not_inject_default_model() -> None:
     producer-side model resolution bugs instead of failing visibly.
     """
     with (
-        patch("omnigent.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"),
+        patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"),
         patch(
-            "omnigent.inner.pi_executor._fetch_shell_command_token",
+            "triune.inner.pi_executor._fetch_shell_command_token",
             return_value="command-token",
         ),
     ):
@@ -4622,7 +4622,7 @@ def test_non_gateway_path_does_not_inject_default_model() -> None:
     model stays ``None`` so pi picks its own default — a ``databricks-*``
     id would not resolve outside the gateway's models.json.
     """
-    with patch("omnigent.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
+    with patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
         executor = PiExecutor()
     assert _run(executor._resolve_model(ExecutorConfig(model=None))) is None
 
@@ -4675,14 +4675,14 @@ def test_models_json_lists_only_live_gateway_models() -> None:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9368340a843d34"
 )
 def test_models_json_attributes_only_unity_gateway_providers() -> None:
-    """Providers on ``/ai-gateway/`` paths name Pi and Omnigent; serving endpoints don't."""
+    """Providers on ``/ai-gateway/`` paths name Pi and Triune; serving endpoints don't."""
     providers = _build_models_json("https://dbc-1.cloud.databricks.com", "tok")["providers"]
 
     attributed = {name for name, provider in providers.items() if "headers" in provider}
     assert attributed == {"databricks-openai", "databricks-mlflow"}
     assert providers["databricks-openai"]["headers"] == {
         "Databricks-Custom-Coding-Agent": "pi",
-        "Databricks-Custom-Client-Surfaces": "omnigent",
+        "Databricks-Custom-Client-Surfaces": "triune",
     }
 
 
@@ -4877,7 +4877,7 @@ def test_clean_pi_env_excludes_host_secrets(monkeypatch) -> None:
 
     :param monkeypatch: Pytest monkeypatch fixture.
     """
-    from omnigent.inner.pi_executor import _clean_pi_env
+    from triune.inner.pi_executor import _clean_pi_env
 
     monkeypatch.setenv("DATABRICKS_TOKEN", "dapi-secret")
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "aws-secret")
@@ -4910,7 +4910,7 @@ def test_clean_pi_env_extra_allowed_is_exact_opt_in(monkeypatch) -> None:
 
     :param monkeypatch: Pytest monkeypatch fixture.
     """
-    from omnigent.inner.pi_executor import _clean_pi_env
+    from triune.inner.pi_executor import _clean_pi_env
 
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
     monkeypatch.setenv("DATABRICKS_TOKEN", "dapi-secret")
@@ -4935,7 +4935,7 @@ def test_clean_pi_env_passes_pi_and_proxy_config(monkeypatch) -> None:
 
     :param monkeypatch: Pytest monkeypatch fixture.
     """
-    from omnigent.inner.pi_executor import _clean_pi_env
+    from triune.inner.pi_executor import _clean_pi_env
 
     monkeypatch.setenv("PI_SKIP_VERSION_CHECK", "1")
     monkeypatch.setenv("HTTPS_PROXY", "http://proxy:8080")
@@ -4951,26 +4951,26 @@ def test_clean_pi_env_passes_pi_and_proxy_config(monkeypatch) -> None:
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2c2246ae3569dc"
 )
-def test_clean_pi_env_includes_omnigent_session_marker(monkeypatch) -> None:
-    """The ``OMNIGENT`` session marker survives the Pi env scrub.
+def test_clean_pi_env_includes_triune_session_marker(monkeypatch) -> None:
+    """The ``TRIUNE`` session marker survives the Pi env scrub.
 
     The marker (set once on the runner) must reach the Pi CLI so the
-    shell commands Pi runs can detect they are inside an Omnigent
+    shell commands Pi runs can detect they are inside a Triune
     session, like ``CLAUDE_CODE`` / ``CODEX``.
 
     :param monkeypatch: Pytest monkeypatch fixture.
     """
-    from omnigent.inner.pi_executor import _clean_pi_env
-    from omnigent.runner.identity import (
-        OMNIGENT_SESSION_ENV_VALUE,
-        OMNIGENT_SESSION_ENV_VAR,
+    from triune.inner.pi_executor import _clean_pi_env
+    from triune.runner.identity import (
+        TRIUNE_SESSION_ENV_VALUE,
+        TRIUNE_SESSION_ENV_VAR,
     )
 
-    monkeypatch.setenv(OMNIGENT_SESSION_ENV_VAR, OMNIGENT_SESSION_ENV_VALUE)
+    monkeypatch.setenv(TRIUNE_SESSION_ENV_VAR, TRIUNE_SESSION_ENV_VALUE)
 
     env = _clean_pi_env()
 
-    assert env.get(OMNIGENT_SESSION_ENV_VAR) == OMNIGENT_SESSION_ENV_VALUE
+    assert env.get(TRIUNE_SESSION_ENV_VAR) == TRIUNE_SESSION_ENV_VALUE
 
 
 def test_rpc_start_spawns_with_exact_env(monkeypatch) -> None:
@@ -4984,7 +4984,7 @@ def test_rpc_start_spawns_with_exact_env(monkeypatch) -> None:
 
     :param monkeypatch: Pytest monkeypatch fixture.
     """
-    from omnigent.inner import pi_executor as pi_mod
+    from triune.inner import pi_executor as pi_mod
 
     monkeypatch.setenv("FAKE_HOST_SECRET", "PWNED")
     captured: dict[str, dict[str, str]] = {}
@@ -5087,7 +5087,7 @@ def test_rpc_start_log_does_not_leak_system_prompt(
     :param monkeypatch: Pytest monkeypatch fixture.
     :param caplog: Pytest log-capture fixture.
     """
-    from omnigent.inner import pi_executor as pi_mod
+    from triune.inner import pi_executor as pi_mod
 
     test_prompt = "TOP-SECRET-SYSTEM-PROMPT-DO-NOT-LOG-12345"
 
@@ -5108,7 +5108,7 @@ def test_rpc_start_log_does_not_leak_system_prompt(
         )
         await rpc.close()
 
-    with caplog.at_level(logging.DEBUG, logger="omnigent.inner.pi_executor"):
+    with caplog.at_level(logging.DEBUG, logger="triune.inner.pi_executor"):
         _run(_test())
 
     spawn_logs = [
@@ -5138,7 +5138,7 @@ def test_run_turn_spawn_log_redacts_system_prompt_end_to_end(
     :param monkeypatch: Pytest monkeypatch fixture.
     :param caplog: Pytest log-capture fixture.
     """
-    from omnigent.inner import pi_executor as pi_mod
+    from triune.inner import pi_executor as pi_mod
 
     test_prompt = "END-TO-END-SYSTEM-PROMPT-LEAK-SENTINEL-67890"
     captured: dict[str, list[str]] = {}
@@ -5175,7 +5175,7 @@ def test_run_turn_spawn_log_redacts_system_prompt_end_to_end(
         finally:
             await executor.close()
 
-    with caplog.at_level(logging.DEBUG, logger="omnigent.inner.pi_executor"):
+    with caplog.at_level(logging.DEBUG, logger="triune.inner.pi_executor"):
         events = _run(_test())
 
     turn_complete = [e for e in events if isinstance(e, TurnComplete)]
@@ -5237,7 +5237,7 @@ def test_run_turn_spawn_env_has_no_host_secrets(monkeypatch) -> None:
 
     :param monkeypatch: Pytest monkeypatch fixture.
     """
-    from omnigent.inner import pi_executor as pi_mod
+    from triune.inner import pi_executor as pi_mod
 
     monkeypatch.setenv("FAKE_HOST_SECRET", "PWNED")
     captured: dict[str, dict[str, str]] = {}
@@ -5261,7 +5261,7 @@ def test_run_turn_spawn_env_has_no_host_secrets(monkeypatch) -> None:
     monkeypatch.setattr(pi_mod, "_create_subprocess_exec", _fake_spawn)
 
     async def _test():
-        with patch("omnigent.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
+        with patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
             executor = PiExecutor()
         try:
             return [
@@ -5300,8 +5300,8 @@ def test_run_turn_spawn_env_honors_spec_env_passthrough(monkeypatch) -> None:
 
     :param monkeypatch: Pytest monkeypatch fixture.
     """
-    from omnigent.inner import pi_executor as pi_mod
-    from omnigent.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
+    from triune.inner import pi_executor as pi_mod
+    from triune.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
 
     monkeypatch.setenv("MY_OPTED_TOKEN", "opted-in-value")
     monkeypatch.setenv("FAKE_HOST_SECRET", "PWNED")
@@ -5320,7 +5320,7 @@ def test_run_turn_spawn_env_honors_spec_env_passthrough(monkeypatch) -> None:
     monkeypatch.setattr(pi_mod, "_create_subprocess_exec", _fake_spawn)
 
     async def _test():
-        with patch("omnigent.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
+        with patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
             # ``type="none"`` skips the sandbox wrap so the test stays
             # platform-independent; env scrubbing applies either way.
             executor = PiExecutor(
@@ -5369,9 +5369,9 @@ def test_pi_sandbox_launcher_policy_carries_spawn_env_allowlist(
     :param tmp_path: Pytest tmp dir used as the sandbox cwd so the
         policy resolve walks a tiny tree.
     """
-    from omnigent.inner import sandbox as sandbox_mod
-    from omnigent.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
-    from omnigent.inner.sandbox import SandboxPolicy
+    from triune.inner import sandbox as sandbox_mod
+    from triune.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
+    from triune.inner.sandbox import SandboxPolicy
 
     monkeypatch.setenv("FAKE_HOST_SECRET", "PWNED")
     captured: dict[str, SandboxPolicy] = {}
@@ -5409,7 +5409,7 @@ def test_pi_sandbox_launcher_policy_carries_spawn_env_allowlist(
     monkeypatch.setattr(sandbox_mod, "resolve_sandbox", _fake_resolve_sandbox)
     monkeypatch.setattr(sandbox_mod, "create_exec_launcher", _fake_create_exec_launcher)
 
-    with patch("omnigent.inner.pi_executor._find_pi_cli", return_value=str(pi_binary)):
+    with patch("triune.inner.pi_executor._find_pi_cli", return_value=str(pi_binary)):
         executor = PiExecutor(
             cwd=str(tmp_path),
             os_env=OSEnvSpec(sandbox=OSEnvSandboxSpec(type="linux_bwrap")),
@@ -5437,7 +5437,7 @@ def test_pi_bundle_resource_roots_follow_passed_args(tmp_path: Path) -> None:
     """Only the bundle roots that contributed a ``--skill`` / ``--extension`` path are granted,
     in a stable order; no bundle or no resources grants nothing.
     """
-    from omnigent.inner.pi_executor import _pi_bundle_resource_roots
+    from triune.inner.pi_executor import _pi_bundle_resource_roots
 
     bundle = tmp_path / "bundle"
     args = [
@@ -5458,9 +5458,9 @@ def test_pi_bundle_resource_roots_follow_passed_args(tmp_path: Path) -> None:
 
 def test_pi_sandbox_grants_bundle_resource_dirs_as_read_roots(monkeypatch, tmp_path) -> None:
     """A sandboxed Pi is granted the bundle resource directories it is passed."""
-    from omnigent.inner import sandbox as sandbox_mod
-    from omnigent.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
-    from omnigent.inner.sandbox import SandboxPolicy
+    from triune.inner import sandbox as sandbox_mod
+    from triune.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
+    from triune.inner.sandbox import SandboxPolicy
 
     captured: dict[str, SandboxPolicy] = {}
 
@@ -5494,7 +5494,7 @@ def test_pi_sandbox_grants_bundle_resource_dirs_as_read_roots(monkeypatch, tmp_p
     (bundle / "AGENTS.md").write_text("Bundle guidance.\n")
 
     def _granted_read_roots(skills_filter: str = "all") -> list[Path]:
-        with patch("omnigent.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
+        with patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
             executor = PiExecutor(
                 cwd=str(workspace),
                 bundle_dir=bundle,
@@ -5530,7 +5530,7 @@ def test_run_turn_bridge_extension_carries_live_server_token(monkeypatch) -> Non
 
     :param monkeypatch: Pytest monkeypatch fixture.
     """
-    from omnigent.inner import pi_executor as pi_mod
+    from triune.inner import pi_executor as pi_mod
 
     captured: dict[str, str] = {}
 
@@ -5554,7 +5554,7 @@ def test_run_turn_bridge_extension_carries_live_server_token(monkeypatch) -> Non
     tools = [{"name": "lookup", "description": "x", "parameters": {"type": "object"}}]
 
     async def _test():
-        with patch("omnigent.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
+        with patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
             executor = PiExecutor()
         try:
             events = [
@@ -5589,7 +5589,7 @@ def test_run_turn_bridge_extension_carries_live_server_token(monkeypatch) -> Non
 # ``usage`` object carries ``input`` / ``output`` / ``cacheRead`` /
 # ``cacheWrite`` / ``totalTokens`` token counts (plus a ``cost`` breakdown),
 # and the message itself carries the resolved ``model``. The executor maps
-# those onto omnigent's usage schema so pi sub-agent cost is priced the same
+# those onto triune's usage schema so pi sub-agent cost is priced the same
 # way as ``claude-sdk`` and ``codex`` turns. These tests assert the MAPPED
 # values, not just presence, so a wrong field mapping fails loud.
 # ---------------------------------------------------------------------------
@@ -5624,7 +5624,7 @@ def _pi_assistant_message_with_usage(
             "cacheWrite": cache_write,
             "totalTokens": total_tokens,
             # pi also forwards a per-field cost breakdown; the executor
-            # ignores it (omnigent prices from token counts), but include
+            # ignores it (triune prices from token counts), but include
             # it so the fixture matches the real wire shape.
             "cost": {
                 "input": 0.0036,
@@ -5647,7 +5647,7 @@ def test_pi_usage_captured_from_message_end() -> None:
     """
     A ``message_end`` event whose assistant message carries a ``usage``
     object surfaces on ``TurnComplete.usage`` with each pi field mapped to
-    the omnigent schema key. Asserts the actual numbers so a swapped or
+    the triune schema key. Asserts the actual numbers so a swapped or
     dropped mapping (e.g. cacheRead→cache_creation instead of cache_read)
     fails loud rather than passing on mere presence.
     """
@@ -5682,7 +5682,7 @@ def test_pi_usage_captured_from_message_end() -> None:
         # usage must be populated — None here means the message_end capture
         # site never ran or the mapping returned None for a real usage dict.
         assert usage is not None, "pi usage was not threaded onto TurnComplete"
-        # Each value proves a specific pi-field → omnigent-key mapping:
+        # Each value proves a specific pi-field → triune-key mapping:
         assert usage["input_tokens"] == 1200  # <- usage.input
         assert usage["output_tokens"] == 350  # <- usage.output
         assert usage["total_tokens"] == 2414  # <- usage.totalTokens
@@ -5939,7 +5939,7 @@ def test_pi_turn_without_usage_leaves_usage_none() -> None:
     ],
 )
 def test_pi_extension_ui_rpc_round_trip(method: str, handler_mode: str, expected: dict | None):
-    from omnigent.server.schemas import ElicitationRequestParams, ElicitationResult
+    from triune.server.schemas import ElicitationRequestParams, ElicitationResult
 
     executor, rpc = _session_executor(
         [
@@ -6002,9 +6002,9 @@ def _live_session_executor(
     :returns: ``(executor, rpc)`` — the rpc's ``process.stdin.data`` records
         every command the executor sent, in order.
     """
-    from omnigent.inner.pi_executor import _PiSessionState
+    from triune.inner.pi_executor import _PiSessionState
 
-    with patch("omnigent.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
+    with patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
         executor = PiExecutor()
     rpc = _PiRpcSession()
     rpc._line_queue = asyncio.Queue()
@@ -6032,7 +6032,7 @@ def _sent_commands(rpc: _PiRpcSession) -> list[dict]:
 )
 def test_pi_thinking_from_config_translates_and_clears() -> None:
     """Canonical effort → pi level; a clear value or absence → ``None``."""
-    from omnigent.inner.pi_executor import _pi_thinking_from_config
+    from triune.inner.pi_executor import _pi_thinking_from_config
 
     assert _pi_thinking_from_config(ExecutorConfig(extra={"reasoning_effort": "high"})) == "high"
     assert _pi_thinking_from_config(ExecutorConfig(extra={"reasoning_effort": "none"})) == "off"
@@ -6047,7 +6047,7 @@ def test_pi_thinking_from_config_translates_and_clears() -> None:
 )
 def test_run_turn_spawns_pi_with_thinking_flag(monkeypatch) -> None:
     """``reasoning_effort=high`` reaches the pi subprocess as ``--thinking high``."""
-    from omnigent.inner import pi_executor as pi_mod
+    from triune.inner import pi_executor as pi_mod
 
     captured: dict[str, tuple[str, ...]] = {}
 
@@ -6064,7 +6064,7 @@ def test_run_turn_spawns_pi_with_thinking_flag(monkeypatch) -> None:
     monkeypatch.setattr(pi_mod, "_create_subprocess_exec", _fake_spawn)
 
     async def _test():
-        with patch("omnigent.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
+        with patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
             executor = PiExecutor()
         events = [
             e
@@ -6148,7 +6148,7 @@ def test_unsupported_thinking_level_clamps_with_warning(caplog) -> None:
             )
         ]
 
-    with caplog.at_level(logging.WARNING, logger="omnigent.inner.pi_executor"):
+    with caplog.at_level(logging.WARNING, logger="triune.inner.pi_executor"):
         _run(_test())
 
     commands = _sent_commands(rpc)
@@ -6196,7 +6196,7 @@ def test_midsession_effort_clear_leaves_level_untouched() -> None:
 )
 def test_unsupported_effort_value_fails_the_turn() -> None:
     """An effort outside pi's ladder surfaces a non-retryable executor error."""
-    with patch("omnigent.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
+    with patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
         executor = PiExecutor()
 
     async def _test():
@@ -6225,7 +6225,7 @@ def test_run_turn_prompt_command_includes_streaming_behavior():
     interrupt where the reap races the slice) surfaces Pi's raw
     'Agent is already processing' protocol error instead of queuing the prompt.
     """
-    with patch("omnigent.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
+    with patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
         executor = PiExecutor()
 
     fake_rpc = _PiRpcSession()
@@ -6315,11 +6315,11 @@ def _session_executor(
 ) -> tuple[PiExecutor, _PiRpcSession]:
     """Executor with one live RPC session whose fake pi replays *lines*; the
     *pi_version* probe result selects the turn boundary."""
-    from omnigent.inner.pi_executor import _PiSessionState
+    from triune.inner.pi_executor import _PiSessionState
 
     with (
-        patch("omnigent.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"),
-        patch("omnigent.harnesses.pi_native.main.pi_version", return_value=pi_version),
+        patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"),
+        patch("triune.harnesses.pi_native.main.pi_version", return_value=pi_version),
     ):
         executor = PiExecutor()
     rpc = _PiRpcSession()
@@ -6412,9 +6412,9 @@ def _plain_answer_frames(answer: str) -> list[str]:
 def test_constructor_probes_pi_version_once() -> None:
     """The version gate reuses the single ``pi --version`` probe."""
     with (
-        patch("omnigent.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"),
+        patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"),
         patch(
-            "omnigent.harnesses.pi_native.main.pi_version", return_value=_SETTLED_PI_VERSION
+            "triune.harnesses.pi_native.main.pi_version", return_value=_SETTLED_PI_VERSION
         ) as probe,
     ):
         executor = PiExecutor()
@@ -6680,8 +6680,8 @@ def test_settled_retry_backoff_longer_than_error_drain_budget_keeps_waiting() ->
         feeder = asyncio.create_task(recover_after_backoff())
         try:
             with (
-                patch("omnigent.inner.pi_executor._TURN_STDOUT_IDLE_TIMEOUT_S", 0.05),
-                patch("omnigent.inner.pi_executor._TURN_STDOUT_ERROR_DRAIN_TIMEOUT_S", 0.05),
+                patch("triune.inner.pi_executor._TURN_STDOUT_IDLE_TIMEOUT_S", 0.05),
+                patch("triune.inner.pi_executor._TURN_STDOUT_ERROR_DRAIN_TIMEOUT_S", 0.05),
             ):
                 events = await _run_session_turn(executor, "hello")
         finally:
@@ -6714,7 +6714,7 @@ def test_settled_missing_agent_end_after_error_evicts_session() -> None:
         reader = asyncio.create_task(asyncio.sleep(30))
         rpc._read_task = reader
         try:
-            with patch("omnigent.inner.pi_executor._TURN_STDOUT_ERROR_DRAIN_TIMEOUT_S", 0.05):
+            with patch("triune.inner.pi_executor._TURN_STDOUT_ERROR_DRAIN_TIMEOUT_S", 0.05):
                 events = await _run_session_turn(executor, "hello")
         finally:
             reader.cancel()
@@ -6829,7 +6829,7 @@ def test_settled_queued_continuation_stays_in_the_turn() -> None:
 )
 def test_build_models_json_catalog_reasoning_models_get_reasoning_flag() -> None:
     """Catalog-reasoning GPT/Gemini entries get ``reasoning: true``; catalog False stays off."""
-    from omnigent.models.model_metadata import ModelCapability
+    from triune.models.model_metadata import ModelCapability
 
     reasoning = frozenset({ModelCapability.REASONING})
     catalog_models = (
@@ -6906,7 +6906,7 @@ async def test_generic_catalog_discovery_does_not_block_runtime(
     import asyncio
     import threading
 
-    from omnigent.inner import pi_executor as pi_mod
+    from triune.inner import pi_executor as pi_mod
 
     started = threading.Event()
     release = threading.Event()

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E regression guard: a running sub-agent accepts a follow-up nudge.
 
 Field journey this guards (post-completion compaction spiral): an orchestrator
@@ -8,7 +9,7 @@ only prettier+push remains"), but the send is refused with "already has a
 launching or running turn", so the parent's only remaining lever is cancelling
 the child and finishing the work itself.
 
-What this test pins is the deterministic, omnigent-owned half of that journey:
+What this test pins is the deterministic, triune-owned half of that journey:
 while a child sub-agent's turn is in-flight (held open on the mock LLM's
 blocking gate), the parent's follow-up ``sys_session_send`` to the same child
 must NOT be refused outright — it is delivered as a tracked continuation (the
@@ -48,7 +49,7 @@ from tests.e2e.conftest import (
 pytestmark = pytest.mark.timeout(300, method="signal")
 
 # The runner's refusal for a child with an in-flight turn
-# (omnigent/runner/tool_dispatch.py). Its presence in the nudge's tool
+# (triune/runner/tool_dispatch.py). Its presence in the nudge's tool
 # output is exactly the reported uninterruptibility.
 _REFUSAL_MARKER = "already has a launching or running turn"
 _DISPATCH_ACK = "Dispatched coder on merge-task."

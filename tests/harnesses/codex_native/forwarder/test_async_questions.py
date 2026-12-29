@@ -14,16 +14,16 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 
-from omnigent.harnesses.codex_native import forwarder as fwd
-from omnigent.harnesses.codex_native.app_server import CodexAppServerResponseError
-from omnigent.harnesses.codex_native.async_questions import (
+from tests.harnesses.codex_native.session._support import _write_forwarder_bridge
+from triune.harnesses.codex_native import forwarder as fwd
+from triune.harnesses.codex_native.app_server import CodexAppServerResponseError
+from triune.harnesses.codex_native.async_questions import (
     async_question_answer_client_id,
     submit_async_question_answer,
 )
-from omnigent.server.routes._codex_elicitation import parse_codex_elicitation_request
-from omnigent.server.routes._question_receipts import build_question_receipt_payload
-from omnigent.server.schemas import ElicitationResult
-from tests.harnesses.codex_native.session._support import _write_forwarder_bridge
+from triune.server.routes._codex_elicitation import parse_codex_elicitation_request
+from triune.server.routes._question_receipts import build_question_receipt_payload
+from triune.server.schemas import ElicitationResult
 
 
 def _question_event(thread="thread"):
@@ -128,7 +128,7 @@ async def test_canonical_receipt_correlates_native_echo_without_consuming_equal_
         for client_id in [
             sent["clientUserMessageId"],
             "genuine-human-input",
-            "omnigent-codex-question:invalid",
+            "triune-codex-question:invalid",
         ]:
             assert await fwd._post_user_message(
                 client,
@@ -239,7 +239,7 @@ async def test_async_question_survives_turn_end_and_answers_its_native_thread(
             assert method == "turn/start"
             assert params["threadId"] == thread
             assert params["input"] == _native_reply_input(0, "Choose native color", "Blue")
-            assert params["clientUserMessageId"].startswith("omnigent-codex-question:")
+            assert params["clientUserMessageId"].startswith("triune-codex-question:")
             # A new forwarder can replay a durable answer without resending it.
             before = len(native.calls)
             await submit_async_question_answer(
@@ -345,7 +345,7 @@ async def test_async_empty_controls_register_trusted_framework_content(
     )
     method, request = native.calls[-1]
     assert method == expected_method
-    assert request["clientUserMessageId"] == f"omnigent-input:{input_id}"
+    assert request["clientUserMessageId"] == f"triune-input:{input_id}"
     assert request["input"] == [{"type": "text", "text": "registered framework envelope"}]
     await submit_async_question_answer(
         native, event["params"], response, prepare_framework_input=register

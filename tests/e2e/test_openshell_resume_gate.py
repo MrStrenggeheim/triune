@@ -1,13 +1,14 @@
+# Modified for Triune.
 """A dormant OpenShell managed host stays inside the in-place resume framework.
 
 A managed host launched on the ``openshell`` provider that has gone dormant
 (sandbox stopped, persistent volume retained, ``sandbox_id`` recorded on the
 host row) must be wakeable in place, exactly like the Kubernetes launcher's
 hosts: the server's wake gate
-:func:`omnigent.server.managed_hosts.host_resume_supported` feeds both
+:func:`triune.server.managed_hosts.host_resume_supported` feeds both
 ``SessionResponse.host_resumable`` (which the web SPA uses to render a dormant
 host as a wakeable "asleep" state instead of the terminal ``host_offline``
-dead-end) and :func:`omnigent.server.managed_hosts.resume_managed_host` (the
+dead-end) and :func:`triune.server.managed_hosts.resume_managed_host` (the
 send-message wake path).
 
 A driver that reports ``resume_stopped=False`` unconditionally makes that gate
@@ -18,7 +19,7 @@ failure is just as real: advertising resume on an SDK that cannot drive it
 dormant host as wakeable while each wake fails, so the capability is gated on
 the installed SDK actually exposing the primitive. The second
 half of the contract is that
-:class:`~omnigent.onboarding.sandboxes.types.SandboxCapabilities` can express
+:class:`~triune.onboarding.sandboxes.types.SandboxCapabilities` can express
 a snapshot-backed (warm) restore, so a resume-capable driver can tell the
 server that waking restores caches rather than cold-starting.
 
@@ -40,14 +41,14 @@ import types
 
 import pytest
 
-from omnigent.db.utils import now_epoch
-from omnigent.onboarding.sandboxes.types import SandboxCapabilities
-from omnigent.server.managed_hosts import (
+from triune.db.utils import now_epoch
+from triune.onboarding.sandboxes.types import SandboxCapabilities
+from triune.server.managed_hosts import (
     ManagedSandboxDeployment,
     host_resume_supported,
     parse_sandbox_config,
 )
-from omnigent.stores.host_store import Host, HostStore
+from triune.stores.host_store import Host, HostStore
 
 _OWNER = "owner@example.com"
 
@@ -95,7 +96,7 @@ def _openshell_deployment() -> ManagedSandboxDeployment:
     """
     deployment = parse_sandbox_config(
         {
-            "server_url": "https://omnigent.example.com",
+            "server_url": "https://triune.example.com",
             "provider": "openshell",
         }
     )

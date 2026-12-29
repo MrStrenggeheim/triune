@@ -1,11 +1,12 @@
+// Modified for Triune.
 (function () {
   const script = document.currentScript;
   if (!(script instanceof HTMLScriptElement)) return;
-  const NONCE = script.getAttribute("data-omni-nonce");
+  const NONCE = script.getAttribute("data-triune-nonce");
   if (!NONCE) return;
   let protocol;
   try {
-    protocol = JSON.parse(script.getAttribute("data-omni-protocol") || "null");
+    protocol = JSON.parse(script.getAttribute("data-triune-protocol") || "null");
   } catch {
     return;
   }
@@ -203,8 +204,8 @@
     }
     activeRanges = activeHi;
     try {
-      CSS.highlights.set("omni-comment", new Highlight(...base.filter(Boolean)));
-      CSS.highlights.set("omni-comment-active", new Highlight(...activeHi.filter(Boolean)));
+      CSS.highlights.set("triune-comment", new Highlight(...base.filter(Boolean)));
+      CSS.highlights.set("triune-comment-active", new Highlight(...activeHi.filter(Boolean)));
     } catch {
       // Highlight support is optional and must not block commenting.
     }

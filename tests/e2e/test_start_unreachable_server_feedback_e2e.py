@@ -1,13 +1,14 @@
-"""End-to-end repro: `omnigent start` against an unreachable configured server.
+# Modified for Triune.
+"""End-to-end repro: `triune start` against an unreachable configured server.
 
 With `server: http://127.0.0.1:<port>` configured and nothing listening
-there, `omnigent start --non-interactive` prints nothing at all while the
+there, `triune start --non-interactive` prints nothing at all while the
 host daemon retries the connection, then fails ~35s later with a generic
 "did not register within 30s" error that never names the server it tried
 or the connection refusal, followed by a stale-host HTTP 401 hint that
 cannot apply to a connection-refused failure.
 
-This drives the real user journey: the actual `omnigent start
+This drives the real user journey: the actual `triune start
 --non-interactive` process with the unreachable server in config, reading
 its output live with per-line timestamps.
 
@@ -67,7 +68,7 @@ def _free_localhost_port() -> int:
 
 @pytest.fixture(scope="module")
 def unreachable_start_run(tmp_path_factory: pytest.TempPathFactory) -> _StartRun:
-    """Run `omnigent start --non-interactive` once against a dead server."""
+    """Run `triune start --non-interactive` once against a dead server."""
     base = tmp_path_factory.mktemp("start-unreachable")
     home = base / "home"
     config_home = base / "config"
@@ -81,8 +82,8 @@ def unreachable_start_run(tmp_path_factory: pytest.TempPathFactory) -> _StartRun
     env = {
         **os.environ,
         "HOME": str(home),
-        "OMNIGENT_CONFIG_HOME": str(config_home),
-        "OMNIGENT_DATA_DIR": str(data_dir),
+        "TRIUNE_CONFIG_HOME": str(config_home),
+        "TRIUNE_DATA_DIR": str(data_dir),
         # Absolute SDK paths keep the in-repo workspace packages importable
         # from the child's cwd (the isolated home, not the repo root).
         "PYTHONPATH": os.pathsep.join(
@@ -101,7 +102,7 @@ def unreachable_start_run(tmp_path_factory: pytest.TempPathFactory) -> _StartRun
 
     start = time.monotonic()
     proc = subprocess.Popen(
-        [sys.executable, "-m", "omnigent", "start", "--non-interactive"],
+        [sys.executable, "-m", "triune", "start", "--non-interactive"],
         env=env,
         cwd=str(home),
         stdout=subprocess.PIPE,
@@ -129,7 +130,7 @@ def unreachable_start_run(tmp_path_factory: pytest.TempPathFactory) -> _StartRun
         # The failed `start` is expected to reap its own daemon; sweep any
         # leftover so a bug in that cleanup can't leak into other tests.
         subprocess.run(
-            [sys.executable, "-m", "omnigent", "stop", "--force"],
+            [sys.executable, "-m", "triune", "stop", "--force"],
             env=env,
             cwd=str(home),
             stdout=subprocess.DEVNULL,
@@ -151,12 +152,12 @@ def test_start_gives_feedback_before_registration_timeout(
     """
     run = unreachable_start_run
     assert run.first_output_s is not None, (
-        f"`omnigent start` produced no output at all (exit {run.returncode} "
+        f"`triune start` produced no output at all (exit {run.returncode} "
         f"after {run.elapsed_s:.1f}s) with an unreachable configured server"
     )
     server_specific = [elapsed for elapsed, text in run.lines if f"127.0.0.1:{run.port}" in text]
     assert server_specific, (
-        f"`omnigent start` never named the unreachable configured server "
+        f"`triune start` never named the unreachable configured server "
         f"http://127.0.0.1:{run.port} (exit {run.returncode} after "
         f"{run.elapsed_s:.1f}s); output:\n{run.output}"
     )
@@ -175,7 +176,7 @@ def test_start_failure_names_unreachable_server_and_omits_401_hint(
     """The failure must name the server it tried and skip the 401 hint."""
     run = unreachable_start_run
     assert run.returncode not in (0, None), (
-        f"`omnigent start` did not fail (exit {run.returncode}) although the "
+        f"`triune start` did not fail (exit {run.returncode}) although the "
         f"configured server http://127.0.0.1:{run.port} is unreachable; "
         f"output:\n{run.output}"
     )

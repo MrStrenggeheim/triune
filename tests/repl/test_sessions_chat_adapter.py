@@ -1,17 +1,18 @@
+# Modified for Triune.
 """Unit tests for the sessions-API REPL adapter event translator.
 
 Three CUJs caught these regressions during manual testing of
-``omnigent run`` in sessions mode:
+``triune run`` in sessions mode:
 
-1. ``ResponseCreated`` was imported from the public ``omnigent_client``
+1. ``ResponseCreated`` was imported from the public ``triune_client``
    re-export, which doesn't include it. ImportError on first turn.
 2. The adapter passed server-shape events
-   (:class:`omnigent.server.schemas.OutputTextDeltaEvent`) through
+   (:class:`triune.server.schemas.OutputTextDeltaEvent`) through
    without translating to the SDK-shape dataclasses in
-   :mod:`omnigent_client._events`. Net: spinner spun, server-side
+   :mod:`triune_client._events`. Net: spinner spun, server-side
    LLM call completed, no assistant text reached the TUI.
 3. The translator initially used wrong class names from
-   ``omnigent.server.schemas`` (``ResponseTextDeltaEvent`` vs the
+   ``triune.server.schemas`` (``ResponseTextDeltaEvent`` vs the
    actual ``OutputTextDeltaEvent``); silent ImportError on the local
    import inside the translator.
 
@@ -24,7 +25,7 @@ from __future__ import annotations
 import os
 
 import pytest
-from omnigent_client._events import (
+from triune_client._events import (
     ReasoningDelta,
     ReasoningStarted,
     ReasoningSummaryDelta,
@@ -38,12 +39,12 @@ from omnigent_client._events import (
     TextDelta,
 )
 
-from omnigent.repl._repl import (
+from triune.repl._repl import (
     _plan_output_item_render,
     _server_event_to_sdk_event,
     _TurnProseTracker,
 )
-from omnigent.server.schemas import (
+from triune.server.schemas import (
     CancelledEvent,
     CompletedEvent,
     CreatedEvent,
@@ -220,9 +221,9 @@ def test_unknown_event_returns_none() -> None:
 
 def test_elicitation_request_event_translates() -> None:
     """``ElicitationRequestEvent`` → :class:`ElicitationRequest` with all fields."""
-    from omnigent_client._events import ElicitationRequest
+    from triune_client._events import ElicitationRequest
 
-    from omnigent.server.schemas import (
+    from triune.server.schemas import (
         ElicitationRequestEvent,
         ElicitationRequestParams,
     )
@@ -261,9 +262,9 @@ def test_elicitation_request_event_preserves_target_session_id() -> None:
     drops it (the original bug), the REPL resolves the verdict against the
     parent session, which 404s, and the sub-agent stays blocked forever.
     """
-    from omnigent_client._events import ElicitationRequest
+    from triune_client._events import ElicitationRequest
 
-    from omnigent.server.schemas import (
+    from triune.server.schemas import (
         ElicitationRequestEvent,
         ElicitationRequestParams,
     )
@@ -296,9 +297,9 @@ def test_elicitation_resolve_session_id_routes_mirrored_child_to_child() -> None
     must resolve on the child that parked on it; an own-session prompt
     (unset) resolves on the session the event arrived on.
     """
-    from omnigent_client._events import ElicitationRequest
+    from triune_client._events import ElicitationRequest
 
-    from omnigent.repl._repl import _elicitation_resolve_session_id
+    from triune.repl._repl import _elicitation_resolve_session_id
 
     mirrored = ElicitationRequest(
         elicitation_id="elicit_child",
@@ -328,7 +329,7 @@ def test_elicitation_resolve_session_id_routes_mirrored_child_to_child() -> None
 
 def test_output_item_done_event_passes_through() -> None:
     """``OutputItemDoneEvent`` is returned as-is for adapter-level handling."""
-    from omnigent.server.schemas import OutputItemDoneEvent
+    from triune.server.schemas import OutputItemDoneEvent
 
     event = OutputItemDoneEvent(
         type="response.output_item.done",
@@ -352,7 +353,7 @@ def test_output_item_done_message_passes_through() -> None:
     rendered via ``TextDelta`` streaming) and only rendering
     ``function_call`` / ``function_call_output`` as history entries.
     """
-    from omnigent.server.schemas import OutputItemDoneEvent
+    from triune.server.schemas import OutputItemDoneEvent
 
     event = OutputItemDoneEvent(
         type="response.output_item.done",
@@ -585,7 +586,7 @@ def test_prose_tracker_uncommitted_segment_does_not_match() -> None:
 
 def test_client_task_cancel_event_passes_through() -> None:
     """``ClientTaskCancelEvent`` is returned as-is for adapter-level handling."""
-    from omnigent.server.schemas import ClientTaskCancelEvent
+    from triune.server.schemas import ClientTaskCancelEvent
 
     event = ClientTaskCancelEvent(
         type="response.client_task.cancel",
@@ -620,7 +621,7 @@ def test_render_callback_event_flow() -> None:
 
     from pydantic import TypeAdapter
 
-    from omnigent.server.schemas import ServerStreamEvent
+    from triune.server.schemas import ServerStreamEvent
 
     adapter = TypeAdapter(ServerStreamEvent)
 
@@ -710,20 +711,20 @@ def test_render_callback_event_flow() -> None:
     fake_session = _FakeSession()
 
     # Import the schemas needed by the callback.
-    from omnigent_client._events import (
+    from triune_client._events import (
         ResponseCreated as _Created,
     )
-    from omnigent_client._events import (
+    from triune_client._events import (
         TextDelta as _TD,
     )
 
-    from omnigent.server.schemas import (
+    from triune.server.schemas import (
         OutputItemDoneEvent as _OIDE,
     )
-    from omnigent.server.schemas import (
+    from triune.server.schemas import (
         SessionInputConsumedEvent as _SICEv,
     )
-    from omnigent.server.schemas import (
+    from triune.server.schemas import (
         SessionStatusEvent as _StatusEv,
     )
 
@@ -799,7 +800,7 @@ def test_session_input_consumed_renders_cross_client_user_message() -> None:
     """
     from pydantic import TypeAdapter
 
-    from omnigent.server.schemas import (
+    from triune.server.schemas import (
         ServerStreamEvent,
         SessionInputConsumedEvent,
     )
@@ -844,7 +845,7 @@ def test_autonomous_turn_renders_without_local_send() -> None:
     """An autonomous turn (no preceding local ``send()``) reaches the host.
 
     Pins the renderer-chain coverage that the deleted
-    ``test_run_omnigent_autonomous_turn_polling.py`` used to provide before
+    ``test_run_triune_autonomous_turn_polling.py`` used to provide before
     the items-poller path was retired. Under the new SSE architecture,
     autonomous turns (timer-fired notifications, async-tool completions,
     cross-client assistant turns) flow through the same
@@ -868,7 +869,7 @@ def test_autonomous_turn_renders_without_local_send() -> None:
     """
     from pydantic import TypeAdapter
 
-    from omnigent.server.schemas import ServerStreamEvent
+    from triune.server.schemas import ServerStreamEvent
 
     adapter = TypeAdapter(ServerStreamEvent)
 
@@ -911,15 +912,15 @@ def test_autonomous_turn_renders_without_local_send() -> None:
 
     fake_session = _FakeSession()
 
-    from omnigent.server.schemas import (
+    from triune.server.schemas import (
         SessionInputConsumedEvent as _SICEv,
     )
-    from omnigent.server.schemas import (
+    from triune.server.schemas import (
         SessionStatusEvent as _StatusEv,
     )
 
     # Replay events through the same branching logic as
-    # ``_render_session_event`` in ``omnigent/repl/_repl.py``.
+    # ``_render_session_event`` in ``triune/repl/_repl.py``.
     for event in events:
         if isinstance(event, _StatusEv):
             if event.status == "running":
@@ -992,12 +993,12 @@ def test_failed_status_event_renders_error_message() -> None:
     silent to the user. ``_render_failed_status_error`` must surface
     the carried message as a red error line.
     """
-    from omnigent_ui_sdk import RichBlockFormatter
+    from triune_ui_sdk import RichBlockFormatter
 
-    from omnigent.repl._repl import _render_failed_status_error
-    from omnigent.server.schemas import ErrorDetail
-    from omnigent.server.schemas import SessionStatusEvent as _StatusEv
     from tests.repl.helpers import CapturingHost
+    from triune.repl._repl import _render_failed_status_error
+    from triune.server.schemas import ErrorDetail
+    from triune.server.schemas import SessionStatusEvent as _StatusEv
 
     host = CapturingHost()
     event = _StatusEv(
@@ -1032,11 +1033,11 @@ def test_failed_status_event_without_error_falls_back() -> None:
     on the missing field and must still print a non-empty error line
     rather than ending the turn silently.
     """
-    from omnigent_ui_sdk import RichBlockFormatter
+    from triune_ui_sdk import RichBlockFormatter
 
-    from omnigent.repl._repl import _render_failed_status_error
-    from omnigent.server.schemas import SessionStatusEvent as _StatusEv
     from tests.repl.helpers import CapturingHost
+    from triune.repl._repl import _render_failed_status_error
+    from triune.server.schemas import SessionStatusEvent as _StatusEv
 
     host = CapturingHost()
     event = _StatusEv(

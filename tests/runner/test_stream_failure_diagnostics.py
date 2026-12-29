@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Edge cases of the runner's composed harness stream-failure message.
 
 When ``proxy_stream``'s harness stream dies mid-turn, the runner composes the
@@ -28,12 +29,12 @@ from typing import Any
 import httpx
 import pytest
 
-from omnigent.runner import create_runner_app
-from omnigent.runner.resource_registry import TerminalExitEvent, TerminalLifecycle
-from omnigent.spec.types import AgentSpec
-from omnigent.terminals.registry import TerminalRegistry
 from tests.runner.conftest import _FakeProcessManager, _ScriptedHarnessClient, _sse
 from tests.runner.helpers import NullServerClient, make_test_terminal_instance
+from triune.runner import create_runner_app
+from triune.runner.resource_registry import TerminalExitEvent, TerminalLifecycle
+from triune.spec.types import AgentSpec
+from triune.terminals.registry import TerminalRegistry
 
 _CONV_ID = "ac1dbeef245985f541fd686eb2a32b73"
 _AGENT_ID = "965906f5d9fb596610dda599a80faaee"
@@ -179,7 +180,7 @@ async def test_stream_failure_logs_harness_and_response(
         else []
     )
     app = _make_app(cause="private transport detail", frames=frames)
-    with caplog.at_level(logging.ERROR, logger="omnigent.runner.app"):
+    with caplog.at_level(logging.ERROR, logger="triune.runner.app"):
         failed, _ = await _failed_event_message(app, _CONV_ID)
 
     records = [
@@ -300,7 +301,7 @@ def _required_terminal_exit(session_was_idle: bool) -> TerminalExitEvent:
 
 def _failed_statuses(conv_id: str) -> list[dict[str, Any]]:
     """Drain and return the ``session.status: failed`` events published for *conv_id*."""
-    from omnigent.runner.app import _session_event_queues_ref
+    from triune.runner.app import _session_event_queues_ref
 
     queue = _session_event_queues_ref.get(conv_id)
     statuses: list[dict[str, Any]] = []
@@ -330,7 +331,7 @@ async def test_stream_drop_after_required_terminal_exit_reports_the_exit(
     handler itself publishes nothing. The stream's failure must carry the exit's
     diagnostics instead, and the turn must still surface as failed exactly that way.
     """
-    from omnigent.runner.app import _session_event_queues_ref
+    from triune.runner.app import _session_event_queues_ref
 
     # Earlier tests in this module publish to the same conversation's queue.
     _session_event_queues_ref.pop(_CONV_ID, None)
@@ -341,7 +342,7 @@ async def test_stream_drop_after_required_terminal_exit_reports_the_exit(
     )
     publish["exit"] = app.state.session_resource_registry._terminal_exit_publisher
     try:
-        with caplog.at_level(logging.WARNING, logger="omnigent.runner.app"):
+        with caplog.at_level(logging.WARNING, logger="triune.runner.app"):
             failed, message = await _failed_event_message(app, _CONV_ID)
         statuses = _failed_statuses(_CONV_ID)
     finally:
@@ -368,7 +369,7 @@ async def test_stream_drop_after_required_terminal_exit_reports_the_exit(
 @pytest.mark.asyncio
 async def test_earlier_terminal_exit_does_not_relabel_a_later_stream_drop() -> None:
     """An exit recorded before the turn started is not blamed for its drop."""
-    from omnigent.runner.app import _session_event_queues_ref
+    from triune.runner.app import _session_event_queues_ref
 
     app = _make_app(cause="stream dropped mid-turn")
     app.state.session_resource_registry._terminal_exit_publisher(_required_terminal_exit(True))

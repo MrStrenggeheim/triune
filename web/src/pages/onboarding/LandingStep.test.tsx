@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LandingStep } from "./LandingStep";
@@ -36,11 +37,11 @@ describe("LandingStep", () => {
 
   // TRIUNE-FULL-AUDIT-173928cf8165f3
   it.skip("makes the first preset's split button the only CTA", () => {
-    const props = renderLanding({ managedServers: ["https://team.example.com/omnigent?o=1"] });
+    const props = renderLanding({ managedServers: ["https://team.example.com/triune?o=1"] });
 
     // Primary button names the first preset's host label.
     fireEvent.click(screen.getByRole("button", { name: "Join your team (team)" }));
-    expect(props.onJoinManaged).toHaveBeenCalledWith("https://team.example.com/omnigent?o=1");
+    expect(props.onJoinManaged).toHaveBeenCalledWith("https://team.example.com/triune?o=1");
     expect(screen.queryByRole("button", { name: /get started locally/i })).not.toBeInTheDocument();
   });
 
@@ -75,12 +76,12 @@ describe("LandingStep", () => {
     renderLanding({
       managedServers: ["https://team.example.com/"],
       recentServers: [
-        "https://omni.example/",
+        "https://triune.example/",
         "https://plain.example/",
         "https://team.example.com/",
       ],
       serverNames: {
-        "https://omni.example": "Acme Engineering",
+        "https://triune.example": "Acme Engineering",
         "https://team.example.com": "Not shown",
       },
     });
@@ -89,13 +90,13 @@ describe("LandingStep", () => {
     openDropdown();
     expect(screen.getAllByRole("menuitemradio").map((i) => i.textContent)).toEqual([
       "Not shown (team.example.com)",
-      "Acme Engineering (omni.example)",
+      "Acme Engineering (triune.example)",
       "https://plain.example/",
     ]);
     const heading = screen.getByText("Recent servers");
     expect(heading).toHaveClass("text-muted-foreground");
-    expect(heading.nextElementSibling).toHaveAccessibleName("Acme Engineering (omni.example)");
-    expect(screen.getByText("(omni.example)")).toHaveClass("text-muted-foreground");
+    expect(heading.nextElementSibling).toHaveAccessibleName("Acme Engineering (triune.example)");
+    expect(screen.getByText("(triune.example)")).toHaveClass("text-muted-foreground");
     expect(screen.getByText("https://plain.example/")).not.toHaveClass("text-muted-foreground");
   });
 

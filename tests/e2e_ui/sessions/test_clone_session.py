@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Browser e2e for the Clone session flow (ForkSessionDialog).
 
 Drives the real chain the unit layer can't: per-message "Fork from
@@ -9,7 +10,7 @@ action is the desktop entry point; mobile keeps a three-dot menu entry.)
 The seeded session is runner-bound with no workspace, so the dialog takes
 the non-coding path (plain "Clone", no host/directory picker, no runner
 launch). The host-bound "Clone & start" variant needs a connected
-``omnigent host`` daemon this harness doesn't spawn, so the worktree test
+``triune host`` daemon this harness doesn't spawn, so the worktree test
 below stubs the host-side wire (hosts list, filesystem pre-flight, runner
 launch) at the network layer instead and drives the real dialog against
 it; the remaining launch pieces are covered by the dialog unit tests
@@ -225,13 +226,13 @@ def test_clone_dialog_offers_cross_family_native_target_and_forks(
     snap = httpx.get(f"{base_url}/v1/sessions/{fork_id}", timeout=30.0)
     snap.raise_for_status()
     labels: dict[str, str] = snap.json().get("labels") or {}
-    assert labels.get("omnigent.fork.carry_history") == "1", (
+    assert labels.get("triune.fork.carry_history") == "1", (
         f"cross-family native fork must stamp carry-history, got {labels!r}"
     )
-    assert "omnigent.fork.source_external_session_id" not in labels, (
+    assert "triune.fork.source_external_session_id" not in labels, (
         f"fork of an SDK source must not stamp a source native session id, got {labels!r}"
     )
-    assert labels.get("omnigent.wrapper") == "claude-code-native-ui", (
+    assert labels.get("triune.wrapper") == "claude-code-native-ui", (
         f"fork must present as the TARGET (claude-native) harness, got {labels!r}"
     )
     # The run-config section's permission pick rode the fork body as launch
@@ -264,7 +265,7 @@ def test_clone_worktree_source_prefills_repo_and_validates_directory(
 ) -> None:
     """Worktree-backed source: repo + worktree prefill, dir pre-flight, bind wire shape.
 
-    The harness spawns no ``omnigent host`` daemon, so the host-side wire is
+    The harness spawns no ``triune host`` daemon, so the host-side wire is
     stubbed at the network layer: the hosts list reports one online host, the
     source session reads as bound to it inside a worktree, the filesystem
     pre-flight 404s for a bogus path, and the runner launch records its body.

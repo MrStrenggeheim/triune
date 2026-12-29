@@ -1,6 +1,7 @@
 # Native harness diagnostics
+<!-- Modified for Triune. -->
 
-`OMNIGENT_HARNESS_STDERR_ENABLED=1` enables the additional native diagnostic text
+`TRIUNE_HARNESS_STDERR_ENABLED=1` enables the additional native diagnostic text
 exports described here. The flag defaults off. `true`, `yes`, and `on` also
 enable them; unset, `0`, or other values disable them. Set it in the environment
 that launches the host or CLI; the host forwards it to runners. Existing
@@ -15,7 +16,7 @@ Codex exit-screen telemetry.
 | Harness | Diagnostic source | When exported |
 | --- | --- | --- |
 | Codex native | App-server stderr pipe; bounded terminal output on startup exit | Stderr continuously throughout the app-server lifetime; terminal evidence before startup cleanup |
-| Claude native | An Triune-owned Claude `--debug-file` | Continuously while the transcript forwarder runs, plus a bounded final drain on shutdown or launch failure |
+| Claude native | A Triune-owned Claude `--debug-file` | Continuously while the transcript forwarder runs, plus a bounded final drain on shutdown or launch failure |
 
 The flag is shared across harnesses and lifecycle phases. Codex captures the
 app-server's stderr, including startup and runtime diagnostics. A separate
@@ -41,7 +42,7 @@ example, `password hunter2` is redacted, but `The password is hunter2` becomes
 diagnostics as potentially sensitive even after redaction.
 
 The captured text appears in the owning process's ordinary local logs, including
-runner logs under `~/.omnigent/logs/runner/`, and in structured event attributes.
+runner logs under `~/.triune/logs/runner/`, and in structured event attributes.
 It also reaches any configured debug-log or OpenTelemetry exporter. This flag
 does not enable an exporter or select a destination. When Codex capture is
 enabled, batched INFO diagnostics replace the per-line DEBUG stderr path so
@@ -68,7 +69,7 @@ warn,codex_core::client=info,codex_core::tools::parallel=debug,codex_core::mcp=i
 
 An explicit subprocess `RUST_LOG` takes precedence, then a runner/CLI environment
 value, including an empty filter or `off`. For a host-managed session, add
-`RUST_LOG` to `OMNIGENT_RUNNER_ENV_PASSTHROUGH` if you want to forward a custom
+`RUST_LOG` to `TRIUNE_RUNNER_ENV_PASSTHROUGH` if you want to forward a custom
 host filter to the runner. Disabled capture does not inject or change the filter.
 Start a fresh host/session after changing its launch environment.
 
@@ -534,7 +535,7 @@ that pipe draining and shutdown remain responsive.
 The credential-free e2e test uses an isolated runner and synthetic Codex
 subprocess to verify delivery to the real local log and structured-log handler.
 The native runtime e2e test additionally uses an installed Codex CLI (or
-`OMNIGENT_CODEX_PATH`): it executes a real shell command, directs a model request
+`TRIUNE_CODEX_PATH`): it executes a real shell command, directs a model request
 at an unreachable loopback endpoint, and verifies engine HTTP diagnostics reach
 the structured sink before exit. It needs no credentials or external model
 service and checks the disabled control too. Another loopback provider returns
@@ -548,7 +549,7 @@ opt-out without file access, rotation, partial records, bounded shutdown,
 session attribution, and continued collection while forwarding is blocked.
 
 After installing the updated runtime, start a fresh host and Claude native
-session with `OMNIGENT_HARNESS_STDERR_ENABLED=1`. Run a normal prompt and filter
+session with `TRIUNE_HARNESS_STDERR_ENABLED=1`. Run a normal prompt and filter
 local logs or the configured debug-log sink by the exact session ID and
 `event_name = 'harness_diagnostic_output'`. Confirm `harness = 'claude-native'`,
 `source_kind = 'claude_debug_log'`, and diagnostic text. A fresh session with the
@@ -561,7 +562,7 @@ the session remains open, without requiring a startup timeout. A quiet stderr
 pipe produces no events. Setting the flag to `0` disables these INFO events.
 
 To check early failure, start a fresh opted-in session with
-`triune codex --omni-telemetry-invalid-flag`. Inspect that session's
+`triune codex --triune-telemetry-invalid-flag`. Inspect that session's
 `codex_thread_start_failed` or `terminal_exit_observed` records: expect exit
 status `2` and `unexpected argument` in `terminal_last_output`. A discovery
 failure should have `reason=terminal_exited`, not `timeout`. Repeat with capture

@@ -1,19 +1,20 @@
+// Modified for Triune.
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Textarea } from "./textarea";
-import { setOmnigentHostConfig } from "@/lib/host";
+import { setTriuneHostConfig } from "@/lib/host";
 
 afterEach(() => {
   cleanup();
-  setOmnigentHostConfig({});
+  setTriuneHostConfig({});
 });
 
 describe("Textarea analytics (componentId)", () => {
   // TRIUNE-FULL-AUDIT-bc1ec4bd262cb7
   it.skip("reports a value-change with the value redacted and still calls onChange", () => {
     const analytics = vi.fn();
-    setOmnigentHostConfig({ analytics });
+    setTriuneHostConfig({ analytics });
     const onChange = vi.fn();
     render(<Textarea componentId="plan.feedback" onChange={onChange} aria-label="Feedback" />);
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "some private text" } });
@@ -30,7 +31,7 @@ describe("Textarea analytics (componentId)", () => {
   // TRIUNE-FULL-AUDIT-de922133428382
   it.skip("emits nothing when componentId is absent", () => {
     const analytics = vi.fn();
-    setOmnigentHostConfig({ analytics });
+    setTriuneHostConfig({ analytics });
     render(<Textarea aria-label="Feedback" />);
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "x" } });
     expect(analytics).not.toHaveBeenCalled();

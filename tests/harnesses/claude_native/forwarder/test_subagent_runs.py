@@ -16,7 +16,7 @@ from typing import Any
 import httpx
 import pytest
 
-import omnigent.harnesses.claude_native.forwarder as forwarder
+import triune.harnesses.claude_native.forwarder as forwarder
 from tests.harnesses.claude_native.forwarder._support import _seed_subagent_on_disk
 
 _SESSION = "0c7be5a4-5f0e-4a51-9a55-0f4a3b0a6c11"

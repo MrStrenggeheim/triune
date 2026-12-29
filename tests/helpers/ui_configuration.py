@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Configuration helpers for UI test infrastructure, independent of browser fixtures."""
 
 from __future__ import annotations
@@ -12,7 +13,7 @@ import pytest
 from tests.helpers import ui_timings as timings
 from tests.helpers.ui_url_safety import DEV_PORTS, unsafe_ui_base_url_reason
 
-_ALLOW_DEV_BASE_URL_ENV = "OMNIGENT_E2E_ALLOW_DEV_BASE_URL"
+_ALLOW_DEV_BASE_URL_ENV = "TRIUNE_E2E_ALLOW_DEV_BASE_URL"
 _CLAUDE_MOCK_MODEL = "claude-sonnet-4-20250514"
 _CODEX_MOCK_MODEL = "gpt-4o"
 # USD per million tokens (input, output, cache read) for the mock codex provider.
@@ -37,7 +38,7 @@ class ServerState(dict[str, object]):
 
 
 def prepared_repro_environment() -> dict[str, str]:
-    keys = ("OMNIGENT_REPRO_SERVER_URL", "OMNIGENT_REPRO_MODEL_URL", "OMNIGENT_REPRO_RUNNER_ID")
+    keys = ("TRIUNE_REPRO_SERVER_URL", "TRIUNE_REPRO_MODEL_URL", "TRIUNE_REPRO_RUNNER_ID")
     values = {key: os.environ.get(key, "") for key in keys}
     if any(values.values()) and not all(values.values()):
         missing = ", ".join(key for key, value in values.items() if not value)
@@ -86,7 +87,7 @@ def validate_native_claude_mock_routing(mock_llm_server_url: str) -> None:
     Callers must opt in to the ``claude_managed_settings`` fixture so pytest's
     ambient isolation does not hide settings the child process will still read.
     """
-    from omnigent.onboarding.ambient import claude_managed_gateway
+    from triune.onboarding.ambient import claude_managed_gateway
 
     managed_url, _ = claude_managed_gateway()
     if managed_url and managed_url.rstrip("/") != mock_llm_server_url.rstrip("/"):
@@ -99,7 +100,7 @@ def validate_native_claude_mock_routing(mock_llm_server_url: str) -> None:
 
 
 @contextlib.contextmanager
-def temp_omnigent_mock_config(
+def temp_triune_mock_config(
     mock_llm_server_url: str, harness: str, *, workflow_owned: bool = False
 ) -> Generator[None, None, None]:
     """Temporarily write a mock provider config in the selected config home.
@@ -117,7 +118,7 @@ def temp_omnigent_mock_config(
         yield
         return
 
-    from omnigent.config import global_config_path
+    from triune.config import global_config_path
 
     # Back up and restore the target without replacing a user's config symlink.
     config_path = global_config_path().resolve()

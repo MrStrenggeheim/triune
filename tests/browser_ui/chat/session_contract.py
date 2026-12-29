@@ -27,7 +27,7 @@ DEFAULT_HOST_ID = "browser-chat-host"
 
 
 def list_payload(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
-    """Build the cursor-list envelope used by Omnigent collection routes."""
+    """Build the cursor-list envelope used by Triune collection routes."""
     data = [dict(row) for row in rows]
     return {
         "object": "list",

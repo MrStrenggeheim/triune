@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { Conversation, ConversationContent } from "@/components/ai-elements/conversation";

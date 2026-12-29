@@ -1,3 +1,4 @@
+// Modified for Triune.
 /**
  * Regression test: opening a markdown file that contains a bare inline image
  * not wrapped in a paragraph used to crash the whole editor panel — the

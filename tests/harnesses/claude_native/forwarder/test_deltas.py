@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Deltas tests for Claude-native forwarding."""
 
 from __future__ import annotations
@@ -11,8 +12,8 @@ from typing import Any
 import httpx
 import pytest
 
-import omnigent.harnesses.claude_native.forwarder as forwarder
-from omnigent.harnesses.claude_native.bridge import (
+import triune.harnesses.claude_native.forwarder as forwarder
+from triune.harnesses.claude_native.bridge import (
     ClaudeMessageDelta,
     prepare_bridge_dir,
 )
@@ -73,7 +74,7 @@ async def test_forward_available_deltas_batches_and_advances_offset(tmp_path: Pa
     Chunks available in one poll are POSTed in one ordered batch.
 
     Proves the forwarder turns deltas-file lines into the exact event
-    shape the Omnigent route expects (delta + message_id + index + final) and
+    shape the Triune route expects (delta + message_id + index + final) and
     advances+persists the byte offset so the next poll resumes after
     them. Fails if a field is dropped (UI can't scope/order the buffer)
     or the offset doesn't persist (chunks re-POST on restart).
@@ -328,7 +329,7 @@ async def test_forward_available_deltas_drops_on_http_error(tmp_path: Path) -> N
 
     Deltas are an ephemeral preview; the authoritative final message
     arrives via ``external_conversation_item`` regardless, so a transient
-    Omnigent blip must not raise or wedge the tail. Fails if the error
+    Triune blip must not raise or wedge the tail. Fails if the error
     propagates (would crash the forwarder loop) or the offset stalls
     (would re-POST the failed chunk forever).
     """

@@ -129,7 +129,7 @@ export function itemsToBlocks(items: ConversationItem[]): AnyBlock[] {
   for (const item of normalizedItems) {
     if (!item.response_id) continue;
     if (isQuestionSubmissionEcho(item, questionReceipts)) continue;
-    const attachments = (item as unknown as Record<string, unknown>).omnigent_attachments;
+    const attachments = (item as unknown as Record<string, unknown>).triune_attachments;
     if (Array.isArray(attachments))
       blocks.push({
         type: "text_done",

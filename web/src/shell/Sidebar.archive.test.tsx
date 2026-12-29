@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { conversationPage } from "@/test/sidebarMockHelpers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -58,7 +59,7 @@ const CONV: Conversation = {
   title: "My Session",
   created_at: 1_700_000_000,
   updated_at: 1_700_000_000,
-  labels: { "omnigent.wrapper": "claude-code-native-ui" },
+  labels: { "triune.wrapper": "claude-code-native-ui" },
   permission_level: null,
   status: "idle",
 };
@@ -197,7 +198,7 @@ describe("archive flow", () => {
 
 describe("archive worktree prompt", () => {
   const WORKTREE_CONV: Conversation = { ...CONV, git_branch: "feature/x" };
-  const PREF_KEY = "omnigent:delete-worktrees-on-archive";
+  const PREF_KEY = "triune:delete-worktrees-on-archive";
 
   // TRIUNE-FULL-AUDIT-6dd1328a7069de
   it.skip("archives a non-worktree session without prompting", () => {

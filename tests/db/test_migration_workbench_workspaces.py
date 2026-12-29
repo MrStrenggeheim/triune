@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Existing databases gain workspace identity and independent chat references."""
 
 import os
@@ -6,8 +7,8 @@ import pytest
 import sqlalchemy as sa
 from alembic import command
 
-from omnigent.db.utils import _build_alembic_config, get_or_create_engine
-from omnigent.stores.workbench_workspace_store import WorkbenchWorkspaceStore
+from triune.db.utils import _build_alembic_config, get_or_create_engine
+from triune.stores.workbench_workspace_store import WorkbenchWorkspaceStore
 
 
 @pytest.mark.skipif(

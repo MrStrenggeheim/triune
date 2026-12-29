@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Context that lets any component in the chat tree open a file in the
 // FileViewer panel without prop-drilling through AppShell → Outlet → ChatPage
 // → BlockRenderer → ToolCard.

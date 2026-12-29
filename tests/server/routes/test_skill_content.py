@@ -1,3 +1,4 @@
+# Modified for Triune.
 """The skill content route is owner-only and fails fast for older hosts."""
 
 from __future__ import annotations
@@ -11,20 +12,20 @@ import pytest
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 
-from omnigent.errors import OmnigentError
-from omnigent.host.frames import (
+from triune.errors import TriuneError
+from triune.host.frames import (
     CAP_SKILL_CONTENT,
     HostHelloFrame,
     HostSkillContentFrame,
     HostSkillContentResultFrame,
     decode_host_frame,
 )
-from omnigent.server.host_registry import HostConnection, HostRegistry
-from omnigent.server.routes.skill_content import (
+from triune.server.host_registry import HostConnection, HostRegistry
+from triune.server.routes.skill_content import (
     create_skill_content_router,
     request_host_skill_content,
 )
-from omnigent.stores.host_store import HostStore
+from triune.stores.host_store import HostStore
 
 _HOST_ID = "a828988dc0b441fb8d04dad3761773b9"
 _URL = f"/v1/hosts/{_HOST_ID}/harnesses/claude-native/skills/toolkit%3Alint"
@@ -65,8 +66,8 @@ def content_app(db_uri: str) -> tuple[FastAPI, HostRegistry, HostStore]:
         create_skill_content_router(registry, hosts, auth_provider=_Auth()), prefix="/v1"
     )
 
-    @app.exception_handler(OmnigentError)
-    async def handle_error(request: Request, exc: OmnigentError) -> JSONResponse:
+    @app.exception_handler(TriuneError)
+    async def handle_error(request: Request, exc: TriuneError) -> JSONResponse:
         return JSONResponse(status_code=exc.http_status, content={"detail": exc.message})
 
     return app, registry, hosts
@@ -165,7 +166,7 @@ async def test_proxy_cleans_up_unanswered_requests(
     registry = HostRegistry()
     conn = _register(registry, CAP_SKILL_CONTENT)
     if outcome == "timeout":
-        monkeypatch.setattr("omnigent.server.routes.skill_content._SKILL_CONTENT_TIMEOUT_S", 0.01)
+        monkeypatch.setattr("triune.server.routes.skill_content._SKILL_CONTENT_TIMEOUT_S", 0.01)
     else:
         registry.deregister(conn.host_id)
     with pytest.raises(HTTPException) as exc_info:

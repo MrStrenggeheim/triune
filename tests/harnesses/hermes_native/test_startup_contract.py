@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from omnigent.harnesses.hermes_native.startup import install_hermes_product_guidance
+from triune.harnesses.hermes_native.startup import install_hermes_product_guidance
 
 
 @pytest.mark.skipif(

@@ -1,3 +1,4 @@
+# Modified for Triune.
 spec_version: 1
 name: spawn-bounds-dispatch
 description: >
@@ -10,7 +11,7 @@ description: >
 # executor.model and an executor.auth api-key block are stamped per-test so
 # the openai-agents harness hits the mock LLM server.
 executor:
-  type: omnigent
+  type: triune
   model: mock-parent-model
   config:
     harness: openai-agents
@@ -31,7 +32,7 @@ guardrails:
     spawn_bounds:
       type: function
       function:
-        path: omnigent.policies.builtins.orchestration.spawn_bounds
+        path: triune.policies.builtins.orchestration.spawn_bounds
         arguments:
           max_dispatches_per_turn: 1
 

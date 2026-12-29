@@ -7,7 +7,7 @@ from uuid import uuid4
 import pytest
 from pydantic import ValidationError
 
-from omnigent.server.stream_observation import (
+from triune.server.stream_observation import (
     DisplayBatch,
     save_display_batch,
     stream_observation_capability,
@@ -45,7 +45,7 @@ def test_timed_display_receipts_are_bounded_and_idempotent(tmp_path, monkeypatch
 
 @pytest.mark.asyncio
 async def test_physical_writer_persists_only_metadata_outside_delivery(tmp_path):
-    from omnigent.server.stream_observation import WireObservation
+    from triune.server.stream_observation import WireObservation
 
     sink = WireObservation(tmp_path, int(time.time() * 1000) + 60000)
     sink.delivered(

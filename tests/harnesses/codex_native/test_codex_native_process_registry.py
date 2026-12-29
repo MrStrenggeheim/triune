@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for crash-safe native Codex process registry reconciliation."""
 
 from __future__ import annotations
@@ -15,9 +16,9 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.harnesses.codex_native import app_server
-from omnigent.harnesses.codex_native import process_registry as registry
 from tests._helpers.polling import poll_until
+from triune.harnesses.codex_native import app_server
+from triune.harnesses.codex_native import process_registry as registry
 
 fcntl = pytest.importorskip("fcntl")
 _REAL_PROCESS_START_IDENTITY = registry._process_start_identity
@@ -51,7 +52,7 @@ def test_registry_add_remove_round_trip(tmp_path: Path) -> None:
     registry.register_codex_native_process(
         pid=123,
         pgid=456,
-        tmux_session_name="omnigent-codex-123",
+        tmux_session_name="triune-codex-123",
         session_tag="tag-123",
         owner_lock_path=tmp_path / "owner.lock",
         registry_path=path,
@@ -61,7 +62,7 @@ def test_registry_add_remove_round_trip(tmp_path: Path) -> None:
         {
             "pid": 123,
             "pgid": 456,
-            "tmux_session_name": "omnigent-codex-123",
+            "tmux_session_name": "triune-codex-123",
             "session_tag": "tag-123",
             "owner_lock_path": str(tmp_path / "owner.lock"),
         }
@@ -87,7 +88,7 @@ def test_reconciliation_reaps_alive_tagged_process(tmp_path: Path, monkeypatch) 
     monkeypatch.setattr(
         registry,
         "_process_cmdline",
-        lambda _pid: "codex omnigent_crash_teardown_tag=tag-123 app-server",
+        lambda _pid: "codex triune_crash_teardown_tag=tag-123 app-server",
     )
     monkeypatch.setattr(registry.os, "killpg", lambda pgid, sig: killed.append((pgid, sig)))
 
@@ -226,7 +227,7 @@ def test_reconciliation_reaps_real_process_after_argv0_marker_is_lost(
         f"os.execv(sys.executable, [sys.executable, '-c', {sleeper!r}, 'app-server'])"
     )
     victim = subprocess.Popen(
-        ["python omnigent_crash_teardown_tag=lost-after-exec", "-c", wrapper],
+        ["python triune_crash_teardown_tag=lost-after-exec", "-c", wrapper],
         executable=sys.executable,
         start_new_session=True,
     )
@@ -239,7 +240,7 @@ def test_reconciliation_reaps_real_process_after_argv0_marker_is_lost(
             registry_path=path,
         )
         deadline = time.monotonic() + 5.0
-        while "omnigent_crash_teardown_tag" in registry._process_cmdline(victim.pid):
+        while "triune_crash_teardown_tag" in registry._process_cmdline(victim.pid):
             assert time.monotonic() < deadline, "wrapper did not exec the marker-free process"
             time.sleep(0.01)
 
@@ -258,7 +259,7 @@ _MODEL_PROBE_LAUNCHER = """
 import asyncio, json, os, sys
 from pathlib import Path
 
-from omnigent.harnesses.codex_native import app_server
+from triune.harnesses.codex_native import app_server
 
 
 async def main() -> None:
@@ -314,7 +315,7 @@ def test_reconciliation_reaps_crash_leftover_model_probe_app_server(
     tmp_path: Path, monkeypatch
 ) -> None:
     """A fresh Host reaps the model-probe app-server a crashed Host left behind."""
-    monkeypatch.setenv("OMNIGENT_CODEX_NATIVE_STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.setenv("TRIUNE_CODEX_NATIVE_STATE_DIR", str(tmp_path / "state"))
     monkeypatch.setattr(registry, "_process_start_identity", _REAL_PROCESS_START_IDENTITY)
     monkeypatch.setattr(
         registry, "_process_group_matches_entry", _REAL_PROCESS_GROUP_MATCHES_ENTRY
@@ -374,7 +375,7 @@ def test_reconciliation_reaps_crash_leftover_model_probe_app_server(
 )
 def test_model_probe_stop_unregisters_and_releases_its_lock(tmp_path: Path, monkeypatch) -> None:
     """Stopping a probe normally removes its registry entry and owner lock."""
-    monkeypatch.setenv("OMNIGENT_CODEX_NATIVE_STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.setenv("TRIUNE_CODEX_NATIVE_STATE_DIR", str(tmp_path / "state"))
     registry_path = registry.codex_native_process_registry_path()
 
     async def _probe_lifecycle() -> None:
@@ -417,7 +418,7 @@ def test_reconciliation_skips_live_sibling_when_owner_lock_is_held(
     monkeypatch.setattr(
         registry,
         "_process_cmdline",
-        lambda _pid: "codex omnigent_crash_teardown_tag=tag-123 app-server",
+        lambda _pid: "codex triune_crash_teardown_tag=tag-123 app-server",
     )
     monkeypatch.setattr(registry.os, "killpg", lambda pgid, sig: killed.append((pgid, sig)))
 
@@ -452,7 +453,7 @@ def test_reconciliation_reaps_when_owner_lock_is_not_held(tmp_path: Path, monkey
     monkeypatch.setattr(
         registry,
         "_process_cmdline",
-        lambda _pid: "codex omnigent_crash_teardown_tag=tag-123 app-server",
+        lambda _pid: "codex triune_crash_teardown_tag=tag-123 app-server",
     )
     monkeypatch.setattr(registry.os, "killpg", lambda pgid, sig: killed.append((pgid, sig)))
 
@@ -488,7 +489,7 @@ def test_tmux_session_reaped_only_when_recorded_name_exists(tmp_path: Path, monk
     registry.register_codex_native_process(
         pid=123,
         pgid=456,
-        tmux_session_name="omnigent-codex-live",
+        tmux_session_name="triune-codex-live",
         session_tag="tag-live",
         owner_lock_path=None,
         registry_path=path,
@@ -496,7 +497,7 @@ def test_tmux_session_reaped_only_when_recorded_name_exists(tmp_path: Path, monk
     registry.register_codex_native_process(
         pid=124,
         pgid=457,
-        tmux_session_name="omnigent-codex-missing",
+        tmux_session_name="triune-codex-missing",
         session_tag="tag-missing",
         owner_lock_path=None,
         registry_path=path,
@@ -507,22 +508,20 @@ def test_tmux_session_reaped_only_when_recorded_name_exists(tmp_path: Path, monk
         registry,
         "_process_cmdline",
         lambda pid: (
-            "codex "
-            f"omnigent_crash_teardown_tag=tag-{'live' if pid == 123 else 'missing'} "
-            "app-server"
+            f"codex triune_crash_teardown_tag=tag-{'live' if pid == 123 else 'missing'} app-server"
         ),
     )
     monkeypatch.setattr(registry.os, "killpg", lambda _pgid, _sig: None)
     monkeypatch.setattr(
         registry,
         "_tmux_session_exists",
-        lambda name: name == "omnigent-codex-live",
+        lambda name: name == "triune-codex-live",
     )
     monkeypatch.setattr(registry, "_kill_tmux_session", lambda name: killed_tmux.append(name))
 
     registry.reconcile_codex_native_process_registry(registry_path=path)
 
-    assert killed_tmux == ["omnigent-codex-live"]
+    assert killed_tmux == ["triune-codex-live"]
     assert _registry_payload(path) == []
 
 

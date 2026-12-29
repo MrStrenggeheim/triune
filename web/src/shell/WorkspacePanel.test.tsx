@@ -145,7 +145,7 @@ afterEach(() => {
   vi.clearAllMocks();
   vi.restoreAllMocks();
   isMobileMock.mockReturnValue(false);
-  Reflect.deleteProperty(window, "omnigentDesktop");
+  Reflect.deleteProperty(window, "triuneDesktop");
   useTerminalsMock.mockReturnValue({ terminals: [], isLoading: false, error: null });
   useCreateTerminalMock.mockReturnValue({
     mutate: vi.fn(),
@@ -409,14 +409,14 @@ describe("WorkspacePanel surface presentation", () => {
     expect(screen.getByTestId("files-panel-stub")).toHaveAttribute("data-replace", "true");
     fireEvent(
       window,
-      new CustomEvent("omnigent:open-content-search", {
+      new CustomEvent("triune:open-content-search", {
         detail: { conversationId: "other-session", location: "/unrelated" },
       }),
     );
     expect(readPanelFolder("conv_ws")).not.toBe("/unrelated");
     fireEvent(
       window,
-      new CustomEvent("omnigent:open-content-search", {
+      new CustomEvent("triune:open-content-search", {
         detail: { conversationId: "conv_ws", location: "/home/agent/project", replace: false },
       }),
     );
@@ -1112,7 +1112,7 @@ describe('WorkspacePanel "+" new-tab menu', () => {
 
   // TRIUNE-FULL-AUDIT-487258e0d8e947
   it.skip("lists only the OTHER types in the flyout and remembers a pick as the new default (persisted)", async () => {
-    window.localStorage.removeItem("omnigent:preferred-shell");
+    window.localStorage.removeItem("triune:preferred-shell");
     useSessionAgentMock.mockReturnValue({
       data: { terminals: ["zsh", "bash", "fish"] },
     } as unknown as ReturnType<typeof useSessionAgent>);
@@ -1141,7 +1141,7 @@ describe('WorkspacePanel "+" new-tab menu', () => {
     // Pick "bash": launches it and persists as the preferred type (app-global).
     fireEvent.click(screen.getByRole("menuitem", { name: /^bash$/i }));
     expect(mutate).toHaveBeenCalledWith("bash", expect.any(Object));
-    expect(window.localStorage.getItem("omnigent:preferred-shell")).toBe("bash");
+    expect(window.localStorage.getItem("triune:preferred-shell")).toBe("bash");
 
     // A fresh menu seeds its default from the persisted pick — the row now reads
     // "Shell (bash)" and launches bash on click.
@@ -1155,7 +1155,7 @@ describe('WorkspacePanel "+" new-tab menu', () => {
     fireEvent.click(await screen.findByRole("menuitem", { name: /shell \(bash\)/i }));
     expect(mutate).toHaveBeenCalledWith("bash", expect.any(Object));
 
-    window.localStorage.removeItem("omnigent:preferred-shell");
+    window.localStorage.removeItem("triune:preferred-shell");
   });
 
   // TRIUNE-FULL-AUDIT-2993f7ad578fd8
@@ -1409,7 +1409,7 @@ describe("WorkspacePanel browser tab", () => {
     fireEvent.click(await screen.findByRole("menuitem", { name: "Browser" }));
 
     Object.assign(window, {
-      omnigentDesktop: { browserClose: vi.fn().mockRejectedValue(new Error("disconnected")) },
+      triuneDesktop: { browserClose: vi.fn().mockRejectedValue(new Error("disconnected")) },
     });
     fireEvent.click(screen.getByRole("button", { name: "Close Browser 1" }));
     await waitFor(() =>

@@ -5,7 +5,7 @@ The combined distribution is not offered under a single permissive open-source l
 
 | Material | Terms |
 | --- | --- |
-| Omnigent and custom baseline `4646d0bbd9492eed3bff0e95d39f8ac85d1b1eb8` | Apache-2.0 and existing third-party terms |
+| [Upstream work](NOTICE) and custom baseline `4646d0bbd9492eed3bff0e95d39f8ac85d1b1eb8` | Apache-2.0 and existing third-party terms |
 | New own copyrightable changes after that baseline | PolyForm-Noncommercial-1.0.0 |
 | Existing SDKs and separately marked files | Their declared Apache or third-party licenses |
 
@@ -43,7 +43,8 @@ You may also credit Triune in documentation or an About screen.
 
 Distribute [the Apache license](LICENSES/Apache-2.0.txt) and [NOTICE](NOTICE) with applicable inherited material.
 Preserve source copyright, patent, trademark and attribution notices, and state which inherited files were changed.
-The original Omnigent and third-party attributions are retained in NOTICE; Triune is independently maintained and does not imply endorsement.
+[NOTICE](NOTICE) preserves the original and third-party credits.
+Triune is independently maintained and does not imply endorsement.
 Dependency licenses remain applicable when you distribute those dependencies.
 
 ## Contributions

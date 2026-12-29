@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Source scope, shell URLs, suppressions, and tool integration for visibility lint."""
 
 from __future__ import annotations
@@ -16,14 +17,14 @@ from dev.lint import lint_session_list_visibility as lint
 @pytest.mark.parametrize(
     "path",
     [
-        "omnigent/cli.py",
-        "omnigent/server/client.py",
+        "triune/cli.py",
+        "triune/server/client.py",
         "sdks/python-client/client.py",
         "web/src/hooks/sessions.ts",
         "web/electron/e2e/scenario.mjs",
         "editors/vscode/client.ts",
         "scripts/backend-smoke.sh",
-        "dev/benchmarks/omnigent/journeys.py",
+        "dev/benchmarks/triune/journeys.py",
         ".claude/skills/polly-e2e-dev/polly_cuj.py",
         "tests/e2e/test_sessions.py",
         "tests/e2e_ui/conftest.py",
@@ -50,7 +51,7 @@ def test_client_sources_are_checked(path: str) -> None:
         "web/src/client.spec.tsx",
         "web/src/__tests__/client.ts",
         "assistant-ui/client.py",
-        "omnigent/server/static/web-ui/client.js",
+        "triune/server/static/web-ui/client.js",
         "examples/extensions/hello-page/dist/client.js",
         "dev/lint/session_list_visibility.mjs",
     ],

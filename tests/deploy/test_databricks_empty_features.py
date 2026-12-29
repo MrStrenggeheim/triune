@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Empty Databricks Apps feature configuration remains deployable."""
 
 from __future__ import annotations
@@ -36,11 +37,11 @@ def test_bundle_vars_provide_a_valid_empty_feature_source(
     deploy_mod: ModuleType, features: str, expected: str
 ) -> None:
     args = Namespace(
-        app_name="omnigent",
-        lakebase_branch="projects/omnigent/branches/production",
-        lakebase_database="projects/omnigent/branches/production/databases/databricks-postgres",
-        volume_name="main.omnigent.artifacts",
-        otel_table_schema="main.omnigent_logs",
+        app_name="triune",
+        lakebase_branch="projects/triune/branches/production",
+        lakebase_database="projects/triune/branches/production/databases/databricks-postgres",
+        volume_name="main.triune.artifacts",
+        otel_table_schema="main.triune_logs",
         features=features,
     )
 

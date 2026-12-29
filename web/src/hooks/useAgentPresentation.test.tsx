@@ -37,8 +37,8 @@ it.skip("converges actual card, peer, Orchestration and shelf row values from th
     last_message_preview: "Reply: Latest report",
     pending_elicitations_count: 0,
     labels: {
-      "omnigent.wrapper": "codex-native-ui-subagent",
-      "omnigent.codex_native.agent_nickname": "Curie",
+      "triune.wrapper": "codex-native-ui-subagent",
+      "triune.codex_native.agent_nickname": "Curie",
     },
   };
   client.setQueryData(["conversation", "parent", "child_sessions"], [child]);
@@ -111,8 +111,8 @@ it.skip("converges actual card, peer, Orchestration and shelf row values from th
           ...child,
           labels: {
             ...child.labels,
-            "omnigent.codex_native.agent_nickname": "Boole",
-            "omnigent.subagent.card_summary": "Review focus",
+            "triune.codex_native.agent_nickname": "Boole",
+            "triune.subagent.card_summary": "Review focus",
           },
           last_message_preview: "Instruction: Continue review",
         },

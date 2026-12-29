@@ -41,7 +41,7 @@ export class EditorPanelController {
       return;
     }
     const panel = vscode.window.createWebviewPanel(
-      "omnigent",
+      "triune",
       "Triune",
       vscode.ViewColumn.Beside,
       {
@@ -58,7 +58,7 @@ export class EditorPanelController {
       }
     });
     this.render(panel.webview);
-    this.output.appendLine("[omnigent] opened editor-beside panel");
+    this.output.appendLine("[triune] opened editor-beside panel");
   }
 
   /** Whether the editor panel is currently open. */

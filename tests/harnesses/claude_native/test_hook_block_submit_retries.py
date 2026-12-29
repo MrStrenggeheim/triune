@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Native refusals stop extra Enters without claiming that a web input was accepted."""
 
 from __future__ import annotations
@@ -9,13 +10,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from omnigent.harnesses.claude_native import bridge, delivery_diagnostics
-from omnigent.native.input_diagnostics import input_delivery_scope
-from omnigent.util.json_types import JsonObject
 from tests.harnesses.claude_native.test_claude_native_bridge import _composer_pane
 from tests.harnesses.claude_native.test_claude_native_bridge import (
     _trust_tmp_bridge_parent as _trust_tmp_bridge_parent,
 )
+from triune.harnesses.claude_native import bridge, delivery_diagnostics
+from triune.native.input_diagnostics import input_delivery_scope
+from triune.util.json_types import JsonObject
 
 
 def _blocked_prompt_entry(reason: str, prompt: str, *, native_session_id: str) -> JsonObject:
@@ -181,9 +182,9 @@ def test_hook_refusal_stops_only_the_matching_fresh_submit_retry(
 async def test_unconfirmed_terminal_refusal_remains_an_executor_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    from omnigent.inner.claude_native_executor import ClaudeNativeExecutor
-    from omnigent.inner.executor import ExecutorError
-    from omnigent.runtime import pending_inputs
+    from triune.inner.claude_native_executor import ClaudeNativeExecutor
+    from triune.inner.executor import ExecutorError
+    from triune.runtime import pending_inputs
 
     async def refused(*_args: object) -> None:
         raise bridge.ClaudeSubmitBlockedUnconfirmed("Web delivery could not be confirmed.")

@@ -1,3 +1,4 @@
+<!-- Modified for Triune. -->
 ### 4.5 — Submit the final review verdict, then tag the maintainer
 
 When the branch is **mergeable** (4.2 — re-check `mergeable` now; `main` may have
@@ -30,7 +31,7 @@ for **every** `web`/`mobile`/`terminal`/`cli`/`desktop` facet. Use a recording
 driver for the visible journey; it may be reused or restored temporarily from
 the retained investigation evidence. Permanent coverage may be unchanged or
 non-e2e; recording does not require committing a new e2e. For web/mobile,
-build the SPA and record via `OMNIGENT_E2E_RECORD_DIR` per
+build the SPA and record via `TRIUNE_E2E_RECORD_DIR` per
 `dev/recording-lanes.md`, then keep any temporary driver outside the final diff.
 Link the actual after-clip, not just the repro run and a manual "run it yourself"
 command. Omit the after-clip **only**
@@ -54,7 +55,7 @@ approval is only an indicator; a human maintainer's approval is always what merg
 
 1. **The `bug_url` assignee is authoritative.** When `bug_url` is a **Linear
    ticket**, its assignee is the one to tag — read it from Linear (GraphQL
-   `issue(id:"OMNI-XXXX"){ assignee { displayName email } }`) and map to their
+   `issue(id:"TRIUNE-XXXX"){ assignee { displayName email } }`) and map to their
    GitHub login (by matching the mirrored issue's assignee, or the email/handle).
    When `bug_url` is a **GitHub issue**, its own assignee is authoritative.
 2. **Fallback to the mirrored GitHub issue's assignee.** If the Linear ticket has
@@ -70,10 +71,8 @@ gh issue view <closing_issue_number> --json assignees --jq '.assignees[].login'
 gh pr edit <pr> --add-reviewer <login>
 ```
 
-`gh pr edit --add-reviewer` is a write — it needs `GH_TOKEN` set in your shell
-(see "Get the GitHub write token" in Step 3). If it fails with a permission error,
-recover the token as shown there and retry; don't record a "read-only/expired
-token" excuse.
+Request reviews using the publication mode authorized in [Step 3](../resolve-publish/SKILL.md).
+If access is denied, report the blocked action without changing credentials.
 
 - If there are **multiple assignees**, request all of them.
 - If there is **no assignee on the Linear ticket and no `closing_issue_number`**
@@ -84,13 +83,10 @@ token" excuse.
   post an `@mention` comment asking them (or, with no assignee/non-issue bug,
   noting the PR is ready for a maintainer):
   ```
-  gh pr comment <pr> --body '@<login> this fixes #<closing_issue_number> — CI is green and the automated review is clean. Ready for your review. Try it live: `omnigent claude -p '\''<validation_prompt>'\'' --server <url>` (the UI preview from the ui-preview comment). See "Validate the fix live" (in the PR body, or the comment above on a reviewed PR).'
+  gh pr comment <pr> --body '@<login> this fixes #<closing_issue_number>. CI is green and the automated review is clean. Ready for your review. See "Validate the fix live" for the local checkout and validation command.'
   ```
 
-When there is a preview `<url>`, always include the ready-to-run
-`omnigent claude -p '<validation_prompt>' --server <url>` line in this comment with
-the real URL — that is the reviewer's fastest path to see the fix work. Drop
-`--server <url>` when no preview was produced.
+Point the reviewer to the validation command prepared in [Step 4.4](validation-prompt.md).
 
 Record who you tagged in the handoff (`maintainer_review`). Only tag once the PR
 is genuinely green and clean — don't ping a human to look at a red PR. You still do

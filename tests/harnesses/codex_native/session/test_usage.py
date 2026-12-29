@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Usage tests for Codex session."""
 
 from __future__ import annotations
@@ -9,7 +10,6 @@ from typing import Any
 
 import pytest
 
-from omnigent.harnesses.codex_native import forwarder as codex_native_forwarder
 from tests.harnesses.codex_native.session._support import (
     _agent_message_delta_event,
     _completed_event,
@@ -19,6 +19,7 @@ from tests.harnesses.codex_native.session._support import (
     _usage_coalescer,
     _write_forwarder_bridge,
 )
+from triune.harnesses.codex_native import forwarder as codex_native_forwarder
 
 
 def _usage_event(input_tokens: int, context_window: int = 200_000) -> dict[str, Any]:
@@ -162,7 +163,7 @@ def test_session_usage_data_extracts_cumulative_tokens() -> None:
 
     Codex's ``tokenUsage.total`` is cumulative across the thread, so these are
     the session totals; without them codex-native ``session_usage.total_cost_usd``
-    stays 0 (codex produces no ``response.completed`` for the Omnigent relay).
+    stays 0 (codex produces no ``response.completed`` for the Triune relay).
     """
     params = {
         "threadId": "thread_123",

@@ -1,3 +1,4 @@
+# Modified for Triune.
 # Example: Secure Research Agent with Labels, Policies, and a Real OS Environment
 #
 # This variant keeps the same policy design as `secure_research_agent.yaml`
@@ -71,7 +72,7 @@ policies:
     type: function
     on: [tool_call:search_web]
     function:
-      path: omnigent.policies.function.make_fixed_action_callable
+      path: triune.policies.function.make_fixed_action_callable
       arguments:
         action: allow
         set_labels: {integrity: "0"}
@@ -83,7 +84,7 @@ policies:
     type: function
     on: [tool_call:read_internal_doc]
     function:
-      path: omnigent.policies.function.make_fixed_action_callable
+      path: triune.policies.function.make_fixed_action_callable
       arguments:
         action: allow
         set_labels: {confidentiality: "1"}
@@ -98,7 +99,7 @@ policies:
       confidentiality: "1"
       integrity: "0"
     function:
-      path: omnigent.policies.function.make_fixed_action_callable
+      path: triune.policies.function.make_fixed_action_callable
       arguments:
         action: deny
         reason: |
@@ -113,7 +114,7 @@ policies:
     condition:
       confidentiality: "1"
     function:
-      path: omnigent.policies.function.make_fixed_action_callable
+      path: triune.policies.function.make_fixed_action_callable
       arguments:
         action: ask
         reason: |
@@ -128,7 +129,7 @@ policies:
     condition:
       integrity: "0"
     function:
-      path: omnigent.policies.function.make_fixed_action_callable
+      path: triune.policies.function.make_fixed_action_callable
       arguments:
         action: ask
         reason: |

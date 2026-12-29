@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { visibleNotificationTitles } from "@/test/visibleNotificationTitles";
 import { FileContentReaderContext } from "./FileContentReader";
 // Markdown content is exposed to the shared header action; the document has no inline Copy control.
@@ -359,7 +360,7 @@ describe("MarkdownRichTextViewer agent-running warning", () => {
 // ── Link following ───────────────────────────────────────────────────────────
 
 describe("MarkdownRichTextViewer link following", () => {
-  const HREF = "https://omnigent.ai/docs/build/harnesses";
+  const HREF = "https://example.com/docs/build/harnesses";
 
   // The TipTap editor (and the links it renders, incl. those in table cells)
   // is mocked to null here, so inject an anchor into the scroll container to

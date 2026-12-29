@@ -1,9 +1,11 @@
+# Modified for Triune.
 """
 Tests for output-policy DENY enforcement at the runner relay's text flush.
 
 Runner-relayed (scaffold) harnesses stream assistant text as id-less
 ``output_text.delta`` events; the relay buffers each segment and persists
-it before tool calls and at the terminal event. Each nonempty flush must
+it at child creation, completed tool calls and turn end.
+Each nonempty flush must
 substitute the ``[Denied by policy: ...]`` sentinel on an output-policy DENY:
 
 - A ``PHASE_LLM_RESPONSE`` DENY is computed on the server (the policy
@@ -26,14 +28,14 @@ import asyncio
 from dataclasses import dataclass, field
 from types import TracebackType
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 import pytest
 
-from omnigent.entities import Conversation, ConversationItem
-from omnigent.server.routes._sessions.common import _llm_response_denied_turns
-from omnigent.server.routes._sessions.helpers import _flush_relay_text
-from omnigent.stores.conversation_store.sqlalchemy_store import (
+from triune.entities import Conversation, ConversationItem
+from triune.server.routes._sessions.common import _llm_response_denied_turns
+from triune.server.routes._sessions.helpers import _flush_relay_text
+from triune.stores.conversation_store.sqlalchemy_store import (
     SqlAlchemyConversationStore,
 )
 
@@ -127,6 +129,26 @@ async def test_flush_substitutes_sentinel_for_llm_response_deny() -> None:
     assert not text_acc, "buffer must clear after a confirmed persist"
 
 
+@pytest.mark.parametrize(
+    "reason",
+    [f"policy 'example' failed: {_DENIED_TEXT}", f"Invalid classifier action: '{_DENIED_TEXT}'"],
+)
+async def test_relay_refusal_omits_evaluator_diagnostics(reason: str) -> None:
+    """The live refusal and committed message must omit raw failure details."""
+    store = _FakeConversationStore()
+    with patch("triune.server.routes._sessions.helpers._publish_policy_deny") as publish:
+        await _flush_relay_text(
+            store,  # type: ignore[arg-type]
+            "conv_failure",
+            [_DENIED_TEXT],
+            "resp_failure",
+            "test-agent",
+            deny_reason=reason,
+        )
+    publish.assert_called_once_with("conv_failure", "Policy evaluation failed")
+    assert _persisted_texts(store) == ["[Denied by policy: Policy evaluation failed]"]
+
+
 async def test_flush_evaluates_response_phase_at_terminal() -> None:
     """
     ``evaluate_response_phase=True`` gates the joined text through the
@@ -156,10 +178,10 @@ async def test_flush_evaluates_response_phase_at_terminal() -> None:
 
     with (
         patch(
-            "omnigent.server.routes._sessions.helpers._evaluate_output_policy",
+            "triune.server.routes._sessions.helpers._evaluate_output_policy",
             _fake_output_policy,
         ),
-        patch("omnigent.runtime._globals._agent_store", object()),
+        patch("triune.runtime._globals._agent_store", object()),
     ):
         await _flush_relay_text(
             store,  # type: ignore[arg-type]
@@ -187,7 +209,7 @@ async def test_empty_flush_skips_response_phase(text_acc: list[str], turn_final:
     store = _FakeConversationStore()
 
     with patch(
-        "omnigent.server.routes._sessions.helpers._relay_response_policy_deny_reason",
+        "triune.server.routes._sessions.helpers._relay_response_policy_deny_reason",
     ) as evaluate:
         await _flush_relay_text(
             store,  # type: ignore[arg-type]
@@ -213,10 +235,10 @@ async def test_flush_response_phase_allow_persists_unmodified() -> None:
 
     with (
         patch(
-            "omnigent.server.routes._sessions.helpers._evaluate_output_policy",
+            "triune.server.routes._sessions.helpers._evaluate_output_policy",
             _allow,
         ),
-        patch("omnigent.runtime._globals._agent_store", object()),
+        patch("triune.runtime._globals._agent_store", object()),
     ):
         await _flush_relay_text(
             store,  # type: ignore[arg-type]
@@ -243,10 +265,10 @@ async def test_flush_response_phase_failure_fails_open() -> None:
 
     with (
         patch(
-            "omnigent.server.routes._sessions.helpers._evaluate_output_policy",
+            "triune.server.routes._sessions.helpers._evaluate_output_policy",
             _boom,
         ),
-        patch("omnigent.runtime._globals._agent_store", object()),
+        patch("triune.runtime._globals._agent_store", object()),
     ):
         await _flush_relay_text(
             store,  # type: ignore[arg-type]
@@ -321,7 +343,7 @@ async def test_flush_persist_failure_leaves_buffer_for_retry() -> None:
     store = _FailingStore()
     text_acc = [_DENIED_TEXT]
 
-    with patch("omnigent.server.routes._sessions.helpers._publish_policy_deny"):
+    with patch("triune.server.routes._sessions.helpers._publish_policy_deny"):
         await _flush_relay_text(
             store,  # type: ignore[arg-type]
             "conv_retry_1",
@@ -369,11 +391,11 @@ async def test_response_phase_deny_survives_persist_failure_retry() -> None:
 
     with (
         patch(
-            "omnigent.server.routes._sessions.helpers._evaluate_output_policy",
+            "triune.server.routes._sessions.helpers._evaluate_output_policy",
             _deny_once_then_allow,
         ),
-        patch("omnigent.runtime._globals._agent_store", object()),
-        patch("omnigent.server.routes._sessions.helpers._publish_policy_deny"),
+        patch("triune.runtime._globals._agent_store", object()),
+        patch("triune.server.routes._sessions.helpers._publish_policy_deny"),
     ):
         # First flush: DENY computed, persist fails — buffer must now
         # hold the sentinel.
@@ -405,55 +427,86 @@ async def test_response_phase_deny_survives_persist_failure_retry() -> None:
     assert _DENIED_TEXT not in "".join(texts)
 
 
-async def test_mid_turn_boundary_flush_gates_response_phase() -> None:
-    """
-    The tool-call-boundary flush must also gate the segment through the
-    RESPONSE-phase policies: a model that emits the offending text BEFORE
-    a tool call would otherwise persist it durably ahead of the terminal
-    flush's evaluation (the policy-bypass path for multi-segment turns).
-    """
-    store = _FakeConversationStore()
-    turn_finals: list[bool | None] = []
+@pytest.mark.parametrize("boundary", ["child", "tool"])
+@pytest.mark.parametrize("recorded_deny", [False, True])
+async def test_relay_gates_progress_before_boundary(
+    db_uri: str, boundary: str, recorded_deny: bool
+) -> None:
+    """A denial applies to the joined progress segment, leaving the final answer independent."""
+    from triune.runtime import session_stream
+    from triune.server.routes._sessions.orchestration import _relay_runner_stream_once
 
-    async def _deny(*args: Any, **kwargs: Any) -> dict[str, Any]:
-        turn_finals.append(kwargs["turn_final"])
-        return {"verdict": "deny", "reason": "gated segment", "_denied_body": None}
+    store = SqlAlchemyConversationStore(db_uri)
+    session_id = store.create_conversation().id
+    response = {"id": "resp_progress", "model": "test-agent"}
+    edge: dict[str, Any]
+    if boundary == "child":
+        child = store.create_conversation(parent_conversation_id=session_id, title="helper:Task")
+        edge = {"type": "session.created", "child_session_id": child.id}
+        edge_type = "resource_event"
+    else:
+        edge = {
+            "type": "response.output_item.done",
+            "item": {
+                "type": "function_call",
+                "status": "completed",
+                "call_id": "call_1",
+                "name": "example",
+                "arguments": "{}",
+                "agent": "test-agent",
+            },
+        }
+        edge_type = "function_call"
+    events = [
+        {"type": "response.in_progress", "response": response},
+        {"type": "response.output_text.delta", "delta": _DENIED_TEXT[:8]},
+        {"type": "response.output_text.delta", "delta": _DENIED_TEXT[8:]},
+        edge,
+        {"type": "response.output_text.delta", "delta": "paper plane"},
+        {"type": "response.completed", "response": response},
+    ]
+    release = asyncio.Event()
+    release.set()
+    runner = _ScriptedRunnerClient(release, events)
+    if recorded_deny:
+        _llm_response_denied_turns[session_id] = "recorded"
+    try:
+        with patch(
+            "triune.server.routes._sessions.helpers._relay_response_policy_deny_reason",
+            side_effect=[None] if recorded_deny else ["evaluated", None],
+        ) as evaluate:
+            await _relay_runner_stream_once(session_id, runner, store)  # type: ignore[arg-type]
 
-    with (
-        patch(
-            "omnigent.server.routes._sessions.helpers._evaluate_output_policy",
-            _deny,
-        ),
-        patch("omnigent.runtime._globals._agent_store", object()),
-        patch("omnigent.server.routes._sessions.helpers._publish_policy_deny"),
-    ):
-        # Same call shape the relay's function_call-boundary flush uses.
-        await _flush_relay_text(
-            store,  # type: ignore[arg-type]
-            "conv_boundary_1",
-            [_DENIED_TEXT],
-            "resp_5",
-            "test-agent",
-            evaluate_response_phase=True,
-            turn_final=False,
-        )
-
-    assert turn_finals == [False]
-    assert _persisted_texts(store) == ["[Denied by policy: gated segment]"]
+        expected = [call(store, session_id, "paper plane", turn_final=True)]
+        if not recorded_deny:
+            expected.insert(0, call(store, session_id, _DENIED_TEXT, turn_final=False))
+        assert evaluate.await_args_list == expected
+        assert session_id not in _llm_response_denied_turns
+        rows = store.list_items(session_id).data
+        assert [row.type for row in rows] == ["message", edge_type, "message"]
+        reason = "recorded" if recorded_deny else "evaluated"
+        assert rows[0].to_api_dict()["content"] == [
+            {"type": "output_text", "text": f"[Denied by policy: {reason}]"}
+        ]
+        assert rows[2].to_api_dict()["content"] == [{"type": "output_text", "text": "paper plane"}]
+    finally:
+        _llm_response_denied_turns.pop(session_id, None)
+        session_stream.close(session_id)
 
 
 @pytest.mark.parametrize("outcome", ["completed", "failed", "cancelled", "incomplete"])
 async def test_relay_only_completed_text_is_final(db_uri: str, outcome: str) -> None:
     """Unsuccessful turns still gate their text without triggering final-response actions."""
-    from omnigent.runtime import session_stream
-    from omnigent.server.routes._sessions.orchestration import _relay_runner_stream_once
+    from triune.runtime import session_stream
+    from triune.server.routes._sessions.orchestration import _relay_runner_stream_once
 
     store = SqlAlchemyConversationStore(db_uri)
     session_id = store.create_conversation().id
     response = {"id": "resp_final", "model": "test-agent"}
     events = [
         {"type": "response.in_progress", "response": response},
-        {"type": "response.output_text.delta", "delta": _DENIED_TEXT},
+        {"type": "response.output_text.delta", "delta": _DENIED_TEXT[:8]},
+        {"type": "response.output_text.delta", "delta": _DENIED_TEXT[8:]},
         {"type": f"response.{outcome}", "response": {**response, "status": outcome}},
     ]
     release = asyncio.Event()
@@ -462,7 +515,7 @@ async def test_relay_only_completed_text_is_final(db_uri: str, outcome: str) -> 
 
     try:
         with patch(
-            "omnigent.server.routes._sessions.helpers._relay_response_policy_deny_reason",
+            "triune.server.routes._sessions.helpers._relay_response_policy_deny_reason",
             return_value="output gated",
         ) as evaluate:
             await _relay_runner_stream_once(session_id, runner, store)  # type: ignore[arg-type]
@@ -479,15 +532,18 @@ async def test_relay_only_completed_text_is_final(db_uri: str, outcome: str) -> 
         session_stream.close(session_id)
 
 
-async def test_relay_consumes_deny_marker_and_persists_sentinel(db_uri: str) -> None:
+@pytest.mark.parametrize("empty_child_boundary", [False, True])
+async def test_relay_consumes_deny_marker_and_persists_sentinel(
+    db_uri: str, empty_child_boundary: bool
+) -> None:
     """
     End-to-end through the real relay loop: a session with a recorded
     LLM_RESPONSE DENY persists the deny sentinel — never the streamed
     denied text — and the marker is consumed so it cannot bleed into a
     later turn.
     """
-    from omnigent.runtime import session_stream
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.runtime import session_stream
+    from triune.server.routes import sessions as sessions_module
 
     sessions_module._runner_relay_tasks.clear()
     store = SqlAlchemyConversationStore(db_uri)
@@ -512,6 +568,12 @@ async def test_relay_consumes_deny_marker_and_persists_sentinel(db_uri: str) -> 
             },
         },
     ]
+    if empty_child_boundary:
+        child = store.create_conversation(parent_conversation_id=session_id, title="helper:Task")
+        turn_events[1:1] = [
+            {"type": "response.output_text.delta", "delta": " "},
+            {"type": "session.created", "child_session_id": child.id},
+        ]
     release = asyncio.Event()
     fake_runner = _ScriptedRunnerClient(release, turn_events)
     # The policy-evaluate route records the DENY before its verdict even
@@ -556,8 +618,8 @@ async def test_relay_teardown_clears_stranded_deny_marker(db_uri: str) -> None:
     design (an enforcement decision must never be silently evicted), so
     its leak-safety rides the relay's done-callback cleanup.
     """
-    from omnigent.runtime import session_stream
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.runtime import session_stream
+    from triune.server.routes import sessions as sessions_module
 
     sessions_module._runner_relay_tasks.clear()
     store = SqlAlchemyConversationStore(db_uri)

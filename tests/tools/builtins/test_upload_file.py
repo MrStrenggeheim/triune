@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Unit tests for the upload_file built-in tool."""
 
 from __future__ import annotations
@@ -8,8 +9,8 @@ from typing import Any
 
 import pytest
 
-from omnigent.tools.base import ToolContext
-from omnigent.tools.builtins.upload_file import UploadFileTool
+from triune.tools.base import ToolContext
+from triune.tools.builtins.upload_file import UploadFileTool
 
 
 @pytest.fixture()
@@ -106,14 +107,14 @@ def test_upload_file_stores_and_returns_file_id(
             """
             stored_artifacts.append((key, data))
 
-    # _upload() does: from omnigent.runtime import get_file_store, get_artifact_store
+    # _upload() does: from triune.runtime import get_file_store, get_artifact_store
     # The import resolves at call time, so patch the runtime module.
     monkeypatch.setattr(
-        "omnigent.runtime.get_file_store",
+        "triune.runtime.get_file_store",
         lambda: _FakeFileStore(),
     )
     monkeypatch.setattr(
-        "omnigent.runtime.get_artifact_store",
+        "triune.runtime.get_artifact_store",
         lambda: _FakeArtifactStore(),
     )
 

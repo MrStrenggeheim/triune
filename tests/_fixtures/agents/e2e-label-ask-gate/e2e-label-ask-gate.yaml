@@ -1,3 +1,4 @@
+# Modified for Triune.
 name: e2e-label-ask-gate
 description: |
   E2E fixture: label-driven ASK composition.
@@ -21,7 +22,7 @@ label_schema:
 policies:
   taint_on_banana:
     type: function
-    handler: omnigent._e2e_policy_callables.taint_on_banana
+    handler: triune._e2e_policy_callables.taint_on_banana
 
   ask_when_tainted:
     type: function
@@ -29,7 +30,7 @@ policies:
     condition:
       tainted: "1"
     function:
-      path: omnigent.policies.function.make_fixed_action_callable
+      path: triune.policies.function.make_fixed_action_callable
       arguments:
         action: ask
         reason: Conversation is tainted — confirm before continuing.

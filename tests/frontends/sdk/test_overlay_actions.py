@@ -1,5 +1,6 @@
+# Modified for Triune.
 """
-Unit tests for :class:`omnigent_ui_sdk.OverlayAction` —
+Unit tests for :class:`triune_ui_sdk.OverlayAction` —
 per-target action keybindings registered on a sidebar
 overlay.
 
@@ -22,7 +23,7 @@ the live overlay).
 from __future__ import annotations
 
 import pytest
-from omnigent_ui_sdk import (
+from triune_ui_sdk import (
     Overlay,
     OverlayAction,
     OverlayTarget,

@@ -1,4 +1,5 @@
-"""Unit tests for ``omnigent session import``."""
+# Modified for Triune.
+"""Unit tests for ``triune session import``."""
 
 from __future__ import annotations
 
@@ -12,16 +13,16 @@ import pytest
 import respx
 from click.testing import CliRunner
 
-from omnigent.cli import _import_item_payload, cli
-from omnigent.session_import.models import IMPORT_SOURCE_LABEL_KEY
-from omnigent.stores.conversation_store import FORK_CARRY_HISTORY_LABEL_KEY
+from triune.cli import _import_item_payload, cli
+from triune.session_import.models import IMPORT_SOURCE_LABEL_KEY
+from triune.stores.conversation_store import FORK_CARRY_HISTORY_LABEL_KEY
 
 _BASE = "http://localhost:6767"
 
 
 def _patch_server(base_url: str = _BASE) -> Any:
     """Patch the CLI so it uses *base_url* without spawning a real server."""
-    return patch("omnigent.cli._resolve_attach_server", return_value=base_url)
+    return patch("triune.cli._resolve_attach_server", return_value=base_url)
 
 
 def _import_labels(source: str, *, carry_history: bool = True) -> dict[str, str]:
@@ -170,8 +171,8 @@ def test_session_import_creates_session(tmp_path: Path) -> None:
 @respx.mock
 def test_session_import_falls_back_to_native_agent(tmp_path: Path) -> None:
     """When the exported agent_id 404s, import retries with the native agent."""
-    from omnigent.db.utils import builtin_agent_id
-    from omnigent.native.native_coding_agents import native_coding_agent_for_harness
+    from triune.db.utils import builtin_agent_id
+    from triune.native.native_coding_agents import native_coding_agent_for_harness
 
     native = native_coding_agent_for_harness("claude-native")
     assert native is not None

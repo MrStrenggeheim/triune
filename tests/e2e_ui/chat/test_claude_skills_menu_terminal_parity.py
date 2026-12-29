@@ -1,8 +1,9 @@
+# Modified for Triune.
 """Record native and bridged portable skills in the Claude composer menu.
 
 Set ``CLAUDE_CONFIG_DIR`` to the isolated host's config directory to also
 check its user skill tier. The single online host is selected automatically; set
-``OMNIGENT_E2E_HOST_ID`` to select one when multiple hosts are connected.
+``TRIUNE_E2E_HOST_ID`` to select one when multiple hosts are connected.
 The host-backed menu resolves skills without a model turn.
 """
 
@@ -88,13 +89,13 @@ def test_claude_menu_lists_only_terminal_loadable_skills(
     _seed_skill(workspace / ".claude" / "skills", "claude-dir-skill", "workspace claude skill")
     _seed_skill(workspace / ".agents" / "skills", "agents-only-skill", "workspace agents skill")
     cfg = os.environ.get("CLAUDE_CONFIG_DIR", "")
-    host_id = os.environ.get("OMNIGENT_E2E_HOST_ID")
+    host_id = os.environ.get("TRIUNE_E2E_HOST_ID")
     if not host_id:
         response = httpx.get(f"{live_server}/v1/hosts", timeout=10.0)
         response.raise_for_status()
         hosts = [host for host in response.json()["hosts"] if host.get("status") == "online"]
         if len(hosts) != 1:
-            pytest.skip("set OMNIGENT_E2E_HOST_ID when there is not exactly one online host")
+            pytest.skip("set TRIUNE_E2E_HOST_ID when there is not exactly one online host")
         host_id = hosts[0]["host_id"]
     if cfg:
         _seed_skill(Path(cfg) / "skills", "user-cfg-skill", "user config-dir skill")
@@ -110,7 +111,7 @@ def test_claude_menu_lists_only_terminal_loadable_skills(
     session_id = create.json()["session_id"]
 
     page.add_init_script(
-        f"localStorage.setItem({json.dumps(f'omnigent:imports-reviewed:{host_id}')}, 'true')"
+        f"localStorage.setItem({json.dumps(f'triune:imports-reviewed:{host_id}')}, 'true')"
     )
     page.goto(f"{live_server}/c/{session_id}")
     composer = page.get_by_label("Message the agent")
@@ -193,14 +194,14 @@ def _host_command(base_url: str, mock_url: str) -> list[str]:
     }
     bootstrap = (
         "import os, runpy, sys, yaml\n"
-        "path = os.path.join(os.environ['OMNIGENT_CONFIG_HOME'], 'config.yaml')\n"
+        "path = os.path.join(os.environ['TRIUNE_CONFIG_HOME'], 'config.yaml')\n"
         "with open(path) as fh:\n"
         "    config = yaml.safe_load(fh) or {}\n"
         f"config['providers'] = {providers!r}\n"
         "with open(path, 'w') as fh:\n"
         "    yaml.safe_dump(config, fh)\n"
-        f"sys.argv = ['omnigent.host._daemon_entry', '--server', {base_url!r}]\n"
-        "runpy.run_module('omnigent.host._daemon_entry', run_name='__main__')\n"
+        f"sys.argv = ['triune.host._daemon_entry', '--server', {base_url!r}]\n"
+        "runpy.run_module('triune.host._daemon_entry', run_name='__main__')\n"
     )
     return [runner_executable(), "-c", bootstrap]
 
@@ -274,14 +275,14 @@ def test_claude_menu_lists_plugin_commands_the_terminal_lists(
         )
         session_id = str(created["session_id"])
         try:
-            reviewed_key = json.dumps(f"omnigent:imports-reviewed:{host.host_id}")
+            reviewed_key = json.dumps(f"triune:imports-reviewed:{host.host_id}")
             page = request.getfixturevalue("page")
             page.add_init_script(f"localStorage.setItem({reviewed_key}, 'true')")
             page.goto(f"{live_server}/c/{session_id}")
             composer = page.get_by_label("Message the agent")
             expect(composer).to_be_visible(timeout=60_000)
 
-            evidence_dir = os.environ.get("OMNIGENT_E2E_RECORD_DIR")
+            evidence_dir = os.environ.get("TRIUNE_E2E_RECORD_DIR")
 
             _open_terminal_view(page)
             _wait_terminal_connected(page)

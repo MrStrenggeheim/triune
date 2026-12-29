@@ -1,8 +1,9 @@
 # PRD: Projects
+<!-- Modified for Triune. -->
 
 - Status: Draft
 - Author: Serena Ruan
-- Related: [`designs/SESSION_PROJECTS_SIDEBAR.md`](./SESSION_PROJECTS_SIDEBAR.md) (v1, label-based sidebar grouping), issue [#863](https://github.com/omnigent-ai/omnigent/issues/863), PR [#869](https://github.com/omnigent-ai/omnigent/pull/869)
+- Related: [`designs/SESSION_PROJECTS_SIDEBAR.md`](./SESSION_PROJECTS_SIDEBAR.md) (v1, label-based sidebar grouping), [upstream](../NOTICE) issue #863 and PR #869
 
 ## 1. Overview
 
@@ -12,7 +13,7 @@ directory). It gives users a durable "workspace" above the single session, so
 recurring work isn't re-configured each time or scattered across a flat list.
 
 This PRD scopes the **full vision**. A **v1** already exists (§4): projects as a
-reserved `omni_project` label, grouped in the sidebar — this covers grouping
+reserved `triune_project` label, grouped in the sidebar — this covers grouping
 only. Everything else (empty projects, rename/reorder, memory/context/defaults)
 requires promoting Project from a *label* to a *first-class entity*.
 
@@ -47,28 +48,28 @@ Priority order (highest first), per product direction:
 The exploration of the current codebase established the following, which every
 requirement below builds on:
 
-- **Session = `Conversation`** (`omnigent/entities/conversation.py`). Key fields:
+- **Session = `Conversation`** (`triune/entities/conversation.py`). Key fields:
   `id`, `title`, `runner_id`, `host_id`, `workspace` (absolute path, **immutable
   after creation**), `git_branch`, `model_override`, `reasoning_effort`,
   `harness_override`, `cost_control_mode_override`, `labels`, `session_state`,
   `archived`.
 - **Session creation** goes through `POST /v1/sessions`
-  (`SessionCreateRequest`, `omnigent/server/schemas.py`) with `agent_id`,
+  (`SessionCreateRequest`, `triune/server/schemas.py`) with `agent_id`,
   `host_type` (`external` | `managed`), `host_id`, `workspace`, optional `git`
   worktree spec, and per-session overrides. UX lives in
   `web/src/shell/NewChatDialog.tsx`.
 - **Working directory & host**: `workspace` is a path on a `host` (a machine
-  running `omnigent host`, or a server-managed sandbox). Bound at creation,
+  running `triune host`, or a server-managed sandbox). Bound at creation,
   immutable thereafter. Git worktrees are opt-in at create time.
 - **Memory/context today**: only `session_state` (per-session key/value for
   policy callables) and `session_usage`. There is **no cross-session or
   project-level memory** and no shared context store.
 - **Permissions**: per-`(user_id, conversation_id)` rows with levels
-  read(1)/edit(2)/manage(3)/owner(4) (`omnigent/db/db_models.py`,
-  `omnigent/entities/permission.py`). `__public__` sentinel grants public read.
+  read(1)/edit(2)/manage(3)/owner(4) (`triune/db/db_models.py`,
+  `triune/entities/permission.py`). `__public__` sentinel grants public read.
   No org/team model. `workspace_id` is a multi-tenancy partition key, not a
   user-facing grouping.
-- **Projects v1 already exists**: reserved label `omni_project` in
+- **Projects v1 already exists**: reserved label `triune_project` in
   `conversation_labels`; endpoints `GET /v1/sessions/projects` and
   `?project=<name>` filtering; `useProjects()` / `useMoveToProject()` hooks;
   sidebar grouping. Projects are **implicit** — a project exists iff a
@@ -92,7 +93,7 @@ requires promoting Project from a label to a first-class entity.
 
 **Recommendation:** ship v1 (labels) for grouping now, then **promote to a
 first-class `projects` entity** as the foundation for the rest.
-Migration: create `projects` rows from the distinct `omni_project` label values
+Migration: create `projects` rows from the distinct `triune_project` label values
 per owner, point sessions at `project_id`, retire the label. This is a one-time
 backfill, not user-visible.
 
@@ -142,12 +143,12 @@ stays small and reversible.
 ### 5.5 Proposed Phase-1 schema
 
 Follows the repo's conventions from the most recent table (`scheduled_tasks`,
-migration `z6…`, `omnigent/db/db_models.py`): `workspace_id` leads the PK, **no
+migration `z6…`, `triune/db/db_models.py`): `workspace_id` leads the PK, **no
 DB foreign keys** (schema Rule R032 — relationships enforced in the app), owner
 scoping via a `*_user_id` column, epoch-seconds timestamps.
 
 ```python
-class SqlProject(OmnigentBase):
+class SqlProject(TriuneBase):
     """A user-defined, owner-private container that groups sessions."""
     __tablename__ = "projects"
 
@@ -180,7 +181,7 @@ class SqlProject(OmnigentBase):
 ```
 
 Membership is one nullable column on the existing metadata table
-(`SqlConversationMetadata`, `omnigent_conversation_metadata`):
+(`SqlConversationMetadata`, `triune_conversation_metadata`):
 
 ```python
 # Relates to projects.id; no DB FK (Rule R032). NULL = unfiled.
@@ -194,7 +195,7 @@ Index("ix_conversation_metadata_project_id", "workspace_id", "project_id", "id")
 | Choice | Proposed | Rationale / alternative |
 |---|---|---|
 | `id` type | `String(64)`, `proj_`-prefixed | Reads as a sibling of `conv_…` ids; lives in the metadata String column. Newest tables use `Uuid16` — diverge here for readability + column symmetry. |
-| Membership location | `project_id` on `omnigent_conversation_metadata` | Metadata already holds host/workspace/runner; `list_conversations` can filter it inline. |
+| Membership location | `project_id` on `triune_conversation_metadata` | Metadata already holds host/workspace/runner; `list_conversations` can filter it inline. |
 | Name uniqueness | store-level check, **no** unique index | Matches §7.1; case-sensitivity still open (Q3). The unique index shipped in Phase 1a and was dropped in `d5e6f7a8b9c0`: it never held for single-user mode (NULL owner, and SQL treats NULLs as distinct), and `name` is mutable, so it was maintained on every rename. Concurrent creates/renames to one name can now both land. |
 | Ownership | `user_id` **column on the row** | See "Where ownership lives" below — differs from sessions on purpose. |
 | Ordering | **no `position` column** | Reorder is deferred and client-only (§7.2); no server state until proven needed. |
@@ -222,9 +223,9 @@ If §9 is ever reversed and projects become shareable, we would drop this column
 and derive ownership from a `project_permissions` ACL, mirroring sessions.
 
 **Migration (mirrors `z6…`):** `op.create_table("projects", …)` with the two
-indexes; `op.add_column("omnigent_conversation_metadata", project_id)` + its
+indexes; `op.add_column("triune_conversation_metadata", project_id)` + its
 index. **No backfill needed** for empty-project support — existing sessions stay
-`project_id = NULL` (unfiled). The `omni_project`-label → `project_id` backfill
+`project_id = NULL` (unfiled). The `triune_project`-label → `project_id` backfill
 is a **separate, later** step (only when migrating v1 label-projects), kept out
 of this migration so Phase 1 stays clean and reversible.
 
@@ -419,7 +420,7 @@ user's memberships would be their own private metadata.
 ## 11. Phasing (proposed)
 
 - **Phase 0 — Grouping (v1, shipped on main):** label-based projects
-  (`omni_project`), sidebar sections, new-chat picker, kebab move. Per
+  (`triune_project`), sidebar sections, new-chat picker, kebab move. Per
   `SESSION_PROJECTS_SIDEBAR.md`.
 - **Phase 1 — First-class entity:** `projects` table + CRUD, empty projects
   (P1), move/create-in-project (P2), rename (P3), delete semantics. Reorder is
@@ -436,7 +437,7 @@ user's memberships would be their own private metadata.
 - **Phase 3 — Memory & context (P4b/P4c):** owner-private project memory store +
   curated context; agent read/write; injection into sessions.
 - **Phase 4 — Label consolidation (deferred, optional):** one-off backfill of
-  `omni_project` label-projects into `projects` rows, then (only if ever)
+  `triune_project` label-projects into `projects` rows, then (only if ever)
   retiring the label path. Not required for the feature — dual-read makes it
   opportunistic cleanup, not a milestone (§12, §13).
 
@@ -479,7 +480,7 @@ Links sessions to projects and exposes it, completing Phase 1.
   unfile by id) and a **name-based dual-read** `list_conversations(project=…)`
   filter: a session is "in project `<name>`" if it has EITHER the first-class
   membership (`metadata.project_id` → the caller's project of that name) OR the
-  legacy `omni_project` label with that value; `""` = unfiled. Cross-DB-safe;
+  legacy `triune_project` label with that value; `""` = unfiled. Cross-DB-safe;
   the prefetch is bounded to the caller's permission-scoped ids so the `IN` /
   `NOT IN` list can't grow past their own sessions. This is the §13 dual-read
   made real, so there is no coexisting pair of filters to reconcile later.
@@ -516,7 +517,7 @@ folder), carrying the first-class `id` when one exists.
   members keep their project flyout).
 - ✅ **Rename** — `PATCH /v1/projects/{id}` (O(1)); a label-only folder is
   promoted on demand (create + re-file members). **Delete** — archives and
-  unfiles every member (clears `project_id` + `omni_project` label), then
+  unfiles every member (clears `project_id` + `triune_project` label), then
   deletes the container; sessions are never deleted (§5.3, §7).
 - ✅ Tests: `projectsApi` unit tests; reworked hook tests (resolve→file,
   create-on-demand, archive+unfile+delete); sidebar/composer suites updated;
@@ -525,7 +526,7 @@ folder), carrying the first-class `id` when one exists.
 ### Done (Benchmark — #3094)
 - ✅ **Latency journeys + corpus seeder.** Added `list_projects` (sidebar project
   list, dual-read union) and `list_project_sessions` (`?project=` folder fetch)
-  latency journeys to `dev/benchmarks/omnigent`, mirroring the `list_sessions`
+  latency journeys to `dev/benchmarks/triune`, mirroring the `list_sessions`
   hot read path. The corpus seeder now also seeds first-class `projects` rows
   and files a configurable fraction of sessions into them (`--projects`,
   `--filed-fraction`) so the journeys measure a realistic sidebar instead of an
@@ -600,19 +601,19 @@ can start whenever its trigger lands.
   before committing to a storage + agent-surface design.
 - ⏸️ **Phase 4 — label consolidation (postponed; not required for the feature).**
   Because the server dual-reads (a session is "in project X" if it has *either* a
-  `project_id` *or* the `omni_project` label — see §13), the first-class feature
+  `project_id` *or* the `triune_project` label — see §13), the first-class feature
   works end-to-end without touching the label path, so this whole phase is
   deferred and may never be needed. Postponed until telemetry shows most clients
   have migrated to a version that writes `project_id` — retiring the label path is
   only safe once old label-writing clients are gone. Two steps, both optional:
   - **Label → `project_id` backfill** — a **separate one-off command/migration**
-    converting existing `omni_project` label-projects (real production data) into
+    converting existing `triune_project` label-projects (real production data) into
     `projects` rows. Gives a clean single source of truth, but dual-read means it
     is **not mandatory** — only needed if/when we decide to retire the label path.
-  - **Retire the label path** — remove the `omni_project` reads/writes and the
+  - **Retire the label path** — remove the `triune_project` reads/writes and the
     `?project=<name>` filter. This includes the one UI reader still on the label
     path: the Settings archived-only project picker
-    (`fetchAllArchivedProjectNames`) derives its options from the `omni_project`
+    (`fetchAllArchivedProjectNames`) derives its options from the `triune_project`
     label. Last step, if ever; do only after the backfill has run and telemetry
     shows no client still writes labels. Keeping the label path is cheap, so
     treat retirement as opportunistic cleanup, not a milestone.
@@ -635,7 +636,7 @@ during a rollout, the design keeps every change additive:
   `?project_id=`; against a server without the router mounted these 404 / are
   ignored. The client must degrade gracefully (treat "no projects endpoint" as
   "feature off") — a UI requirement to note, not a data risk.
-- **v1 label coexistence.** The label path (`omni_project`, `?project=<name>`)
+- **v1 label coexistence.** The label path (`triune_project`, `?project=<name>`)
   is untouched and runs alongside the new `project_id` path, so a client still
   on the label API keeps working through the transition. Neither path writes the
   other's storage, so a mixed fleet can't corrupt state — at worst a session is
@@ -643,7 +644,7 @@ during a rollout, the design keeps every change additive:
   the backfill runs.
 - **Server dual-reads to stay client-compatible.** Rather than forcing a client
   cutover, the server treats a session as "in project X" if it has *either* a
-  `project_id` *or* the `omni_project` label. This keeps old web clients (which
+  `project_id` *or* the `triune_project` label. This keeps old web clients (which
   still write labels) working indefinitely with no forced upgrade, and means the
   label path can stay in place — retiring it is an optional, deferred cleanup
   (§12), not a milestone. The backfill (§12) migrates existing label data into

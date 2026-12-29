@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the no-skipped-tests hook (``dev/lint/lint_no_skipped_tests.py``).
 
 Unconditional ``@pytest.mark.skip``, module-level

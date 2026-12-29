@@ -1,9 +1,10 @@
+// Modified for Triune.
 "use strict";
 
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
 const { EventEmitter } = require("node:events");
-const { installCli, ensureUv } = require("../src/cli_install");
+const { installCli, ensureUv, resolveInstallScript } = require("../src/cli_install");
 
 /** A fake child: an EventEmitter with stdout/stderr stream stubs. */
 function fakeChild() {
@@ -25,6 +26,18 @@ function spawnStub(codes, calls) {
 }
 
 describe("installCli", () => {
+  it("installs the standalone CLI without adding a workspace integration", async () => {
+    const script = resolveInstallScript();
+    const calls = [];
+    const res = await installCli({
+      platform: "darwin",
+      ensureUv: async () => ({ ok: true }),
+      spawn: spawnStub([0], calls),
+    });
+    assert.equal(res.ok, true);
+    assert.deepEqual(calls[0].args, [script, "--non-interactive", "--no-databricks"]);
+  });
+
   it("refuses on non-darwin", async () => {
     const res = await installCli({ platform: "linux" });
     assert.equal(res.ok, false);
@@ -68,7 +81,11 @@ describe("installCli", () => {
     });
     assert.equal(res.ok, true);
     assert.equal(calls[0].command, "sh");
-    assert.deepEqual(calls[0].args, ["/res/install_oss.sh", "--non-interactive"]);
+    assert.deepEqual(calls[0].args, [
+      "/res/install_oss.sh",
+      "--non-interactive",
+      "--no-databricks",
+    ]);
   });
 
   // TRIUNE-FULL-AUDIT-85d29aad7e408e

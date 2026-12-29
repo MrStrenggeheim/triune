@@ -1,3 +1,4 @@
+# Modified for Triune.
 """
 Combined integration tests — all three policy types together.
 
@@ -30,18 +31,18 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.policies.types import EvaluationContext
-from omnigent.runtime.policies import (
+from triune.policies.types import EvaluationContext
+from triune.runtime.policies import (
     _enforce_policy,
     build_policy_engine,
 )
-from omnigent.runtime.policies.engine import PolicyEngine
-from omnigent.spec import load
-from omnigent.spec.types import (
+from triune.runtime.policies.engine import PolicyEngine
+from triune.spec import load
+from triune.spec.types import (
     Phase,
     PolicyAction,
 )
-from omnigent.stores.conversation_store.sqlalchemy_store import (
+from triune.stores.conversation_store.sqlalchemy_store import (
     SqlAlchemyConversationStore,
 )
 

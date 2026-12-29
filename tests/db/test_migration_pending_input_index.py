@@ -11,11 +11,11 @@ from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from alembic.script import ScriptDirectory
 
-from omnigent.db.db_models import SqlConversationItem
-from omnigent.db.utils import _build_alembic_config, clear_engine_cache
-from omnigent.entities.conversation import MessageData, NewConversationItem
-from omnigent.stores.conversation_store import PENDING_INPUT_RESPONSE_ID
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.db.db_models import SqlConversationItem
+from triune.db.utils import _build_alembic_config, clear_engine_cache
+from triune.entities.conversation import MessageData, NewConversationItem
+from triune.stores.conversation_store import PENDING_INPUT_RESPONSE_ID
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 
 _REVISION = "pq1a2b3c4d5e"
 _PRIOR = "ad1b2c3d4e5f"
@@ -30,7 +30,7 @@ def test_pending_index_upgrade_retry_and_downgrade_preserve_rows_and_indexes(tmp
     assert scripts.get_revision(_REVISION).down_revision == _PRIOR
     engine = sa.create_engine(uri)
     migration = import_module(
-        "omnigent.db.migrations.versions.pq1a2b3c4d5e_index_pending_conversation_inputs"
+        "triune.db.migrations.versions.pq1a2b3c4d5e_index_pending_conversation_inputs"
     )
     with engine.begin() as connection:
         config.attributes["connection"] = connection

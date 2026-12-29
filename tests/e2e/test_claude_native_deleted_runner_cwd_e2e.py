@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Real native web turns survive an unlinked runner cwd with a live workspace.
 
 Only Anthropic responses are scripted. The server, runner, Claude CLI, tmux,
@@ -22,12 +23,6 @@ from typing import Any
 import httpx
 import pytest
 
-from omnigent.harnesses.claude_native.bridge import (
-    BRIDGE_ID_LABEL_KEY,
-    bridge_dir_for_bridge_id,
-)
-from omnigent.runner.identity import OMNIGENT_INTERNAL_WS_ORIGIN, token_bound_runner_id
-from omnigent.terminals.program_status import ProgramStatusReader
 from tests._helpers.session import bundle_files, post_session_bundle
 from tests.e2e.test_host_claude_native_e2e import _poll_for_assistant_marker
 from tests.e2e.test_host_claude_native_fork_e2e import _send_user_message
@@ -35,6 +30,12 @@ from tests.server.integration.mock_llm_server import (
     anthropic_sse_text_response,
     anthropic_sse_tool_call_response,
 )
+from triune.harnesses.claude_native.bridge import (
+    BRIDGE_ID_LABEL_KEY,
+    bridge_dir_for_bridge_id,
+)
+from triune.runner.identity import TRIUNE_INTERNAL_WS_ORIGIN, token_bound_runner_id
+from triune.terminals.program_status import ProgramStatusReader
 
 pytestmark = [
     pytest.mark.skipif(
@@ -77,11 +78,11 @@ class _Gateway:
             [
                 {
                     "call_id": _READ_ID if searched else "toolu_cwd_search",
-                    "name": "mcp__omnigent__sys_os_read" if searched else "ToolSearch",
+                    "name": "mcp__triune__sys_os_read" if searched else "ToolSearch",
                     "arguments": json.dumps(
                         {"path": self.read_path}
                         if searched
-                        else {"query": "select:mcp__omnigent__sys_os_read", "max_results": 1}
+                        else {"query": "select:mcp__triune__sys_os_read", "max_results": 1}
                     ),
                 }
             ],
@@ -170,7 +171,7 @@ def test_claude_web_turn_survives_deleted_runner_cwd(
         )
     )
     (config_dir / "settings.json").write_text(
-        json.dumps({"permissions": {"allow": ["mcp__omnigent__sys_os_read"]}})
+        json.dumps({"permissions": {"allow": ["mcp__triune__sys_os_read"]}})
     )
     token = secrets.token_urlsafe(32)
     runner_id = token_bound_runner_id(token)
@@ -183,16 +184,16 @@ def test_claude_web_turn_survives_deleted_runner_cwd(
         PYTHONPATH=os.pathsep.join(
             str(path) for path in (_REPO, _REPO / "sdks/python-client", _REPO / "sdks/ui")
         ),
-        OMNIGENT_CONFIG_HOME=str(tmp_path / "omnigent-config"),
-        OMNIGENT_DATA_DIR=str(tmp_path / "omnigent-data"),
-        OMNIGENT_PROCESS_LOG_FILE=str(tmp_path / "runner.log"),
-        OMNIGENT_AUTH_PROVIDER="header",
-        OMNIGENT_LOCAL_SINGLE_USER="1",
-        OMNIGENT_DISABLE_CATALOG_LOOKUP="1",
-        OMNIGENT_RUNNER_ID=runner_id,
-        OMNIGENT_RUNNER_TUNNEL_BINDING_TOKEN=token,
-        OMNIGENT_RUNNER_PARENT_PID=str(os.getpid()),
-        OMNIGENT_RUNNER_WORKSPACE=str(workspace),
+        TRIUNE_CONFIG_HOME=str(tmp_path / "triune-config"),
+        TRIUNE_DATA_DIR=str(tmp_path / "triune-data"),
+        TRIUNE_PROCESS_LOG_FILE=str(tmp_path / "runner.log"),
+        TRIUNE_AUTH_PROVIDER="header",
+        TRIUNE_LOCAL_SINGLE_USER="1",
+        TRIUNE_DISABLE_CATALOG_LOOKUP="1",
+        TRIUNE_RUNNER_ID=runner_id,
+        TRIUNE_RUNNER_TUNNEL_BINDING_TOKEN=token,
+        TRIUNE_RUNNER_PARENT_PID=str(os.getpid()),
+        TRIUNE_RUNNER_WORKSPACE=str(workspace),
         RUNNER_SERVER_URL=resume_test_server,
         CLAUDE_CONFIG_DIR=str(config_dir),
         ANTHROPIC_AUTH_TOKEN="local-cwd-test",
@@ -212,13 +213,13 @@ def test_claude_web_turn_survives_deleted_runner_cwd(
         log_path.open("w") as log,
         httpx.Client(
             base_url=resume_test_server,
-            headers={"Origin": OMNIGENT_INTERNAL_WS_ORIGIN},
+            headers={"Origin": TRIUNE_INTERNAL_WS_ORIGIN},
             timeout=90,
             trust_env=False,
         ) as client,
     ):
         runner = subprocess.Popen(
-            [sys.executable, "-m", "omnigent.runner._entry"],
+            [sys.executable, "-m", "triune.runner._entry"],
             cwd=runner_cwd,
             env=env,
             stdout=log,
@@ -248,7 +249,7 @@ os_env:
                 bundle_bytes,
                 metadata={
                     "workspace": str(workspace),
-                    "labels": {"omnigent.wrapper": "claude-code-native-ui"},
+                    "labels": {"triune.wrapper": "claude-code-native-ui"},
                 },
             )
             response.raise_for_status()

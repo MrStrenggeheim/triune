@@ -1,8 +1,9 @@
+# Modified for Triune.
 """Command segmentation preserves groups and quoted arguments."""
 
 import pytest
 
-from omnigent.policies.builtins._shell import UnsupportedShellSyntax, split_command_segments
+from triune.policies.builtins._shell import UnsupportedShellSyntax, split_command_segments
 
 
 @pytest.mark.parametrize(

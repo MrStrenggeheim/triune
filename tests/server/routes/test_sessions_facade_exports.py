@@ -1,6 +1,7 @@
+# Modified for Triune.
 """Guards the ``sessions`` facade re-exports the ``_sessions`` impl package.
 
-The facade (``omnigent.server.routes.sessions``) explicitly re-exports names
+The facade (``triune.server.routes.sessions``) explicitly re-exports names
 from the ``_sessions`` implementation modules. These tests pin cross-module
 seams that have bitten us so an omitted export fails at collection time rather
 than as a ``NameError`` on a runtime-only branch.
@@ -21,8 +22,8 @@ def test_harness_override_executor_type_reexported() -> None:
     explicit imports, the call is a ``NameError`` at session creation — assert
     it is reachable through both the facade and the calling module's namespace.
     """
-    from omnigent.server.routes import sessions as facade
-    from omnigent.server.routes._sessions import orchestration
+    from triune.server.routes import sessions as facade
+    from triune.server.routes._sessions import orchestration
 
     assert callable(facade._validated_harness_override_executor_type)
     assert callable(orchestration._validated_harness_override_executor_type)
@@ -42,7 +43,7 @@ def test_timeout_constants_reexported(name: str) -> None:
     Impl modules read these through the facade so a facade-level patch is
     honored; that only works if the facade actually re-exports them.
     """
-    from omnigent.server.routes import sessions as facade
+    from triune.server.routes import sessions as facade
 
     assert isinstance(getattr(facade, name), float)
 
@@ -52,7 +53,7 @@ def test_timeout_constants_reexported(name: str) -> None:
 )
 def test_runner_client_resolve_attempts_reexported() -> None:
     """The connected-runner lookup budget is read through the facade like the timeouts."""
-    from omnigent.server.routes import sessions as facade
+    from triune.server.routes import sessions as facade
 
     attempts = facade._RUNNER_CLIENT_RESOLVE_ATTEMPTS
     assert isinstance(attempts, int)

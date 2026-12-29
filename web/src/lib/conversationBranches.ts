@@ -14,9 +14,9 @@ export interface ConversationBranch {
   recovery: "replay" | "legacy_unknown" | "unavailable";
 }
 export type BranchConversation = Conversation & { branch?: ConversationBranch | null };
-export const SIDEBAR_PARENT_LABEL = "omnigent.sidebar.parent_id";
-export const SUBCHAT_PARENT_LABEL = "omnigent.subchat.sidebar_parent_id";
-export const SUBCHAT_POLICY_LABEL = "omnigent.subchat.conversation_id";
+export const SIDEBAR_PARENT_LABEL = "triune.sidebar.parent_id";
+export const SUBCHAT_PARENT_LABEL = "triune.subchat.sidebar_parent_id";
+export const SUBCHAT_POLICY_LABEL = "triune.subchat.conversation_id";
 
 function normalizeBranchId(id: string): string {
   const bare = id.replace(/^conv_/, "").replaceAll("-", "");
@@ -36,8 +36,8 @@ export function isSidebarSubchat(row: Conversation): boolean {
   return Boolean(
     branchSource(row) &&
     (row.labels?.[SUBCHAT_POLICY_LABEL] === row.id ||
-      row.labels?.["omnigent.side_chat"] === "1" ||
-      row.labels?.["omnigent.side_chat.source_id"] ||
+      row.labels?.["triune.side_chat"] === "1" ||
+      row.labels?.["triune.side_chat.source_id"] ||
       (quoteSource && row.labels?.[QUOTE_SUBCHAT_HISTORY_LABEL] === quoteSource) ||
       row.parent_session_id),
   );

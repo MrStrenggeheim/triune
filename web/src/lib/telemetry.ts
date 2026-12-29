@@ -1,4 +1,5 @@
-// Browser-side OpenTelemetry tracing for the Omnigent web UI.
+// Modified for Triune.
+// Browser-side OpenTelemetry tracing for the Triune web UI.
 //
 // Initializes a WebTracerProvider with fetch + XHR instrumentation so a
 // trace BEGINS in the browser (at the user's click) and continues into the
@@ -37,7 +38,7 @@ export function initBrowserTelemetry(): void {
   if (!endpoint) return;
   initialized = true;
 
-  const serviceName = import.meta.env.VITE_OTEL_SERVICE_NAME?.trim() || "omni-web";
+  const serviceName = import.meta.env.VITE_OTEL_SERVICE_NAME?.trim() || "triune-web";
 
   const exporter = new OTLPTraceExporter({
     // OTLP/HTTP traces are posted to the collector's `/v1/traces` path.

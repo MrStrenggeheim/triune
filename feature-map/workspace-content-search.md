@@ -1,4 +1,5 @@
 # Workspace content search and replace
+<!-- Modified for Triune. -->
 
 Users search file contents across the session workspace or a browsed folder, inspect grouped matches, and preview and apply selected replacements with undo.
 Finder shares one query input across Find files, Changes and Search content.
@@ -35,8 +36,8 @@ Follow [Unified workspace](unified-workspace.md) for those entry points; older r
 
 ## Driving it with the repro environment
 
-Preconditions: use the isolated [verification environment](skills/verify-omnigent/SKILL.md), install `rg` on the runner/host and use a session with filesystem access.
-The feature is enabled by default; set `OMNIGENT_FEATURES=-workspace_content_search` only to verify explicit disabling.
+Preconditions: use the isolated [verification environment](skills/verify-triune/SKILL.md), install `rg` on the runner/host and use a session with filesystem access.
+The feature is enabled by default; set `TRIUNE_FEATURES=-workspace_content_search` only to verify explicit disabling.
 
 Create a UTF-8 file containing two occurrences of a distinctive word on one line and a second file with mixed-case occurrences.
 Open content search using each applicable entry point and type the word.
@@ -72,7 +73,7 @@ Disable the feature and verify Finder’s Content mode and its keyboard entry ar
 - Files' filename filter searches paths; Content search searches saved text on disk and does not include unsaved editor buffers.
 - Relative folder scopes are under the session workspace; absolute scopes require session ownership and matching environment access grants.
 - The search is bounded to 500 occurrences and 15 seconds; partial results are labeled and Replace operates only on the displayed selected matches.
-- Binary files, symlinks, `.git` and internal `.omnigent-*` recovery/upload files are excluded; disabling ignore files does not expose those internal files.
+- Binary files, symlinks, `.git` and internal `.triune-*` recovery/upload files are excluded; disabling ignore files does not expose those internal files.
 - Include globs can override normal ignore rules as in ripgrep; Exclude globs take precedence.
 - Regex search uses ripgrep; replacement capture expansion accepts compatible Python regex syntax and refuses a match it cannot safely expand.
 - Numeric `$1`/`$2`, named `${name}`, literal `$$`, and escaped newline/tab replacements are supported.

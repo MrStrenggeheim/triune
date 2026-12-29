@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Persisted schedule calculations and occurrence identities without a database."""
 
 import os
@@ -6,9 +7,9 @@ from datetime import UTC, datetime
 
 import pytest
 
-from omnigent.entities import ScheduledTask
-from omnigent.server.scheduled.rrule import RRuleSearchError
-from omnigent.server.scheduled.schedule import next_scheduled_time, occurrence_host_id
+from triune.entities import ScheduledTask
+from triune.server.scheduled.rrule import RRuleSearchError
+from triune.server.scheduled.schedule import next_scheduled_time, occurrence_host_id
 
 
 @pytest.fixture
@@ -112,7 +113,7 @@ def test_persisted_schedule_keeps_local_time_across_daylight_saving(task) -> Non
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c668b2ef4d8d9b"
 )
 def test_persisted_schedule_propagates_search_budget_errors(task, monkeypatch) -> None:
-    monkeypatch.setattr("omnigent.server.scheduled.rrule._MAX_SEARCH_STEPS", 0)
+    monkeypatch.setattr("triune.server.scheduled.rrule._MAX_SEARCH_STEPS", 0)
     with pytest.raises(RRuleSearchError, match="work limit"):
         next_scheduled_time(task, task.created_at)
 

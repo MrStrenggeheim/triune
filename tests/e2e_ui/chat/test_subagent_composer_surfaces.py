@@ -1,3 +1,4 @@
+# Modified for Triune.
 """The sub-agent composer identifies its recipient in the idle placeholder."""
 
 from __future__ import annotations

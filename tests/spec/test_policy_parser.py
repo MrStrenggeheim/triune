@@ -1,3 +1,4 @@
+# Modified for Triune.
 """
 Tests for ``_parse_guardrails`` and helpers — spec-load
 behavior for the policy system (POLICIES.md §3, §14).
@@ -20,15 +21,15 @@ from typing import Any
 import pytest
 import yaml
 
-from omnigent.errors import OmnigentError
-from omnigent.spec.parser import (
+from triune.errors import TriuneError
+from triune.spec.parser import (
     _ConfigYamlLoader,
     _parse_condition,
     _parse_guardrails,
     parse,
     parse_default_policies,
 )
-from omnigent.spec.types import (
+from triune.spec.types import (
     DEFAULT_ASK_TIMEOUT,
     FunctionPolicySpec,
 )
@@ -72,7 +73,7 @@ def test_parse_guardrails_empty_dict_returns_empty_spec() -> None:
 )
 def test_parse_guardrails_rejects_non_mapping() -> None:
     """`guardrails: [...]` or other non-dict → clear error."""
-    with pytest.raises(OmnigentError, match=r"guardrails: must be a mapping"):
+    with pytest.raises(TriuneError, match=r"guardrails: must be a mapping"):
         _parse_guardrails([1, 2, 3])  # type: ignore[arg-type]
 
 
@@ -97,7 +98,7 @@ def test_parse_guardrails_ask_timeout_zero_rejected() -> None:
     on the result, the §13 rejection was removed — that would
     let broken configs reach runtime.
     """
-    with pytest.raises(OmnigentError, match=r"ask_timeout must be > 0"):
+    with pytest.raises(TriuneError, match=r"ask_timeout must be > 0"):
         _parse_guardrails({"ask_timeout": 0})
 
 
@@ -106,7 +107,7 @@ def test_parse_guardrails_ask_timeout_zero_rejected() -> None:
 )
 def test_parse_guardrails_ask_timeout_negative_rejected() -> None:
     """Negative ask_timeout → same §13 rejection."""
-    with pytest.raises(OmnigentError, match=r"ask_timeout must be > 0"):
+    with pytest.raises(TriuneError, match=r"ask_timeout must be > 0"):
         _parse_guardrails({"ask_timeout": -5})
 
 
@@ -115,7 +116,7 @@ def test_parse_guardrails_ask_timeout_negative_rejected() -> None:
 )
 def test_parse_guardrails_ask_timeout_non_integer_rejected() -> None:
     """Non-integer ask_timeout → loud error (no silent coercion)."""
-    with pytest.raises(OmnigentError, match=r"ask_timeout must be an integer"):
+    with pytest.raises(TriuneError, match=r"ask_timeout must be an integer"):
         _parse_guardrails({"ask_timeout": "soon"})
 
 
@@ -182,7 +183,7 @@ def test_parse_labels_empty_dict_rejected() -> None:
     An empty dict declaring neither `initial` nor `values`
     is almost always an unfinished edit.
     """
-    with pytest.raises(OmnigentError, match=r"empty dict"):
+    with pytest.raises(TriuneError, match=r"empty dict"):
         _parse_guardrails(_yaml("labels: {integrity: {}}"))
 
 
@@ -191,7 +192,7 @@ def test_parse_labels_empty_dict_rejected() -> None:
 )
 def test_parse_labels_initial_not_in_values_rejected() -> None:
     """`initial: "5"` with `values: ["1", "2"]` → fail at load."""
-    with pytest.raises(OmnigentError, match=r"initial.*not in declared .values."):
+    with pytest.raises(TriuneError, match=r"initial.*not in declared .values."):
         _parse_guardrails(
             _yaml("""
 labels:
@@ -207,7 +208,7 @@ labels:
 )
 def test_parse_labels_values_non_list_rejected() -> None:
     """`values: 1` → clear error (must be a list)."""
-    with pytest.raises(OmnigentError, match=r"values. must be a list"):
+    with pytest.raises(TriuneError, match=r"values. must be a list"):
         _parse_guardrails(
             _yaml("""
 labels:
@@ -250,7 +251,7 @@ def test_parse_function_policy_handler_alias() -> None:
     """`handler:` is accepted as an alias for `function:`.
 
     The proto/service-policies convention uses ``handler:`` while
-    the original omnigent YAML uses ``function:``. Both must
+    the original triune YAML uses ``function:``. Both must
     resolve to the same :class:`FunctionPolicySpec`.
     """
     spec = _parse_guardrails(
@@ -302,7 +303,7 @@ policies:
 )
 def test_parse_function_policy_missing_function_rejected() -> None:
     """Function policy without `function:` field → loud error."""
-    with pytest.raises(OmnigentError, match=r"function. policies require"):
+    with pytest.raises(TriuneError, match=r"function. policies require"):
         _parse_guardrails(
             _yaml("""
 policies:
@@ -318,7 +319,7 @@ policies:
 )
 def test_parse_function_policy_dict_missing_path_rejected() -> None:
     """`function: {arguments: {...}}` (no path) → loud error."""
-    with pytest.raises(OmnigentError, match=r"function.path. must be a"):
+    with pytest.raises(TriuneError, match=r"function.path. must be a"):
         _parse_guardrails(
             _yaml("""
 policies:
@@ -336,7 +337,7 @@ policies:
 )
 def test_parse_function_policy_arguments_non_dict_rejected() -> None:
     """`function.arguments: [1, 2]` → loud error."""
-    with pytest.raises(OmnigentError, match=r"function.arguments. must be a mapping"):
+    with pytest.raises(TriuneError, match=r"function.arguments. must be a mapping"):
         _parse_guardrails(
             _yaml("""
 policies:
@@ -389,7 +390,7 @@ def test_parse_function_policy_factory_params_with_function_string() -> None:
 policies:
   cost:
     type: function
-    function: omnigent.policies.builtins.cost.cost_budget
+    function: triune.policies.builtins.cost.cost_budget
     factory_params:
       max_cost_usd: 5.0
       ask_thresholds_usd: [1.0]
@@ -399,7 +400,7 @@ policies:
     p = spec.policies[0]
     assert isinstance(p, FunctionPolicySpec)
     assert p.function is not None
-    assert p.function.path == "omnigent.policies.builtins.cost.cost_budget"
+    assert p.function.path == "triune.policies.builtins.cost.cost_budget"
     assert p.function.arguments == {"max_cost_usd": 5.0, "ask_thresholds_usd": [1.0]}
 
 
@@ -408,7 +409,7 @@ policies:
 )
 def test_parse_function_policy_factory_params_non_dict_rejected() -> None:
     """`factory_params: [1, 2]` → loud error."""
-    with pytest.raises(OmnigentError, match=r"factory_params. must be a mapping"):
+    with pytest.raises(TriuneError, match=r"factory_params. must be a mapping"):
         _parse_guardrails(
             _yaml("""
 policies:
@@ -425,7 +426,7 @@ policies:
 )
 def test_parse_function_policy_factory_params_and_arguments_conflict() -> None:
     """Both `function.arguments` and sibling `factory_params:` → loud error."""
-    with pytest.raises(OmnigentError, match=r"not both"):
+    with pytest.raises(TriuneError, match=r"not both"):
         _parse_guardrails(
             _yaml("""
 policies:
@@ -447,7 +448,7 @@ def test_parse_default_policies_accepts_factory_params() -> None:
         _yaml("""
 session_cost_guard:
   type: function
-  handler: omnigent.policies.builtins.cost.cost_budget
+  handler: triune.policies.builtins.cost.cost_budget
   factory_params:
     max_cost_usd: 5.0
     ask_thresholds_usd: [1.0]
@@ -457,7 +458,7 @@ session_cost_guard:
     p = policies[0]
     assert isinstance(p, FunctionPolicySpec)
     assert p.function is not None
-    assert p.function.path == "omnigent.policies.builtins.cost.cost_budget"
+    assert p.function.path == "triune.policies.builtins.cost.cost_budget"
     assert p.function.arguments == {"max_cost_usd": 5.0, "ask_thresholds_usd": [1.0]}
 
 
@@ -473,21 +474,21 @@ policies:
     type: function
     on: [request]
     function:
-      path: omnigent.policies.builtins.prompt.prompt_policy
+      path: triune.policies.builtins.prompt.prompt_policy
       arguments:
         prompt: "Test."
   second:
     type: function
     on: [request]
     function:
-      path: omnigent.policies.builtins.prompt.prompt_policy
+      path: triune.policies.builtins.prompt.prompt_policy
       arguments:
         prompt: "Test."
   third:
     type: function
     on: [request]
     function:
-      path: omnigent.policies.builtins.prompt.prompt_policy
+      path: triune.policies.builtins.prompt.prompt_policy
       arguments:
         prompt: "Test."
 """)
@@ -501,7 +502,7 @@ policies:
 )
 def test_parse_policy_unknown_type_rejected() -> None:
     """`type: weird` → clear error listing the accepted value."""
-    with pytest.raises(OmnigentError, match=r"must be 'function'"):
+    with pytest.raises(TriuneError, match=r"must be 'function'"):
         _parse_guardrails(
             _yaml("""
 policies:
@@ -519,7 +520,7 @@ def test_parse_policy_missing_type_rejected() -> None:
     """Every policy must declare `type:` — the dispatcher
     uses it to pick the concrete `PolicySpec` subclass. A
     missing type is an unfinished edit, not a default."""
-    with pytest.raises(OmnigentError, match=r"missing required field .type"):
+    with pytest.raises(TriuneError, match=r"missing required field .type"):
         _parse_guardrails(
             _yaml("""
 policies:
@@ -548,7 +549,7 @@ policies:
     type: function
     on: [response]
     function:
-      path: omnigent.policies.builtins.prompt.prompt_policy
+      path: triune.policies.builtins.prompt.prompt_policy
       arguments:
         prompt: "Test."
     ask_timeout: 300
@@ -565,7 +566,7 @@ def test_parse_per_policy_ask_timeout_zero_rejected() -> None:
     spec-level: the zero-is-ambiguous rule applies at both
     layers. If only the spec-level check existed, authors
     could smuggle a broken `0` through a per-policy override."""
-    with pytest.raises(OmnigentError, match=r"ask_timeout. must be > 0"):
+    with pytest.raises(TriuneError, match=r"ask_timeout. must be > 0"):
         _parse_guardrails(
             _yaml("""
 policies:
@@ -573,7 +574,7 @@ policies:
     type: function
     on: [request]
     function:
-      path: omnigent.policies.builtins.prompt.prompt_policy
+      path: triune.policies.builtins.prompt.prompt_policy
       arguments:
         prompt: "Test."
     ask_timeout: 0
@@ -659,7 +660,7 @@ policies:
     type: function
     on: [request, response]
     function:
-      path: omnigent.policies.builtins.prompt.prompt_policy
+      path: triune.policies.builtins.prompt.prompt_policy
       arguments:
         prompt: "Test."
 """)
@@ -700,7 +701,7 @@ def test_parse_condition_empty_dict_returns_none() -> None:
     evaluation takes the same always-match short-circuit.
     Regression pin for the spec-load path: an author writing
     ``condition: {}`` in YAML must not be rejected — earlier
-    revisions raised :class:`OmnigentError` here, breaking
+    revisions raised :class:`TriuneError` here, breaking
     specs like ``examples/secure_research_agent.yaml``.
     """
     assert _parse_condition({}, policy_name="p") is None
@@ -733,7 +734,7 @@ def test_parse_condition_non_mapping_rejected() -> None:
     """`condition: [foo, bar]` → loud rejection. Only a dict
     makes sense for a label-gate (key = label name, value =
     expected value or whitelist)."""
-    with pytest.raises(OmnigentError, match=r"must be a mapping"):
+    with pytest.raises(TriuneError, match=r"must be a mapping"):
         _parse_condition(["integrity", "0"], policy_name="p")  # type: ignore[arg-type]
 
 
@@ -747,7 +748,7 @@ def test_parse_function_policy_warns_on_ignored_response_on_field(
     discarded (the callable self-selects its phases at runtime) — the
     parser must say so instead of silently misleading the bundle author
     into believing an output gate is bound."""
-    with caplog.at_level("WARNING", logger="omnigent.spec"):
+    with caplog.at_level("WARNING", logger="triune.spec"):
         spec = _parse_guardrails(
             _yaml("""
 policies:
@@ -777,7 +778,7 @@ def test_parse_function_policy_warns_on_ignored_llm_response_on_field(
     """``on: [llm_response]`` is the other output phase an author might
     expect to bind — it is discarded just as silently, so it must warn
     the same way ``response`` does."""
-    with caplog.at_level("WARNING", logger="omnigent.spec"):
+    with caplog.at_level("WARNING", logger="triune.spec"):
         spec = _parse_guardrails(
             _yaml("""
 policies:
@@ -807,7 +808,7 @@ def test_parse_function_policy_no_warning_for_non_output_on_field(
     """A ``tool_call`` annotation (or no ``on:`` at all) warns nothing —
     self-selection is the documented contract and a tool-phase note is
     harmless documentation, not a policy hole."""
-    with caplog.at_level("WARNING", logger="omnigent.spec"):
+    with caplog.at_level("WARNING", logger="triune.spec"):
         spec = _parse_guardrails(
             _yaml("""
 policies:

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the server-wide default-public-sessions policy.
 
 The admin picks which NEW sessions start with a ``__public__`` read grant:
@@ -26,35 +27,35 @@ import pytest
 import pytest_asyncio
 from fastapi import FastAPI
 
-from omnigent.runtime.agent_cache import AgentCache
-from omnigent.server import sharing_settings
-from omnigent.server.app import create_app
-from omnigent.server.auth import (
-    LEVEL_READ,
-    RESERVED_USER_PUBLIC,
-    SharingMode,
-    UnifiedAuthProvider,
-)
-from omnigent.server.managed_hosts import parse_sandbox_config
-from omnigent.server.routes._sessions.helpers import _grant_default_public
-from omnigent.server.sharing_settings import (
-    DefaultPublicSessions,
-    new_session_starts_public,
-    read_default_public_sessions_override,
-    write_default_public_sessions_override,
-)
-from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
-from omnigent.stores.artifact_store.local import LocalArtifactStore
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
-from omnigent.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
-from omnigent.stores.host_store import HostStore
-from omnigent.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
 from tests.server.helpers import (
     FakeSandboxLauncher,
     build_agent_bundle,
     create_test_agent,
     install_fake_modal_launcher,
 )
+from triune.runtime.agent_cache import AgentCache
+from triune.server import sharing_settings
+from triune.server.app import create_app
+from triune.server.auth import (
+    LEVEL_READ,
+    RESERVED_USER_PUBLIC,
+    SharingMode,
+    UnifiedAuthProvider,
+)
+from triune.server.managed_hosts import parse_sandbox_config
+from triune.server.routes._sessions.helpers import _grant_default_public
+from triune.server.sharing_settings import (
+    DefaultPublicSessions,
+    new_session_starts_public,
+    read_default_public_sessions_override,
+    write_default_public_sessions_override,
+)
+from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
+from triune.stores.artifact_store.local import LocalArtifactStore
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
+from triune.stores.host_store import HostStore
+from triune.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
 
 _ADMIN = "admin@public-default.test"
 _USER = "alice@public-default.test"
@@ -63,10 +64,10 @@ _USER = "alice@public-default.test"
 @pytest.fixture(autouse=True)
 def _isolate_data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Isolate the file-backed overrides per test and clear the env default."""
-    monkeypatch.setenv("OMNIGENT_ADMIN_CREDENTIALS_PATH", str(tmp_path / "admin-credentials"))
-    monkeypatch.delenv("OMNIGENT_DEFAULT_PUBLIC_SESSIONS", raising=False)
-    monkeypatch.delenv("OMNIGENT_SHARING_MODE", raising=False)
-    monkeypatch.delenv("OMNIGENT_PUBLIC_SHARING", raising=False)
+    monkeypatch.setenv("TRIUNE_ADMIN_CREDENTIALS_PATH", str(tmp_path / "admin-credentials"))
+    monkeypatch.delenv("TRIUNE_DEFAULT_PUBLIC_SESSIONS", raising=False)
+    monkeypatch.delenv("TRIUNE_SHARING_MODE", raising=False)
+    monkeypatch.delenv("TRIUNE_PUBLIC_SHARING", raising=False)
     sharing_settings._cache = {}
 
 
@@ -91,7 +92,7 @@ def _build_app(
             {
                 "provider": "modal",
                 "server_url": "https://managed-test.example.com",
-                "modal": {"image": "docker.io/test/omnigent-host:latest"},
+                "modal": {"image": "docker.io/test/triune-host:latest"},
             }
         )
     app = create_app(
@@ -163,7 +164,7 @@ def test_wiring_defaults_off_and_editable(db_uri: str, tmp_path: Path) -> None:
 def test_wiring_env_then_file_override(
     db_uri: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("OMNIGENT_DEFAULT_PUBLIC_SESSIONS", "sandbox")
+    monkeypatch.setenv("TRIUNE_DEFAULT_PUBLIC_SESSIONS", "sandbox")
     app, _ = _build_app(db_uri, tmp_path)
     assert app.state.default_public_sessions() is DefaultPublicSessions.SANDBOX
     write_default_public_sessions_override(DefaultPublicSessions.ALL)
@@ -425,7 +426,7 @@ def test_invalid_override_file_fails_closed(
 ) -> None:
     """Garbage in the override file resolves to ``off`` even when the env default is
     permissive; only a missing file falls back to the env default."""
-    monkeypatch.setenv("OMNIGENT_DEFAULT_PUBLIC_SESSIONS", "all")
+    monkeypatch.setenv("TRIUNE_DEFAULT_PUBLIC_SESSIONS", "all")
     app, _ = _build_app(db_uri, tmp_path)
     assert app.state.default_public_sessions() is DefaultPublicSessions.ALL
     sharing_settings.resolve_default_public_sessions_path().parent.mkdir(
@@ -463,7 +464,7 @@ async def test_managed_create_follows_policy(
     while a local session on the same server stays private."""
     install_fake_modal_launcher(monkeypatch, FakeSandboxLauncher())
     # Keep the background launch from outliving the test.
-    monkeypatch.setattr("omnigent.server.managed_hosts.MANAGED_HOST_ONLINE_TIMEOUT_S", 0.1)
+    monkeypatch.setattr("triune.server.managed_hosts.MANAGED_HOST_ONLINE_TIMEOUT_S", 0.1)
     write_default_public_sessions_override(DefaultPublicSessions(policy))
     app, perms = _build_app(db_uri, tmp_path, managed=True)
     alice = client_factory(app, _USER)

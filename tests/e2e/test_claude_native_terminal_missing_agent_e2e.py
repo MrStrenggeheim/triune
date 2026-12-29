@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E regression test: a deleted session agent surfaces a distinct,
 client-safe error — not a generic native-terminal startup failure.
 
@@ -30,7 +31,7 @@ attribution end to end: the surfaced code/message reflect the lifecycle
 condition, and the cleared ``Claude terminal ensure failed for session=``
 startup-defect log line no longer fires.
 
-This drives the REAL user journey end to end against a real ``omnigent
+This drives the REAL user journey end to end against a real ``triune
 server`` subprocess and a real runner subprocess:
 
 1. Create a claude-native-eligible session bound to a real (session-scoped)
@@ -39,7 +40,7 @@ server`` subprocess and a real runner subprocess:
    the agent the session is bound to is no longer present in the agent store
    (deleted/rotated/GC'd while the session persists).
 3. Bind the session to the runner.
-4. Trigger the exact request the ``omnigent claude`` wrapper / native
+4. Trigger the exact request the ``triune claude`` wrapper / native
    bootstrap sends — ``POST /v1/sessions/<id>/resources/terminals`` with
    ``{"terminal": "claude", "session_key": "main", "ensure_native_terminal":
    true}`` — so the runner's genuine ensure path runs.
@@ -84,8 +85,8 @@ _http = httpx.Client(trust_env=False)
 
 # First-party sentinel Origin so the multipart create passes the
 # require_trusted_origin guard regardless of which client issues it.
-from omnigent.runner.identity import (  # noqa: E402
-    OMNIGENT_INTERNAL_WS_ORIGIN,
+from triune.runner.identity import (  # noqa: E402
+    TRIUNE_INTERNAL_WS_ORIGIN,
 )
 
 _POLL_S = 1.0
@@ -124,7 +125,7 @@ def _create_session_with_scoped_agent(base_url: str) -> tuple[str, str]:
             "",
         ]
     )
-    # Non-config.yaml arcname routes through the omnigent compat translator.
+    # Non-config.yaml arcname routes through the triune compat translator.
     data = yaml_text.encode()
     bundle_bytes = bundle_files({"missing-agent-fixture.yaml": data})
 
@@ -133,7 +134,7 @@ def _create_session_with_scoped_agent(base_url: str) -> tuple[str, str]:
         f"{base_url}/v1/sessions",
         bundle_bytes,
         filename="missing-agent-fixture.tar.gz",
-        headers={"Origin": OMNIGENT_INTERNAL_WS_ORIGIN},
+        headers={"Origin": TRIUNE_INTERNAL_WS_ORIGIN},
         timeout=30.0,
     )
     create.raise_for_status()
@@ -150,7 +151,7 @@ def test_native_claude_terminal_ensure_fails_when_agent_missing(
 
     Journey: a claude-native-eligible session exists bound to an agent; the
     agent is no longer present in the store when the Claude terminal is
-    ensured (the ``omnigent claude`` wrapper / native bootstrap request); the
+    ensured (the ``triune claude`` wrapper / native bootstrap request); the
     runner's ``_ensure_native_terminal`` -> ``_claude_ensure_build`` ->
     ``_resolve_session_spec_entry`` can't resolve the agent (the server
     ``GET /agent/contents`` 404s), so it raises ``session spec resolver:
@@ -195,7 +196,7 @@ def test_native_claude_terminal_ensure_fails_when_agent_missing(
         # be cached first. This is a genuine precondition (agent
         # deleted/rotated/GC'd while the session persists), not a fabricated
         # end-state — the failure body itself is produced by the live path.
-        from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
+        from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
 
         deleted = SqlAlchemyAgentStore(database_uri).delete(agent_id)
         assert deleted is True, f"expected to delete agent {agent_id!r} from the store"
@@ -218,7 +219,7 @@ def test_native_claude_terminal_ensure_fails_when_agent_missing(
         ).raise_for_status()
 
         # THE TRIGGER: ensure the native Claude terminal — the exact request
-        # the ``omnigent claude`` wrapper / native bootstrap sends. The
+        # the ``triune claude`` wrapper / native bootstrap sends. The
         # terminal NAME "claude" routes the runner into _claude_ensure_build,
         # which resolves the (now-missing) session spec and fails.
         ensure = _http.post(
@@ -228,7 +229,7 @@ def test_native_claude_terminal_ensure_fails_when_agent_missing(
                 "session_key": "main",
                 "ensure_native_terminal": True,
             },
-            headers={"Origin": OMNIGENT_INTERNAL_WS_ORIGIN},
+            headers={"Origin": TRIUNE_INTERNAL_WS_ORIGIN},
             timeout=_ENSURE_TIMEOUT_S,
         )
 
@@ -260,7 +261,7 @@ def test_native_claude_terminal_ensure_fails_when_agent_missing(
         # but the generic ``ensure failed`` startup-defect line is gone — the
         # ensure is logged as a SKIPPED lifecycle event. Poll briefly: the
         # ensure HTTP response can beat the log handler's flush to disk.
-        log_dir = runner_home / ".omnigent" / "logs" / "runner"
+        log_dir = runner_home / ".triune" / "logs" / "runner"
 
         def _runner_log_text() -> str:
             """Union all sibling runner logs (robust to the rotated file name)."""
@@ -310,7 +311,7 @@ def test_native_claude_turn_fails_when_agent_missing(tmp_path: Path) -> None:
     failure when the session's bound agent can no longer be resolved.
 
     Journey (the dominant, turn-dispatch surface): a claude-native
-    (``omnigent claude``) session exists bound to an agent; the agent is no
+    (``triune claude``) session exists bound to an agent; the agent is no
     longer present in the store (deleted/rotated/GC'd while the session
     persists); the user sends a message. For a native-terminal session the
     server's turn dispatch ensures the Claude terminal before forwarding
@@ -352,7 +353,7 @@ def test_native_claude_turn_fails_when_agent_missing(tmp_path: Path) -> None:
 
         # A launched claude-native session bound to a real agent.
         body = create_native_session(
-            _http, base_url, harness="claude", headers={"Origin": OMNIGENT_INTERNAL_WS_ORIGIN}
+            _http, base_url, harness="claude", headers={"Origin": TRIUNE_INTERNAL_WS_ORIGIN}
         )
         session_id, agent_id = str(body["session_id"]), str(body["agent_id"])
 
@@ -360,7 +361,7 @@ def test_native_claude_turn_fails_when_agent_missing(tmp_path: Path) -> None:
         # store before the terminal ever comes up, so the turn's ensure must
         # resolve the (now-missing) spec and fail. Applied via the real store
         # API — a genuine precondition, not a fabricated end-state.
-        from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
+        from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
 
         deleted = SqlAlchemyAgentStore(database_uri).delete(agent_id)
         assert deleted is True, f"expected to delete agent {agent_id!r} from the store"
@@ -443,7 +444,7 @@ def test_native_claude_turn_fails_when_agent_missing(tmp_path: Path) -> None:
         # the same message. Read captured stdio and the isolated server's
         # rolling logs, polling for the flush.
         server_stdio_log = tmp_path / "server.log"
-        server_log_dirs = [server_home / ".omnigent" / "logs" / "server"]
+        server_log_dirs = [server_home / ".triune" / "logs" / "server"]
 
         def _server_log_text() -> str:
             texts: list[str] = []

@@ -1,11 +1,12 @@
+# Modified for Triune.
 """E2E: a transient slow session-snapshot read must not brick a cursor-native launch.
 
 Regression test for the cursor-native terminal auto-create failure signature
 ``Failed to auto-create cursor terminal for <session>`` (runner logger
-``omnigent.runner.app`` / ``_launch_native_terminal``): on bind, the
+``triune.runner.app`` / ``_launch_native_terminal``): on bind, the
 runner's cursor launch path
 reads the session snapshot exactly once --
-``_pi_native_launch_config`` in ``omnigent/runner/native/orchestration.py``
+``_pi_native_launch_config`` in ``triune/runner/native/orchestration.py``
 issues a single ``GET /v1/sessions/{id}`` with a hard 10s read budget and no
 retry -- so one slow response (a genuine ``httpx.ReadTimeout``: a saturated
 uplink, a briefly stalled server, a laptop waking from sleep) permanently
@@ -18,7 +19,7 @@ cleared seconds later. The user sees the session go failed (the SPA error
 pill) instead of the cursor-agent TUI.
 
 The journey this drives is the reported one: start a Cursor wrapper session
-(the exact terminal-first spec ``omnigent cursor`` ships), open it in the web
+(the exact terminal-first spec ``triune cursor`` ships), open it in the web
 app, and let the runner bind + auto-create the terminal while the runner's
 network path to the server is briefly degraded. The degradation is injected
 by a loopback TCP proxy interposed between the runner and the server that
@@ -36,7 +37,7 @@ retries, so the retry's second GET flows instantly -- the fixed path recovers
 and the test transitions fail -> pass.
 
 The rig mirrors ``test_native_pinned_model_namespace_launch.py``: a dedicated
-server + runner pair with isolated ``HOME`` / ``OMNIGENT_CONFIG_HOME`` so no
+server + runner pair with isolated ``HOME`` / ``TRIUNE_CONFIG_HOME`` so no
 ambient provider config or credential leaks in, plus the interposed proxy. No
 LLM traffic is needed -- the failure under test happens before the TUI would
 render anything, and on the fixed path the terminal resource registers as
@@ -103,9 +104,9 @@ _client = httpx.Client(trust_env=False)
 
 #: Ambient variables that would otherwise leak into the rig: provider
 #: credentials/config (the rig must resolve everything from its isolated
-#: HOME / OMNIGENT_CONFIG_HOME), and runner/host identity from any outer
-#: Omnigent runner this test itself runs under (a leaked
-#: ``OMNIGENT_RUNNER_ZYGOTE*``/``OMNIGENT_RUNNER_ID`` makes the spawned
+#: HOME / TRIUNE_CONFIG_HOME), and runner/host identity from any outer
+#: Triune runner this test itself runs under (a leaked
+#: ``TRIUNE_RUNNER_ZYGOTE*``/``TRIUNE_RUNNER_ID`` makes the spawned
 #: runner take the zygote-fork path and hang before coming online).
 _AMBIENT_STRIP_PREFIXES = (
     "OPENAI_",
@@ -113,19 +114,19 @@ _AMBIENT_STRIP_PREFIXES = (
     "CLAUDE_CODE_",
     "DATABRICKS_",
     "CODEX_",
-    "OMNIGENT_RUNNER_",
-    "OMNIGENT_HOST_",
+    "TRIUNE_RUNNER_",
+    "TRIUNE_HOST_",
 )
 _AMBIENT_STRIP_EXACT = (
     "RUNNER_SERVER_URL",
-    "OMNIGENT_REMOTE_AUTH_TOKEN",
-    "OMNIGENT_CONFIG_HOME",
-    # Process-identity leaks from an outer Omnigent harness: an inherited
+    "TRIUNE_REMOTE_AUTH_TOKEN",
+    "TRIUNE_CONFIG_HOME",
+    # Process-identity leaks from an outer Triune harness: an inherited
     # process-log file or data dir points the spawned server/runner at the
     # OUTER process's (possibly unwritable) tree and crashes them at boot.
-    "OMNIGENT_PROCESS_LOG_FILE",
-    "OMNIGENT_DATA_DIR",
-    "OMNIGENT_USER_ID",
+    "TRIUNE_PROCESS_LOG_FILE",
+    "TRIUNE_DATA_DIR",
+    "TRIUNE_USER_ID",
 )
 
 
@@ -379,7 +380,7 @@ def cursor_launch_rig(
     runner_server_url = f"http://127.0.0.1:{proxy.port}"
     binding_token = secrets.token_urlsafe(32)
 
-    from omnigent.runner.identity import token_bound_runner_id
+    from triune.runner.identity import token_bound_runner_id
 
     runner_id = token_bound_runner_id(binding_token)
 
@@ -394,7 +395,7 @@ def cursor_launch_rig(
     shared_env = {
         **_no_proxy_env(),
         "PYTHONPATH": pythonpath,
-        "OMNIGENT_CONFIG_HOME": str(config_home),
+        "TRIUNE_CONFIG_HOME": str(config_home),
         "HOME": str(home_dir),
         # Unbuffer subprocess stdout so the log file reflects the runner's
         # progress in real time -- a block-buffered child shows an empty log
@@ -402,23 +403,21 @@ def cursor_launch_rig(
         # signature and any hang mid-launch.
         "PYTHONUNBUFFERED": "1",
     }
-    server_env = {**shared_env, "OMNIGENT_RUNNER_TUNNEL_TOKEN": binding_token}
+    server_env = {**shared_env, "TRIUNE_RUNNER_TUNNEL_TOKEN": binding_token}
     runner_env = {
         **shared_env,
-        "OMNIGENT_RUNNER_ID": runner_id,
-        "OMNIGENT_RUNNER_TUNNEL_BINDING_TOKEN": binding_token,
-        "OMNIGENT_RUNNER_PARENT_PID": str(os.getpid()),
+        "TRIUNE_RUNNER_ID": runner_id,
+        "TRIUNE_RUNNER_TUNNEL_BINDING_TOKEN": binding_token,
+        "TRIUNE_RUNNER_PARENT_PID": str(os.getpid()),
         # The runner reaches the server through the interposed proxy.
         "RUNNER_SERVER_URL": runner_server_url,
         # The runner reconfigures logging to its own process-log file (under
         # the data dir), so its captured stdout stays empty. Pin the data dir
         # to a known path inside the rig workdir so the launch-failure
         # signature is readable from a stable location.
-        "OMNIGENT_LOG_TO_STDERR": "1",
-        "OMNIGENT_LOG_LEVEL": "DEBUG",
-        "OMNIGENT_DATA_DIR": os.environ.get(
-            "CURSOR_LAUNCH_E2E_DATA_DIR", str(work / "runner-data")
-        ),
+        "TRIUNE_LOG_TO_STDERR": "1",
+        "TRIUNE_LOG_LEVEL": "DEBUG",
+        "TRIUNE_DATA_DIR": os.environ.get("CURSOR_LAUNCH_E2E_DATA_DIR", str(work / "runner-data")),
     }
 
     server_log = work / "server.log"
@@ -432,7 +431,7 @@ def cursor_launch_rig(
             [
                 sys.executable,
                 "-m",
-                "omnigent.cli",
+                "triune.cli",
                 "server",
                 "--host",
                 "127.0.0.1",
@@ -449,7 +448,7 @@ def cursor_launch_rig(
             cwd=str(_REPO_ROOT),
         )
         runner_proc = subprocess.Popen(
-            [sys.executable, "-m", "omnigent.runner._entry"],
+            [sys.executable, "-m", "triune.runner._entry"],
             env=runner_env,
             stdout=runner_handle,
             stderr=subprocess.STDOUT,
@@ -506,7 +505,7 @@ def _create_unbound_cursor_session(base_url: str) -> str:
     """Register the cursor-native wrapper agent and create its session, unbound.
 
     Mirrors the conftest ``_create_native_cursor_session`` factory (the exact
-    terminal-first spec ``omnigent cursor`` ships + the wrapper / terminal-first
+    terminal-first spec ``triune cursor`` ships + the wrapper / terminal-first
     labels the CLI writes), but does NOT bind the runner: the journey pins the
     proxy fault before the bind-triggered terminal auto-create runs, so the
     launch-config fetch under test is the one that hits the degraded path.
@@ -527,7 +526,7 @@ def _real_runner_log(work: Path) -> str:
     """Text of the runner's real process-log file.
 
     The runner reconfigures logging to its own timestamped file under
-    ``$HOME/.omnigent/logs/runner/`` (not its captured stdout/stderr), so the
+    ``$HOME/.triune/logs/runner/`` (not its captured stdout/stderr), so the
     subprocess ``runner.log`` handle stays empty. Read the newest such file so
     the launch-failure signature and any hang are actually observable.
     """

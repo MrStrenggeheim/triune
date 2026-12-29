@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Resolve ACP session choices on a runner with its own configuration."""
 
 from __future__ import annotations
@@ -17,8 +18,8 @@ import httpx
 import pytest
 import yaml
 
-from omnigent.runner.identity import token_bound_runner_id
 from tests.e2e.conftest import find_free_port
+from triune.runner.identity import token_bound_runner_id
 
 _REPO = Path(__file__).resolve().parents[2]
 _AGENT = r"""
@@ -71,7 +72,7 @@ def acp_server(
         {
             "name": name,
             "command": shlex.join([sys.executable, str(executable), name, str(launches)]),
-            "omnigent_mcp": False,
+            "triune_mcp": False,
             "inject_system_prompt": False,
         }
         for name in ("Gemini", "Goose")
@@ -122,9 +123,9 @@ def acp_server(
         "PYTHONPATH": os.pathsep.join(
             [str(_REPO), str(_REPO / "sdks/python-client"), str(_REPO / "sdks/ui")]
         ),
-        "OMNIGENT_AUTH_PROVIDER": "header",
-        "OMNIGENT_AUTH_ENABLED": "0",
-        "OMNIGENT_DISABLE_KEYRING": "1",
+        "TRIUNE_AUTH_PROVIDER": "header",
+        "TRIUNE_AUTH_ENABLED": "0",
+        "TRIUNE_DISABLE_KEYRING": "1",
         "OPENAI_API_KEY": "unused-test-key",
         "NO_PROXY": "127.0.0.1,localhost",
         "no_proxy": "127.0.0.1,localhost",
@@ -139,7 +140,7 @@ def acp_server(
                     [
                         sys.executable,
                         "-m",
-                        "omnigent.cli",
+                        "triune.cli",
                         "server",
                         "--host",
                         "127.0.0.1",
@@ -154,8 +155,8 @@ def acp_server(
                     ],
                     env={
                         **env,
-                        "OMNIGENT_CONFIG_HOME": str(server_config),
-                        "OMNIGENT_RUNNER_TUNNEL_TOKEN": token,
+                        "TRIUNE_CONFIG_HOME": str(server_config),
+                        "TRIUNE_RUNNER_TUNNEL_TOKEN": token,
                     },
                     cwd=_REPO,
                     stdout=server_log,
@@ -164,15 +165,15 @@ def acp_server(
             )
             processes.append(
                 subprocess.Popen(
-                    [sys.executable, "-m", "omnigent.runner._entry"],
+                    [sys.executable, "-m", "triune.runner._entry"],
                     env={
                         **env,
-                        "OMNIGENT_CONFIG_HOME": str(runner_config),
-                        "OMNIGENT_RUNNER_ID": runner_id,
-                        "OMNIGENT_RUNNER_TUNNEL_BINDING_TOKEN": token,
-                        "OMNIGENT_RUNNER_PARENT_PID": str(os.getpid()),
+                        "TRIUNE_CONFIG_HOME": str(runner_config),
+                        "TRIUNE_RUNNER_ID": runner_id,
+                        "TRIUNE_RUNNER_TUNNEL_BINDING_TOKEN": token,
+                        "TRIUNE_RUNNER_PARENT_PID": str(os.getpid()),
                         "RUNNER_SERVER_URL": base_url,
-                        "OMNIGENT_RUNNER_WORKSPACE": str(root),
+                        "TRIUNE_RUNNER_WORKSPACE": str(root),
                     },
                     cwd=_REPO,
                     stdout=runner_log,

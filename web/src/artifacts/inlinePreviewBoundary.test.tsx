@@ -71,7 +71,7 @@ it("tracks the nearest split view and visual viewport without touching content/s
   viewport.height = 250;
   act(() => viewport.dispatchEvent(new Event("resize")));
   expect(preview.style.maxHeight).toContain("90px");
-  expect(preview.style.maxHeight).toContain("--omnigent-safe-bottom");
+  expect(preview.style.maxHeight).toContain("--triune-safe-bottom");
   expect(preview.querySelector("input")).toBe(input);
   expect(preview.scrollTop).toBe(80);
   rerender(<Subject inline={false} />);

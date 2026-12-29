@@ -1,4 +1,5 @@
 # Agent file-opening API
+<!-- Modified for Triune. -->
 
 Agents can request that Triune open a file in the workspace viewer. This uses
 an existing session; it does not launch an app, switch to another session, read
@@ -21,8 +22,8 @@ path is limited to 4096 characters. The tool cannot target another session.
 ## HTTP endpoint
 
 ```sh
-curl -X POST "$OMNIGENT_SERVER/v1/sessions/$SESSION_ID/ui/open-file" \
-  -H "Authorization: Bearer $OMNIGENT_TOKEN" \
+curl -X POST "$TRIUNE_SERVER/v1/sessions/$SESSION_ID/ui/open-file" \
+  -H "Authorization: Bearer $TRIUNE_TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"path":"docs/guide.md"}'
 ```
@@ -57,7 +58,7 @@ return 422; access and missing-session errors follow the normal session API.
 
 ## Try it
 
-1. Start this checkout with `omnidev` and open its displayed UI URL.
+1. Start this checkout with `triunedev` and open its displayed UI URL.
 2. Open a session whose workspace contains `README.md`.
 3. Ask the agent: **Use `ui_open_file` to open `README.md` in the UI.** The
    workspace viewer should open without clicking a file link. Alternatively,

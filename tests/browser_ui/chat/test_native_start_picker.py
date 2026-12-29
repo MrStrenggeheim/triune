@@ -108,7 +108,7 @@ def _picker_routes(
     contract.json("/v1/sessions", create, method="POST")
     recent = json.dumps({chat.host_id: ["/work/repo"]})
     page.add_init_script(
-        f"localStorage.setItem('omnigent:recent-workspaces', JSON.stringify({recent}))"
+        f"localStorage.setItem('triune:recent-workspaces', JSON.stringify({recent}))"
     )
     return creates
 
@@ -143,14 +143,14 @@ def test_native_picker_label_and_wrapper_payload(
     assert body["host_id"] == chat.host_id, body
     assert body["workspace"] == "/work/repo", body
     assert body.get("labels") == {
-        "omnigent.ui": "terminal",
-        "omnigent.wrapper": f"{harness}-ui",
-        "omnigent.client_create_token": body["labels"]["omnigent.client_create_token"],
-        "omnigent.composer_context.v1.0": (
+        "triune.ui": "terminal",
+        "triune.wrapper": f"{harness}-ui",
+        "triune.client_create_token": body["labels"]["triune.client_create_token"],
+        "triune.composer_context.v1.0": (
             '{"version":1,"working_directory":{"path":"/work/repo"},"worktree":{"mode":"none"}}'
         ),
     }, body
-    assert re.fullmatch(r"[0-9a-f]{32}", body["labels"]["omnigent.client_create_token"])
+    assert re.fullmatch(r"[0-9a-f]{32}", body["labels"]["triune.client_create_token"])
 
 
 @pytest.mark.parametrize("width", [390, 1280])
@@ -208,8 +208,8 @@ def test_native_approvals_follow_the_harness_through_launch(
     body = creates[0]
     assert body["agent_id"] == "ag_codex-native_browser"
     assert body["host_id"] == chat.host_id
-    assert body["labels"]["omnigent.wrapper"] == "codex-native-ui"
-    assert "omnigent.codex_native.bypass_sandbox" not in body["labels"]
+    assert body["labels"]["triune.wrapper"] == "codex-native-ui"
+    assert "triune.codex_native.bypass_sandbox" not in body["labels"]
     assert body["terminal_launch_args"] == [
         "--sandbox",
         "workspace-write",
@@ -246,7 +246,7 @@ def test_codex_speed_and_reasoning(
     limited.update(supportedReasoningEfforts=primary["supportedReasoningEfforts"][:2])
     models = [primary, limited]
     chat.set_catalog(harness="codex-native", models=models, selected_model="primary")
-    chat.update_session(labels={"omnigent.wrapper": "codex-native-ui"})
+    chat.update_session(labels={"triune.wrapper": "codex-native-ui"})
     chat.contract.json(f"/v1/sessions/{chat.session_id}/codex_goal", {"goal": None})
     if surface == "new":
         creates = _open_picker(page, chat, "codex-native", models=models)
@@ -346,7 +346,7 @@ def test_native_picker_preserves_catalog_and_rejects_unapplied_effort(
     primary["supportedReasoningEfforts"] = [{"reasoningEffort": "low"}]
     models = [primary, model]
     chat.set_catalog(harness="codex-native", models=models, selected_model="primary")
-    chat.update_session(labels={"omnigent.wrapper": "codex-native-ui"})
+    chat.update_session(labels={"triune.wrapper": "codex-native-ui"})
     chat.contract.json(f"/v1/sessions/{chat.session_id}/codex_goal", {"goal": None})
     session_path = f"/v1/sessions/{chat.session_id}"
     if surface == "new":
@@ -448,7 +448,7 @@ def test_codex_picker_switches_incompatible_effort_atomically(
     target["supportedReasoningEfforts"] = [{"reasoningEffort": "X-Deep@v2"}]
     chat.set_catalog(harness="codex-native", models=[primary, target], selected_model="primary")
     chat.update_session(
-        labels={"omnigent.wrapper": "codex-native-ui"}, reasoning_effort="persistent"
+        labels={"triune.wrapper": "codex-native-ui"}, reasoning_effort="persistent"
     )
     chat.contract.json(f"/v1/sessions/{chat.session_id}/codex_goal", {"goal": None})
     page.goto(chat.url)
@@ -480,7 +480,7 @@ def test_editor_cannot_change_codex_speed_or_permissions(
     model = model_option("primary", display_name="Primary", is_default=True)
     model["codex_service_tier_default"] = "default"
     chat.set_catalog(harness="codex-native", models=[model], selected_model="primary")
-    chat.update_session(permission_level=2, labels={"omnigent.wrapper": "codex-native-ui"})
+    chat.update_session(permission_level=2, labels={"triune.wrapper": "codex-native-ui"})
     chat.contract.json(f"/v1/sessions/{chat.session_id}/codex_goal", {"goal": None})
     page.goto(chat.url)
     page.get_by_test_id("composer-config-gear").click()

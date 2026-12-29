@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { createElement, type ReactNode } from "react";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -49,7 +50,7 @@ afterEach(() => {
 
 // TRIUNE-FULL-AUDIT-d402ec5e862d1d
 it.skip("follows the chat's workspace and ignores the old globally saved selection", async () => {
-  localStorage.setItem("omnigent:workbench-selection:owner", "revoked");
+  localStorage.setItem("triune:workbench-selection:owner", "revoked");
   const view = renderHook(({ session }) => useWorkbenchSelection(session), {
     wrapper: wrapper(),
     initialProps: { session: "chat-a" },

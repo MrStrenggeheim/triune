@@ -1,12 +1,13 @@
+# Modified for Triune.
 """Tests for externally-forwarded conversation-item parsing."""
 
 import os
 
 import pytest
 
-from omnigent.entities import ConversationItem, MessageData
-from omnigent.server.routes.sessions import _parse_external_conversation_item
-from omnigent.server.schemas import SessionEventInput
+from triune.entities import ConversationItem, MessageData
+from triune.server.routes.sessions import _parse_external_conversation_item
+from triune.server.schemas import SessionEventInput
 
 
 @pytest.mark.parametrize("role,agent", [("user", None), ("assistant", "codex")])

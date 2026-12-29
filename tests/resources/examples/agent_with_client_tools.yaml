@@ -1,3 +1,4 @@
+# Modified for Triune.
 # Agent declaring spec-level client-runtime tools.
 #
 # A tool with ``runtime: client`` has no server-side ``callable:``;
@@ -7,7 +8,7 @@
 # when the LLM invokes it. The client executes, returns the
 # result, and the conversation continues.
 #
-# See ``omnigent/tools/client_specified/__init__.py`` for the
+# See ``triune/tools/client_specified/__init__.py`` for the
 # request-time client-tool concept this spec field unifies with.
 
 name: editor_agent

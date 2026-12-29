@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: the session-list page read must not slow down with total session count.
 
 Reproduces the sidebar session-list slowdown: a 20-row ``GET /v1/sessions``
@@ -8,7 +9,7 @@ loopback SQLite: ~4 ms on an empty DB, ~40 ms at 5k sessions, ~240 ms at 20k,
 permission-qualifying conversation id for the user and binds each one into an
 ``IN (...)`` filter, so every page pays an O(total-sessions) fetch + bind.
 
-The test boots two real ``omni server`` subprocesses (no runner, no LLM) via
+The test boots two real ``triune server`` subprocesses (no runner, no LLM) via
 the benchmark harness, one against a small seeded corpus and one against a
 16x larger one, and times the same 20-row page read against each. A paged,
 index-backed read costs roughly the same at both sizes (ratio ~1x); the O(N)
@@ -31,8 +32,8 @@ from pathlib import Path
 import pytest
 import sqlalchemy as sa
 
-from dev.benchmarks.omnigent.environment import BenchEnvironment
-from dev.benchmarks.omnigent.seed import seed
+from dev.benchmarks.triune.environment import BenchEnvironment
+from dev.benchmarks.triune.seed import seed
 
 # The sidebar's page read: first 20 sessions, newest first (the route's
 # defaults for order/sort/kind match what the SPA requests).

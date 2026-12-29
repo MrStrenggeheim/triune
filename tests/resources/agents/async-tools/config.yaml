@@ -1,3 +1,4 @@
+# Modified for Triune.
 spec_version: 1
 name: async-tools
 description: >
@@ -8,9 +9,9 @@ description: >
 
 # executor.model and an executor.auth api-key block are stamped per-test by
 # register_dir_agent_with_mock_llm. config.harness selects the openai-agents
-# harness (required; without it the runner computes harness="omnigent").
+# harness (required; without it the runner computes harness="triune").
 executor:
-  type: omnigent
+  type: triune
   model: mock-model
   config:
     harness: openai-agents

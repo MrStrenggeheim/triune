@@ -10,7 +10,7 @@ import click
 import httpx
 import pytest
 
-from omnigent.native import native_terminal
+from triune.native import native_terminal
 
 
 @pytest.mark.asyncio
@@ -30,7 +30,7 @@ async def test_post_initial_prompt_sends_one_message(
         return httpx.Response(status_code, json={"detail": "try later"})
 
     monkeypatch.setattr(
-        "omnigent.cli_auth.open_server_client",
+        "triune.cli_auth.open_server_client",
         lambda base_url, **kwargs: httpx.AsyncClient(
             base_url=base_url, transport=httpx.MockTransport(handler), **kwargs
         ),
@@ -107,7 +107,7 @@ async def test_post_initial_prompt_reports_transport_failure_once(
         raise error
 
     monkeypatch.setattr(
-        "omnigent.cli_auth.open_server_client",
+        "triune.cli_auth.open_server_client",
         lambda base_url, **kwargs: httpx.AsyncClient(
             base_url=base_url, transport=httpx.MockTransport(handler), **kwargs
         ),
@@ -133,7 +133,7 @@ async def test_bind_session_runner_patches_encoded_session_path() -> None:
 
     A regression here would either bind the wrong session when ids
     contain path separators, or drop the ``runner_id`` body that the
-    Omnigent server expects before launching a native terminal.
+    Triune server expects before launching a native terminal.
     """
     seen: dict[str, object] = {}
 

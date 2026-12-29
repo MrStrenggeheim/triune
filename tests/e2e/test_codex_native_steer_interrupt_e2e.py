@@ -7,8 +7,6 @@ from pathlib import Path
 import httpx
 import pytest
 
-from omnigent.harnesses.codex_native.app_server import client_for_transport
-from omnigent.harnesses.codex_native.bridge import read_bridge_state
 from tests._helpers.native_session import create_native_session
 from tests._helpers.polling import poll_until
 from tests._helpers.session import bind_session_runner, send_user_text
@@ -19,6 +17,8 @@ from tests.e2e.test_codex_native_parent_independent_child_wake_e2e import (
 from tests.e2e.test_codex_native_parent_independent_child_wake_e2e import (
     codex_wake_rig as codex_wake_rig,
 )
+from triune.harnesses.codex_native.app_server import client_for_transport
+from triune.harnesses.codex_native.bridge import read_bridge_state
 
 
 @pytest.mark.timeout(140)
@@ -100,7 +100,7 @@ def test_stop_after_native_steer(
     assert messages.count(("user", follow_up)) == 1
     assert ("assistant", answer) in messages[: messages.index(("user", follow_up))]
     poll_until(lambda: answer in json.dumps(snapshot()["items"]))
-    bridge = workspace.parent / "home/.omnigent/codex-native"
+    bridge = workspace.parent / "home/.triune/codex-native"
     state = read_bridge_state(next(bridge.glob("*/state.json")).parent)
     assert state and first == f"codex_{state.active_turn_id}"
 
@@ -135,7 +135,7 @@ def test_stop_after_native_steer(
     assert interrupted["itemsView"] == "full"
     assert [
         item["clientId"] for item in interrupted["items"] if item["type"] == "userMessage"
-    ] == [None, f"omnigent-input:{1:032x}"]
+    ] == [None, f"triune-input:{1:032x}"]
     assert interrupted["status"] == "interrupted" and first == f"codex_{interrupted['id']}"
     assert steer_count() == 3
 
@@ -168,7 +168,7 @@ def test_stop_after_native_steer(
     assert received("finish-successor")
     assert [item["clientId"] for item in completed["items"] if item["type"] == "userMessage"] == [
         None,
-        f"omnigent-input:{4:032x}",
+        f"triune-input:{4:032x}",
     ]
     assert steer_count(successor_ack) == 1
     assert not received("steer-first")

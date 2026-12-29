@@ -1,6 +1,7 @@
+# Modified for Triune.
 """
 Tests for the built-in working-directory / worktree policy
-(:mod:`omnigent.policies.builtins.working_dir`) — the single
+(:mod:`triune.policies.builtins.working_dir`) — the single
 ``block_working_dir_changes`` factory gating ``sys_os_shell`` commands that
 switch the working directory or git worktrees.
 
@@ -28,16 +29,16 @@ import os
 
 import pytest
 
-from omnigent.policies.builtins._shell import SHELL_TOOLS
-from omnigent.policies.builtins.working_dir import block_working_dir_changes
-from omnigent.policies.function import FunctionPolicy, resolve_function_policy
-from omnigent.policies.registry import get_registry, load_registry, validate_factory_params
-from omnigent.policies.schema import PolicyEvent, PolicyResponse
-from omnigent.policies.types import EvaluationContext
-from omnigent.spec.types import FunctionPolicySpec, FunctionRef, Phase, PolicyAction
 from tests.policies.builtins.helpers import tool_call_event as tc
+from triune.policies.builtins._shell import SHELL_TOOLS
+from triune.policies.builtins.working_dir import block_working_dir_changes
+from triune.policies.function import FunctionPolicy, resolve_function_policy
+from triune.policies.registry import get_registry, load_registry, validate_factory_params
+from triune.policies.schema import PolicyEvent, PolicyResponse
+from triune.policies.types import EvaluationContext
+from triune.spec.types import FunctionPolicySpec, FunctionRef, Phase, PolicyAction
 
-_HANDLER = "omnigent.policies.builtins.working_dir.block_working_dir_changes"
+_HANDLER = "triune.policies.builtins.working_dir.block_working_dir_changes"
 
 
 def _sh(command: str) -> PolicyEvent:

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """
 End-to-end integration test for the ASK policy approve/refuse lifecycle.
 
@@ -28,11 +29,11 @@ import asyncio
 import httpx
 import pytest
 
-from omnigent.runtime import pending_elicitations, session_stream
-from omnigent.runtime.policies.builder import invalidate_default_policy_specs_cache
 from tests.server.helpers import create_session_for_agent as _create_session
 from tests.server.helpers import create_test_agent
 from tests.server.helpers import policy_tool_call_request as _tool_call_request
+from triune.runtime import pending_elicitations, session_stream
+from triune.runtime.policies.builder import invalidate_default_policy_specs_cache
 
 pytestmark = pytest.mark.asyncio
 
@@ -69,7 +70,7 @@ async def _attach_ask_policy(
         json={
             "name": "test_ask_policy",
             "type": "python",
-            "handler": "omnigent.policies.builtins.safety.ask_on_os_tools",
+            "handler": "triune.policies.builtins.safety.ask_on_os_tools",
         },
     )
     assert resp.status_code == 200, f"attach policy failed: {resp.status_code} {resp.text}"
@@ -85,7 +86,7 @@ async def _attach_global_ask_policy(client: httpx.AsyncClient) -> str:
         json={
             "name": "test_global_ask_policy",
             "type": "python",
-            "handler": "omnigent.policies.builtins.safety.ask_on_os_tools",
+            "handler": "triune.policies.builtins.safety.ask_on_os_tools",
         },
     )
     assert resp.status_code == 200, f"attach policy failed: {resp.status_code} {resp.text}"

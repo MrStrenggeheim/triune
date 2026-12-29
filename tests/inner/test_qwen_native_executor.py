@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Unit tests for QwenNativeExecutor — the harness-side input-file injector.
 
 Mirrors ``tests/inner/test_goose_native_executor.py`` (the closest analog), plus
@@ -13,8 +14,8 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.inner import qwen_native_executor as qne
-from omnigent.inner.executor import ExecutorError, TurnComplete
+from triune.inner import qwen_native_executor as qne
+from triune.inner.executor import ExecutorError, TurnComplete
 
 
 @pytest.mark.skipif(

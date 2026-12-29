@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Example: rate-limiting policy factory.
 
 This is a stateful policy factory — call it with a ``limit`` argument to get
@@ -19,7 +20,7 @@ YAML usage::
           limit: 15
 """
 
-from omnigent.policies.schema import PolicyCallable, PolicyEvent, PolicyResponse
+from triune.policies.schema import PolicyCallable, PolicyEvent, PolicyResponse
 
 
 def max_tool_calls_per_turn(limit: int = 10) -> PolicyCallable:

@@ -1,13 +1,14 @@
-"""E2E guard: a dead policy-verdict delivery channel is not an Omnigent defect.
+# Modified for Triune.
+"""E2E guard: a dead policy-verdict delivery channel is not a Triune defect.
 
 Scenario, driven through the real runner ``proxy_stream`` /
-``_evaluate_policy_via_omnigent`` code:
+``_evaluate_policy_via_triune`` code:
 
 1. A user sends a turn to a policy-bearing agent on an executor-adapter harness
    (openai-agents / claude-sdk / ...). That adapter installs a
    ``_policy_evaluator`` on *every* turn, so the executor emits a
    ``policy_evaluation.requested`` event for the ``PHASE_LLM_REQUEST`` gate.
-2. The runner intercepts it, computes a verdict (the Omnigent server answers the
+2. The runner intercepts it, computes a verdict (the Triune server answers the
    ``/policies/evaluate`` round-trip with an ALLOW), then POSTs the
    ``policy_verdict`` back to the harness subprocess so its parked future
    resolves.
@@ -18,14 +19,14 @@ Scenario, driven through the real runner ``proxy_stream`` /
    (tears down) the turn — its designed recovery for a dead harness channel.
 
 The guard: that recovery is a *consequence* of an upstream harness death, so it
-must not surface as an unattributed ERROR-level ``omnigent.runner.app``
+must not surface as an unattributed ERROR-level ``triune.runner.app``
 "delivery unacknowledged ... signaling desync" record — error-log KPIs count
-those as Omnigent defects. The wrap-up must be a correctly-attributed,
+those as Triune defects. The wrap-up must be a correctly-attributed,
 sub-ERROR record (the desync recovery itself is unchanged).
 
 Following ``tests/e2e/test_harness_stream_error_surfaces_cause.py``, only the
-harness subprocess and the Omnigent server are test doubles; the runner code
-under test (``proxy_stream`` / ``_evaluate_policy_via_omnigent``) is the real
+harness subprocess and the Triune server are test doubles; the runner code
+under test (``proxy_stream`` / ``_evaluate_policy_via_triune``) is the real
 thing, driven in-process over ASGI. ``NullServerClient`` answers
 ``/policies/evaluate`` with a well-formed 200, so the *only* thing that fails is
 the verdict delivery back to the harness — isolating exactly this failure mode
@@ -46,13 +47,13 @@ from typing import Any
 import httpx
 import pytest
 
-from omnigent.runner import create_runner_app
-from omnigent.spec.types import AgentSpec
 from tests.runner.conftest import _FakeProcessManager, _ScriptedHarnessClient, _sse
 from tests.runner.helpers import NullServerClient
+from triune.runner import create_runner_app
+from triune.spec.types import AgentSpec
 
 # The runner logger that emits the delivery wrap-up record (``__name__`` in app.py).
-_RUNNER_LOGGER = "omnigent.runner.app"
+_RUNNER_LOGGER = "triune.runner.app"
 
 _EVAL_ID = "poleval_3f1c2b9a8d7e6f5041a2b3c4d5e6f708"
 
@@ -107,7 +108,7 @@ async def _drive_turn_with_policy_eval(app: Any) -> list[dict[str, Any]]:
     """POST a streamed turn and drain the live ``?stream=true`` SSE response.
 
     The runner gathers its per-turn dispatch tasks (including
-    ``_evaluate_policy_via_omnigent``) before the SSE generator completes, so
+    ``_evaluate_policy_via_triune``) before the SSE generator completes, so
     fully draining the response guarantees the verdict-delivery attempt (and its
     retry + failure handling) has already run by the time this returns.
     """
@@ -140,9 +141,9 @@ async def test_dead_verdict_channel_is_not_an_unattributed_error(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """A dead harness verdict-delivery channel must not be logged as an
-    unattributed ERROR-level Omnigent defect.
+    unattributed ERROR-level Triune defect.
 
-    Drives the real ``_evaluate_policy_via_omnigent`` path: the harness emits a
+    Drives the real ``_evaluate_policy_via_triune`` path: the harness emits a
     ``policy_evaluation.requested`` (as executor-adapter harnesses do on every
     turn), the server returns a verdict, and the runner tries to POST it back to
     a harness whose channel is dead. The dead channel is an upstream /
@@ -198,7 +199,7 @@ async def test_dead_verdict_channel_is_not_an_unattributed_error(
     # The guard: a dead harness verdict-delivery channel (an upstream /
     # teardown consequence) must NOT surface as an ERROR-level "delivery
     # unacknowledged ... signaling desync" record — error-log KPIs would
-    # count it as an Omnigent defect.
+    # count it as a Triune defect.
     tracked_errors = [
         r
         for r in records
@@ -208,7 +209,7 @@ async def test_dead_verdict_channel_is_not_an_unattributed_error(
     ]
     assert not tracked_errors, (
         "a dead harness verdict-delivery channel produced an ERROR-level "
-        "'delivery unacknowledged' record from _evaluate_policy_via_omnigent "
+        "'delivery unacknowledged' record from _evaluate_policy_via_triune "
         "instead of a correctly-attributed / downgraded outcome:\n  "
         + "\n  ".join(r.getMessage() for r in tracked_errors)
     )

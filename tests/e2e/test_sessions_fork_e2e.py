@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E tests for ``POST /v1/sessions/{id}/fork`` (mock LLM).
 
 Exercises the fork flows the route/store unit tests can only mock:
@@ -43,7 +44,7 @@ from tests.e2e.conftest import (
 )
 
 # The fork-switch TARGET. A built-in agent, seeded by the live-server
-# fixture via OMNIGENT_BUILTIN_AGENT_DIRS precisely for fork/switch e2e
+# fixture via TRIUNE_BUILTIN_AGENT_DIRS precisely for fork/switch e2e
 # tests (see conftest) — session-scoped targets are bindable too,
 # but this fixture only has a built-in one on hand.
 _BUILTIN_TARGET = "sdk-chat-builtin"

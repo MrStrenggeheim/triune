@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Sandbox model previews offer gateway models when no inference binding is configured."""
 
 from __future__ import annotations
@@ -30,8 +31,8 @@ CODEX_AGENT_NAME = "codex-native-ui"
 # key is resolved by the server when it lists the gateway's models.
 _SANDBOX_KEY_ENV = "SANDBOX_GATEWAY_KEY"
 _DISCOVERY_KEY_ENV = "GATEWAY_DISCOVERY_KEY"
-_LEAKED_ENV_PREFIXES = ("OMNIGENT_RUNNER_", "OMNIGENT_HOST_")
-_LEAKED_ENV_KEYS = frozenset({"RUNNER_SERVER_URL", "OMNIGENT_REMOTE_AUTH_TOKEN"})
+_LEAKED_ENV_PREFIXES = ("TRIUNE_RUNNER_", "TRIUNE_HOST_")
+_LEAKED_ENV_KEYS = frozenset({"RUNNER_SERVER_URL", "TRIUNE_REMOTE_AUTH_TOKEN"})
 
 
 def sandbox_server_config(gateway_url: str) -> dict[str, object]:
@@ -67,7 +68,7 @@ def sandbox_server_config(gateway_url: str) -> dict[str, object]:
 def spawn_sandbox_server(
     workdir: Path, gateway_url: str
 ) -> tuple[subprocess.Popen[bytes], str, IO[str]]:
-    """Start ``omnigent server`` with :func:`sandbox_server_config`; no runner or host attaches."""
+    """Start ``triune server`` with :func:`sandbox_server_config`; no runner or host attaches."""
     config_path = workdir / "server.yaml"
     config_path.write_text(yaml.safe_dump(sandbox_server_config(gateway_url)))
     config_home = workdir / "config-home"
@@ -81,8 +82,8 @@ def spawn_sandbox_server(
     }
     env.update(
         {
-            "OMNIGENT_CONFIG_HOME": str(config_home),
-            "OMNIGENT_WEB_UI_DIST": str(_BUILD_OUTPUT),
+            "TRIUNE_CONFIG_HOME": str(config_home),
+            "TRIUNE_WEB_UI_DIST": str(_BUILD_OUTPUT),
             "OPENAI_BASE_URL": f"{gateway_url}/v1",
             "OPENAI_API_KEY": "mock-key",
             "ANTHROPIC_API_KEY": "",
@@ -97,7 +98,7 @@ def spawn_sandbox_server(
             [
                 server_executable(),
                 "-m",
-                "omnigent",
+                "triune",
                 "server",
                 "-c",
                 str(config_path),

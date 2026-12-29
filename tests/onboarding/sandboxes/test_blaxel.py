@@ -1,4 +1,5 @@
-"""Tests for :mod:`omnigent.onboarding.sandboxes.blaxel`."""
+# Modified for Triune.
+"""Tests for :mod:`triune.onboarding.sandboxes.blaxel`."""
 
 from __future__ import annotations
 
@@ -14,9 +15,10 @@ import click
 import httpx
 import pytest
 
-from omnigent.onboarding.sandboxes.base import SandboxCapabilityError
-from omnigent.onboarding.sandboxes.blaxel import (
-    DEFAULT_BLAXEL_HOST_IMAGE,
+from tests.e2e.integrations.deploy.blaxel.blaxel_smoke_test import _production_workspace_name
+from triune.onboarding.sandboxes.base import SandboxCapabilityError
+from triune.onboarding.sandboxes.blaxel import (
+    HOST_IMAGE_ENV_VAR,
     BlaxelSandboxLauncher,
     _BlaxelLogParser,
     _BlaxelLogStream,
@@ -26,7 +28,6 @@ from omnigent.onboarding.sandboxes.blaxel import (
     managed_token_ttl_s,
     parse_ttl_seconds,
 )
-from tests.e2e.integrations.deploy.blaxel.blaxel_smoke_test import _production_workspace_name
 
 
 class _SandboxAPIError(Exception):
@@ -195,6 +196,7 @@ class _State:
 
 def _install_fake_blaxel(monkeypatch: pytest.MonkeyPatch) -> _State:
     """Install a strict fake SDK through its public module paths."""
+    monkeypatch.setenv(HOST_IMAGE_ENV_VAR, "sandbox/triune-host:v1")
     state = _State()
 
     class _SyncSandboxInstance:
@@ -292,11 +294,11 @@ def _install_fake_blaxel(monkeypatch: pytest.MonkeyPatch) -> _State:
         return handle
 
     monkeypatch.setattr(
-        "omnigent.onboarding.sandboxes.blaxel._open_process_log_stream",
+        "triune.onboarding.sandboxes.blaxel._open_process_log_stream",
         _open_fake_stream,
     )
-    monkeypatch.setattr("omnigent.onboarding.sandboxes.blaxel._READINESS_INITIAL_BACKOFF_S", 0)
-    monkeypatch.setattr("omnigent.onboarding.sandboxes.blaxel._PROCESS_POLL_INTERVAL_S", 0)
+    monkeypatch.setattr("triune.onboarding.sandboxes.blaxel._READINESS_INITIAL_BACKOFF_S", 0)
+    monkeypatch.setattr("triune.onboarding.sandboxes.blaxel._PROCESS_POLL_INTERVAL_S", 0)
     return state
 
 
@@ -343,7 +345,7 @@ def test_live_smoke_accepts_clear_test_workspace_name() -> None:
 def test_prepare_reports_missing_optional_sdk(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(sys.modules, "blaxel", None)
 
-    with pytest.raises(click.ClickException, match=r"omnigent\[blaxel\]"):
+    with pytest.raises(click.ClickException, match=r"triune\[blaxel\]"):
         BlaxelSandboxLauncher(image="image").prepare()
 
 
@@ -374,14 +376,14 @@ def test_prepare_rejects_workspace_without_authentication(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f00cb6db071174"
 )
-def test_prepare_uses_public_compatible_image(monkeypatch: pytest.MonkeyPatch) -> None:
-    _install_fake_blaxel(monkeypatch)
-    monkeypatch.delenv("OMNIGENT_BLAXEL_HOST_IMAGE", raising=False)
-    launcher = BlaxelSandboxLauncher()
-
-    launcher.prepare()
-
-    assert launcher._resolve_image() == DEFAULT_BLAXEL_HOST_IMAGE
+def test_prepare_requires_host_image(monkeypatch: pytest.MonkeyPatch) -> None:
+    state = _install_fake_blaxel(monkeypatch)
+    monkeypatch.delenv(HOST_IMAGE_ENV_VAR)
+    with pytest.raises(
+        click.ClickException, match="Configure the sandbox image or set TRIUNE_BLAXEL_HOST_IMAGE"
+    ):
+        BlaxelSandboxLauncher().prepare()
+    assert not state.created
 
 
 @pytest.mark.skipif(
@@ -389,7 +391,7 @@ def test_prepare_uses_public_compatible_image(monkeypatch: pytest.MonkeyPatch) -
 )
 def test_image_precedence_reaches_create_payload(monkeypatch: pytest.MonkeyPatch) -> None:
     state = _install_fake_blaxel(monkeypatch)
-    monkeypatch.setenv("OMNIGENT_BLAXEL_HOST_IMAGE", "sandbox/environment-host:v1")
+    monkeypatch.setenv("TRIUNE_BLAXEL_HOST_IMAGE", "sandbox/environment-host:v1")
 
     BlaxelSandboxLauncher(image="sandbox/explicit-host:v2").provision("explicit")
     BlaxelSandboxLauncher().provision("environment")
@@ -414,23 +416,23 @@ def test_provision_forwards_config_and_checks_readiness(
         ttl="2h",
     )
 
-    assert launcher.provision("omni-test") == "omni-test"
+    assert launcher.provision("triune-test") == "triune-test"
     assert len(state.created) == 1
     created = state.created[0]
-    assert created | {"labels": {"managed-by": "omnigent"}} == {
-        "name": "omni-test",
+    assert created | {"labels": {"managed-by": "triune"}} == {
+        "name": "triune-test",
         "image": "registry/image",
         "memory": 8192,
-        "labels": {"managed-by": "omnigent"},
+        "labels": {"managed-by": "triune"},
         "envs": [{"name": "MODEL_KEY", "value": "secret-value"}],
         "region": "us-test-1",
         "ttl": "2h",
     }
     labels = created["labels"]
     assert isinstance(labels, dict)
-    assert labels["managed-by"] == "omnigent"
-    assert len(str(labels["omnigent-create-attempt"])) == 32
-    assert state.sandboxes["omni-test"].fs.listed == ["/"]
+    assert labels["managed-by"] == "triune"
+    assert len(str(labels["triune-create-attempt"])) == 32
+    assert state.sandboxes["triune-test"].fs.listed == ["/"]
 
 
 @pytest.mark.skipif(
@@ -453,15 +455,14 @@ def test_provision_retries_provider_readiness_signal(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e54c0f2c63d721"
 )
-def test_provision_applies_public_image_and_bounded_default_ttl(
+def test_provision_applies_configured_image_and_bounded_default_ttl(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     state = _install_fake_blaxel(monkeypatch)
-    monkeypatch.delenv("OMNIGENT_BLAXEL_HOST_IMAGE", raising=False)
 
     BlaxelSandboxLauncher().provision("sb")
 
-    assert state.created[0]["image"] == DEFAULT_BLAXEL_HOST_IMAGE
+    assert state.created[0]["image"] == "sandbox/triune-host:v1"
     assert state.created[0]["ttl"] == "24h"
     assert parse_ttl_seconds(state.created[0]["ttl"]) == 24 * 3600
 
@@ -567,10 +568,10 @@ def test_ambiguous_create_does_not_delete_preexisting_fixed_cli_name(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     state = _install_fake_blaxel(monkeypatch)
-    name = "omnigent-host"
+    name = "triune-host"
     state.sandboxes[name] = _FakeSandbox(
         name,
-        labels={"managed-by": "omnigent", "omnigent-create-attempt": "older-attempt"},
+        labels={"managed-by": "triune", "triune-create-attempt": "older-attempt"},
     )
     state.create_error = TimeoutError("request outcome unknown")
 
@@ -578,7 +579,7 @@ def test_ambiguous_create_does_not_delete_preexisting_fixed_cli_name(
         BlaxelSandboxLauncher(image="image").provision(name)
 
     assert state.deleted == []
-    assert state.sandboxes[name].metadata.labels["omnigent-create-attempt"] == "older-attempt"
+    assert state.sandboxes[name].metadata.labels["triune-create-attempt"] == "older-attempt"
 
 
 def test_provision_does_not_delete_namesake_after_explicit_conflict(
@@ -666,7 +667,7 @@ def test_run_returns_separate_output_and_checks_exit(
 def test_bounded_utf8_counter_stops_at_limit_plus_one(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr("omnigent.onboarding.sandboxes.blaxel._UTF8_COUNT_CHARS", 4)
+    monkeypatch.setattr("triune.onboarding.sandboxes.blaxel._UTF8_COUNT_CHARS", 4)
 
     assert _bounded_utf8_size(("ab€", "cd"), 8) == 7
     assert _bounded_utf8_size(("€" * 100_000,), 10) == 11
@@ -684,7 +685,7 @@ def test_run_applies_output_cap_to_authoritative_final_state(
         _ProcessResponse(status="completed", stdout="123456", stderr="78901", exit_code=0)
     ]
     state.sandboxes["sb"] = sandbox
-    monkeypatch.setattr("omnigent.onboarding.sandboxes.blaxel._MAX_PROCESS_OUTPUT_BYTES", 10)
+    monkeypatch.setattr("triune.onboarding.sandboxes.blaxel._MAX_PROCESS_OUTPUT_BYTES", 10)
 
     with pytest.raises(click.ClickException, match="output exceeded 10 bytes"):
         BlaxelSandboxLauncher(image="image").run("sb", "echo too-much")
@@ -712,8 +713,8 @@ def test_run_timeout_kills_remote_process(monkeypatch: pytest.MonkeyPatch) -> No
     sandbox.process.stream_done = False
     state.sandboxes["sb"] = sandbox
     ticks = iter([0.0, 2.0])
-    monkeypatch.setattr("omnigent.onboarding.sandboxes.blaxel.time.monotonic", lambda: next(ticks))
-    monkeypatch.setattr("omnigent.onboarding.sandboxes.blaxel._COMMAND_TIMEOUT_S", 1)
+    monkeypatch.setattr("triune.onboarding.sandboxes.blaxel.time.monotonic", lambda: next(ticks))
+    monkeypatch.setattr("triune.onboarding.sandboxes.blaxel._COMMAND_TIMEOUT_S", 1)
 
     with pytest.raises(click.ClickException, match="timed out"):
         BlaxelSandboxLauncher(image="image").run("sb", "sleep 20")
@@ -728,8 +729,8 @@ def test_run_timeout_reports_remote_kill_failure(monkeypatch: pytest.MonkeyPatch
     sandbox.process.kill_error = RuntimeError("kill unavailable")
     state.sandboxes["sb"] = sandbox
     ticks = iter([0.0, 2.0])
-    monkeypatch.setattr("omnigent.onboarding.sandboxes.blaxel.time.monotonic", lambda: next(ticks))
-    monkeypatch.setattr("omnigent.onboarding.sandboxes.blaxel._COMMAND_TIMEOUT_S", 1)
+    monkeypatch.setattr("triune.onboarding.sandboxes.blaxel.time.monotonic", lambda: next(ticks))
+    monkeypatch.setattr("triune.onboarding.sandboxes.blaxel._COMMAND_TIMEOUT_S", 1)
 
     with pytest.raises(click.ClickException, match="Remote kill also failed: kill unavailable"):
         BlaxelSandboxLauncher(image="image").run("sb", "sleep 20")
@@ -755,16 +756,16 @@ def test_background_launch_keeps_token_out_of_command_metadata(
 
     BlaxelSandboxLauncher(image="image").run_background(
         "sb",
-        "OMNIGENT_HOST_TOKEN=token-value OMNIGENT_HOST_ID=host-1 omnigent host",
+        "TRIUNE_HOST_TOKEN=token-value TRIUNE_HOST_ID=host-1 triune host",
     )
 
     request = sandbox.process.exec_calls[0]
     assert request["env"] == {
-        "OMNIGENT_HOST_TOKEN": "token-value",
-        "OMNIGENT_HOST_ID": "host-1",
+        "TRIUNE_HOST_TOKEN": "token-value",
+        "TRIUNE_HOST_ID": "host-1",
     }
     assert "token-value" not in str(request["command"])
-    assert "omnigent host" in str(request["command"])
+    assert "triune host" in str(request["command"])
     assert "while :; do" in str(request["command"]), "host crashes must be supervised"
     assert request["keep_alive"] is True
     assert request["timeout"] == 0
@@ -780,11 +781,11 @@ def test_background_launch_preserves_shell_operators(monkeypatch: pytest.MonkeyP
 
     BlaxelSandboxLauncher(image="image").run_background(
         "sb",
-        "OMNIGENT_HOST_TOKEN='token with space' first && second > output",
+        "TRIUNE_HOST_TOKEN='token with space' first && second > output",
     )
 
     request = sandbox.process.exec_calls[0]
-    assert request["env"] == {"OMNIGENT_HOST_TOKEN": "token with space"}
+    assert request["env"] == {"TRIUNE_HOST_TOKEN": "token with space"}
     assert "first && second > output" in str(request["command"])
 
 
@@ -798,7 +799,7 @@ def test_background_launch_rejects_immediate_exit(monkeypatch: pytest.MonkeyPatc
     state.sandboxes["sb"] = sandbox
 
     with pytest.raises(click.ClickException, match="failed to start"):
-        BlaxelSandboxLauncher(image="image").run_background("sb", "omnigent host")
+        BlaxelSandboxLauncher(image="image").run_background("sb", "triune host")
 
 
 @pytest.mark.skipif(
@@ -904,7 +905,7 @@ def test_running_state_does_not_hide_provider_outage(monkeypatch: pytest.MonkeyP
 def _streaming_launcher(monkeypatch: pytest.MonkeyPatch) -> tuple[BlaxelSandboxLauncher, _State]:
     """Provision a sandbox whose process API streams output through callbacks."""
     state = _install_fake_blaxel(monkeypatch)
-    monkeypatch.setattr("omnigent.onboarding.sandboxes.blaxel._STREAM_POLL_INTERVAL_S", 0)
+    monkeypatch.setattr("triune.onboarding.sandboxes.blaxel._STREAM_POLL_INTERVAL_S", 0)
     launcher = BlaxelSandboxLauncher(image="image")
     launcher.provision("sb")
     state.sandboxes["sb"].process.stream_events = [("stdout", "streamed output\n")]
@@ -926,7 +927,7 @@ def test_stream_exec_yields_lines_and_keeps_one_iterator(
 
     request = state.sandboxes["sb"].process.exec_calls[-1]
     assert request["keep_alive"] is True, "an OAuth login outlives the default exec cap"
-    assert str(request["name"]).startswith("omni-stream-")
+    assert str(request["name"]).startswith("triune-stream-")
     assert "bl auth login" in str(request["command"])
     assert "on_stdout" not in request
     assert "on_stderr" not in request
@@ -1225,7 +1226,7 @@ def test_log_stream_close_before_client_activation_opens_no_request(
             return self.client
 
     process_api = _ProcessAPI()
-    monkeypatch.setattr("omnigent.onboarding.sandboxes.blaxel._STREAM_CLOSE_TIMEOUT_S", 0.01)
+    monkeypatch.setattr("triune.onboarding.sandboxes.blaxel._STREAM_CLOSE_TIMEOUT_S", 0.01)
     stream = _BlaxelLogStream(process_api, "42", lambda _text: None, lambda _text: None)
     assert get_started.wait(timeout=1)
 

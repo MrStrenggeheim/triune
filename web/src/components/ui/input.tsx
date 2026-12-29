@@ -2,7 +2,7 @@
 import * as React from "react";
 
 import { cn } from "@/lib/utils";
-import { useOmnigentAnalytics } from "@/lib/analytics";
+import { useTriuneAnalytics } from "@/lib/analytics";
 
 const Input = React.forwardRef<
   HTMLInputElement,
@@ -13,7 +13,7 @@ const Input = React.forwardRef<
     componentId?: string;
   }
 >(({ className, type, componentId, onChange, ...props }, ref) => {
-  const { trackValueChange } = useOmnigentAnalytics();
+  const { trackValueChange } = useTriuneAnalytics();
   const handleChange = componentId
     ? (e: React.ChangeEvent<HTMLInputElement>) => {
         trackValueChange(componentId, "input");

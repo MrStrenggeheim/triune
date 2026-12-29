@@ -34,10 +34,13 @@ import pytest
 from asgiref.testing import ApplicationCommunicator
 from fastapi import FastAPI
 
-from omnigent.cli_invocation import cli_invocation
-from omnigent.entities import Conversation
-from omnigent.host.connect import HostProcess
-from omnigent.host.frames import (
+from tests.budgets import Deadline, budget
+from tests.server.helpers import create_test_agent
+from tests.server.helpers import websocket_scope as _websocket_scope
+from triune.cli_invocation import cli_invocation
+from triune.entities import Conversation
+from triune.host.connect import HostProcess
+from triune.host.frames import (
     HARNESS_NOT_CONFIGURED_ERROR_CODE,
     WORKSPACE_MISSING_ERROR_CODE,
     HostHelloFrame,
@@ -53,27 +56,24 @@ from omnigent.host.frames import (
     decode_host_frame,
     encode_host_frame,
 )
-from omnigent.host.identity import HostIdentity
-from omnigent.runner.identity import token_bound_runner_id
-from omnigent.runner.transports.ws_tunnel.frames import HelloFrame
-from omnigent.runtime.agent_cache import AgentCache
-from omnigent.server.app import create_app
-from omnigent.server.host_registry import HostConnection
-from omnigent.server.routes._host_launch import (
+from triune.host.identity import HostIdentity
+from triune.runner.identity import token_bound_runner_id
+from triune.runner.transports.ws_tunnel.frames import HelloFrame
+from triune.runtime.agent_cache import AgentCache
+from triune.server.app import create_app
+from triune.server.host_registry import HostConnection
+from triune.server.routes._host_launch import (
     LAUNCH_TIMEOUT_ENV_VAR,
     resolve_launch_timeout_s,
 )
-from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
-from omnigent.stores.artifact_store.local import LocalArtifactStore
-from omnigent.stores.comment_store.sqlalchemy_store import SqlAlchemyCommentStore
-from omnigent.stores.conversation_store.sqlalchemy_store import (
+from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
+from triune.stores.artifact_store.local import LocalArtifactStore
+from triune.stores.comment_store.sqlalchemy_store import SqlAlchemyCommentStore
+from triune.stores.conversation_store.sqlalchemy_store import (
     SqlAlchemyConversationStore,
 )
-from omnigent.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
-from omnigent.stores.host_store import HostStore
-from tests.budgets import Deadline, budget
-from tests.server.helpers import create_test_agent
-from tests.server.helpers import websocket_scope as _websocket_scope
+from triune.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
+from triune.stores.host_store import HostStore
 
 pytestmark = pytest.mark.asyncio
 
@@ -88,7 +88,7 @@ _RUNNER_NOT_AVAILABLE = (
 def _host_offline_message() -> str:
     """Return the failure text a send gets when its session's host is offline.
 
-    Built from ``cli_invocation()`` so hosts that wrap the CLI (``isaac omni``)
+    Built from ``cli_invocation()`` so hosts that wrap the CLI (``isaac triune``)
     see the same spelling the server renders.
     """
     return (
@@ -473,7 +473,7 @@ async def test_inline_launch_stamps_terminal_view_label_at_creation(
     app: FastAPI,
     db_uri: str,
 ) -> None:
-    """A host-launched SDK session carries ``omnigent.ui: terminal`` in
+    """A host-launched SDK session carries ``triune.ui: terminal`` in
     the create response itself.
 
     The runner stamps this label only *after* auto-creating its REPL
@@ -501,7 +501,7 @@ async def test_inline_launch_stamps_terminal_view_label_at_creation(
 
     assert resp.status_code == 201, f"expected 201, got {resp.status_code}: {resp.text}"
     body = resp.json()
-    assert body["labels"].get("omnigent.ui") == "terminal", (
+    assert body["labels"].get("triune.ui") == "terminal", (
         f"create response must carry the terminal-view label; got {body['labels']}"
     )
     # The stamp merges over caller labels rather than replacing them.
@@ -509,7 +509,7 @@ async def test_inline_launch_stamps_terminal_view_label_at_creation(
     # Persisted, not just echoed — the snapshot a reloading UI reads is the row.
     conv = SqlAlchemyConversationStore(db_uri).get_conversation(body["id"])
     assert conv is not None
-    assert conv.labels.get("omnigent.ui") == "terminal"
+    assert conv.labels.get("triune.ui") == "terminal"
 
 
 @pytest.mark.parametrize("harness", ["pi-native", "native-pi", "claude-native", "codex-native"])
@@ -525,7 +525,7 @@ async def test_inline_launch_stamps_terminal_view_label_for_custom_native_harnes
     agent = await create_test_agent(
         client,
         name="custom-native-agent",
-        executor={"type": "omnigent", "config": {"harness": harness}},
+        executor={"type": "triune", "config": {"harness": harness}},
     )
 
     responder = asyncio.create_task(_serve_one_launch(comm, launch_status="launched"))
@@ -543,7 +543,7 @@ async def test_inline_launch_stamps_terminal_view_label_for_custom_native_harnes
 
     assert resp.status_code == 201, f"expected 201, got {resp.status_code}: {resp.text}"
     body = resp.json()
-    expected_labels = {"env": "test", "omnigent.ui": "terminal"}
+    expected_labels = {"env": "test", "triune.ui": "terminal"}
     assert body["labels"] == expected_labels
     store = SqlAlchemyConversationStore(db_uri)
     conv = store.get_conversation(body["id"])
@@ -558,7 +558,7 @@ async def test_inline_launch_stamps_terminal_view_label_for_custom_native_harnes
     assert row["labels"] == expected_labels
 
     # Existing sessions can predate the creation-time label.
-    store.delete_label(body["id"], "omnigent.ui")
+    store.delete_label(body["id"], "triune.ui")
     snapshot = await client.get(f"/v1/sessions/{body['id']}")
     assert snapshot.status_code == 200
     assert snapshot.json()["labels"] == expected_labels
@@ -581,7 +581,7 @@ async def test_custom_native_terminal_view_uses_harness_override(
     """Only the effective native harness grants terminal access without a host."""
     agent = await create_test_agent(
         client,
-        executor={"type": "omnigent", "config": {"harness": spec_harness}},
+        executor={"type": "triune", "config": {"harness": spec_harness}},
     )
     response = await client.post(
         "/v1/sessions",
@@ -589,11 +589,11 @@ async def test_custom_native_terminal_view_uses_harness_override(
     )
     assert response.status_code == 201, response.text
     body = response.json()
-    assert (body["labels"].get("omnigent.ui") == "terminal") is terminal_view
-    assert "omnigent.wrapper" not in body["labels"]
+    assert (body["labels"].get("triune.ui") == "terminal") is terminal_view
+    assert "triune.wrapper" not in body["labels"]
     snapshot = await client.get(f"/v1/sessions/{body['id']}")
     assert snapshot.status_code == 200
-    assert (snapshot.json()["labels"].get("omnigent.ui") == "terminal") is terminal_view
+    assert (snapshot.json()["labels"].get("triune.ui") == "terminal") is terminal_view
 
 
 async def test_native_subagent_mirror_does_not_gain_terminal_view(
@@ -603,7 +603,7 @@ async def test_native_subagent_mirror_does_not_gain_terminal_view(
     agent = await create_test_agent(
         client,
         name="custom-native-parent",
-        executor={"type": "omnigent", "config": {"harness": "claude-native"}},
+        executor={"type": "triune", "config": {"harness": "claude-native"}},
     )
     response = await client.post(
         f"/v1/sessions/{agent['_session_id']}/events",
@@ -622,7 +622,7 @@ async def test_native_subagent_mirror_does_not_gain_terminal_view(
     snapshot = await client.get(f"/v1/sessions/{child_id}")
     assert snapshot.status_code == 200
     assert snapshot.json()["harness"] == "claude-native"
-    assert "omnigent.ui" not in snapshot.json()["labels"]
+    assert "triune.ui" not in snapshot.json()["labels"]
 
 
 async def test_unbound_session_skips_terminal_view_label(
@@ -638,7 +638,7 @@ async def test_unbound_session_skips_terminal_view_label(
     resp = await client.post("/v1/sessions", json={"agent_id": agent["id"]})
 
     assert resp.status_code == 201, f"expected 201, got {resp.status_code}: {resp.text}"
-    assert "omnigent.ui" not in resp.json()["labels"]
+    assert "triune.ui" not in resp.json()["labels"]
 
 
 async def test_inline_launch_failure_still_returns_bound_session(
@@ -830,7 +830,7 @@ async def test_inline_launch_connection_loss_still_returns_bound_session(
 
 
 _HARNESS_REFUSAL = (
-    "harness 'codex' is not configured on host 'laptop' — run `omnigent setup` on that machine"
+    "harness 'codex' is not configured on host 'laptop' — run `triune setup` on that machine"
 )
 _WORKSPACE_MISSING_ERROR = "workspace path does not exist: /deleted/worktree"
 
@@ -843,7 +843,7 @@ async def test_inline_create_harness_not_configured_stays_lenient(
     """A ``harness_not_configured`` refusal at CREATE is fully lenient.
 
     The picker's readiness data can be stale (the user may have run
-    ``omnigent setup`` since the host last connected), so create never
+    ``triune setup`` since the host last connected), so create never
     gates on it: the session opens (201), the binding is kept, and —
     unlike the earlier design — NO transcript item is written at create
     time. The error is deferred to the first-message relaunch (the real
@@ -857,7 +857,7 @@ async def test_inline_create_harness_not_configured_stays_lenient(
     comm = await _connect_host(app)
     agent = await create_test_agent(
         client,
-        executor={"type": "omnigent", "config": {"harness": "codex"}},
+        executor={"type": "triune", "config": {"harness": "codex"}},
     )
 
     responder = asyncio.create_task(
@@ -907,15 +907,15 @@ async def test_inline_create_harness_not_configured_stays_lenient(
             HARNESS_NOT_CONFIGURED_ERROR_CODE,
             HARNESS_NOT_CONFIGURED_ERROR_CODE,
             _HARNESS_REFUSAL,
-            ("omnigent setup", "harness 'codex' is not configured"),
+            ("triune setup", "harness 'codex' is not configured"),
             None,
         ),
         (
             HARNESS_NOT_CONFIGURED_ERROR_CODE,
             HARNESS_NOT_CONFIGURED_ERROR_CODE,
             "",
-            ("isaac omni setup",),
-            "isaac omni",
+            ("isaac triune setup",),
+            "isaac triune",
         ),
         (
             WORKSPACE_MISSING_ERROR_CODE,
@@ -967,12 +967,12 @@ async def test_message_relaunch_deterministic_failure_persists_error_turn(
     ``runner_unavailable`` and no error item is written — both assertions
     below fail.
     """
-    from omnigent.runtime import set_runner_client
-    from omnigent.server.routes import sessions as sessions_module
-    from omnigent.server.routes.sessions import routes_events as routes_events_module
+    from triune.runtime import set_runner_client
+    from triune.server.routes import sessions as sessions_module
+    from triune.server.routes.sessions import routes_events as routes_events_module
 
     if wrapper_command is not None:
-        monkeypatch.setenv("OMNIGENT_WRAPPER_COMMAND", wrapper_command)
+        monkeypatch.setenv("TRIUNE_WRAPPER_COMMAND", wrapper_command)
 
     # Grace=0 so the message takes the relaunch branch immediately instead
     # of waiting for the (never-connecting) create-bound runner.
@@ -989,7 +989,7 @@ async def test_message_relaunch_deterministic_failure_persists_error_turn(
     comm = await _connect_host(app)
     agent = await create_test_agent(
         client,
-        executor={"type": "omnigent", "config": {"harness": "codex"}},
+        executor={"type": "triune", "config": {"harness": "codex"}},
     )
     # Create with a successful create-time launch so the session binds a
     # runner_id (the fake runner never actually connects).
@@ -1135,7 +1135,7 @@ async def _inline_launch_session(
     :param harness: Optional native harness for the uploaded agent.
     :returns: ``{"id": <session id>, "runner_id": <token-bound id>}``.
     """
-    executor = {"type": "omnigent", "config": {"harness": harness}} if harness else None
+    executor = {"type": "triune", "config": {"harness": harness}} if harness else None
     agent = await create_test_agent(client, executor=executor)
     launch_responder = asyncio.create_task(_serve_one_launch(comm, launch_status="launched"))
     create_resp = await client.post(
@@ -1151,7 +1151,7 @@ async def _offline_native_host_session(client: httpx.AsyncClient, app: FastAPI) 
     """Create a native host session, then disconnect its host tunnel."""
     comm = await _connect_host(app)
     agent = await create_test_agent(
-        client, executor={"type": "omnigent", "config": {"harness": "codex-native"}}
+        client, executor={"type": "triune", "config": {"harness": "codex-native"}}
     )
     responder = asyncio.create_task(_serve_one_launch(comm, launch_status="launched"))
     response = await client.post(
@@ -1176,8 +1176,8 @@ async def test_offline_host_gets_real_grace_before_native_failure(
     has_runner_binding: bool,
 ) -> None:
     """An absent host is waited for even when no runner ID was ever assigned."""
-    from omnigent.runtime import set_runner_client
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.runtime import set_runner_client
+    from triune.server.routes import sessions as sessions_module
 
     session_id = await _offline_native_host_session(client, app)
     if not has_runner_binding:
@@ -1186,7 +1186,7 @@ async def test_offline_host_gets_real_grace_before_native_failure(
     grace_s = 0.15
     monkeypatch.setattr(sessions_module, "_HOST_BOUND_RUNNER_CONNECT_GRACE_S", 0.0)
     monkeypatch.setattr(sessions_module, "_HOST_RECONNECT_GRACE_S", grace_s)
-    caplog.set_level(logging.INFO, logger="omnigent.server.routes.sessions")
+    caplog.set_level(logging.INFO, logger="triune.server.routes.sessions")
 
     started = time.monotonic()
     response = await client.post(
@@ -1222,18 +1222,18 @@ async def test_offline_host_send_held_by_client_records_nothing(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """A client that resends after reconnect gets a refusal, not a failed turn."""
-    from omnigent.runtime import set_runner_client
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.runtime import set_runner_client
+    from triune.server.routes import sessions as sessions_module
 
     session_id = await _offline_native_host_session(client, app)
     set_runner_client(None)
     monkeypatch.setattr(sessions_module, "_HOST_BOUND_RUNNER_CONNECT_GRACE_S", 0.0)
     monkeypatch.setattr(sessions_module, "_HOST_RECONNECT_GRACE_S", 0.05)
-    caplog.set_level(logging.INFO, logger="omnigent.server.routes.sessions")
+    caplog.set_level(logging.INFO, logger="triune.server.routes.sessions")
 
     response = await client.post(
         f"/v1/sessions/{session_id}/events",
-        headers={"x-omnigent-hold-when-host-offline": "on"},
+        headers={"x-triune-hold-when-host-offline": "on"},
         json={
             "type": "message",
             "data": {"role": "user", "content": [{"type": "input_text", "text": "hello"}]},
@@ -1263,14 +1263,14 @@ async def test_host_reconnect_on_another_replica_redirects_without_failing_input
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """A host returning elsewhere during grace must not create a failed turn."""
-    from omnigent.runtime import set_runner_client
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.runtime import set_runner_client
+    from triune.server.routes import sessions as sessions_module
 
     session_id = await _offline_native_host_session(client, app)
     set_runner_client(None)
     monkeypatch.setattr(sessions_module, "_HOST_BOUND_RUNNER_CONNECT_GRACE_S", 0.0)
     monkeypatch.setattr(sessions_module, "_HOST_RECONNECT_GRACE_S", budget(2.0))
-    caplog.set_level(logging.INFO, logger="omnigent.server.routes.sessions")
+    caplog.set_level(logging.INFO, logger="triune.server.routes.sessions")
     pending = asyncio.create_task(
         client.post(
             f"/v1/sessions/{session_id}/events",
@@ -1305,8 +1305,8 @@ async def test_concurrent_sends_after_host_reconnect_share_one_launch(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Waiting senders ride one replacement and initialize before dispatch."""
-    from omnigent.runtime import set_runner_client
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.runtime import set_runner_client
+    from triune.server.routes import sessions as sessions_module
 
     comm = await _connect_host(app)
     session = await _inline_launch_session(client, comm)
@@ -1316,7 +1316,7 @@ async def test_concurrent_sends_after_host_reconnect_share_one_launch(
     set_runner_client(None)
     monkeypatch.setattr(sessions_module, "_HOST_BOUND_RUNNER_CONNECT_GRACE_S", 0.0)
     monkeypatch.setattr(sessions_module, "_HOST_RECONNECT_GRACE_S", budget(5.0))
-    caplog.set_level(logging.INFO, logger="omnigent.server.routes.sessions")
+    caplog.set_level(logging.INFO, logger="triune.server.routes.sessions")
     requests: list[httpx.Request] = []
 
     def accept(request: httpx.Request) -> httpx.Response:
@@ -1382,9 +1382,9 @@ async def test_send_rides_replacement_started_during_host_grace(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A send leaving host grace must join an already-booting replacement."""
-    from omnigent.runtime import set_runner_client
-    from omnigent.server.routes import sessions as sessions_module
-    from omnigent.server.routes.sessions import routes_events
+    from triune.runtime import set_runner_client
+    from triune.server.routes import sessions as sessions_module
+    from triune.server.routes.sessions import routes_events
 
     comm = await _connect_host(app)
     session = await _inline_launch_session(client, comm)
@@ -1491,7 +1491,7 @@ async def _stop_host_session(
     :param session_id: Session to stop, e.g. ``"d1f9214d74c38b9f9a9db17ed8352dc4"``.
     :returns: The ``runner_id`` the host was told to stop.
     """
-    from omnigent.runtime import set_runner_client
+    from triune.runtime import set_runner_client
 
     def _runner_handler(request: httpx.Request) -> httpx.Response:
         """204 every runner POST (pane-kill forward) and snapshot GET."""
@@ -1557,8 +1557,8 @@ async def test_stop_session_requires_confirmed_host_runner_exit(
     runner_status: str | None,
 ) -> None:
     """An unacknowledged stop succeeds only when the host confirms the runner is gone."""
-    from omnigent.server.routes import sessions
-    from omnigent.server.routes.sessions import routes_events
+    from triune.server.routes import sessions
+    from triune.server.routes.sessions import routes_events
 
     comm = await _connect_host(app)
     session = await _inline_launch_session(client, comm)
@@ -1596,14 +1596,14 @@ async def test_stopped_host_session_writes_no_label_and_host_stays_online(
     """After Stop, no marker is written and the host stays reachable.
 
     Stop is non-sticky (WS-S2): it kills the host-launched runner but
-    writes NO persistent marker. With the host's ``omnigent host``
+    writes NO persistent marker. With the host's ``triune host``
     tunnel still open, ``GET /health`` keeps reporting ``host_online:
     true`` — the relaunch affordance the open-session view needs — so the
     next message auto-relaunches via the normal dispatch path (covered by
     :func:`test_stopped_host_session_message_relaunches_runner`).
 
     Asserts the post-Stop liveness reports the host still online and that
-    NO ``omnigent.stopped`` label is persisted. Mutation check: re-add a
+    NO ``triune.stopped`` label is persisted. Mutation check: re-add a
     sticky stop-label write and the no-label assertion fails.
     """
     comm = await _connect_host(app)
@@ -1622,10 +1622,10 @@ async def test_stopped_host_session_writes_no_label_and_host_stays_online(
     )
 
     # Stop is non-sticky: no persistent marker is written. A re-introduced
-    # sticky label would resurface the retired omnigent.stopped behavior.
+    # sticky label would resurface the retired triune.stopped behavior.
     snap = await client.get(f"/v1/sessions/{session_id}")
-    assert "omnigent.stopped" not in snap.json()["labels"], (
-        f"Stop must NOT persist any omnigent.stopped label; got {snap.json()['labels']!r}"
+    assert "triune.stopped" not in snap.json()["labels"], (
+        f"Stop must NOT persist any triune.stopped label; got {snap.json()['labels']!r}"
     )
 
 
@@ -1649,8 +1649,8 @@ async def test_stopped_host_session_message_relaunches_runner(
     to the relaunch branch and no launch frame is sent — the first
     assertion fails.
     """
-    from omnigent.runtime import set_runner_client
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.runtime import set_runner_client
+    from triune.server.routes import sessions as sessions_module
 
     monkeypatch.setattr(sessions_module, "_HOST_BOUND_RUNNER_CONNECT_GRACE_S", 0.0)
 
@@ -1720,9 +1720,9 @@ async def test_message_relaunch_classifies_replacement_runner_liveness(
     liveness_source: str,
 ) -> None:
     """Only the replacement's sibling heartbeat can redirect a failed connect."""
-    from omnigent.runtime import set_runner_client
-    from omnigent.server.routes import sessions as sessions_module
-    from omnigent.server.routes.sessions import routes_events
+    from triune.runtime import set_runner_client
+    from triune.server.routes import sessions as sessions_module
+    from triune.server.routes.sessions import routes_events
 
     monkeypatch.setattr(sessions_module, "_HOST_BOUND_RUNNER_CONNECT_GRACE_S", 0.0)
     comm = await _connect_host(app)
@@ -1730,7 +1730,7 @@ async def test_message_relaunch_classifies_replacement_runner_liveness(
     session_id = session["id"]
     old_runner_id = session["runner_id"]
     store = SqlAlchemyConversationStore(db_uri)
-    store.set_labels(session_id, {"omnigent.wrapper": wrapper})
+    store.set_labels(session_id, {"triune.wrapper": wrapper})
     old_stamp = int(time.time())
     store.touch_runner_liveness([old_runner_id], old_stamp)
     own_stamps = {old_runner_id: old_stamp}
@@ -1784,9 +1784,9 @@ async def test_message_relaunch_never_connected_names_phase_and_logs_error(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Name the failed phase in the 503 and log a correlated ERROR."""
-    from omnigent.runtime import set_runner_client
-    from omnigent.server.routes import sessions as sessions_module
-    from omnigent.server.routes.sessions import routes_events
+    from triune.runtime import set_runner_client
+    from triune.server.routes import sessions as sessions_module
+    from triune.server.routes.sessions import routes_events
 
     monkeypatch.setattr(sessions_module, "_HOST_BOUND_RUNNER_CONNECT_GRACE_S", 0.0)
     # Bound the connect wait for this test.
@@ -1878,9 +1878,9 @@ async def test_message_relaunch_host_failure_uncategorized_reports_startup_failu
 ) -> None:
     """Report an uncategorized host refusal as a failed start, not launch."""
     caplog.set_level(logging.WARNING)
-    from omnigent.runtime import set_runner_client
-    from omnigent.server.routes import sessions as sessions_module
-    from omnigent.server.routes.sessions import routes_events
+    from triune.runtime import set_runner_client
+    from triune.server.routes import sessions as sessions_module
+    from triune.server.routes.sessions import routes_events
 
     monkeypatch.setattr(sessions_module, "_HOST_BOUND_RUNNER_CONNECT_GRACE_S", 0.0)
     monkeypatch.setattr(routes_events, "_HOST_RELAUNCH_RUNNER_CONNECT_TIMEOUT_S", 0.2)
@@ -1941,10 +1941,10 @@ async def test_message_relaunch_unacknowledged_launch_is_not_claimed_as_launched
 ) -> None:
     """Do not claim a launch when the host never acknowledged it."""
     caplog.set_level(logging.WARNING)
-    from omnigent.runtime import set_runner_client
-    from omnigent.server.routes import sessions as sessions_module
-    from omnigent.server.routes._sessions import helpers as sessions_helpers
-    from omnigent.server.routes.sessions import routes_events
+    from triune.runtime import set_runner_client
+    from triune.server.routes import sessions as sessions_module
+    from triune.server.routes._sessions import helpers as sessions_helpers
+    from triune.server.routes.sessions import routes_events
 
     monkeypatch.setattr(sessions_module, "_HOST_BOUND_RUNNER_CONNECT_GRACE_S", 0.0)
     monkeypatch.setattr(routes_events, "_HOST_RELAUNCH_RUNNER_CONNECT_TIMEOUT_S", 0.2)
@@ -2020,11 +2020,11 @@ async def _native_host_session(
     No runner ever registers for the launched binding, so the next message
     finds no runner and takes the host relaunch path.
     """
-    from omnigent.runtime import set_runner_client
+    from triune.runtime import set_runner_client
 
     session = await _inline_launch_session(client, comm)
     SqlAlchemyConversationStore(db_uri).set_labels(
-        session["id"], {"omnigent.wrapper": "claude-code-native-ui"}
+        session["id"], {"triune.wrapper": "claude-code-native-ui"}
     )
     set_runner_client(None)
     return session["id"]
@@ -2101,12 +2101,12 @@ async def test_message_relaunch_resolves_runner_client_that_misses_after_connect
     Mutation check: resolve with a single lookup after the connect and the send
     fails 503 instead of reaching the runner.
     """
-    from omnigent.runtime import set_runner_client
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.runtime import set_runner_client
+    from triune.server.routes import sessions as sessions_module
 
     monkeypatch.setattr(sessions_module, "_HOST_BOUND_RUNNER_CONNECT_GRACE_S", 0.0)
     monkeypatch.setattr(sessions_module, "_RUNNER_CLIENT_RESOLVE_RETRY_S", 0.05)
-    caplog.set_level(logging.INFO, logger="omnigent.server.routes.sessions")
+    caplog.set_level(logging.INFO, logger="triune.server.routes.sessions")
 
     comm = await _connect_host(app)
     session = await _inline_launch_session(client, comm)
@@ -2166,12 +2166,12 @@ async def test_native_message_relaunch_runner_never_connects_keeps_runner_failed
     The host acknowledged the launch, so the failure is the runner's, not the
     host's. It lands at the existing connect deadline, without any client lookup.
     """
-    from omnigent.server.routes import sessions as sessions_module
-    from omnigent.server.routes.sessions import routes_events
+    from triune.server.routes import sessions as sessions_module
+    from triune.server.routes.sessions import routes_events
 
     monkeypatch.setattr(sessions_module, "_HOST_BOUND_RUNNER_CONNECT_GRACE_S", 0.0)
     monkeypatch.setattr(routes_events, "_HOST_RELAUNCH_RUNNER_CONNECT_TIMEOUT_S", 0.3)
-    caplog.set_level(logging.INFO, logger="omnigent.server.routes.sessions")
+    caplog.set_level(logging.INFO, logger="triune.server.routes.sessions")
 
     comm = await _connect_host(app)
     session_id = await _native_host_session(client, app, db_uri, comm)
@@ -2207,14 +2207,14 @@ async def test_native_message_relaunch_unanswered_launch_is_not_host_offline_whi
     Nothing shows a runner failed to start, so the message is not consumed and the
     host is not called offline; the client keeps the message to resend.
     """
-    from omnigent.server.routes import sessions as sessions_module
-    from omnigent.server.routes._sessions import helpers as sessions_helpers
-    from omnigent.server.routes.sessions import routes_events
+    from triune.server.routes import sessions as sessions_module
+    from triune.server.routes._sessions import helpers as sessions_helpers
+    from triune.server.routes.sessions import routes_events
 
     monkeypatch.setattr(sessions_module, "_HOST_BOUND_RUNNER_CONNECT_GRACE_S", 0.0)
     monkeypatch.setattr(routes_events, "_HOST_RELAUNCH_RUNNER_CONNECT_TIMEOUT_S", 0.2)
     monkeypatch.setattr(sessions_helpers, "_HOST_LAUNCH_RESULT_TIMEOUT_S", 0.2)
-    caplog.set_level(logging.INFO, logger="omnigent.server.routes.sessions")
+    caplog.set_level(logging.INFO, logger="triune.server.routes.sessions")
 
     comm = await _connect_host(app)
     session_id = await _native_host_session(client, app, db_uri, comm)
@@ -2244,14 +2244,14 @@ async def test_native_message_relaunch_host_lost_after_launch_reports_host_offli
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """A host that drops right after the launch frame fails the send as offline, promptly."""
-    from omnigent.server.routes import sessions as sessions_module
-    from omnigent.server.routes._sessions import helpers as sessions_helpers
-    from omnigent.server.routes.sessions import routes_events
+    from triune.server.routes import sessions as sessions_module
+    from triune.server.routes._sessions import helpers as sessions_helpers
+    from triune.server.routes.sessions import routes_events
 
     monkeypatch.setattr(sessions_module, "_HOST_BOUND_RUNNER_CONNECT_GRACE_S", 0.0)
     monkeypatch.setattr(routes_events, "_HOST_RELAUNCH_RUNNER_CONNECT_TIMEOUT_S", 0.2)
     monkeypatch.setattr(sessions_helpers, "_HOST_LAUNCH_RESULT_TIMEOUT_S", 0.2)
-    caplog.set_level(logging.INFO, logger="omnigent.server.routes.sessions")
+    caplog.set_level(logging.INFO, logger="triune.server.routes.sessions")
 
     comm = await _connect_host(app)
     session_id = await _native_host_session(client, app, db_uri, comm)
@@ -2282,9 +2282,9 @@ async def test_message_relaunch_pre_connect_exit_surfaces_report_when_visible(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Include a visible pre-connect exit report in the 503 detail."""
-    from omnigent.runtime import set_runner_client
-    from omnigent.server.routes import sessions as sessions_module
-    from omnigent.server.routes.sessions import routes_events
+    from triune.runtime import set_runner_client
+    from triune.server.routes import sessions as sessions_module
+    from triune.server.routes.sessions import routes_events
 
     monkeypatch.setattr(sessions_module, "_HOST_BOUND_RUNNER_CONNECT_GRACE_S", 0.0)
     # Let the report, not the timeout, settle the send.
@@ -2320,10 +2320,10 @@ async def test_message_relaunch_pre_connect_exit_withholds_log_tail_from_non_own
 
     Operators still receive the full report in the correlated ERROR.
     """
-    from omnigent.runtime import set_runner_client
-    from omnigent.server.host_registry import RunnerExitReports
-    from omnigent.server.routes import sessions as sessions_module
-    from omnigent.server.routes.sessions import routes_events
+    from triune.runtime import set_runner_client
+    from triune.server.host_registry import RunnerExitReports
+    from triune.server.routes import sessions as sessions_module
+    from triune.server.routes.sessions import routes_events
 
     monkeypatch.setattr(sessions_module, "_HOST_BOUND_RUNNER_CONNECT_GRACE_S", 0.0)
     monkeypatch.setattr(routes_events, "_HOST_RELAUNCH_RUNNER_CONNECT_TIMEOUT_S", 5.0)
@@ -2401,8 +2401,8 @@ async def test_host_reports_runner_unknown_skips_connect_grace(
     ``_answer_runner_status_then_wait_for_launch`` times out and returns
     ``None``, failing the assertion.
     """
-    from omnigent.runtime import set_runner_client
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.runtime import set_runner_client
+    from triune.server.routes import sessions as sessions_module
 
     # Long grace: a blind wait would take this long; the verdict must beat it.
     # Scaled with the budget below so the 2:5 margin that detects a blind wait
@@ -2472,8 +2472,8 @@ async def test_host_session_message_relaunches_offline_runner(
     returns ``None`` and the first assertion fails. Make ``replace_runner_id``
     a no-op and the runner_id-rotation assertion fails.
     """
-    from omnigent.runtime import set_runner_client
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.runtime import set_runner_client
+    from triune.server.routes import sessions as sessions_module
 
     monkeypatch.setattr(sessions_module, "_HOST_BOUND_RUNNER_CONNECT_GRACE_S", 0.0)
 
@@ -2552,8 +2552,8 @@ async def test_unbound_host_session_relaunch_names_no_superseded_runner(
     the launch frame named no runners explicitly, the host would stop every
     runner it launched for this session, including the successor's.
     """
-    from omnigent.runtime import set_runner_client
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.runtime import set_runner_client
+    from triune.server.routes import sessions as sessions_module
 
     monkeypatch.setattr(sessions_module, "_HOST_BOUND_RUNNER_CONNECT_GRACE_S", 0.0)
 
@@ -2594,7 +2594,7 @@ async def test_first_message_during_host_spawn_does_not_launch_replacement(
     tmp_path: Path,
 ) -> None:
     """Drive real host status and server recovery while the initial spawn is paused."""
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.server.routes import sessions as sessions_module
 
     comm = await _connect_host(app)
     agent = await create_test_agent(client)
@@ -2672,7 +2672,7 @@ async def test_first_message_during_host_spawn_does_not_launch_replacement(
             return fake_runner
         return None
 
-    monkeypatch.setattr("omnigent.host.connect.harness_is_configured", lambda _harness: True)
+    monkeypatch.setattr("triune.host.connect.harness_is_configured", lambda _harness: True)
     monkeypatch.setattr(host, "_current_auth_token", lambda **_kwargs: None)
     monkeypatch.setattr(host, "_spawn_runner_proc", _spawn)
     monkeypatch.setattr(host, "_watch_runner", AsyncMock())
@@ -2765,10 +2765,10 @@ async def test_host_session_message_waits_for_bound_runner_before_relaunch(
     and this test observes a second host launch frame plus a changed
     conversation ``runner_id``.
     """
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.server.routes import sessions as sessions_module
 
     if sign_in_pending:
-        from omnigent.server.routes._sessions import orchestration
+        from triune.server.routes._sessions import orchestration
 
         monkeypatch.setattr(sessions_module, "_HOST_BOUND_RUNNER_CONNECT_GRACE_S", 0.05)
         monkeypatch.setattr(orchestration, "_HOST_RUNNER_STARTUP_POLL_S", 0.01, raising=False)
@@ -2900,9 +2900,9 @@ async def test_pending_sign_in_interruption_does_not_consume_input(
     monkeypatch: pytest.MonkeyPatch,
     interruption: str,
 ) -> None:
-    from omnigent.runtime import set_runner_client
-    from omnigent.server.routes import sessions as sessions_module
-    from omnigent.server.routes._sessions import orchestration
+    from triune.runtime import set_runner_client
+    from triune.server.routes import sessions as sessions_module
+    from triune.server.routes._sessions import orchestration
 
     monkeypatch.setattr(sessions_module, "_HOST_BOUND_RUNNER_CONNECT_GRACE_S", 0.05)
     monkeypatch.setattr(orchestration, "_HOST_RUNNER_STARTUP_POLL_S", 0.01)
@@ -2981,7 +2981,7 @@ async def test_relaunch_posts_session_init_before_forwarding_message(
     deferred. Their first input still needs the handshake; a second input
     must reuse the completed initialization.
     """
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.server.routes import sessions as sessions_module
 
     monkeypatch.setattr(sessions_module, "_HOST_BOUND_RUNNER_CONNECT_GRACE_S", 0.0)
 
@@ -3073,7 +3073,7 @@ async def test_relaunch_posts_session_init_before_forwarding_message(
 
     monkeypatch.setattr(sessions_module, "_ensure_runner_relay_ready", _noop_relay_ready)
 
-    from omnigent.server import child_session_recovery
+    from triune.server import child_session_recovery
 
     restorations: list[str] = []
     schedule_restoration = child_session_recovery.schedule_child_restoration
@@ -3137,7 +3137,7 @@ async def test_relaunch_posts_session_init_before_forwarding_message(
     )
     assert len(init_bodies) == 1, "later messages must reuse completed initialization"
     assert restorations == [session_id], "later messages must not schedule child recovery again"
-    from omnigent.runner.session_init_protocol import parse_runner_session_init_envelope
+    from triune.runner.session_init_protocol import parse_runner_session_init_envelope
 
     envelope = parse_runner_session_init_envelope(init_bodies[0])
     assert envelope is not None and envelope.suppress_recovery_turn
@@ -3177,8 +3177,8 @@ async def test_codex_goal_relaunch_posts_session_init_before_goal_event(
     500s. Moving the init after the goal-event forward fails the ordering
     assertion.
     """
-    from omnigent._wrapper_labels import CODEX_NATIVE_WRAPPER_VALUE, WRAPPER_LABEL_KEY
-    from omnigent.server.routes.codex import sessions as codex_sessions_module
+    from triune._wrapper_labels import CODEX_NATIVE_WRAPPER_VALUE, WRAPPER_LABEL_KEY
+    from triune.server.routes.codex import sessions as codex_sessions_module
 
     # Inline-launch a host-bound session (the goal relaunch path bails early
     # unless ``conv.host_id`` is set), then mark it codex-native so the goal
@@ -3387,7 +3387,7 @@ async def _serve_fs_requests(
 ) -> None:
     """Answer the host's ``host.fs_request`` round-trips from a real dir.
 
-    Runs the production :class:`omnigent.workspace_fs.WorkspaceReader`
+    Runs the production :class:`triune.workspace_fs.WorkspaceReader`
     against ``workspace_root`` — a real on-disk directory the test
     controls — for each fs request the server proxies, replying with the
     same ``host.fs_result`` shape the real host daemon sends. This is the
@@ -3403,8 +3403,8 @@ async def _serve_fs_requests(
     """
     from pathlib import Path
 
-    from omnigent.host.frames import HostFsRequestFrame, HostFsResultFrame
-    from omnigent.workspace_fs import WorkspaceReader, WorkspaceReaderError
+    from triune.host.frames import HostFsRequestFrame, HostFsResultFrame
+    from triune.workspace_fs import WorkspaceReader, WorkspaceReaderError
 
     reader = WorkspaceReader(Path(workspace_root))
     deadline = Deadline(30.0)
@@ -3490,8 +3490,8 @@ async def test_offline_runner_serves_file_content_and_changes_from_host(
     (ws / "hello.txt").write_text("changed on disk\n")
     (ws / "new.txt").write_text("brand new\n")
 
-    from omnigent.errors import ErrorCode, OmnigentError
-    from omnigent.runtime import _globals, set_runner_router
+    from triune.errors import ErrorCode, TriuneError
+    from triune.runtime import _globals, set_runner_router
 
     comm = await _connect_host(app)
     session = await _inline_launch_session(client, comm)
@@ -3508,7 +3508,7 @@ async def test_offline_runner_serves_file_content_and_changes_from_host(
             conversation: Conversation | None = None,
         ) -> object:
             del session_id, conversation
-            raise OmnigentError("runner is offline", code=ErrorCode.RUNNER_UNAVAILABLE)
+            raise TriuneError("runner is offline", code=ErrorCode.RUNNER_UNAVAILABLE)
 
     prior_router = _globals._runner_router
     set_runner_router(_OfflineRunnerRouter())  # type: ignore[arg-type]
@@ -3558,8 +3558,8 @@ async def test_offline_runner_no_host_still_returns_503(
     client shows its reconnect affordance rather than a blank success.
     Guards against the fallback masking a genuinely unreachable workspace.
     """
-    from omnigent.errors import ErrorCode, OmnigentError
-    from omnigent.runtime import _globals, set_runner_router
+    from triune.errors import ErrorCode, TriuneError
+    from triune.runtime import _globals, set_runner_router
 
     comm = await _connect_host(app)
     session = await _inline_launch_session(client, comm)
@@ -3573,7 +3573,7 @@ async def test_offline_runner_no_host_still_returns_503(
             conversation: Conversation | None = None,
         ) -> object:
             del session_id, conversation
-            raise OmnigentError("runner is offline", code=ErrorCode.RUNNER_UNAVAILABLE)
+            raise TriuneError("runner is offline", code=ErrorCode.RUNNER_UNAVAILABLE)
 
     prior_router = _globals._runner_router
     set_runner_router(_OfflineRunnerRouter())  # type: ignore[arg-type]
@@ -3613,15 +3613,15 @@ async def test_message_relaunch_workspace_missing_persists_error_turn(
     ``_ensure_runner_relay_ready`` and the message 503s with
     ``runner_unavailable`` and no error item is written.
     """
-    from omnigent.runtime import set_runner_client
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.runtime import set_runner_client
+    from triune.server.routes import sessions as sessions_module
 
     monkeypatch.setattr(sessions_module, "_HOST_BOUND_RUNNER_CONNECT_GRACE_S", 0.0)
 
     comm = await _connect_host(app)
     agent = await create_test_agent(
         client,
-        executor={"type": "omnigent", "config": {"harness": "claude-native"}},
+        executor={"type": "triune", "config": {"harness": "claude-native"}},
     )
     create_responder = asyncio.create_task(_serve_one_launch(comm, launch_status="launched"))
     create_resp = await client.post(
@@ -3688,9 +3688,9 @@ async def test_retry_session_relaunches_dead_runner_without_mutating_history(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Retry relaunches one dead runner and confirms its recovered lifecycle."""
-    from omnigent.runtime import set_runner_client
-    from omnigent.server.routes import sessions as sessions_module
-    from omnigent.server.routes.sessions import routes_events
+    from triune.runtime import set_runner_client
+    from triune.server.routes import sessions as sessions_module
+    from triune.server.routes.sessions import routes_events
 
     monkeypatch.setattr(sessions_module, "_HOST_BOUND_RUNNER_CONNECT_GRACE_S", 0.0)
     comm = await _connect_host(app)
@@ -3739,9 +3739,9 @@ async def test_retry_session_single_flight_launches_and_rotates_once(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Concurrent retries share one host launch and one binding rotation."""
-    from omnigent.runtime import set_runner_client
-    from omnigent.server.routes import sessions as sessions_module
-    from omnigent.server.routes.sessions import routes_events
+    from triune.runtime import set_runner_client
+    from triune.server.routes import sessions as sessions_module
+    from triune.server.routes.sessions import routes_events
 
     monkeypatch.setattr(sessions_module, "_HOST_BOUND_RUNNER_CONNECT_GRACE_S", 0.0)
     comm = await _connect_host(app)
@@ -3797,7 +3797,7 @@ async def test_retry_session_single_flight_evicts_after_only_waiter_cancelled(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A settled recovery is not reused after its only waiter is cancelled."""
-    from omnigent.server.routes.sessions import routes_events
+    from triune.server.routes.sessions import routes_events
 
     session_id = "cancelled-retry-waiter"
     first_started = asyncio.Event()
@@ -3878,8 +3878,8 @@ async def test_retry_session_host_refusal_is_typed_and_does_not_persist(
     expected_status: int,
 ) -> None:
     """Retry host refusals stay typed and never enter message persistence."""
-    from omnigent.runtime import set_runner_client
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.runtime import set_runner_client
+    from triune.server.routes import sessions as sessions_module
 
     monkeypatch.setattr(sessions_module, "_HOST_BOUND_RUNNER_CONNECT_GRACE_S", 0.0)
     comm = await _connect_host(app)
@@ -3925,9 +3925,9 @@ async def test_relaunch_stops_the_superseded_runner(
     ``_launch_runner_on_host_locked`` and no stop frame arrives — the
     stop-frame assertion fails.
     """
-    from omnigent.runtime import set_runner_client
-    from omnigent.server.routes import sessions as sessions_module
-    from omnigent.server.routes._sessions import helpers
+    from triune.runtime import set_runner_client
+    from triune.server.routes import sessions as sessions_module
+    from triune.server.routes._sessions import helpers
 
     monkeypatch.setattr(sessions_module, "_HOST_BOUND_RUNNER_CONNECT_GRACE_S", 0.0)
 
@@ -4010,8 +4010,8 @@ async def test_concurrent_relaunches_are_single_flight(
     Mutation check: remove the relaunch lock / re-read short-circuit and
     two launch frames arrive — the exactly-one assertion fails.
     """
-    from omnigent.runtime import set_runner_client
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.runtime import set_runner_client
+    from triune.server.routes import sessions as sessions_module
 
     monkeypatch.setattr(sessions_module, "_HOST_BOUND_RUNNER_CONNECT_GRACE_S", 0.0)
 
@@ -4120,15 +4120,15 @@ async def test_rider_of_a_refused_relaunch_surfaces_the_refusal(
     Both messages must return promptly, and every error turn they leave
     behind must carry the actionable refusal.
     """
-    from omnigent.runtime import set_runner_client
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.runtime import set_runner_client
+    from triune.server.routes import sessions as sessions_module
 
     monkeypatch.setattr(sessions_module, "_HOST_BOUND_RUNNER_CONNECT_GRACE_S", 0.0)
 
     comm = await _connect_host(app)
     agent = await create_test_agent(
         client,
-        executor={"type": "omnigent", "config": {"harness": "codex"}},
+        executor={"type": "triune", "config": {"harness": "codex"}},
     )
     create_responder = asyncio.create_task(_serve_one_launch(comm, launch_status="launched"))
     create_resp = await client.post(
@@ -4215,7 +4215,7 @@ async def test_rider_of_a_refused_relaunch_surfaces_the_refusal(
             f"a racing caller surfaced a non-actionable error instead of the "
             f"host refusal: {item!r}"
         )
-        assert "omnigent setup" in item["message"], item
+        assert "triune setup" in item["message"], item
 
 
 class _StagedRunners:
@@ -4286,7 +4286,7 @@ async def _side_chat_with_exited_source_runner(
     :returns: The host communicator, staged runners, source session
         (``id`` + ``runner_id``), and the side chat's id.
     """
-    from omnigent.server.routes import sessions as sessions_module
+    from triune.server.routes import sessions as sessions_module
 
     monkeypatch.setattr(sessions_module, "_HOST_BOUND_RUNNER_CONNECT_GRACE_S", 0.0)
     store = SqlAlchemyConversationStore(db_uri)
@@ -4300,7 +4300,7 @@ async def _side_chat_with_exited_source_runner(
     comm = await _connect_host(app)
     agent = await create_test_agent(
         client,
-        executor=None if harness is None else {"type": "omnigent", "config": {"harness": harness}},
+        executor=None if harness is None else {"type": "triune", "config": {"harness": harness}},
     )
     responder = asyncio.create_task(_serve_one_launch(comm, launch_status="launched"))
     created = await client.post(
@@ -4401,9 +4401,9 @@ async def test_side_chat_retry_relaunches_exited_source_runner(
         (
             HARNESS_NOT_CONFIGURED_ERROR_CODE,
             "harness 'claude-native' is not configured on host 'laptop' — "
-            "run `omnigent setup` on that machine",
+            "run `triune setup` on that machine",
             "harness 'claude-native' is not configured on host 'laptop' — "
-            "run `omnigent setup` on that machine",
+            "run `triune setup` on that machine",
         ),
         (
             WORKSPACE_MISSING_ERROR_CODE,

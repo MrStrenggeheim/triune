@@ -27,8 +27,8 @@ vi.mock("@/lib/identity", () => ({
 }));
 vi.mock("@/lib/host", async (importOriginal) => ({
   ...(await importOriginal<typeof HostModule>()),
-  getOmnigentServerIdentity: () => mocks.server,
-  getOmnigentHostConfig: () => ({ fetcher: mocks.fetcher }),
+  getTriuneServerIdentity: () => mocks.server,
+  getTriuneHostConfig: () => ({ fetcher: mocks.fetcher }),
 }));
 
 const path = "/v1/preferences/session-orchestration";

@@ -28,7 +28,7 @@ def test_close_last_page_after_first_send(page: Page, workspace_journey: Workspa
         if route.request.method != "POST":
             route.fallback()
             return
-        attempts.append(_admission_payload(route)["labels"]["omnigent.client_create_token"])
+        attempts.append(_admission_payload(route)["labels"]["triune.client_create_token"])
         assert b"\r\nnew\r\n" in (route.request.post_data_buffer or b"")
         # Closing the only page interrupts the first request before it gets any response.
         if len(attempts) == 1 and not page.is_closed():
@@ -38,7 +38,7 @@ def test_close_last_page_after_first_send(page: Page, workspace_journey: Workspa
 
     contract.route(contract._matcher("/v1/sessions"), interrupt_create)
     context.add_init_script("""if (location.protocol === 'http:') {
-      localStorage.setItem('omnigent:recent-workspaces',
+      localStorage.setItem('triune:recent-workspaces',
         JSON.stringify({'browser-chat-host': ['/workspace']})); }""")
     page.goto(first.url)
     _navigation(page).get_by_test_id("new-chat-button").click()

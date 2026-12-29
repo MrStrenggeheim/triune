@@ -1,9 +1,10 @@
+# Modified for Triune.
 """Tests for Python SDK response dataclasses."""
 
 from __future__ import annotations
 
 import pytest
-from omnigent_client._types import File, PaginatedList, Response
+from triune_client._types import File, PaginatedList, Response
 
 
 def test_response_from_dict_parses_integer_compatible_json_scalars() -> None:

@@ -1,5 +1,5 @@
 # Modified for Triune.
-"""Tests for :mod:`omnigent.onboarding.gemini_auth`.
+"""Tests for :mod:`triune.onboarding.gemini_auth`.
 
 Covers both real ``agy`` token formats — macOS ``oauth_creds.json``
 (``access_token`` / ``refresh_token``) and Linux
@@ -19,8 +19,8 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.onboarding import gemini_auth as ga
-from omnigent.onboarding import harness_install
+from triune.onboarding import gemini_auth as ga
+from triune.onboarding import harness_install
 
 
 def _write(path: Path, payload: object) -> Path:
@@ -233,14 +233,14 @@ def test_macos_keychain_login_detected_via_cli(monkeypatch: pytest.MonkeyPatch) 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-dd57391fdfeb30"
 )
-def test_omnigent_written_settings_json_is_not_a_login(
+def test_triune_written_settings_json_is_not_a_login(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """A settings.json omnigent wrote itself must not read as a login.
+    """A settings.json triune wrote itself must not read as a login.
 
     ``ensure_agy_feedback_survey_disabled`` creates
     ``~/.gemini/antigravity-cli/settings.json`` under the real home before agy
-    starts, so its existence proves only that omnigent ran. Treating it as a
+    starts, so its existence proves only that triune ran. Treating it as a
     credential would leave the launch gate permanently satisfied for a user who
     never signed in. Only the CLI verdict may decide.
     """

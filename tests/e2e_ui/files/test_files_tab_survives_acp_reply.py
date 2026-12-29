@@ -1,7 +1,8 @@
+# Modified for Triune.
 """E2E: the Files tab must survive a generic ACP agent's first reply.
 
-A user registers a generic ACP coding agent (``omni setup``) and launches it
-from a project directory with ``omni run --harness acp:<slug>``. The web SPA
+A user registers a generic ACP coding agent (``triune setup``) and launches it
+from a project directory with ``triune run --harness acp:<slug>``. The web SPA
 gates the Files tab on the session's default environment resource
 (``useWorkspaceEnvironment`` -> ``showFilesPanel`` in
 ``web/src/shell/AppShell.tsx``); when the generated launcher spec carries no
@@ -43,7 +44,7 @@ _ACP_SLUG = "fake-agent"
 
 
 def _acp_launcher_bundle(agent_command: str) -> bytes:
-    """Gzip-tar the launcher YAML ``omni run --harness acp:<slug>`` generates.
+    """Gzip-tar the launcher YAML ``triune run --harness acp:<slug>`` generates.
 
     Calls the CLI's real materializer so the uploaded spec is byte-for-byte
     the one no-AGENT run dispatch produces for a generic ACP agent - the
@@ -53,8 +54,8 @@ def _acp_launcher_bundle(agent_command: str) -> bytes:
     :param agent_command: Command line that launches the fake ACP agent.
     :returns: The gzipped tarball bytes for the multipart session create.
     """
-    from omnigent.cli import _materialize_harness_launcher_file
-    from omnigent.onboarding.acp_auth import AcpAgentEntry
+    from triune.cli import _materialize_harness_launcher_file
+    from triune.onboarding.acp_auth import AcpAgentEntry
 
     launcher = _materialize_harness_launcher_file(
         harness=f"acp:{_ACP_SLUG}",

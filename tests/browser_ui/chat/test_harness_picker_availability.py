@@ -102,7 +102,7 @@ def _stub_picker(
     # Seed a recent working directory so the composer settles on the stub host.
     recent = json.dumps({chat.host_id: ["/work/repo"]})
     page.add_init_script(
-        f"localStorage.setItem('omnigent:recent-workspaces', JSON.stringify({recent}))"
+        f"localStorage.setItem('triune:recent-workspaces', JSON.stringify({recent}))"
     )
 
 

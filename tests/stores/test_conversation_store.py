@@ -6,6 +6,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import uuid
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -19,15 +20,15 @@ from sqlalchemy import event, insert, text, update
 from sqlalchemy.exc import DBAPIError, MultipleResultsFound
 from sqlalchemy.orm import Session
 
-from omnigent.db.compression import CompressedText
-from omnigent.db.db_models import (
+from triune.db.compression import CompressedText
+from triune.db.db_models import (
     SqlConversationItem,
     SqlConversationMetadata,
     SqlHost,
     workspace_scope,
 )
-from omnigent.db.utils import get_or_create_engine
-from omnigent.entities import (
+from triune.db.utils import get_or_create_engine
+from triune.entities import (
     CompactionData,
     Conversation,
     ErrorData,
@@ -38,24 +39,24 @@ from omnigent.entities import (
     ReasoningData,
     ResourceEventData,
 )
-from omnigent.entities.subchat import SUBCHAT_POLICY_LABEL
-from omnigent.errors import StaleCursorError
-from omnigent.server.auth import RESERVED_USER_LOCAL
-from omnigent.session_import import (
+from triune.entities.subchat import SUBCHAT_POLICY_LABEL
+from triune.errors import StaleCursorError
+from triune.server.auth import RESERVED_USER_LOCAL
+from triune.session_import import (
     IMPORT_EXTERNAL_SESSION_ID_LABEL_KEY,
     IMPORT_SOURCE_LABEL_KEY,
 )
-from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
-from omnigent.stores.conversation_store import (
+from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
+from triune.stores.conversation_store import (
     FORK_SOURCE_EXTERNAL_SESSION_LABEL_KEY,
     ConversationUpdateResult,
     ForkCompactionBaseline,
 )
-from omnigent.stores.conversation_store.sqlalchemy_store import (
+from triune.stores.conversation_store.sqlalchemy_store import (
     SqlAlchemyConversationStore,
 )
-from omnigent.stores.host_store import HostStore
-from omnigent.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
+from triune.stores.host_store import HostStore
+from triune.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
 
 # ── CRUD ──────────────────────────────────────────────
 
@@ -125,7 +126,7 @@ def test_fork_drops_sandbox_repo_label(
     sandbox would get the source's repo re-cloned into it on the first
     relaunch; the host id routes requests to the source's host, while the fork
     launches its own. The fork's own launch re-stamps whatever it resolves."""
-    from omnigent.server.managed_hosts import MANAGED_REPO_LABEL_KEY, REQUESTED_HOST_ID_LABEL_KEY
+    from triune.server.managed_hosts import MANAGED_REPO_LABEL_KEY, REQUESTED_HOST_ID_LABEL_KEY
 
     source = conversation_store.create_conversation()
     conversation_store.set_labels(
@@ -150,11 +151,11 @@ def test_fork_drops_sandbox_repo_label(
 def test_fork_drops_per_repo_sandbox_labels(
     conversation_store: SqlAlchemyConversationStore,
 ) -> None:
-    """The per-repo family (``omnigent.sandbox.repo.<index>``) is dropped by
+    """The per-repo family (``triune.sandbox.repo.<index>``) is dropped by
     prefix on a fork, for the same reason as the legacy single label: the fork's
     own launch re-stamps whatever it resolves, so inheriting the source's would
     re-clone them even into a fork that asked for an empty sandbox."""
-    from omnigent.server.managed_hosts import MANAGED_REPO_LABEL_KEY
+    from triune.server.managed_hosts import MANAGED_REPO_LABEL_KEY
 
     source = conversation_store.create_conversation()
     conversation_store.set_labels(
@@ -181,7 +182,7 @@ def test_fork_drops_per_user_pin_labels(
     """A fork is a NEW conversation, so it must not inherit the source's pins:
     neither the forker's nor any other user's per-user pin key rides along
     (those keys have a dynamic suffix, so a prefix drop is required)."""
-    from omnigent.stores.conversation_store import pinned_label_key
+    from triune.stores.conversation_store import pinned_label_key
 
     source = conversation_store.create_conversation()
     conversation_store.set_labels(
@@ -218,7 +219,7 @@ def test_create_persists_initial_labels_and_overrides(
     """Create returns the initial session state without a follow-up update."""
     created = conversation_store.create_conversation(
         labels={
-            "omnigent.ui": "terminal",
+            "triune.ui": "terminal",
             "custom": "value",
             "long": "x" * 257,
         },
@@ -230,7 +231,7 @@ def test_create_persists_initial_labels_and_overrides(
     )
 
     assert created.labels == {
-        "omnigent.ui": "terminal",
+        "triune.ui": "terminal",
         "custom": "value",
         "long": "x" * 256,
     }
@@ -252,7 +253,7 @@ def test_create_persists_initial_labels_and_overrides(
 
 def test_create_with_existing_caller_supplied_id_raises(db_uri: str) -> None:
     """A stable caller id turns a retry from another store into a typed conflict."""
-    from omnigent.stores.conversation_store import ConversationAlreadyExistsError
+    from triune.stores.conversation_store import ConversationAlreadyExistsError
 
     conversation_id = "a" * 32
     first_store = SqlAlchemyConversationStore(db_uri)
@@ -266,7 +267,7 @@ def test_create_with_existing_caller_supplied_id_raises(db_uri: str) -> None:
 
 def test_create_retries_metadata_phase_after_conversation_commit(tmp_path: Path) -> None:
     """A metadata 40001 replays only that phase after the AP row commits."""
-    from omnigent.db.db_models import SqlConversation, SqlConversationMetadata
+    from triune.db.db_models import SqlConversation, SqlConversationMetadata
 
     conversation_id = "b" * 32
     metadata_uri = f"sqlite:///{tmp_path / 'metadata.db'}"
@@ -335,7 +336,7 @@ def test_get_conversations_bulk(
     b = conversation_store.create_conversation(title="beta")
     # Label only one row to prove labels are joined per-id, not smeared
     # across the batch or dropped for the unlabeled row.
-    conversation_store.set_labels(a.id, {"omnigent.ui": "terminal"})
+    conversation_store.set_labels(a.id, {"triune.ui": "terminal"})
 
     result = conversation_store.get_conversations([a.id, b.id, "5eca720dc2bc6cdc3a99028d7bd0f917"])
 
@@ -346,7 +347,7 @@ def test_get_conversations_bulk(
     assert result[a.id].title == "alpha"
     assert result[b.id].title == "beta"
     # Labels are attached to the row they belong to and only that row.
-    assert result[a.id].labels == {"omnigent.ui": "terminal"}
+    assert result[a.id].labels == {"triune.ui": "terminal"}
     assert result[b.id].labels == {}
 
 
@@ -372,7 +373,7 @@ def test_summary_reads_skip_execution_columns_without_losing_metadata(
     conv = store.create_conversation(title="summary", agent_id="a" * 32)
     state = {
         "policy": "x" * 32768,
-        "_omnigent_native_plan_snapshot_v1": [
+        "_triune_native_plan_snapshot_v1": [
             {"content": "audit", "status": "in_progress", "activeForm": "auditing"}
         ],
         "_triune_runtime_notices_v1": {"notice": "retained"},
@@ -394,7 +395,7 @@ def test_summary_reads_skip_execution_columns_without_losing_metadata(
         )
     store.set_session_live_status(conv.id, "running")
     store.set_pending_elicitation_count(conv.id, 3)
-    store.set_labels(conv.id, {"omni_project": "audit", "omnigent.pinned.local": "1"})
+    store.set_labels(conv.id, {"triune_project": "audit", "triune.pinned.local": "1"})
     decoded = []
     original_decode = CompressedText.process_result_value
 
@@ -420,7 +421,7 @@ def test_summary_reads_skip_execution_columns_without_losing_metadata(
         full = read()
         assert len(decoded) == 4
         assert full.session_state == {"policy": state["policy"]}
-        assert full.session_todos == state["_omnigent_native_plan_snapshot_v1"]
+        assert full.session_todos == state["_triune_native_plan_snapshot_v1"]
         assert full.runtime_notice_state == {"notice": "retained"}
         assert full.session_usage == {"total_cost_usd": 1}
         assert full.inference_snapshot == {"catalog": ["synthetic"]}
@@ -434,7 +435,7 @@ def test_summary_reads_skip_execution_columns_without_losing_metadata(
         assert len(statements) <= full_query_count
         assert sum(sql.lstrip().startswith("SELECT") for sql in statements) == full_select_count
         metadata_sql = next(
-            sql for sql in statements if "FROM omnigent_conversation_metadata" in sql
+            sql for sql in statements if "FROM triune_conversation_metadata" in sql
         )
         for column in (
             "session_state",
@@ -442,7 +443,7 @@ def test_summary_reads_skip_execution_columns_without_losing_metadata(
             "inference_snapshot",
             "terminal_launch_args",
         ):
-            assert f"omnigent_conversation_metadata.{column}" not in metadata_sql
+            assert f"triune_conversation_metadata.{column}" not in metadata_sql
         assert light == replace(
             full,
             session_state={},
@@ -582,7 +583,7 @@ def test_ranked_latest_message_items_omits_search_text(
     ``search_text`` differs from its visible text and asserts the returned item
     still carries the visible text, proving the preview reads ``data``.
     """
-    from omnigent.stores.conversation_store.sqlalchemy_store import (
+    from triune.stores.conversation_store.sqlalchemy_store import (
         _ranked_latest_message_items,
     )
 
@@ -886,7 +887,7 @@ def test_update_archived_bumps_updated_at(
 
     # Pin the clock past created_at so the new updated_at is unambiguous.
     monkeypatch.setattr(
-        "omnigent.stores.conversation_store.sqlalchemy_store.now_epoch",
+        "triune.stores.conversation_store.sqlalchemy_store.now_epoch",
         lambda: created_at + 100,
     )
     updated = conversation_store.update_conversation(conv.id, archived=True)
@@ -936,7 +937,7 @@ def test_append_and_list_items(conversation_store: SqlAlchemyConversationStore) 
 def test_append_reads_fresh_resource_scope_without_execution_state(
     request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch, store_fixture: str
 ) -> None:
-    import omnigent.stores.conversation_store.sqlalchemy_store as store_module
+    import triune.stores.conversation_store.sqlalchemy_store as store_module
 
     store = request.getfixturevalue(store_fixture)
     hosts = HostStore(store.storage_location)
@@ -1040,15 +1041,15 @@ def test_append_rejects_orphaned_scope_metadata(
     """Deletion commits the conversation removal before metadata cleanup."""
     from sqlalchemy import delete
 
-    from omnigent.db.db_models import SqlConversation
-    from omnigent.errors import ErrorCode, OmnigentError
+    from triune.db.db_models import SqlConversation
+    from triune.errors import ErrorCode, TriuneError
 
     store = request.getfixturevalue(store_fixture)
     conv = store.create_conversation(workspace="/original")
     with store._conv_engine.begin() as conn:
         conn.execute(delete(SqlConversation).where(SqlConversation.id == conv.id))
 
-    with pytest.raises(OmnigentError) as error:
+    with pytest.raises(TriuneError) as error:
         store.append(conv.id, [_user_message("late", response_id="seed")])
     assert error.value.code == ErrorCode.NOT_FOUND
     assert store.list_items(conv.id).data == []
@@ -1206,7 +1207,7 @@ def test_append_retry_reuses_prepared_id_and_encoded_payload(
         return item_id
 
     monkeypatch.setattr(
-        "omnigent.stores.conversation_store.sqlalchemy_store.generate_item_id",
+        "triune.stores.conversation_store.sqlalchemy_store.generate_item_id",
         generate_id,
     )
     store = RecordingStore(db_uri)
@@ -1464,9 +1465,9 @@ def test_position_not_enforced_by_db(
     code catches a position IntegrityError. This documents that raw
     duplicate-position inserts are accepted at the DB level.
     """
-    from omnigent.db.db_models import SqlConversationItem
-    from omnigent.db.enum_codecs import encode_item_status, encode_item_type
-    from omnigent.db.utils import generate_item_id
+    from triune.db.db_models import SqlConversationItem
+    from triune.db.enum_codecs import encode_item_status, encode_item_type
+    from triune.db.utils import generate_item_id
 
     conv = conversation_store.create_conversation()
     conversation_store.append(
@@ -2050,7 +2051,7 @@ def test_transcript_reads_skip_orm_hydration_and_search_text(
     conversation_store: SqlAlchemyConversationStore,
 ) -> None:
     """A full chunk plus its lookahead row needs two reads and no ORM objects."""
-    from omnigent.stores.conversation_store.sqlalchemy_store import (
+    from triune.stores.conversation_store.sqlalchemy_store import (
         _LIST_ITEMS_MAX_ROWS_PER_STATEMENT as chunk_size,
     )
 
@@ -2953,7 +2954,7 @@ def test_list_items_type_filter_returns_only_matching_type(
     list_items(type=...) returns only items of the specified type,
     while list_items() without a filter returns all types.
     """
-    from omnigent.entities import CompactionData
+    from triune.entities import CompactionData
 
     conv = conversation_store.create_conversation()
 
@@ -3029,7 +3030,7 @@ def test_list_items_type_filter_with_order_and_limit(
     list_items(type="compaction", order="desc", limit=1) returns only
     the most recently appended compaction item.
     """
-    from omnigent.entities import CompactionData
+    from triune.entities import CompactionData
 
     conv = conversation_store.create_conversation()
 
@@ -3230,7 +3231,7 @@ def test_append_bumps_updated_at(
     Appending items to a conversation advances updated_at
     to the current time.
     """
-    import omnigent.stores.conversation_store.sqlalchemy_store as store_mod
+    import triune.stores.conversation_store.sqlalchemy_store as store_mod
 
     # Freeze time at creation
     monkeypatch.setattr(store_mod, "now_epoch", lambda: 1000)
@@ -3279,7 +3280,7 @@ def test_resource_event_only_append_preserves_updated_at(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Operational resource cleanup must not look like new conversation activity."""
-    import omnigent.stores.conversation_store.sqlalchemy_store as store_mod
+    import triune.stores.conversation_store.sqlalchemy_store as store_mod
 
     monkeypatch.setattr(store_mod, "now_epoch", lambda: 1000)
     conv = conversation_store.create_conversation()
@@ -3304,7 +3305,7 @@ def test_mixed_resource_and_message_append_bumps_updated_at(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A mixed batch remains real activity when it contains a new message."""
-    import omnigent.stores.conversation_store.sqlalchemy_store as store_mod
+    import triune.stores.conversation_store.sqlalchemy_store as store_mod
 
     monkeypatch.setattr(store_mod, "now_epoch", lambda: 1000)
     conv = conversation_store.create_conversation()
@@ -3330,7 +3331,7 @@ def test_resource_event_with_duplicate_message_preserves_updated_at(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A resource event plus a deduplicated message contains no new activity."""
-    import omnigent.stores.conversation_store.sqlalchemy_store as store_mod
+    import triune.stores.conversation_store.sqlalchemy_store as store_mod
 
     monkeypatch.setattr(store_mod, "now_epoch", lambda: 1000)
     conv = conversation_store.create_conversation()
@@ -3362,7 +3363,7 @@ def test_update_title_bumps_updated_at(
     """
     Updating the title of a conversation advances updated_at.
     """
-    import omnigent.stores.conversation_store.sqlalchemy_store as store_mod
+    import triune.stores.conversation_store.sqlalchemy_store as store_mod
 
     monkeypatch.setattr(store_mod, "now_epoch", lambda: 1000)
     conv = conversation_store.create_conversation()
@@ -3393,7 +3394,7 @@ def test_runner_host_rebind_does_not_bump_updated_at(
     last-seen baseline, so a rebind that stamped ``now`` would flag a
     long-quiet conversation as unread with nothing new to read.
     """
-    import omnigent.stores.conversation_store.sqlalchemy_store as store_mod
+    import triune.stores.conversation_store.sqlalchemy_store as store_mod
 
     host_id = "292dfcdf8a31f1319b469f4fa179ac6b"
     _register_host(db_uri, host_id)
@@ -3433,7 +3434,7 @@ def test_list_conversations_sort_by_updated_at(
     Sorting by updated_at returns conversations in order of
     last activity, not creation order.
     """
-    import omnigent.stores.conversation_store.sqlalchemy_store as store_mod
+    import triune.stores.conversation_store.sqlalchemy_store as store_mod
 
     # Create conv_a at t=100, conv_b at t=200
     monkeypatch.setattr(store_mod, "now_epoch", lambda: 100)
@@ -3490,7 +3491,7 @@ def test_list_conversations_sort_by_updated_at_with_pagination(
     Cursor-based pagination works correctly when sorting
     by updated_at.
     """
-    import omnigent.stores.conversation_store.sqlalchemy_store as store_mod
+    import triune.stores.conversation_store.sqlalchemy_store as store_mod
 
     # Create 3 conversations with distinct updated_at values
     ids = []
@@ -3572,7 +3573,7 @@ def test_create_duplicate_title_under_same_parent_raises(
     conversation_store: SqlAlchemyConversationStore,
 ) -> None:
     """The app-level ``(parent, title)`` check rejects sibling duplicates."""
-    from omnigent.stores.conversation_store import NameAlreadyExistsError
+    from triune.stores.conversation_store import NameAlreadyExistsError
 
     parent = conversation_store.create_conversation()
     conversation_store.create_conversation(
@@ -3811,7 +3812,7 @@ def test_list_conversations_filtered_by_agent_id_returns_matching_only(
     agent_store: SqlAlchemyAgentStore,
 ) -> None:
     """
-    Powers Omnigent mode ``--continue`` (resume the most-recent
+    Powers Triune mode ``--continue`` (resume the most-recent
     conversation for *this agent*). Two agents, three
     conversations: agent_alpha owns convs 1+2, agent_beta
     owns conv 3. Filtering by agent_alpha returns exactly the
@@ -3924,7 +3925,7 @@ def test_list_conversations_filter_orders_by_sort_by(
     :param agent_store: The agent store fixture.
     :param monkeypatch: Pytest monkeypatch for time control.
     """
-    import omnigent.stores.conversation_store.sqlalchemy_store as store_mod
+    import triune.stores.conversation_store.sqlalchemy_store as store_mod
 
     alpha = agent_store.create(
         agent_id="56d6facd8237c8523d783d591fa43baa",
@@ -4026,7 +4027,7 @@ def test_replace_runner_id_allows_internal_non_session_conversation(
 def test_list_runner_session_statuses_pages(
     conversation_store: SqlAlchemyConversationStore, limit: int
 ) -> None:
-    from omnigent.db.db_models import (
+    from triune.db.db_models import (
         SqlConversationMetadata,
         current_workspace_id,
         workspace_scope,
@@ -4077,12 +4078,12 @@ def test_settle_intentionally_stopped_session_requires_current_runner(
     conversation_store: SqlAlchemyConversationStore,
     status: str | None,
 ) -> None:
-    from omnigent.db.db_models import workspace_scope
+    from triune.db.db_models import workspace_scope
 
     conv = conversation_store.create_conversation(runner_id="runner-stopped")
     if status is not None:
         conversation_store.set_session_live_status(conv.id, status)
-    conversation_store.set_labels(conv.id, {"omnigent.last_task_error_code": "preserved"})
+    conversation_store.set_labels(conv.id, {"triune.last_task_error_code": "preserved"})
     before = conversation_store.get_conversation(conv.id)
     with workspace_scope(424242):
         assert not conversation_store.settle_intentionally_stopped_session(
@@ -4102,7 +4103,7 @@ def test_settle_intentionally_stopped_session_requires_current_runner(
 def test_intentional_stop_preserves_unknown_live_status(
     conversation_store: SqlAlchemyConversationStore,
 ) -> None:
-    from omnigent.db.db_models import SqlConversationMetadata, current_workspace_id
+    from triune.db.db_models import SqlConversationMetadata, current_workspace_id
 
     conv = conversation_store.create_conversation(runner_id="runner-stopped")
     metadata_key = (current_workspace_id(), conv.id)
@@ -4193,8 +4194,8 @@ def test_list_conversations_by_runner_id_hydrates_labels(
     conversation_store.set_labels(
         bound.id,
         {
-            "omnigent.fork.carry_history": "1",
-            "omnigent.fork.source_external_session_id": "src-claude-sid",
+            "triune.fork.carry_history": "1",
+            "triune.fork.source_external_session_id": "src-claude-sid",
         },
     )
 
@@ -4202,8 +4203,8 @@ def test_list_conversations_by_runner_id_hydrates_labels(
 
     assert [c.id for c in result] == [bound.id]
     assert result[0].labels == {
-        "omnigent.fork.carry_history": "1",
-        "omnigent.fork.source_external_session_id": "src-claude-sid",
+        "triune.fork.carry_history": "1",
+        "triune.fork.source_external_session_id": "src-claude-sid",
     }
 
 
@@ -4350,7 +4351,7 @@ def test_set_host_id_missing_conversation_raises(
     If it silently succeeds, the guard clause is missing and a
     stale host_id could be written to a phantom row.
     """
-    from omnigent.stores.conversation_store import ConversationNotFoundError
+    from triune.stores.conversation_store import ConversationNotFoundError
 
     with pytest.raises(ConversationNotFoundError):
         conversation_store.set_host_id(
@@ -4488,7 +4489,7 @@ def test_clear_host_binding_missing_conversation_raises(
     conversation_store: SqlAlchemyConversationStore,
 ) -> None:
     """clear_host_binding raises for an unknown conversation id."""
-    from omnigent.stores.conversation_store import ConversationNotFoundError
+    from triune.stores.conversation_store import ConversationNotFoundError
 
     with pytest.raises(ConversationNotFoundError):
         conversation_store.clear_host_binding("ad563e906854634c49e1a6fd2fbb31d4")
@@ -4694,7 +4695,7 @@ def test_create_session_with_agent_top_level_unchanged(
     Verify the no-parent path still creates a top-level default row.
 
     The parent support must not disturb the existing multipart create
-    contract (CLI ``omnigent run`` sessions): kind stays "default",
+    contract (CLI ``triune run`` sessions): kind stays "default",
     no parent link, and the row roots its own tree.
     """
     created = conversation_store.create_session_with_agent(
@@ -4723,7 +4724,7 @@ def test_create_session_with_agent_missing_parent_fails_loud(
     must fail loud so no half-linked child row (and no orphaned agent
     row) is committed.
     """
-    from omnigent.stores.conversation_store import ConversationNotFoundError
+    from triune.stores.conversation_store import ConversationNotFoundError
 
     with pytest.raises(ConversationNotFoundError):
         conversation_store.create_session_with_agent(
@@ -5058,7 +5059,7 @@ def test_find_conversation_by_external_session_id_returns_earliest(
     fall back to the (random) id order; pin distinct stamps to assert the
     created_at ordering itself.
     """
-    import omnigent.stores.conversation_store.sqlalchemy_store as store_mod
+    import triune.stores.conversation_store.sqlalchemy_store as store_mod
 
     monkeypatch.setattr(store_mod, "now_epoch", lambda: 1000)
     first = conversation_store.create_conversation(title="first")
@@ -5106,7 +5107,7 @@ def test_set_external_session_id_missing_conversation_raises(
     routes translate this into a 404, so silently no-oping here would
     let the route return 200 for a write that never happened.
     """
-    from omnigent.stores.conversation_store import ConversationNotFoundError
+    from triune.stores.conversation_store import ConversationNotFoundError
 
     with pytest.raises(ConversationNotFoundError):
         conversation_store.set_external_session_id(
@@ -5210,10 +5211,10 @@ def test_fork_marks_source_workspace_failures_as_notices(
         workspace="/missing-workspace", host_id=host_id, runner_id="source-runner"
     )
     source_labels = {
-        "omnigent.last_task_error_code": last_error_code,
-        "omnigent.last_task_error_message": "Source launch failed",
-        "omnigent.last_task_error_item_id": "source-error",
-        "omnigent.last_task_error_title": "Source failure",
+        "triune.last_task_error_code": last_error_code,
+        "triune.last_task_error_message": "Source launch failed",
+        "triune.last_task_error_item_id": "source-error",
+        "triune.last_task_error_title": "Source failure",
         "kept": "yes",
     }
     conversation_store.set_labels(source.id, source_labels)
@@ -5251,7 +5252,7 @@ def test_fork_marks_source_workspace_failures_as_notices(
     assert fork.workspace is None and fork.host_id is None and fork.runner_id is None
     assert fork.labels["kept"] == "yes"
     if last_error_code == "workspace_missing":
-        assert not any(key.startswith("omnigent.last_task_error_") for key in fork.labels)
+        assert not any(key.startswith("triune.last_task_error_") for key in fork.labels)
     else:
         assert all(fork.labels[key] == value for key, value in source_labels.items())
     fork_items = conversation_store.list_items(fork.id).data
@@ -5458,7 +5459,7 @@ def test_fork_batches_item_inserts(
     workspace_id: int,
 ) -> None:
     """Copied rows must have complete primary keys so the ORM can batch inserts."""
-    from omnigent.db.db_models import workspace_scope
+    from triune.db.db_models import workspace_scope
 
     with workspace_scope(workspace_id):
         source = conversation_store.create_conversation()
@@ -5509,7 +5510,7 @@ def test_fork_conversation_preserves_item_timestamps(
     up_to_response_id: str | None,
 ) -> None:
     """Copied history keeps its timing; the fork and new items use the current time."""
-    import omnigent.stores.conversation_store.sqlalchemy_store as store_mod
+    import triune.stores.conversation_store.sqlalchemy_store as store_mod
 
     current_time = 1000
     monkeypatch.setattr(store_mod, "now_epoch", lambda: current_time)
@@ -5615,6 +5616,96 @@ def test_fork_compaction_respects_cutoff_and_remaps_copied_boundary(
     assert fork_compaction.data.last_item_id == fork_items[0].id
 
 
+def test_fork_compaction_binds_only_adapter_sources(
+    split_db_conversation_store: SqlAlchemyConversationStore,
+) -> None:
+    store = split_db_conversation_store
+    parent = store.create_conversation().id
+    message = MessageData(role="user", content=[{"type": "input_text", "text": "once"}])
+    [delivery] = store.append(
+        parent,
+        [
+            NewConversationItem(
+                type="message",
+                response_id="selected",
+                data=message,
+                stable_id=uuid.uuid5(
+                    uuid.NAMESPACE_URL, f"triune-external-item:{parent}:sent"
+                ).hex,
+            )
+        ],
+    )
+    request = store.capture_fork_compaction(parent, replay_format="fixture-v1")
+    row = {
+        "type": "message",
+        "role": "user",
+        "content": message.content,
+        "forwarded_source_ids": ["sent"],
+    }
+    result = CompactionData(
+        summary="compact",
+        last_item_id=delivery.id,
+        token_count=1,
+        compacted_messages=[row],
+    )
+    # Even correct IDs must come from the store.
+    supplied = {**row, "triune_item_coverage": {"session": parent, "ids": [delivery.id]}}
+    forged = result.model_copy(update={"compacted_messages": [supplied]})
+    with pytest.raises(ValueError, match="Reserved snapshot coverage"):
+        store.complete_fork_compaction(request, forged)
+    with pytest.raises(ValueError, match="Reserved snapshot coverage"):
+        store.append(
+            parent, [NewConversationItem(type="compaction", response_id="c", data=forged)]
+        )
+
+    baseline = store.complete_fork_compaction(request, result)
+    assert store.complete_fork_compaction(request, result) == baseline
+    fork = store.fork_conversation(parent, up_to_item_id=delivery.id, compaction_baseline=baseline)
+    for session in (fork, store.fork_conversation(fork.id)):
+        copied, marker = store.list_items(session.id).data
+        assert isinstance(marker.data, CompactionData)
+        assert marker.data.last_item_id == copied.id != delivery.id
+        assert marker.data.compacted_messages == [
+            {**row, "triune_item_coverage": {"session": session.id, "ids": [copied.id]}}
+        ]
+    assert result.compacted_messages == [row]
+
+
+@pytest.mark.parametrize("fault", ["foreign", "unbound", "incomplete", "duplicate"])
+def test_fork_validates_parent_coverage_before_truncating(
+    conversation_store: SqlAlchemyConversationStore, fault: str
+) -> None:
+    store = conversation_store
+    parent = store.create_conversation().id
+    data = CompactionData(
+        summary="summary",
+        last_item_id=f"compact_boundary_{parent}",
+        token_count=1,
+        compacted_messages=[{"forwarded_source_ids": ["late"]}],
+    )
+    [marker] = store.append(
+        parent, [NewConversationItem(type="compaction", response_id="c", data=data)]
+    )
+    assert isinstance(marker.data, CompactionData) and marker.data.compacted_messages
+    [row] = marker.data.compacted_messages
+    if fault == "foreign":
+        row["triune_item_coverage"]["session"] = store.create_conversation().id
+    elif fault == "unbound":
+        del row["triune_item_coverage"]
+    elif fault == "incomplete":
+        row["triune_item_coverage"]["ids"] = []
+    else:
+        marker.data.compacted_messages.append(row)
+    with store._conv_session("test_corrupt_snapshot") as session:
+        session.execute(
+            update(SqlConversationItem)
+            .where(SqlConversationItem.id == marker.id)
+            .values(data=marker.data.model_dump_json())
+        )
+    with pytest.raises(ValueError, match="snapshot coverage"):
+        store.fork_conversation(parent, up_to_item_id=marker.id)
+
+
 @pytest.mark.parametrize("cutoff", [None, "item", "response"])
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1dbc7107e58ff9"
@@ -5713,8 +5804,8 @@ def test_fork_uses_only_the_captured_prefix_and_matching_durable_baseline(
     assert [copied_original.data, copied_boundary.data] == [original.data, boundary.data]
     assert copied_compaction.data == result.model_copy(update={"last_item_id": copied_boundary.id})
     assert reference.response_id == "branch_reference_boundary"
-    assert fork.labels["omnigent.branch.source_item_id"] == boundary.id
-    assert fork.labels["omnigent.branch.inherited_item_count"] == "2"
+    assert fork.labels["triune.branch.source_item_id"] == boundary.id
+    assert fork.labels["triune.branch.inherited_item_count"] == "2"
     assert FORK_SOURCE_EXTERNAL_SESSION_LABEL_KEY not in fork.labels
     assert store.list_items(source.id, type="compaction").data == []
     assert [item.id for item in store.list_items(source.id).data] == [
@@ -5734,7 +5825,7 @@ def test_fork_compaction_rejects_rewritten_prefix(
     monkeypatch: pytest.MonkeyPatch,
     change_during: str,
 ) -> None:
-    from omnigent.stores.conversation_store import sqlalchemy_store
+    from triune.stores.conversation_store import sqlalchemy_store
 
     store = conversation_store
     source = store.create_conversation()
@@ -6229,7 +6320,7 @@ def test_fork_conversation_copies_labels(
     # Both labels must be copied — a mismatch means the store's fork
     # skipped the label-copy step or only copied partial keys.
     assert {
-        key: value for key, value in fork.labels.items() if not key.startswith("omnigent.branch.")
+        key: value for key, value in fork.labels.items() if not key.startswith("triune.branch.")
     } == {"sensitivity": "high", "dept": "eng"}, (
         "Fork should inherit all labels from the source conversation"
     )
@@ -6268,14 +6359,14 @@ def test_fork_conversation_drops_instance_scoped_labels(
     conversation_store.set_labels(
         source.id,
         {
-            "omnigent.claude_native.bridge_id": source.id,
-            "omnigent.codex_native.bridge_id": source.id,
-            "omnigent.last_context_tokens": "39903",
-            "omnigent.last_context_window": "1000000",
+            "triune.claude_native.bridge_id": source.id,
+            "triune.codex_native.bridge_id": source.id,
+            "triune.last_context_tokens": "39903",
+            "triune.last_context_window": "1000000",
             # The dangerous bypass opt-in must NOT ride into the fork.
-            "omnigent.codex_native.bypass_sandbox": "1",
+            "triune.codex_native.bypass_sandbox": "1",
             # An ordinary, non-instance label that SHOULD carry over.
-            "omnigent.wrapper": "claude-code-native-ui",
+            "triune.wrapper": "claude-code-native-ui",
         },
     )
 
@@ -6286,8 +6377,8 @@ def test_fork_conversation_drops_instance_scoped_labels(
     # the cross-bridge bug; the metrics would show the source's stale
     # usage.
     assert {
-        key: value for key, value in fork.labels.items() if not key.startswith("omnigent.branch.")
-    } == {"omnigent.wrapper": "claude-code-native-ui"}, (
+        key: value for key, value in fork.labels.items() if not key.startswith("triune.branch.")
+    } == {"triune.wrapper": "claude-code-native-ui"}, (
         f"Fork must drop instance-scoped labels, kept {fork.labels!r}"
     )
     assert fork.session_todos == []
@@ -6314,18 +6405,18 @@ def test_fork_extra_labels_rearm_bypass_over_the_always_drop(
         bundle_location="c1a2b3c4d5e6f7081920314253647586/fakehash",
     )
     source = conversation_store.create_conversation(agent_id="c1a2b3c4d5e6f7081920314253647586")
-    conversation_store.set_labels(source.id, {"omnigent.codex_native.bypass_sandbox": "1"})
+    conversation_store.set_labels(source.id, {"triune.codex_native.bypass_sandbox": "1"})
 
     # Same-agent fork WITHOUT the opt-in: the source's label is dropped.
     plain = conversation_store.fork_conversation(source.id)
-    assert "omnigent.codex_native.bypass_sandbox" not in plain.labels
+    assert "triune.codex_native.bypass_sandbox" not in plain.labels
 
     # WITH the opt-in via extra_labels: armed on the fork despite the drop.
     armed = conversation_store.fork_conversation(
         source.id,
-        extra_labels={"omnigent.codex_native.bypass_sandbox": "1"},
+        extra_labels={"triune.codex_native.bypass_sandbox": "1"},
     )
-    assert armed.labels.get("omnigent.codex_native.bypass_sandbox") == "1", (
+    assert armed.labels.get("triune.codex_native.bypass_sandbox") == "1", (
         f"extra_labels must re-arm bypass over the always-drop, got {armed.labels!r}"
     )
 
@@ -6343,7 +6434,7 @@ def test_fork_conversation_stamps_source_external_session_id(
     NULL.
 
     A native harness launching the clone uses
-    ``omnigent.fork.source_external_session_id`` to resume + branch the
+    ``triune.fork.source_external_session_id`` to resume + branch the
     source's local transcript (Claude Code ``--fork-session``), so the
     clone opens with prior history. The clone is NOT that session, so its
     own ``external_session_id`` must remain unset until it captures its
@@ -6360,11 +6451,11 @@ def test_fork_conversation_stamps_source_external_session_id(
     fork = conversation_store.fork_conversation(source.id)
 
     # Directive carries the SOURCE's claude uuid for the resume+fork launch.
-    assert fork.labels.get("omnigent.fork.source_external_session_id") == "claude-uuid-abc", (
+    assert fork.labels.get("triune.fork.source_external_session_id") == "claude-uuid-abc", (
         f"Fork should carry the source's external session id, got {fork.labels!r}"
     )
     # The clone is a fresh session — it has no native session of its own
-    # yet. Copying external_session_id would make two Omnigent sessions claim
+    # yet. Copying external_session_id would make two Triune sessions claim
     # the same Claude session.
     reloaded = conversation_store.get_conversation(fork.id)
     assert reloaded is not None
@@ -6390,7 +6481,7 @@ def test_fork_conversation_no_external_session_id_no_directive(
 
     fork = conversation_store.fork_conversation(source.id)
 
-    assert "omnigent.fork.source_external_session_id" not in fork.labels, (
+    assert "triune.fork.source_external_session_id" not in fork.labels, (
         f"No source native session → no resume directive, got {fork.labels!r}"
     )
 
@@ -6479,13 +6570,13 @@ def test_fork_conversation_truncated_drops_external_session_directive(
 ) -> None:
     """A truncated fork omits the native resume directive but keeps carry-history.
 
-    If ``omnigent.fork.source_external_session_id`` were stamped, the
+    If ``triune.fork.source_external_session_id`` were stamped, the
     runner would clone the source's FULL native transcript and resume
     it — resurrecting the truncated turns. The directive must be
     omitted so the runner's carry-history fork-rebuild path
     synthesizes the transcript from the truncated items instead.
     """
-    from omnigent.stores.conversation_store import (
+    from triune.stores.conversation_store import (
         FORK_CARRY_HISTORY_LABEL_KEY,
         FORK_SOURCE_EXTERNAL_SESSION_LABEL_KEY,
     )
@@ -6523,14 +6614,14 @@ def test_fork_conversation_cross_family_drops_external_session_directive(
     """``resume_source_native_session=False`` omits the native resume directive.
 
     A cross-family fork (e.g. codex-native source → claude-native target)
-    must not stamp ``omnigent.fork.source_external_session_id``: the
+    must not stamp ``triune.fork.source_external_session_id``: the
     source's native transcript is the wrong format for the target harness,
     and the runner's clone path launches FRESH when its clone attempt
     fails — silently losing history. Omitting the directive routes the
     runner to the carry-history rebuild path (native transcript built from
-    the copied Omnigent items) instead.
+    the copied Triune items) instead.
     """
-    from omnigent.stores.conversation_store import (
+    from triune.stores.conversation_store import (
         FORK_CARRY_HISTORY_LABEL_KEY,
         FORK_SOURCE_EXTERNAL_SESSION_LABEL_KEY,
     )
@@ -6576,7 +6667,7 @@ def test_fork_conversation_up_to_last_response_keeps_external_directive(
     kept — the runner can still clone the source's native transcript
     verbatim (full fidelity) instead of rebuilding from items.
     """
-    from omnigent.stores.conversation_store import FORK_SOURCE_EXTERNAL_SESSION_LABEL_KEY
+    from triune.stores.conversation_store import FORK_SOURCE_EXTERNAL_SESSION_LABEL_KEY
 
     agent_store.create(
         agent_id="c774126dd8d6bf6ca0d1baba1893dec2",
@@ -6740,9 +6831,9 @@ def test_instance_scoped_label_keys_match_harness_constants() -> None:
     forks would re-inherit the source's bridge. Importing the real
     constants here makes that rename fail loudly at test time.
     """
-    from omnigent.harnesses.claude_native.bridge import BRIDGE_ID_LABEL_KEY
-    from omnigent.harnesses.codex_native.bridge import CODEX_NATIVE_BRIDGE_ID_LABEL_KEY
-    from omnigent.stores.conversation_store import _INSTANCE_SCOPED_LABEL_KEYS
+    from triune.harnesses.claude_native.bridge import BRIDGE_ID_LABEL_KEY
+    from triune.harnesses.codex_native.bridge import CODEX_NATIVE_BRIDGE_ID_LABEL_KEY
+    from triune.stores.conversation_store import _INSTANCE_SCOPED_LABEL_KEYS
 
     # Each harness's canonical bridge-id key must be in the denylist; a
     # miss means a rename slipped past the store's hard-coded literal.
@@ -6763,8 +6854,8 @@ def test_fork_only_dropped_label_keys_match_sandbox_repo_constant() -> None:
     the first relaunch. Importing the real constant here makes that rename
     fail loudly at test time.
     """
-    from omnigent.server.managed_hosts import MANAGED_REPO_LABEL_KEY, REQUESTED_HOST_ID_LABEL_KEY
-    from omnigent.stores.conversation_store import _FORK_ONLY_DROPPED_LABEL_KEYS
+    from triune.server.managed_hosts import MANAGED_REPO_LABEL_KEY, REQUESTED_HOST_ID_LABEL_KEY
+    from triune.stores.conversation_store import _FORK_ONLY_DROPPED_LABEL_KEYS
 
     assert MANAGED_REPO_LABEL_KEY in _FORK_ONLY_DROPPED_LABEL_KEYS
     assert REQUESTED_HOST_ID_LABEL_KEY in _FORK_ONLY_DROPPED_LABEL_KEYS
@@ -6877,13 +6968,13 @@ def test_fork_conversation_carry_history_into_native_stamps_label(
 ) -> None:
     """``carry_history_into_native=True`` stamps the carry-history directive.
 
-    The runner reads ``omnigent.fork.carry_history`` to decide whether a
+    The runner reads ``triune.fork.carry_history`` to decide whether a
     native target rebuilds its transcript (vs launching fresh). The label
     must be set only when the flag is passed; the default leaves it off so
     a normal fork into a native target doesn't trigger a rebuild from the
     wrong items.
     """
-    from omnigent.stores.conversation_store import FORK_CARRY_HISTORY_LABEL_KEY
+    from triune.stores.conversation_store import FORK_CARRY_HISTORY_LABEL_KEY
 
     agent_store.create(
         agent_id="69ca49f61d21b0fe5219340e39afecf4",
@@ -6943,7 +7034,7 @@ def test_get_session_connectivity_batches_runner_and_host(
     This is the bulk read powering the ``/health`` online-dot path: it
     replaced an N+1 fan-out of ``get_conversation`` (plus a labels query
     each). Liveness is now purely "is the tunnel up / is the host
-    fresh" — the retired ``omnigent.stopped`` marker is no longer a
+    fresh" — the retired ``triune.stopped`` marker is no longer a
     field on the result. The test pins both binding fields the dot
     decision needs, across a mix of bindings in one call:
 
@@ -6981,7 +7072,7 @@ def test_get_session_connectivity_reports_needs_workspace_for_fork(
     The fork-source label surfaces as ``needs_workspace=True``.
 
     A fork of a session that had a working directory carries the
-    ``omnigent.fork.source_id`` label (set by ``fork_conversation``).
+    ``triune.fork.source_id`` label (set by ``fork_conversation``).
     ``get_session_connectivity`` must report ``needs_workspace=True`` for
     it — that flag is what makes ``_bulk_session_liveness`` mark the
     unbound clone offline so the UI prompts for a directory instead of
@@ -6989,7 +7080,7 @@ def test_get_session_connectivity_reports_needs_workspace_for_fork(
     """
     fork = conversation_store.create_conversation()
     conversation_store.set_labels(
-        fork.id, {"omnigent.fork.source_id": "e9f8f58523cec9a57d3bdf93be543e8c"}
+        fork.id, {"triune.fork.source_id": "e9f8f58523cec9a57d3bdf93be543e8c"}
     )
     plain = conversation_store.create_conversation()
 
@@ -7009,14 +7100,14 @@ def test_get_session_connectivity_reports_imported(
     """
     The import-source label surfaces as ``imported=True``.
 
-    An imported transcript carries the ``omnigent.import.source`` label and
+    An imported transcript carries the ``triune.import.source`` label and
     has no live executor, so ``get_session_connectivity`` must report
     ``imported=True`` — the flag that makes ``_bulk_session_liveness`` mark
     the unbound import offline so the open view offers the resume picker
     instead of treating it as a reachable in-process session.
     """
     imported = conversation_store.create_conversation()
-    conversation_store.set_labels(imported.id, {"omnigent.import.source": "claude"})
+    conversation_store.set_labels(imported.id, {"triune.import.source": "claude"})
     plain = conversation_store.create_conversation()
 
     result = conversation_store.get_session_connectivity([imported.id, plain.id])
@@ -7100,7 +7191,7 @@ def test_get_session_owner_returns_highest_level_grantee(
     db_uri: str,
 ) -> None:
     """The owner is the max-``level`` grantee, regardless of grant order."""
-    from omnigent.stores.permission_store.sqlalchemy_store import (
+    from triune.stores.permission_store.sqlalchemy_store import (
         SqlAlchemyPermissionStore,
     )
 
@@ -7131,8 +7222,8 @@ def test_get_session_owner_excludes_public_sentinel(
     db_uri: str,
 ) -> None:
     """A session with only a public grant (no real owner) returns None."""
-    from omnigent.server.auth import RESERVED_USER_PUBLIC
-    from omnigent.stores.permission_store.sqlalchemy_store import (
+    from triune.server.auth import RESERVED_USER_PUBLIC
+    from triune.stores.permission_store.sqlalchemy_store import (
         SqlAlchemyPermissionStore,
     )
 
@@ -7236,7 +7327,7 @@ def test_set_session_state_overwrites(
     conversation_store.set_session_state(conv.id, {"v": 1})
     conversation_store.set_session_state(
         conv.id,
-        {"v": 2, "new_key": True, "_omnigent_native_plan_snapshot_v1": [{"forged": 1}]},
+        {"v": 2, "new_key": True, "_triune_native_plan_snapshot_v1": [{"forged": 1}]},
     )
 
     fetched = conversation_store.get_conversation(conv.id)
@@ -7301,8 +7392,8 @@ def _user_message(text: str, response_id: str = "resp_pos") -> NewConversationIt
 
 @pytest.mark.parametrize("fixture_name", ["conversation_store", "split_db_conversation_store"])
 def test_failed_queue_mutation_recovers_commit_interruption(fixture_name, request, monkeypatch):
-    from omnigent.server.message_queue_store import MessageQueueStore
-    from omnigent.stores.conversation_store import PENDING_INPUT_RESPONSE_ID
+    from triune.server.message_queue_store import MessageQueueStore
+    from triune.stores.conversation_store import PENDING_INPUT_RESPONSE_ID
 
     conversations = request.getfixturevalue(fixture_name)
     sid = conversations.create_conversation().id
@@ -7365,7 +7456,7 @@ def _stored_next_position(
     conversation_store: SqlAlchemyConversationStore, conversation_id: str
 ) -> int | None:
     """Read the raw ``conversations.next_position`` counter for assertions."""
-    from omnigent.db.db_models import SqlConversation
+    from triune.db.db_models import SqlConversation
 
     with conversation_store._session("test_setup") as session:
         row = session.get(SqlConversation, (0, conversation_id))
@@ -7380,7 +7471,7 @@ def _stored_positions(
     truth ``list_items`` (which hides ``position``) cannot assert on."""
     from sqlalchemy import select
 
-    from omnigent.db.db_models import SqlConversationItem
+    from triune.db.db_models import SqlConversationItem
 
     with conversation_store._session("test_setup") as session:
         return sorted(
@@ -7448,7 +7539,7 @@ def test_append_reads_counter_not_max_scan(
     scan: advancing the counter past the real max makes the next item land at
     the counter value, which a scan-based implementation could never produce.
     """
-    from omnigent.db.db_models import SqlConversation
+    from triune.db.db_models import SqlConversation
 
     conv = conversation_store.create_conversation()
     conversation_store.append(conv.id, [_user_message("a"), _user_message("b")])
@@ -7504,7 +7595,7 @@ def test_append_falls_back_to_scan_when_counter_null(
     MAX(position) scan to place items correctly, then persists the advanced
     counter so subsequent appends are scan-free.
     """
-    from omnigent.db.db_models import SqlConversation
+    from triune.db.db_models import SqlConversation
 
     conv = conversation_store.create_conversation()
     if preexisting:
@@ -7583,7 +7674,7 @@ def test_fork_retry_reuses_prepared_ids_and_encoded_payloads(
         return item_id
 
     monkeypatch.setattr(
-        "omnigent.stores.conversation_store.sqlalchemy_store.generate_item_id",
+        "triune.stores.conversation_store.sqlalchemy_store.generate_item_id",
         generate_id,
     )
     retrying_ap_maker = _RetryOnceMaker(store._conv_session_immediate)
@@ -7653,7 +7744,7 @@ def test_append_many_batches_stay_contiguous(
     assert len(listed.data) == total
 
 
-# ── Projects (conversation_labels key="omni_project") ───────
+# ── Projects (conversation_labels key="triune_project") ───────
 
 
 def test_list_projects_returns_distinct_names_sorted(
@@ -7667,9 +7758,9 @@ def test_list_projects_returns_distinct_names_sorted(
     b1 = conversation_store.create_conversation()
     conversation_store.create_conversation()  # unfiled — must not appear
 
-    conversation_store.set_labels(a1.id, {"omni_project": "Sprint 42"})
-    conversation_store.set_labels(a2.id, {"omni_project": "Sprint 42"})
-    conversation_store.set_labels(b1.id, {"omni_project": "Customer X"})
+    conversation_store.set_labels(a1.id, {"triune_project": "Sprint 42"})
+    conversation_store.set_labels(a2.id, {"triune_project": "Sprint 42"})
+    conversation_store.set_labels(b1.id, {"triune_project": "Customer X"})
 
     # Alphabetical, de-duplicated. A missing DISTINCT would list "Sprint 42"
     # twice.
@@ -7697,9 +7788,9 @@ def test_list_projects_excludes_all_archived_projects(
     mix_archived = conversation_store.create_conversation()
     mix_active = conversation_store.create_conversation()
 
-    conversation_store.set_labels(solo.id, {"omni_project": "Gone"})
-    conversation_store.set_labels(mix_archived.id, {"omni_project": "Mixed"})
-    conversation_store.set_labels(mix_active.id, {"omni_project": "Mixed"})
+    conversation_store.set_labels(solo.id, {"triune_project": "Gone"})
+    conversation_store.set_labels(mix_archived.id, {"triune_project": "Mixed"})
+    conversation_store.set_labels(mix_active.id, {"triune_project": "Mixed"})
 
     # "Gone" has one member; archiving it empties the project. "Mixed" keeps a
     # live member, so it stays.
@@ -7719,14 +7810,14 @@ def test_list_projects_scoped_by_accessible_by(
 ) -> None:
     """When ``accessible_by`` is set, only projects on sessions the user has a
     permission row for are returned — mirroring the list_conversations ACL."""
-    from omnigent.stores.permission_store.sqlalchemy_store import (
+    from triune.stores.permission_store.sqlalchemy_store import (
         SqlAlchemyPermissionStore,
     )
 
     mine = conversation_store.create_conversation()
     theirs = conversation_store.create_conversation()
-    conversation_store.set_labels(mine.id, {"omni_project": "Mine"})
-    conversation_store.set_labels(theirs.id, {"omni_project": "Theirs"})
+    conversation_store.set_labels(mine.id, {"triune_project": "Mine"})
+    conversation_store.set_labels(theirs.id, {"triune_project": "Theirs"})
 
     perms = SqlAlchemyPermissionStore(db_uri)
     for user in ("alice@example.com", "bob@example.com"):
@@ -7747,9 +7838,9 @@ def test_delete_label_removes_only_target_key(
     """``delete_label`` drops the named key and leaves siblings intact — so
     removing a session from its project doesn't wipe guardrail labels."""
     conv = conversation_store.create_conversation()
-    conversation_store.set_labels(conv.id, {"omni_project": "X", "integrity": "1"})
+    conversation_store.set_labels(conv.id, {"triune_project": "X", "integrity": "1"})
 
-    conversation_store.delete_label(conv.id, "omni_project")
+    conversation_store.delete_label(conv.id, "triune_project")
 
     got = conversation_store.get_conversation(conv.id)
     assert got is not None
@@ -7764,7 +7855,7 @@ def test_delete_label_is_noop_when_absent(
 ) -> None:
     """Deleting a label that doesn't exist is a no-op, not an error."""
     conv = conversation_store.create_conversation()
-    conversation_store.delete_label(conv.id, "omni_project")  # must not raise
+    conversation_store.delete_label(conv.id, "triune_project")  # must not raise
     got = conversation_store.get_conversation(conv.id)
     assert got is not None
     assert got.labels == {}
@@ -7778,8 +7869,8 @@ def test_list_conversations_filters_by_project(
     other = conversation_store.create_conversation()
     conversation_store.create_conversation()  # unfiled
 
-    conversation_store.set_labels(filed.id, {"omni_project": "X"})
-    conversation_store.set_labels(other.id, {"omni_project": "Y"})
+    conversation_store.set_labels(filed.id, {"triune_project": "X"})
+    conversation_store.set_labels(other.id, {"triune_project": "Y"})
 
     ids = {c.id for c in conversation_store.list_conversations(project="X").data}
     assert ids == {filed.id}
@@ -7791,7 +7882,7 @@ def test_list_conversations_empty_project_returns_unfiled(
     """``project=""`` returns only sessions with NO project label (Unfiled)."""
     filed = conversation_store.create_conversation()
     unfiled = conversation_store.create_conversation()
-    conversation_store.set_labels(filed.id, {"omni_project": "X"})
+    conversation_store.set_labels(filed.id, {"triune_project": "X"})
 
     ids = {c.id for c in conversation_store.list_conversations(project="").data}
     assert unfiled.id in ids
@@ -7804,7 +7895,7 @@ def test_list_conversations_project_none_disables_filter(
     """``project=None`` (the default) returns filed and unfiled alike."""
     filed = conversation_store.create_conversation()
     unfiled = conversation_store.create_conversation()
-    conversation_store.set_labels(filed.id, {"omni_project": "X"})
+    conversation_store.set_labels(filed.id, {"triune_project": "X"})
 
     ids = {c.id for c in conversation_store.list_conversations().data}
     assert ids >= {filed.id, unfiled.id}
@@ -7815,8 +7906,8 @@ def test_set_conversation_project_files_and_unfiles(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Project membership changes in either storage path notify after commit."""
-    from omnigent.runtime import session_change_signal
-    from omnigent.stores.conversation_store import PROJECT_LABEL_KEY
+    from triune.runtime import session_change_signal
+    from triune.stores.conversation_store import PROJECT_LABEL_KEY
 
     project_id = "b" * 32
     conv = conversation_store.create_conversation()
@@ -7861,9 +7952,9 @@ def test_list_conversations_filters_by_project_name_dual_read(
     """``list_conversations(project="Name")`` dual-reads by project NAME:
     a session matches if it has EITHER the first-class membership (its
     ``metadata.project_id`` points at the owner's project of that name) OR the
-    legacy ``omni_project`` label with that value. ``""`` returns sessions in
+    legacy ``triune_project`` label with that value. ``""`` returns sessions in
     NEITHER (unfiled)."""
-    from omnigent.stores.project_store.sqlalchemy_store import SqlAlchemyProjectStore
+    from triune.stores.project_store.sqlalchemy_store import SqlAlchemyProjectStore
 
     project_store = SqlAlchemyProjectStore(db_uri)
     # Single-user: null owner. The route passes owned_by=None to match.
@@ -7875,7 +7966,7 @@ def test_list_conversations_filters_by_project_name_dual_read(
     # One member via the first-class entity, one via the legacy label — both
     # under the same name "Work".
     conversation_store.set_conversation_project(first_class.id, project.id)
-    conversation_store.set_labels(labelled.id, {"omni_project": "Work"})
+    conversation_store.set_labels(labelled.id, {"triune_project": "Work"})
 
     members = conversation_store.list_conversations(project="Work", owned_by=None)
     assert {c.id for c in members.data} == {first_class.id, labelled.id}
@@ -7892,10 +7983,10 @@ def test_list_conversations_filters_by_pinned_label(
 ) -> None:
     """``list_conversations(pinned=True, pinned_owner=<user>)`` returns only the
     sessions THAT user has pinned — matched by their per-user
-    ``omnigent.pinned.<user>`` label, not a shared key (see ``pinned_label_key``).
+    ``triune.pinned.<user>`` label, not a shared key (see ``pinned_label_key``).
     Key-presence based (the value is the epoch-ms pin time). Another user's pin
     on the same session does not match; clearing the label drops it."""
-    from omnigent.stores.conversation_store import pinned_label_key
+    from triune.stores.conversation_store import pinned_label_key
 
     pinned = conversation_store.create_conversation(title="pinned")
     other = conversation_store.create_conversation(title="other")
@@ -7923,7 +8014,7 @@ def test_pinned_label_key_fits_column_for_long_user_ids() -> None:
     column. Short ids stay verbatim (DB-readable); an over-long id (e.g. a long
     SSO subject) falls back to a fixed-width hash suffix, deterministic in the
     id so writes and the pinned filter still agree."""
-    from omnigent.stores.conversation_store import PINNED_LABEL_KEY, pinned_label_key
+    from triune.stores.conversation_store import PINNED_LABEL_KEY, pinned_label_key
 
     # A normal email is used verbatim.
     assert pinned_label_key("alice@example.com") == f"{PINNED_LABEL_KEY}.alice@example.com"
@@ -7944,14 +8035,14 @@ def test_list_projects_owned_by_excludes_shared_only_projects(
     """``owned_by`` restricts to projects the user OWNS, not ones merely shared
     with them — so a project whose sessions are only shared to the user (owned
     by someone else) does not surface as one of their own sidebar folders."""
-    from omnigent.stores.permission_store.sqlalchemy_store import (
+    from triune.stores.permission_store.sqlalchemy_store import (
         SqlAlchemyPermissionStore,
     )
 
     mine = conversation_store.create_conversation()
     shared = conversation_store.create_conversation()
-    conversation_store.set_labels(mine.id, {"omni_project": "Mine"})
-    conversation_store.set_labels(shared.id, {"omni_project": "Shared"})
+    conversation_store.set_labels(mine.id, {"triune_project": "Mine"})
+    conversation_store.set_labels(shared.id, {"triune_project": "Shared"})
 
     perms = SqlAlchemyPermissionStore(db_uri)
     for user in ("alice@example.com", "bob@example.com"):
@@ -7977,14 +8068,14 @@ def test_list_conversations_owned_by_excludes_shared_sessions(
     """``owned_by`` on a project filter returns only sessions the user owns; a
     session shared with them (read grant) under the same project is excluded so
     it stays out of the owner-only project folder."""
-    from omnigent.stores.permission_store.sqlalchemy_store import (
+    from triune.stores.permission_store.sqlalchemy_store import (
         SqlAlchemyPermissionStore,
     )
 
     mine = conversation_store.create_conversation()
     shared = conversation_store.create_conversation()
-    conversation_store.set_labels(mine.id, {"omni_project": "X"})
-    conversation_store.set_labels(shared.id, {"omni_project": "X"})
+    conversation_store.set_labels(mine.id, {"triune_project": "X"})
+    conversation_store.set_labels(shared.id, {"triune_project": "X"})
 
     perms = SqlAlchemyPermissionStore(db_uri)
     for user in ("alice@example.com", "bob@example.com"):
@@ -8008,7 +8099,7 @@ def test_list_conversations_shared_only_returns_accessible_but_not_owned(
 ) -> None:
     """``shared_only=True`` returns sessions Alice can access but does NOT own —
     i.e. sessions shared with her by another user. Her own sessions are excluded."""
-    from omnigent.stores.permission_store.sqlalchemy_store import (
+    from triune.stores.permission_store.sqlalchemy_store import (
         SqlAlchemyPermissionStore,
     )
 
@@ -8045,7 +8136,7 @@ def test_list_conversations_shared_only_empty_when_no_shared_sessions(
 ) -> None:
     """``shared_only=True`` returns an empty list when the user owns everything
     accessible to them (single-user / no sharing scenario)."""
-    from omnigent.stores.permission_store.sqlalchemy_store import (
+    from triune.stores.permission_store.sqlalchemy_store import (
         SqlAlchemyPermissionStore,
     )
 
@@ -8089,7 +8180,7 @@ def test_live_state_columns_round_trip_without_bumping_updated_at(
     ``runner_last_seen`` (bulk by runner, cleared on disconnect),
     ``live_status`` (enum round-trip), ``pending_elicitation_count``.
     """
-    from omnigent.stores.conversation_store import runner_seen_is_fresh
+    from triune.stores.conversation_store import runner_seen_is_fresh
 
     conv_a = conversation_store.create_conversation(title="a")
     conv_b = conversation_store.create_conversation(title="b")
@@ -8209,8 +8300,8 @@ def test_live_state_writes_via_chokepoint_land_in_scoped_workspace(
     """
     import time
 
-    from omnigent.db.db_models import workspace_scope
-    from omnigent.server import session_live_state
+    from triune.db.db_models import workspace_scope
+    from triune.server import session_live_state
 
     ws = 987654  # any non-default (non-zero) workspace
     try:
@@ -8267,7 +8358,7 @@ def _stored_item_data(store: SqlAlchemyConversationStore, conversation_id: str) 
     order — what actually sits in the row before :func:`_to_item` decodes it."""
     from sqlalchemy import select
 
-    from omnigent.db.db_models import SqlConversationItem
+    from triune.db.db_models import SqlConversationItem
 
     with store._conv_session("test_setup") as session:
         return list(
@@ -8368,7 +8459,7 @@ def test_item_search_text_seam_redirects_persisted_value(db_uri: str) -> None:
     """
     from sqlalchemy import select
 
-    from omnigent.db.db_models import SqlConversationItem
+    from triune.db.db_models import SqlConversationItem
 
     class _CustomSearchTextStore(SqlAlchemyConversationStore):
         def _item_search_text(self, item: NewConversationItem) -> str:
@@ -8401,7 +8492,7 @@ def test_item_search_text_seam_redirects_persisted_value(db_uri: str) -> None:
 
 
 def _acl_perms(db_uri: str):
-    from omnigent.stores.permission_store.sqlalchemy_store import (
+    from triune.stores.permission_store.sqlalchemy_store import (
         SqlAlchemyPermissionStore,
     )
 
@@ -8422,7 +8513,7 @@ def _spread_created_at(store: SqlAlchemyConversationStore, ids: list[str]) -> No
     """
     from sqlalchemy import update as sa_update
 
-    from omnigent.db.db_models import SqlConversation as _Conv
+    from triune.db.db_models import SqlConversation as _Conv
 
     base = 2_000_000_000
     with store._conv_session("test_setup") as session:
@@ -8537,8 +8628,8 @@ def _bulk_seed_conversations_and_grants(
 
     from sqlalchemy import insert as sa_insert
 
-    from omnigent.db.db_models import SqlConversation as _Conv
-    from omnigent.db.db_models import SqlSessionPermission as _Perm
+    from triune.db.db_models import SqlConversation as _Conv
+    from triune.db.db_models import SqlSessionPermission as _Perm
 
     base = 1_900_000_000
     conv_rows = []
@@ -8708,8 +8799,8 @@ def test_list_projects_single_db_uses_exists_pushdown(
     assert conversation_store._conv_engine is conversation_store._engine
     mine = conversation_store.create_conversation(title="mine")
     other = conversation_store.create_conversation(title="other")
-    conversation_store.set_labels(mine.id, {"omni_project": "Mine"})
-    conversation_store.set_labels(other.id, {"omni_project": "Other"})
+    conversation_store.set_labels(mine.id, {"triune_project": "Mine"})
+    conversation_store.set_labels(other.id, {"triune_project": "Other"})
     perms = _acl_perms(db_uri)
     perms.grant("alice@example.com", mine.id, 4)
     perms.grant("bob@example.com", other.id, 4)
@@ -9043,7 +9134,7 @@ def test_append_with_stable_id_is_idempotent(
 def test_finalize_codex_aside_partial_replaces_message_in_place(
     conversation_store: SqlAlchemyConversationStore,
 ) -> None:
-    from omnigent.runtime import session_stream
+    from triune.runtime import session_stream
 
     conv = conversation_store.create_conversation(workspace="/original-aside")
     partial = NewConversationItem(
@@ -9285,7 +9376,7 @@ def test_repeated_persisted_twin_batch_leaves_conversation_metadata_alone(
     after it already persisted: every item resolves to the stored row, so
     nothing inserts and the conversation must not look active.
     """
-    import omnigent.stores.conversation_store.sqlalchemy_store as store_mod
+    import triune.stores.conversation_store.sqlalchemy_store as store_mod
 
     monkeypatch.setattr(store_mod, "now_epoch", lambda: 1000)
     conv = conversation_store.create_conversation()
@@ -9343,8 +9434,8 @@ def test_get_conversation_costs_one_checkout(
 ) -> None:
     """One logical read = one pool checkout, and it still returns every field.
 
-    ``get_conversation`` reads the AP ``conversations`` row plus the Omnigent
-    ``omnigent_conversation_metadata`` row. In single-DB mode both live on one
+    ``get_conversation`` reads the AP ``conversations`` row plus the Triune
+    ``triune_conversation_metadata`` row. In single-DB mode both live on one
     engine, so the whole read must share a single checkout — every extra
     checkout is a ``pool_pre_ping`` round trip on Lakebase, on the hottest read
     in the product. Counting checkouts (not milliseconds) keeps this immune to
@@ -9369,7 +9460,7 @@ def test_get_conversation_costs_one_checkout(
     assert conv is not None
     # AP-table fields.
     assert conv.title == "budget"
-    # Omnigent-metadata fields — all None if the metadata read were dropped.
+    # Triune-metadata fields — all None if the metadata read were dropped.
     assert (conv.runner_id, conv.host_id) == (
         "runner_budget",
         "4f64b6ee625f4e8259185c35c6e63f3d",
@@ -9382,7 +9473,7 @@ def test_get_conversation_keeps_distinct_query_names(
     conversation_store: SqlAlchemyConversationStore,
 ) -> None:
     """Sharing one checkout must not collapse the three reads' semantic names."""
-    from omnigent.db import current_query_name
+    from triune.db import current_query_name
 
     created = conversation_store.create_conversation(title="named")
     conversation_store.set_labels(created.id, {"tag": "value"})
@@ -9408,9 +9499,9 @@ def test_get_conversation_keeps_distinct_query_names(
         event.remove(engine, "before_cursor_execute", _capture)
 
     assert names == [
-        "omnigent.conversation_store.select_conversation_by_id",
-        "omnigent.conversation_store.select_conversation_metadata_by_id",
-        "omnigent.conversation_store.select_conversation_labels",
+        "triune.conversation_store.select_conversation_by_id",
+        "triune.conversation_store.select_conversation_metadata_by_id",
+        "triune.conversation_store.select_conversation_labels",
     ], names
 
 
@@ -9423,9 +9514,9 @@ def test_get_conversation_keeps_distinct_query_names(
 def test_bulk_reads_share_checkouts_per_call_and_keep_fresh_metadata(
     request, store_fixture, method, include_execution_state
 ):
-    from omnigent.db.utils import _shared_read_sessions
-    from omnigent.server.auth import LEVEL_OWNER
-    from omnigent.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
+    from triune.db.utils import _shared_read_sessions
+    from triune.server.auth import LEVEL_OWNER
+    from triune.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
 
     store = request.getfixturevalue(store_fixture)
     permissions = SqlAlchemyPermissionStore(store.storage_location)
@@ -9485,8 +9576,8 @@ def test_branch_tree_and_exact_boundary_survive_reopen(
     store_fixture: str,
 ) -> None:
     """Four branches retain independent snapshots without joining the spawn tree."""
-    from omnigent.runtime.prompt import BRANCH_REFERENCE_INSTRUCTIONS, history_to_input_items
-    from omnigent.stores.conversation_store import FORK_SOURCE_EXTERNAL_SESSION_LABEL_KEY
+    from triune.runtime.prompt import BRANCH_REFERENCE_INSTRUCTIONS, history_to_input_items
+    from triune.stores.conversation_store import FORK_SOURCE_EXTERNAL_SESSION_LABEL_KEY
 
     store = request.getfixturevalue(store_fixture)
     root = store.create_conversation(title="Source title at fork")
@@ -9552,7 +9643,7 @@ def test_branch_tree_and_exact_boundary_survive_reopen(
 def test_empty_fork_excludes_concurrent_work_and_native_resume(
     conversation_store: SqlAlchemyConversationStore,
 ) -> None:
-    from omnigent.stores.conversation_store import (
+    from triune.stores.conversation_store import (
         FORK_CARRY_HISTORY_LABEL_KEY,
         FORK_SOURCE_EXTERNAL_SESSION_LABEL_KEY,
     )
@@ -9575,7 +9666,7 @@ def test_empty_fork_excludes_concurrent_work_and_native_resume(
 def test_fork_boundary_rejects_foreign_pending_and_conflicting_items(
     conversation_store: SqlAlchemyConversationStore,
 ) -> None:
-    from omnigent.stores.conversation_store import PENDING_INPUT_RESPONSE_ID
+    from triune.stores.conversation_store import PENDING_INPUT_RESPONSE_ID
 
     store = conversation_store
     source = store.create_conversation()
@@ -9595,7 +9686,7 @@ def test_fork_boundary_rejects_foreign_pending_and_conflicting_items(
 def test_legacy_branch_projection_preserves_unknown_parentage_and_history(
     conversation_store: SqlAlchemyConversationStore,
 ) -> None:
-    from omnigent.stores.conversation_store import FORK_SOURCE_LABEL_KEY
+    from triune.stores.conversation_store import FORK_SOURCE_LABEL_KEY
 
     store = conversation_store
     source = store.create_conversation()
@@ -9634,7 +9725,7 @@ def test_activity_graph_unions_branch_and_delegation_edges(
 def test_explicit_fork_drops_durable_subchat_policy(
     conversation_store: SqlAlchemyConversationStore,
 ) -> None:
-    from omnigent.entities.subchat import (
+    from triune.entities.subchat import (
         SUBCHAT_HISTORY_LABEL,
         SUBCHAT_PARENT_LABEL,
         SUBCHAT_POLICY_LABEL,
@@ -9672,9 +9763,7 @@ def test_sidebar_order_advances_only_on_new_visible_final_answers(
 ):
     store = request.getfixturevalue(store_fixture)
     now = 100
-    monkeypatch.setattr(
-        "omnigent.stores.conversation_store.sqlalchemy_store.now_epoch", lambda: now
-    )
+    monkeypatch.setattr("triune.stores.conversation_store.sqlalchemy_store.now_epoch", lambda: now)
     first = store.create_conversation(agent_id="a" * 32)
     now = 200
     second = store.create_conversation(agent_id="a" * 32)
@@ -9737,7 +9826,7 @@ def test_sidebar_order_advances_only_on_new_visible_final_answers(
 
 @pytest.mark.parametrize("store_fixture", ["conversation_store", "split_db_conversation_store"])
 def test_root_sidebar_placement_preserves_provenance(request, store_fixture):
-    from omnigent.entities.subchat import (
+    from triune.entities.subchat import (
         SIDEBAR_PARENT_LABEL,
         SUBCHAT_PARENT_LABEL,
         subchat_sidebar_parent,
@@ -9756,7 +9845,7 @@ def test_root_sidebar_placement_preserves_provenance(request, store_fixture):
     native_side_chat = store.create_conversation(
         parent_conversation_id=parent.id,
         agent_id="a" * 32,
-        labels={"omnigent.codex_native.agent_nickname": "Side chat"},
+        labels={"triune.codex_native.agent_nickname": "Side chat"},
     )
 
     def roots():

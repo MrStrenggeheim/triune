@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the host-facing, provider-generic credential endpoint."""
 
 from __future__ import annotations
@@ -7,10 +8,10 @@ from dataclasses import dataclass
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from omnigent.connections.github import GithubConnectionStore
-from omnigent.host.identity import MANAGED_HOST_TOKEN_HEADER
-from omnigent.server.github_app import GitHubTokenSet
-from omnigent.server.routes.host_credentials import create_host_credentials_router
+from triune.connections.github import GithubConnectionStore
+from triune.host.identity import MANAGED_HOST_TOKEN_HEADER
+from triune.server.github_app import GitHubTokenSet
+from triune.server.routes.host_credentials import create_host_credentials_router
 
 
 class SecretBox:  # test double for the KMS SecretCipher: key- and context-bound

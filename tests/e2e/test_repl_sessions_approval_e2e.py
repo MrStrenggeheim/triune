@@ -1,8 +1,9 @@
+# Modified for Triune.
 """
 REPL approval-flow e2e test -- sessions API variant (mock LLM).
 
 Sessions-API parallel of ``test_repl_approval_e2e.py``. Spawns
-``omnigent run <yaml>`` under pexpect and drives approval CUJs
+``triune run <yaml>`` under pexpect and drives approval CUJs
 through the ``/v1/sessions`` path.
 
 All tests use the mock LLM server. ``OPENAI_BASE_URL`` in the
@@ -26,8 +27,8 @@ from typing import Any
 
 import pytest
 
-from omnigent.testing.process_reaper import reap_leaked_omnigent_processes
 from tests.e2e.conftest import configure_mock_llm, reset_mock_llm
+from triune.testing.process_reaper import reap_leaked_triune_processes
 
 pexpect = pytest.importorskip("pexpect")
 
@@ -47,9 +48,9 @@ def _build_repl_env(mock_llm_server_url: str, tmp_home: Path) -> dict[str, str]:
     """Build the pexpect environment dict for REPL spawning.
 
     Points ``OPENAI_BASE_URL`` at the mock LLM server so the spawned
-    ``omnigent run`` subprocess uses mock responses.
+    ``triune run`` subprocess uses mock responses.
     """
-    from tests.e2e.omnigent._pexpect_harness import ensure_repl_test_theme_env
+    from tests.e2e.triune._pexpect_harness import ensure_repl_test_theme_env
 
     # Test tool callables live in this repo's ``tests`` package.
     sdk_paths = [
@@ -62,7 +63,7 @@ def _build_repl_env(mock_llm_server_url: str, tmp_home: Path) -> dict[str, str]:
         os.pathsep.join([*sdk_paths, existing_pp]) if existing_pp else os.pathsep.join(sdk_paths)
     )
 
-    config_home = tmp_home / ".omnigent"
+    config_home = tmp_home / ".triune"
     config_home.mkdir(parents=True, exist_ok=True)
     (config_home / "config.yaml").write_text(
         "auto_open_conversation: false\ntui:\n  theme: dark\n",
@@ -74,11 +75,11 @@ def _build_repl_env(mock_llm_server_url: str, tmp_home: Path) -> dict[str, str]:
         "OPENAI_API_KEY": "mock-key",
         "OPENAI_BASE_URL": f"{mock_llm_server_url}/v1",
         "HOME": str(tmp_home),
-        "OMNIGENT_CONFIG_HOME": str(config_home),
-        "OMNIGENT_DATA_DIR": str(config_home),
+        "TRIUNE_CONFIG_HOME": str(config_home),
+        "TRIUNE_DATA_DIR": str(config_home),
         "DATABRICKS_CONFIG_FILE": str(real_databrickscfg),
-        "OMNIGENT_SKIP_ONBOARD": "1",
-        "OMNIGENT_NO_UPDATE_CHECK": "1",
+        "TRIUNE_SKIP_ONBOARD": "1",
+        "TRIUNE_NO_UPDATE_CHECK": "1",
         "PYTHONPATH": merged_pp,
         "TERM": "xterm-256color",
         "LINES": "40",
@@ -91,7 +92,7 @@ def _build_repl_env(mock_llm_server_url: str, tmp_home: Path) -> dict[str, str]:
         "CLAUDECODE",
         "CODEX",
         "DATABRICKS_TOKEN",
-        "OMNIGENT_DATABASE_URI",
+        "TRIUNE_DATABASE_URI",
     ):
         env.pop(k, None)
     return ensure_repl_test_theme_env(env)
@@ -103,7 +104,7 @@ def _spawn_sessions_repl(
     *,
     timeout: int = 120,
 ) -> Any:
-    """Spawn ``omnigent run`` under a PTY (sessions API is default)."""
+    """Spawn ``triune run`` under a PTY (sessions API is default)."""
     return _spawn_repl_with_args(yaml_path, env, timeout=timeout)
 
 
@@ -114,10 +115,10 @@ def _spawn_repl_with_args(
     extra_args: list[str] | None = None,
     timeout: int = 120,
 ) -> Any:
-    """Spawn ``omnigent run`` with caller-supplied CLI args."""
+    """Spawn ``triune run`` with caller-supplied CLI args."""
     args = [
         "-m",
-        "omnigent",
+        "triune",
         "run",
         str(yaml_path),
         "--no-session",
@@ -135,7 +136,7 @@ def _spawn_repl_with_args(
         dimensions=(40, 120),
     )
     try:
-        log_dir = Path(env["OMNIGENT_DATA_DIR"]) / "logs" / "cli"
+        log_dir = Path(env["TRIUNE_DATA_DIR"]) / "logs" / "cli"
         log_dir.mkdir(parents=True, exist_ok=True)
         child.logfile_read = (log_dir / f"sessions-repl-{child.pid}.log").open(
             "w", encoding="utf-8"
@@ -197,7 +198,7 @@ def repl_env(
     try:
         yield env
     finally:
-        _, survivors = reap_leaked_omnigent_processes(env["OMNIGENT_DATA_DIR"])
+        _, survivors = reap_leaked_triune_processes(env["TRIUNE_DATA_DIR"])
         assert not survivors, f"sessions REPL processes survived cleanup: {survivors}"
 
 

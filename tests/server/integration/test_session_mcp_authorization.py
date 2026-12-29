@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Session MCP configuration edits require owner permission for every transport."""
 
 from __future__ import annotations
@@ -13,21 +14,21 @@ import pytest
 import yaml
 from fastapi import FastAPI
 
-from omnigent.runtime.agent_cache import AgentCache
-from omnigent.server.app import create_app
-from omnigent.server.auth import (
+from triune.runtime.agent_cache import AgentCache
+from triune.server.app import create_app
+from triune.server.auth import (
     LEVEL_EDIT,
     LEVEL_MANAGE,
     LEVEL_OWNER,
     LEVEL_READ,
     UnifiedAuthProvider,
 )
-from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
-from omnigent.stores.artifact_store.local import LocalArtifactStore
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
-from omnigent.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
-from omnigent.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
-from omnigent.util import ssrf
+from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
+from triune.stores.artifact_store.local import LocalArtifactStore
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
+from triune.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
+from triune.util import ssrf
 
 pytestmark = pytest.mark.asyncio
 
@@ -55,7 +56,7 @@ def app(
     permission_store: SqlAlchemyPermissionStore,
 ) -> FastAPI:
     """Use real session permissions and the deployed server's strict header auth."""
-    monkeypatch.delenv("OMNIGENT_LOCAL_SINGLE_USER", raising=False)
+    monkeypatch.delenv("TRIUNE_LOCAL_SINGLE_USER", raising=False)
 
     def resolve_test_host(
         host: str, *_args: object, **_kwargs: object
@@ -166,7 +167,7 @@ async def test_mcp_crud_requires_owner(
 ) -> None:
     """All collaborators may read MCPs; only owners may create, replace, or delete."""
     if transport == "stdio":
-        monkeypatch.setenv("OMNIGENT_LOCAL_SINGLE_USER", "1")
+        monkeypatch.setenv("TRIUNE_LOCAL_SINGLE_USER", "1")
     session_id, headers = await _create_session(client, db_uri, _bundle(), level)
     url = f"/v1/sessions/{session_id}/agent/mcp-servers"
     config = _mcp_config(transport)

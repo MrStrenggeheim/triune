@@ -243,9 +243,9 @@ describe("index.css app-shell viewport lock", () => {
 });
 
 const allWidthNativeLayoutRules = [
-  ["iOS keyboard viewport", "[data-ios-native].app-shell", "--omnigent-viewport-height"],
-  ["native chat header", ".chat-header", "--omnigent-safe-top"],
-  ["native Plan tracker", ".chat-plan-accordion", "--omnigent-safe-top"],
+  ["iOS keyboard viewport", "[data-ios-native].app-shell", "--triune-viewport-height"],
+  ["native chat header", ".chat-header", "--triune-safe-top"],
+  ["native Plan tracker", ".chat-plan-accordion", "--triune-safe-top"],
 ] as const;
 
 describe("index.css native tablet layout", () => {
@@ -274,12 +274,12 @@ describe("index.css native tablet layout", () => {
 // today). Matching ALL blocks, not the first, so if the rule is ever split
 // no trailing block's panels silently escape the assertions below.
 const nativePanelBlocks = cssBlocks
-  .filter(([block]) => block.includes('data-testid="') && block.includes("--omnigent-safe-top"))
+  .filter(([block]) => block.includes('data-testid="') && block.includes("--triune-safe-top"))
   .map((match) => ({ block: match[0], index: match.index! }));
 const nativePanelRule = nativePanelBlocks.map(({ block }) => block).join("\n");
 const rootSafeAreaRule =
   cssBlocks.find(
-    ([block]) => block.includes(":root") && block.includes("--omnigent-safe-top"),
+    ([block]) => block.includes(":root") && block.includes("--triune-safe-top"),
   )?.[0] ?? "";
 
 /* Panel testids DERIVED from the index.css rule, so the stub coverage tracks
@@ -321,13 +321,13 @@ function withStyle(css: string, assertions: () => void): void {
  * the sliver-rail suite); without the var the cap falls back to the full inset. */
 function expectSafeAreaPadding(element: HTMLElement): void {
   const computed = getComputedStyle(element);
-  expect(computed.paddingTop).toBe("var(--omnigent-safe-top)");
-  expect(computed.paddingBottom).toBe("var(--omnigent-safe-bottom)");
+  expect(computed.paddingTop).toBe("var(--triune-safe-top)");
+  expect(computed.paddingBottom).toBe("var(--triune-safe-bottom)");
   expect(computed.paddingLeft).toBe(
-    "min(var(--omnigent-safe-left), var(--omnigent-lateral-inset-cap))",
+    "min(var(--triune-safe-left), var(--triune-lateral-inset-cap))",
   );
   expect(computed.paddingRight).toBe(
-    "min(var(--omnigent-safe-right), var(--omnigent-lateral-inset-cap))",
+    "min(var(--triune-safe-right), var(--triune-lateral-inset-cap))",
   );
 }
 
@@ -390,11 +390,11 @@ describe("index.css native safe-area layout", () => {
   it.skip("folds Android and browser safe areas on both lateral edges", () => {
     withStyle(rootSafeAreaRule, () => {
       const computed = getComputedStyle(document.documentElement);
-      expect(computed.getPropertyValue("--omnigent-safe-left")).toContain(
-        "--omnigent-android-safe-area-left",
+      expect(computed.getPropertyValue("--triune-safe-left")).toContain(
+        "--triune-android-safe-area-left",
       );
-      expect(computed.getPropertyValue("--omnigent-safe-right")).toContain(
-        "--omnigent-android-safe-area-right",
+      expect(computed.getPropertyValue("--triune-safe-right")).toContain(
+        "--triune-android-safe-area-right",
       );
     });
   });
@@ -511,7 +511,7 @@ describe("index.css native safe-area layout", () => {
 
   // TRIUNE-FULL-AUDIT-cbe5052e38216f
   it.skip("does not double-count app-owned bar footprints", () => {
-    expect(nativePanelRule).not.toMatch(/--omnigent-(?:inset|native)-/);
+    expect(nativePanelRule).not.toMatch(/--triune-(?:inset|native)-/);
   });
 });
 
@@ -597,11 +597,11 @@ describe("index.css native safe-area layout on the rendered WorkspacePanel", () 
       // wider than the width the layout reserved for it.
       const rail = renderRail(40);
       expect(rail.style.width).toBe("40px");
-      expect(rail.style.getPropertyValue("--omnigent-reserved-width")).toBe("40px");
+      expect(rail.style.getPropertyValue("--triune-reserved-width")).toBe("40px");
       const computed = getComputedStyle(rail);
       // jsdom strips whitespace inside custom-property values; compare bare.
-      expect(computed.getPropertyValue("--omnigent-lateral-inset-cap").replace(/\s/g, "")).toBe(
-        "calc(var(--omnigent-reserved-width,100000px)/2)",
+      expect(computed.getPropertyValue("--triune-lateral-inset-cap").replace(/\s/g, "")).toBe(
+        "calc(var(--triune-reserved-width,100000px)/2)",
       );
       expectSafeAreaPadding(rail);
     });
@@ -708,7 +708,7 @@ describe("index.css table cell wrapping rule", () => {
     const linkRuleIndex = cssSource.indexOf(
       '[data-streamdown="table-cell"], [data-streamdown="table-header-cell"])\n  [data-streamdown="link"]',
     );
-    const cellRuleIndex = cssSource.indexOf(rule ?? " ");
+    const cellRuleIndex = cssSource.indexOf(rule ?? "\0");
     expect(linkRuleIndex).toBeGreaterThan(-1);
     expect(cellRuleIndex).toBeGreaterThan(linkRuleIndex);
   });
@@ -995,7 +995,7 @@ describe("index.css mobile settings title", () => {
     expect(headerFadeRule, "the mobile settings header rule is gone").toBeDefined();
     expect(titleRule, "the mobile settings title rule is gone").toBeDefined();
     expect(titleRule).toContain("position: fixed");
-    expect(titleRule).toContain("height: var(--omnigent-header-height)");
+    expect(titleRule).toContain("height: var(--triune-header-height)");
     expect(titleRule).toContain("text-align: center");
   });
 
@@ -1431,8 +1431,8 @@ describe("index.css native safe-area insets for mobile overlays", () => {
   // TRIUNE-FULL-AUDIT-3f08e3df287578
   it.skip("has the inset rule this test exists to protect", () => {
     expect(rule).not.toBeNull();
-    expect(rule?.body).toContain("padding-top: var(--omnigent-safe-top)");
-    expect(rule?.body).toContain("padding-bottom: var(--omnigent-safe-bottom)");
+    expect(rule?.body).toContain("padding-top: var(--triune-safe-top)");
+    expect(rule?.body).toContain("padding-bottom: var(--triune-safe-bottom)");
   });
 
   // TRIUNE-FULL-AUDIT-86ec8db7183191

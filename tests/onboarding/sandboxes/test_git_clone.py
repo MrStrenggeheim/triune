@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Git argument semantics and compatibility with custom workspace materializers."""
 
 import os
@@ -6,9 +7,9 @@ import shlex
 import click
 import pytest
 
-from omnigent.onboarding.sandboxes.kubernetes import _render_workspace_prep_command
-from omnigent.onboarding.sandboxes.types import GitCloneOptions, RepoWorkspace
 from tests.onboarding.sandboxes.test_base import _RecordingLauncher
+from triune.onboarding.sandboxes.kubernetes import _render_workspace_prep_command
+from triune.onboarding.sandboxes.types import GitCloneOptions, RepoWorkspace
 
 
 @pytest.mark.parametrize(

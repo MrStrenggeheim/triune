@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for DatabricksExecutor with a mock OpenAI client."""
 
 import asyncio
@@ -17,12 +18,12 @@ import databricks.sdk.config as _sdk_config_mod
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from omnigent.inner.databricks_executor import (
+from triune.inner.databricks_executor import (
     DatabricksExecutor,
     _convert_messages,
     _convert_tools_to_openai,
 )
-from omnigent.inner.executor import (
+from triune.inner.executor import (
     ExecutorConfig,
     ExecutorError,
     TextChunk,
@@ -620,7 +621,7 @@ class TestDatabricksExecutorConfig(unittest.TestCase):
                 return SimpleNamespace(model_id="catalog-databricks-claude-default")
 
             with patch(
-                "omnigent.models.model_catalog.resolve_catalog_model",
+                "triune.models.model_catalog.resolve_catalog_model",
                 side_effect=_resolve_model,
             ):
                 [e async for e in executor.run_turn([], [], "", config=ExecutorConfig())]
@@ -740,7 +741,7 @@ from pathlib import Path as _Path  # noqa: E402
 
 import pytest  # noqa: E402
 
-from omnigent.inner.databricks_executor import (  # noqa: E402
+from triune.inner.databricks_executor import (  # noqa: E402
     DatabricksAuthError,
     _DatabricksBearerAuth,
     _read_databrickscfg,
@@ -962,7 +963,7 @@ def test_databricks_gateway_host_ignores_env_override_for_explicit_profile(
     URL and the token would target different workspaces and the gateway rejects
     the token. So the host must come from the profile section directly.
     """
-    from omnigent.inner.databricks_executor import _databricks_gateway_host
+    from triune.inner.databricks_executor import _databricks_gateway_host
 
     cfg_path = tmp_path / "databrickscfg"
     cfg_path.write_text(
@@ -991,7 +992,7 @@ def test_databricks_gateway_host_missing_profile_falls_back_to_ambient(
     App container with no matching section: there is no profile-pinned token to
     diverge from, so ambient ``DATABRICKS_HOST`` is the right host.
     """
-    from omnigent.inner.databricks_executor import _databricks_gateway_host
+    from triune.inner.databricks_executor import _databricks_gateway_host
 
     # Stub the SDK's host-metadata probe (a real HTTP GET with retries) so the
     # ambient-credential resolution stays offline and fast.
@@ -1035,7 +1036,7 @@ def test_codex_executor_gateway_uses_host_only_oauth_profile(
     )
     monkeypatch.setenv("DATABRICKS_CONFIG_FILE", str(cfg_path))
 
-    from omnigent.inner.codex_executor import CodexExecutor
+    from triune.inner.codex_executor import CodexExecutor
 
     executor = CodexExecutor(
         codex_path=sys.executable,
@@ -1373,7 +1374,7 @@ def test_resolve_databricks_auth_returns_bearer_auth_and_host(
 
     :param monkeypatch: Pytest monkeypatch fixture.
     """
-    from omnigent.inner.databricks_executor import (
+    from triune.inner.databricks_executor import (
         _DatabricksBearerAuth,
         _resolve_databricks_auth,
     )
@@ -1402,8 +1403,8 @@ def test_resolve_databricks_auth_invalid_profile_raises_clear_error(
     """
     import pytest
 
-    import omnigent.inner.databricks_executor as db_exec
-    from omnigent.inner.databricks_executor import (
+    import triune.inner.databricks_executor as db_exec
+    from triune.inner.databricks_executor import (
         DatabricksAuthError,
         _resolve_databricks_auth,
     )
@@ -1441,8 +1442,8 @@ def test_resolve_databricks_auth_env_profile_falls_back_to_ambient_with_warning(
     """
     import logging
 
-    import omnigent.inner.databricks_executor as db_exec
-    from omnigent.inner.databricks_executor import (
+    import triune.inner.databricks_executor as db_exec
+    from triune.inner.databricks_executor import (
         _DatabricksBearerAuth,
         _resolve_databricks_auth,
     )
@@ -1464,7 +1465,7 @@ def test_resolve_databricks_auth_env_profile_falls_back_to_ambient_with_warning(
     # Profile comes from env var, not an explicit argument.
     monkeypatch.setenv("DATABRICKS_CONFIG_PROFILE", "missing-profile")
 
-    with caplog.at_level(logging.WARNING, logger="omnigent.inner.databricks_executor"):
+    with caplog.at_level(logging.WARNING, logger="triune.inner.databricks_executor"):
         auth, host = _resolve_databricks_auth()  # profile=None — uses env var
 
     assert isinstance(auth, _DatabricksBearerAuth), (
@@ -1495,8 +1496,8 @@ def test_resolve_databricks_auth_explicit_profile_not_found_raises(
     """
     import pytest
 
-    import omnigent.inner.databricks_executor as db_exec
-    from omnigent.inner.databricks_executor import (
+    import triune.inner.databricks_executor as db_exec
+    from triune.inner.databricks_executor import (
         DatabricksAuthError,
         _resolve_databricks_auth,
     )
@@ -1532,7 +1533,7 @@ def test_bearer_auth_injects_fresh_token_per_request():
     """
     import httpx
 
-    from omnigent.inner.databricks_executor import _DatabricksBearerAuth
+    from triune.inner.databricks_executor import _DatabricksBearerAuth
 
     call_count = 0
 
@@ -1567,7 +1568,7 @@ def test_bearer_auth_raises_on_expired_refresh_token():
     import httpx
     import pytest
 
-    from omnigent.inner.databricks_executor import (
+    from triune.inner.databricks_executor import (
         DatabricksAuthError,
         _DatabricksBearerAuth,
     )
@@ -1620,17 +1621,17 @@ def test_claude_sdk_executor_reuses_api_key_helper_between_turns(
         call_count += 1
         return {
             "ANTHROPIC_BASE_URL": "https://host/ai-gateway/anthropic",
-            "OMNIGENT_CLAUDE_API_KEY_HELPER": f"helper-{call_count}",
+            "TRIUNE_CLAUDE_API_KEY_HELPER": f"helper-{call_count}",
             "CLAUDE_CODE_API_KEY_HELPER_TTL_MS": "900000",
             "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS": "1",
         }
 
     monkeypatch.setattr(
-        "omnigent.inner.claude_sdk_executor._resolve_gateway_env",
+        "triune.inner.claude_sdk_executor._resolve_gateway_env",
         _counting_resolve,
     )
 
-    from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
+    from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
     # Construct with initial env.
     executor = ClaudeSDKExecutor.__new__(ClaudeSDKExecutor)
@@ -1639,7 +1640,7 @@ def test_claude_sdk_executor_reuses_api_key_helper_between_turns(
     executor._gateway_host = None
     executor._base_url_override = None
     executor._extra_env = {
-        "OMNIGENT_CLAUDE_API_KEY_HELPER": "helper-initial",
+        "TRIUNE_CLAUDE_API_KEY_HELPER": "helper-initial",
         "ANTHROPIC_BASE_URL": "https://host/ai-gateway/anthropic",
         "CLAUDE_CODE_API_KEY_HELPER_TTL_MS": "900000",
         "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS": "1",
@@ -1656,7 +1657,7 @@ def test_claude_sdk_executor_reuses_api_key_helper_between_turns(
                 pass
         except Exception:
             pass
-        return executor._extra_env.get("OMNIGENT_CLAUDE_API_KEY_HELPER")
+        return executor._extra_env.get("TRIUNE_CLAUDE_API_KEY_HELPER")
 
     helper = _run(_trigger_refresh())
 
@@ -1681,11 +1682,11 @@ def test_codex_executor_uses_cli_auth_command_not_env_token(
         return "https://host"
 
     monkeypatch.setattr(
-        "omnigent.inner.codex_executor._databricks_gateway_host",
+        "triune.inner.codex_executor._databricks_gateway_host",
         _counting_read,
     )
 
-    from omnigent.inner.codex_executor import CodexExecutor
+    from triune.inner.codex_executor import CodexExecutor
 
     executor = CodexExecutor.__new__(CodexExecutor)
     executor._databricks = True
@@ -1763,7 +1764,7 @@ def test_bearer_auth_current_token_none_for_non_bearer(headers: dict[str, str]) 
     """
     ``current_token()`` returns ``None`` for a non-Bearer or empty
     ``Authorization`` header (the system only supports Bearer). Returning the
-    raw header would feed callers a credential the Omnigent server can't use.
+    raw header would feed callers a credential the Triune server can't use.
     """
 
     class _Config:
@@ -1800,7 +1801,7 @@ if __name__ == "__main__":
     unittest.main()
 
 
-# ── host-keyed resolution (omnigent login pointer records) ─────────
+# ── host-keyed resolution (triune login pointer records) ─────────
 
 
 class _StubSdkConfig:
@@ -1834,7 +1835,7 @@ def test_resolve_auth_for_host_prefers_matching_profile(
     workspace). If this regresses to the bare ``databricks-cli`` host
     lookup, the constructed kwargs below change and the test fails.
     """
-    from omnigent.inner import databricks_executor
+    from triune.inner import databricks_executor
 
     cfg_path = tmp_path / "databrickscfg"
     cfg_path.write_text(
@@ -1872,7 +1873,7 @@ def test_resolve_auth_for_host_uses_profile_cli_when_sdk_is_ambiguous(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """SDK profile auth can still hit ambiguous host lookup for CLI profiles."""
-    from omnigent.inner import databricks_executor
+    from triune.inner import databricks_executor
 
     cfg_path = tmp_path / "databrickscfg"
     cfg_path.write_text(
@@ -1951,7 +1952,7 @@ def test_profile_cli_auth_config_caches_until_token_nears_expiry(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The profile CLI fallback does not re-shell for every auth header."""
-    from omnigent.inner import databricks_executor
+    from triune.inner import databricks_executor
 
     calls = 0
     timestamps = iter([1000.0, 1001.0, 1020.0])
@@ -1995,7 +1996,7 @@ def test_profile_cli_auth_config_refreshes_at_absolute_expiry_not_stale_expires_
 
     A host that cached such a token for a day kept presenting an expired bearer.
     """
-    from omnigent.inner import databricks_executor
+    from triune.inner import databricks_executor
 
     clock = _CLI_NOW
     calls = 0
@@ -2065,7 +2066,7 @@ def test_cli_token_expires_at_uses_earliest_usable_expiry(
     payload: dict[str, object], expected_ttl: float
 ) -> None:
     """``expiry`` wins over a stale ``expires_in``; either one alone is still honoured."""
-    from omnigent.inner import databricks_executor
+    from triune.inner import databricks_executor
 
     expires_at = databricks_executor._databricks_cli_token_expires_at(payload, now=_CLI_NOW)
 
@@ -2084,7 +2085,7 @@ def test_cli_token_expires_at_defaults_without_a_usable_expiry(
     payload: dict[str, object],
 ) -> None:
     """With neither field usable, the token is cached for the conservative default TTL."""
-    from omnigent.inner import databricks_executor
+    from triune.inner import databricks_executor
 
     expires_at = databricks_executor._databricks_cli_token_expires_at(payload, now=_CLI_NOW)
 
@@ -2128,7 +2129,7 @@ def test_cli_token_expires_at_parses_cli_expiry_formats(
     expiry: str, expected: dt.datetime
 ) -> None:
     """The CLI's nanosecond ``Z`` timestamps parse instead of silently hitting a fallback."""
-    from omnigent.inner import databricks_executor
+    from triune.inner import databricks_executor
 
     # No expires_in, so a failed parse would surface as the default TTL, not the expiry.
     expires_at = databricks_executor._databricks_cli_token_expires_at(
@@ -2142,7 +2143,7 @@ def test_profile_cli_token_error_does_not_include_stdout_token(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A non-zero CLI exit never reports stdout, which may contain a token."""
-    from omnigent.inner import databricks_executor
+    from triune.inner import databricks_executor
 
     def _run_databricks(args: list[str], **kwargs: object) -> SimpleNamespace:
         return SimpleNamespace(
@@ -2170,7 +2171,7 @@ def test_resolve_auth_for_host_falls_back_to_cli_when_no_profile_matches(
     cache from ``databricks auth login --host`` — dropping this fallback
     would strand them.
     """
-    from omnigent.inner import databricks_executor
+    from triune.inner import databricks_executor
 
     monkeypatch.setenv("DATABRICKS_CONFIG_FILE", str(tmp_path / "absent"))
 
@@ -2202,7 +2203,7 @@ def test_profiles_for_host_normalizes_scheme_and_slash(
     trailing ``/`` in the wild; a strict string compare would silently
     miss the profile and fall through to the unreliable CLI host lookup.
     """
-    from omnigent.inner.databricks_executor import _databrickscfg_profiles_for_host
+    from triune.inner.databricks_executor import _databrickscfg_profiles_for_host
 
     cfg_path = tmp_path / "databrickscfg"
     cfg_path.write_text(
@@ -2225,7 +2226,7 @@ def test_profiles_for_host_missing_file_returns_empty(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """No config file → no profile candidates (CLI fallback territory)."""
-    from omnigent.inner.databricks_executor import _databrickscfg_profiles_for_host
+    from triune.inner.databricks_executor import _databrickscfg_profiles_for_host
 
     monkeypatch.setenv("DATABRICKS_CONFIG_FILE", str(tmp_path / "absent"))
 
@@ -2263,7 +2264,7 @@ def test_host_selection_order_prefers_user_profile_over_m2m_sp(
     tried first it silently wins and the host registers under the wrong
     identity (invisible to the SSO-signed-in app user).
     """
-    from omnigent.inner.databricks_executor import (
+    from triune.inner.databricks_executor import (
         _databrickscfg_host_matches_and_sp_sections,
         _order_profiles_by_identity_preference,
     )
@@ -2291,7 +2292,7 @@ def test_host_selection_order_env_profile_wins_even_when_it_is_an_sp(
     the SP profile's name gets the SP, and one who exports DEFAULT gets
     their own profile even when the SP is first in the file.
     """
-    from omnigent.inner.databricks_executor import (
+    from triune.inner.databricks_executor import (
         _databrickscfg_host_matches_and_sp_sections,
         _order_profiles_by_identity_preference,
     )
@@ -2325,7 +2326,7 @@ def test_host_selection_order_env_profile_for_other_host_is_ignored(
     doesn't match that host must not jump the queue (it isn't even a
     candidate).
     """
-    from omnigent.inner.databricks_executor import (
+    from triune.inner.databricks_executor import (
         _databrickscfg_host_matches_and_sp_sections,
         _order_profiles_by_identity_preference,
     )
@@ -2368,7 +2369,7 @@ def test_host_selection_order_sp_only_config_still_offers_the_sp(
     Deprioritising is not dropping — CI boxes whose only credential is a
     service principal must still resolve auth for the host.
     """
-    from omnigent.inner.databricks_executor import (
+    from triune.inner.databricks_executor import (
         _databrickscfg_host_matches_and_sp_sections,
         _order_profiles_by_identity_preference,
     )
@@ -2404,7 +2405,7 @@ def test_sp_sections_not_polluted_by_default_section_inheritance(
     SP section (client_id/client_secret, no own auth_type) look like a
     user profile and defeat the deprioritisation.
     """
-    from omnigent.inner.databricks_executor import (
+    from triune.inner.databricks_executor import (
         _databrickscfg_host_matches_and_sp_sections,
     )
 
@@ -2429,7 +2430,7 @@ def test_sp_section_with_explicit_user_auth_type_is_not_an_sp(
     interactive/user mode the stray client keys don't make it a machine
     identity.
     """
-    from omnigent.inner.databricks_executor import (
+    from triune.inner.databricks_executor import (
         _databrickscfg_host_matches_and_sp_sections,
     )
 
@@ -2466,7 +2467,7 @@ def test_azure_service_principal_fields_are_classified_as_sp(
     "user" bucket and could keep precedence over a real user profile for the
     same host — re-weakening the ordering.
     """
-    from omnigent.inner.databricks_executor import (
+    from triune.inner.databricks_executor import (
         _databrickscfg_host_matches_and_sp_sections,
     )
 
@@ -2503,7 +2504,7 @@ def test_federated_oidc_machine_auth_types_are_classified_as_sp(
     U2M/PAT profile for the same host, the same mis-ranking this ordering
     exists to prevent. They must be recognized by ``auth_type``.
     """
-    from omnigent.inner.databricks_executor import (
+    from triune.inner.databricks_executor import (
         _databrickscfg_host_matches_and_sp_sections,
     )
 
@@ -2541,7 +2542,7 @@ def test_cloud_machine_auth_types_are_classified_as_sp(
     or Azure managed identity could outrank a real user profile for the
     same host. They must be recognized by ``auth_type``.
     """
-    from omnigent.inner.databricks_executor import (
+    from triune.inner.databricks_executor import (
         _databrickscfg_host_matches_and_sp_sections,
     )
 
@@ -2582,7 +2583,7 @@ def test_resolve_auth_for_host_prefers_user_over_gcp_service_account_first_in_fi
     bug, unresolved for GCP. The user profile must win, and a stale-user
     fallthrough to the service account must still warn.
     """
-    from omnigent.inner import databricks_executor
+    from triune.inner import databricks_executor
 
     cfg_path = tmp_path / "databrickscfg"
     cfg_path.write_text(
@@ -2640,7 +2641,7 @@ def test_resolve_auth_for_host_env_profile_selects_sp_over_valid_user(
     the same host. The ordering unit test covers this; this asserts the
     resolver actually mints the SP's token, not the user's.
     """
-    from omnigent.inner import databricks_executor
+    from triune.inner import databricks_executor
 
     monkeypatch.setenv("DATABRICKS_CONFIG_FILE", str(_write_sp_and_user_cfg(tmp_path)))
     monkeypatch.setenv("DATABRICKS_CONFIG_PROFILE", "sp")
@@ -2666,7 +2667,7 @@ def test_section_with_explicit_empty_host_does_not_inherit_default(
     has opted out of the workspace, so it must not fall back to [DEFAULT]'s
     host and spuriously match — matching ConfigParser's own semantics.
     """
-    from omnigent.inner.databricks_executor import (
+    from triune.inner.databricks_executor import (
         _databrickscfg_host_matches_and_sp_sections,
     )
 
@@ -2694,7 +2695,7 @@ def test_resolve_auth_for_host_selects_user_token_over_sp_token(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """End-to-end through the host= path: the user's bearer wins, not the SP's."""
-    from omnigent.inner import databricks_executor
+    from triune.inner import databricks_executor
 
     monkeypatch.setenv("DATABRICKS_CONFIG_FILE", str(_write_sp_and_user_cfg(tmp_path)))
     monkeypatch.delenv("DATABRICKS_CONFIG_PROFILE", raising=False)
@@ -2725,7 +2726,7 @@ def test_resolve_auth_for_host_warns_when_stale_user_falls_through_to_sp(
     just triggered by a stale token. The fallback must be loud so the user
     is not left with an empty host picker without explanation.
     """
-    from omnigent.inner import databricks_executor
+    from triune.inner import databricks_executor
 
     monkeypatch.setenv("DATABRICKS_CONFIG_FILE", str(_write_sp_and_user_cfg(tmp_path)))
     monkeypatch.delenv("DATABRICKS_CONFIG_PROFILE", raising=False)
@@ -2801,7 +2802,7 @@ def test_databrickscfg_workspace_id_for_host_reads_matching_profile(
             """
             [acme]
             host = https://acme.databricks.com
-            workspace_id = 1965859176160743
+            workspace_id = 3000000000000003
             auth_type = databricks-cli
 
             [no-ws]
@@ -2812,7 +2813,7 @@ def test_databrickscfg_workspace_id_for_host_reads_matching_profile(
     )
     monkeypatch.setenv("DATABRICKS_CONFIG_FILE", str(cfg))
 
-    assert databrickscfg_workspace_id_for_host("https://acme.databricks.com") == "1965859176160743"
+    assert databrickscfg_workspace_id_for_host("https://acme.databricks.com") == "3000000000000003"
     # A profile without the field, and an unknown host, both resolve to None.
     assert databrickscfg_workspace_id_for_host("https://plain.databricks.com") is None
     assert databrickscfg_workspace_id_for_host("https://other.databricks.com") is None
@@ -2865,7 +2866,7 @@ def test_databrickscfg_workspace_id_for_host_missing_file_returns_none(
 
 def test_reused_token_source_re_resolves_when_cached_auth_goes_stale(monkeypatch):
     """A stale cached auth is replaced before retrying the mint."""
-    from omnigent.inner.databricks_executor import (
+    from triune.inner.databricks_executor import (
         _DatabricksBearerAuth,
         _ReusedDatabricksTokenSource,
     )
@@ -2886,9 +2887,7 @@ def test_reused_token_source_re_resolves_when_cached_auth_goes_stale(monkeypatch
         cfgs.append(_Cfg(f"tok-{len(cfgs) + 1}"))
         return _DatabricksBearerAuth(cfgs[-1], profile_name=None), "https://ex.test"
 
-    monkeypatch.setattr(
-        "omnigent.inner.databricks_executor._resolve_databricks_auth", _fake_resolve
-    )
+    monkeypatch.setattr("triune.inner.databricks_executor._resolve_databricks_auth", _fake_resolve)
 
     source = _ReusedDatabricksTokenSource()
     assert source.current_token() == "tok-1"
@@ -2904,7 +2903,7 @@ def test_reused_token_source_re_resolves_when_cached_auth_goes_stale(monkeypatch
 
 def test_reused_token_source_retries_resolution_after_failure(monkeypatch):
     """A failed resolution is retried on the next mint."""
-    from omnigent.inner.databricks_executor import (
+    from triune.inner.databricks_executor import (
         DatabricksAuthError,
         _DatabricksBearerAuth,
         _ReusedDatabricksTokenSource,
@@ -2921,9 +2920,7 @@ def test_reused_token_source_retries_resolution_after_failure(monkeypatch):
             raise DatabricksAuthError("not logged in")
         return _DatabricksBearerAuth(_Cfg(), profile_name=None), "https://ex.test"
 
-    monkeypatch.setattr(
-        "omnigent.inner.databricks_executor._resolve_databricks_auth", _fake_resolve
-    )
+    monkeypatch.setattr("triune.inner.databricks_executor._resolve_databricks_auth", _fake_resolve)
 
     source = _ReusedDatabricksTokenSource()
     assert source.current_token() is None
@@ -2936,7 +2933,7 @@ def test_reused_token_source_retries_resolution_after_failure(monkeypatch):
 )
 def test_reused_token_source_logs_first_failure_until_resolution_succeeds(monkeypatch, caplog):
     """Only the first failure after a success is logged; a recovery re-arms it."""
-    from omnigent.inner.databricks_executor import (
+    from triune.inner.databricks_executor import (
         DatabricksAuthError,
         _DatabricksBearerAuth,
         _ReusedDatabricksTokenSource,
@@ -2954,12 +2951,10 @@ def test_reused_token_source_logs_first_failure_until_resolution_succeeds(monkey
             raise DatabricksAuthError(cause)
         return _DatabricksBearerAuth(_Cfg(), profile_name=None), "https://ex.test"
 
-    monkeypatch.setattr(
-        "omnigent.inner.databricks_executor._resolve_databricks_auth", _fake_resolve
-    )
+    monkeypatch.setattr("triune.inner.databricks_executor._resolve_databricks_auth", _fake_resolve)
 
     source = _ReusedDatabricksTokenSource()
-    with caplog.at_level("INFO", logger="omnigent.inner.databricks_executor"):
+    with caplog.at_level("INFO", logger="triune.inner.databricks_executor"):
         for _ in range(4):
             assert source.current_token() is None
 

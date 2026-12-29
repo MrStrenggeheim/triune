@@ -1,4 +1,5 @@
-"""Test tools exercising the breadth of Omnigent tool signature handling.
+# Modified for Triune.
+"""Test tools exercising the breadth of Triune tool signature handling.
 
 Covers:
 - Plain primitive ``str`` arg (``greet``).

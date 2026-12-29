@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Outcome tracking for turns failed by a runner disconnect."""
 
 from __future__ import annotations
@@ -7,8 +8,8 @@ from collections.abc import Iterator
 
 import pytest
 
-from omnigent.runtime import disconnect_outcome
 from tests.debug_log_helpers import capture_debug_rows
+from triune.runtime import disconnect_outcome
 
 
 @pytest.fixture(autouse=True)

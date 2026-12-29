@@ -12,23 +12,23 @@ import httpx
 import pytest
 import pytest_asyncio
 
-from omnigent.runner.identity import RUNNER_TUNNEL_TOKEN_HEADER, token_bound_runner_id
-from omnigent.runtime.agent_cache import AgentCache
-from omnigent.server import vault_commands
-from omnigent.server.app import create_app
-from omnigent.server.auth import LEVEL_OWNER, UnifiedAuthProvider
-from omnigent.server.mcp_registry import McpRegistry, McpRegistryConfig
-from omnigent.server.routes import vault_commands as routes
-from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
-from omnigent.stores.artifact_store.local import LocalArtifactStore
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
-from omnigent.stores.credential_store.sqlalchemy_store import CredentialStore
-from omnigent.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
-from omnigent.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
-from omnigent.stores.preference_store.sqlalchemy_store import SqlAlchemyPreferenceStore
-from omnigent.vault import VaultCopy, VaultEnvelope, VaultWrite
 from tests.server.test_credential_store import _FakeCipher
 from tests.server.test_vault_commands import _TOKEN, _URL
+from triune.runner.identity import RUNNER_TUNNEL_TOKEN_HEADER, token_bound_runner_id
+from triune.runtime.agent_cache import AgentCache
+from triune.server import vault_commands
+from triune.server.app import create_app
+from triune.server.auth import LEVEL_OWNER, UnifiedAuthProvider
+from triune.server.mcp_registry import McpRegistry, McpRegistryConfig
+from triune.server.routes import vault_commands as routes
+from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
+from triune.stores.artifact_store.local import LocalArtifactStore
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.stores.credential_store.sqlalchemy_store import CredentialStore
+from triune.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
+from triune.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
+from triune.stores.preference_store.sqlalchemy_store import SqlAlchemyPreferenceStore
+from triune.vault import VaultCopy, VaultEnvelope, VaultWrite
 
 pytestmark = pytest.mark.asyncio
 ORIGIN = "https://vault.example.test"
@@ -54,8 +54,8 @@ async def env(db_uri, tmp_path, monkeypatch, request):
     key.write_text(PROOF + "\n")
     monkeypatch.setenv("TRIUNE_VAULT_OWNER_FILE", str(key))
     monkeypatch.setenv("PREVIEW_ORIGIN", ORIGIN)
-    monkeypatch.setenv("OMNIGENT_WS_ALLOWED_ORIGINS", ORIGIN)
-    monkeypatch.setenv("OMNIGENT_LOCAL_SINGLE_USER", "1" if local else "0")
+    monkeypatch.setenv("TRIUNE_WS_ALLOWED_ORIGINS", ORIGIN)
+    monkeypatch.setenv("TRIUNE_LOCAL_SINGLE_USER", "1" if local else "0")
     monkeypatch.setattr(vault_commands, "available", lambda: True)
     run = AsyncMock(return_value=vault_commands.CommandResult(status=204))
     monkeypatch.setattr(vault_commands, "execute", run)

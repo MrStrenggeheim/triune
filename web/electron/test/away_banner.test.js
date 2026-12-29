@@ -1,3 +1,4 @@
+// Modified for Triune.
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
 const { EventEmitter } = require("node:events");
@@ -64,9 +65,9 @@ describe("registerServerAwayWatch", () => {
   it.skip("notifies after the delay with the last on-server subpage URL", () => {
     const { webContents, timers, events } = makeWatch();
 
-    // On-server navigation (a Databricks /omnigent mount subpage with args)
+    // On-server navigation (a Databricks /triune mount subpage with args)
     // is remembered as the return target.
-    webContents.emit("did-navigate", {}, `${ORIGIN}/omnigent/c/abc123?o=456`);
+    webContents.emit("did-navigate", {}, `${ORIGIN}/triune/c/abc123?o=456`);
     // SSO redirect away starts the countdown.
     webContents.url = `${FOREIGN}/login`;
     webContents.emit("did-navigate", {}, `${FOREIGN}/login`);
@@ -74,20 +75,20 @@ describe("registerServerAwayWatch", () => {
     assert.deepEqual(events.away, []);
 
     timers.run();
-    assert.deepEqual(events.away, [`${ORIGIN}/omnigent/c/abc123?o=456`]);
+    assert.deepEqual(events.away, [`${ORIGIN}/triune/c/abc123?o=456`]);
   });
 
   // TRIUNE-FULL-AUDIT-1ba4dd7a21bae2
   it.skip("does not notify when the window returns to the server before the delay", () => {
     const { webContents, timers, events } = makeWatch();
-    webContents.emit("did-navigate", {}, `${ORIGIN}/omnigent`);
+    webContents.emit("did-navigate", {}, `${ORIGIN}/triune`);
     webContents.url = `${FOREIGN}/sso`;
     webContents.emit("did-navigate", {}, `${FOREIGN}/sso`);
     assert.equal(timers.pending(), 1);
 
     // The SSO flow hands back before the timer fires.
-    webContents.url = `${ORIGIN}/omnigent`;
-    webContents.emit("did-navigate", {}, `${ORIGIN}/omnigent`);
+    webContents.url = `${ORIGIN}/triune`;
+    webContents.emit("did-navigate", {}, `${ORIGIN}/triune`);
     assert.equal(timers.pending(), 0);
     // onReturn fires on EVERY on-server commit (the initial one included);
     // hiding the banner is idempotent.
@@ -100,7 +101,7 @@ describe("registerServerAwayWatch", () => {
   // TRIUNE-FULL-AUDIT-f470514e431482
   it.skip("restarts the countdown on each foreign commit (long SSO flows)", () => {
     const { webContents, timers, events } = makeWatch();
-    webContents.emit("did-navigate", {}, `${ORIGIN}/omnigent`);
+    webContents.emit("did-navigate", {}, `${ORIGIN}/triune`);
     webContents.url = `${FOREIGN}/step1`;
     webContents.emit("did-navigate", {}, `${FOREIGN}/step1`);
     webContents.url = `${FOREIGN}/step2`;
@@ -125,7 +126,7 @@ describe("registerServerAwayWatch", () => {
   it.skip("cancels a pending timer when the window unpins mid-flow", () => {
     let pinned = ORIGIN;
     const { webContents, timers, events } = makeWatch({ pinned: () => pinned });
-    webContents.emit("did-navigate", {}, `${ORIGIN}/omnigent`);
+    webContents.emit("did-navigate", {}, `${ORIGIN}/triune`);
     webContents.url = `${FOREIGN}/login`;
     webContents.emit("did-navigate", {}, `${FOREIGN}/login`);
     assert.equal(timers.pending(), 1);
@@ -143,7 +144,7 @@ describe("registerServerAwayWatch", () => {
   // TRIUNE-FULL-AUDIT-b097ed5c4137b1
   it.skip("does not re-notify on further foreign navigations until it returns on-server", () => {
     const { webContents, timers, events } = makeWatch();
-    webContents.emit("did-navigate", {}, `${ORIGIN}/omnigent`);
+    webContents.emit("did-navigate", {}, `${ORIGIN}/triune`);
     webContents.url = `${FOREIGN}/login`;
     webContents.emit("did-navigate", {}, `${FOREIGN}/login`);
     timers.run();
@@ -155,18 +156,18 @@ describe("registerServerAwayWatch", () => {
     assert.equal(timers.pending(), 0);
 
     // Returning on-server re-arms the watch for the next away episode.
-    webContents.url = `${ORIGIN}/omnigent/c/xyz`;
-    webContents.emit("did-navigate", {}, `${ORIGIN}/omnigent/c/xyz`);
+    webContents.url = `${ORIGIN}/triune/c/xyz`;
+    webContents.emit("did-navigate", {}, `${ORIGIN}/triune/c/xyz`);
     webContents.url = `${FOREIGN}/login`;
     webContents.emit("did-navigate", {}, `${FOREIGN}/login`);
     timers.run();
-    assert.deepEqual(events.away, [`${ORIGIN}/omnigent`, `${ORIGIN}/omnigent/c/xyz`]);
+    assert.deepEqual(events.away, [`${ORIGIN}/triune`, `${ORIGIN}/triune/c/xyz`]);
   });
 
   // TRIUNE-FULL-AUDIT-90758e9c8ea65e
   it.skip("reset() re-arms after an explicit return attempt lands on SSO again", () => {
     const { webContents, timers, events, watch } = makeWatch();
-    webContents.emit("did-navigate", {}, `${ORIGIN}/omnigent`);
+    webContents.emit("did-navigate", {}, `${ORIGIN}/triune`);
     webContents.url = `${FOREIGN}/login`;
     webContents.emit("did-navigate", {}, `${FOREIGN}/login`);
     timers.run();
@@ -185,18 +186,18 @@ describe("registerServerAwayWatch", () => {
   // TRIUNE-FULL-AUDIT-25e0490abdf50c
   it.skip("tracks in-page navigations on the server as return targets", () => {
     const { webContents, timers, events } = makeWatch();
-    webContents.emit("did-navigate", {}, `${ORIGIN}/omnigent`);
-    webContents.emit("did-navigate-in-page", {}, `${ORIGIN}/omnigent/c/new-chat?o=7`, true);
+    webContents.emit("did-navigate", {}, `${ORIGIN}/triune`);
+    webContents.emit("did-navigate-in-page", {}, `${ORIGIN}/triune/c/new-chat?o=7`, true);
     webContents.url = `${FOREIGN}/login`;
     webContents.emit("did-navigate", {}, `${FOREIGN}/login`);
     timers.run();
-    assert.deepEqual(events.away, [`${ORIGIN}/omnigent/c/new-chat?o=7`]);
+    assert.deepEqual(events.away, [`${ORIGIN}/triune/c/new-chat?o=7`]);
   });
 
   // TRIUNE-FULL-AUDIT-879ca360761914
   it.skip("ignores in-page navigations from subframes", () => {
     const { webContents, timers, events } = makeWatch();
-    webContents.emit("did-navigate", {}, `${ORIGIN}/omnigent`);
+    webContents.emit("did-navigate", {}, `${ORIGIN}/triune`);
     webContents.emit("did-navigate-in-page", {}, `${FOREIGN}/iframe`, false);
     assert.equal(timers.pending(), 0);
     void events;
@@ -205,12 +206,12 @@ describe("registerServerAwayWatch", () => {
   // TRIUNE-FULL-AUDIT-2bdb7ce959a9ae
   it.skip("re-verifies the current URL at fire time instead of trusting the event", () => {
     const { webContents, timers, events } = makeWatch();
-    webContents.emit("did-navigate", {}, `${ORIGIN}/omnigent`);
+    webContents.emit("did-navigate", {}, `${ORIGIN}/triune`);
     webContents.url = `${FOREIGN}/login`;
     webContents.emit("did-navigate", {}, `${FOREIGN}/login`);
     // State changed without a commit event (e.g. load failure left the
     // window back on the server): the stale timer must not fire.
-    webContents.url = `${ORIGIN}/omnigent`;
+    webContents.url = `${ORIGIN}/triune`;
     timers.run();
     assert.deepEqual(events.away, []);
   });
@@ -218,7 +219,7 @@ describe("registerServerAwayWatch", () => {
   // TRIUNE-FULL-AUDIT-5b342c40f94877
   it.skip("dispose() stops all future reports", () => {
     const { webContents, timers, events, watch } = makeWatch();
-    webContents.emit("did-navigate", {}, `${ORIGIN}/omnigent`);
+    webContents.emit("did-navigate", {}, `${ORIGIN}/triune`);
     webContents.url = `${FOREIGN}/login`;
     webContents.emit("did-navigate", {}, `${FOREIGN}/login`);
     watch.dispose();
@@ -234,13 +235,13 @@ describe("registerServerAwayWatch", () => {
 
   it("treats same-origin auth-gate pages as away, never as return targets", () => {
     const { webContents, timers, events } = makeWatch();
-    webContents.emit("did-navigate", {}, `${ORIGIN}/omnigent`);
+    webContents.emit("did-navigate", {}, `${ORIGIN}/triune`);
 
     // Session expired: the workspace redirects to its login page ON THE SAME
     // ORIGIN. It must not count as "back", and must not replace the return
     // target (the regression: the banner offered to "return" to login.html).
-    webContents.url = `${ORIGIN}/login.html?next_url=%2Fomnigent&o=1`;
-    webContents.emit("did-navigate", {}, `${ORIGIN}/login.html?next_url=%2Fomnigent&o=1`);
+    webContents.url = `${ORIGIN}/login.html?next_url=%2Ftriune&o=1`;
+    webContents.emit("did-navigate", {}, `${ORIGIN}/login.html?next_url=%2Ftriune&o=1`);
     assert.equal(timers.pending(), 1);
     assert.equal(events.returns, 1); // only the initial on-server commit
 
@@ -249,28 +250,28 @@ describe("registerServerAwayWatch", () => {
     webContents.url = `${FOREIGN}/sso`;
     webContents.emit("did-navigate", {}, `${FOREIGN}/sso`);
     timers.run();
-    assert.deepEqual(events.away, [`${ORIGIN}/omnigent`]);
+    assert.deepEqual(events.away, [`${ORIGIN}/triune`]);
   });
 
   it("treats the front-door OIDC namespace as away on the same origin", () => {
     const { webContents, timers, events } = makeWatch();
-    webContents.emit("did-navigate", {}, `${ORIGIN}/omnigent`);
+    webContents.emit("did-navigate", {}, `${ORIGIN}/triune`);
     webContents.url = `${ORIGIN}/oidc/oauth2/v2.0/authorize?client_id=x`;
     webContents.emit("did-navigate", {}, `${ORIGIN}/oidc/oauth2/v2.0/authorize?client_id=x`);
     assert.equal(timers.pending(), 1);
     timers.run();
-    assert.deepEqual(events.away, [`${ORIGIN}/omnigent`]);
+    assert.deepEqual(events.away, [`${ORIGIN}/triune`]);
   });
 });
 
 describe("isAuthGatePath", () => {
   it("matches the platform auth namespace, not app pages", () => {
-    assert.equal(isAuthGatePath("https://h/login.html?next_url=%2Fomnigent"), true);
+    assert.equal(isAuthGatePath("https://h/login.html?next_url=%2Ftriune"), true);
     assert.equal(isAuthGatePath("https://h/login"), true);
     assert.equal(isAuthGatePath("https://h/oidc/oauth2/v2.0/authorize"), true);
     assert.equal(isAuthGatePath("https://h/.auth/callback?code=1"), true);
     // App pages and the app's own auth flow are not auth gates.
-    assert.equal(isAuthGatePath("https://h/omnigent"), false);
+    assert.equal(isAuthGatePath("https://h/triune"), false);
     assert.equal(isAuthGatePath("https://h/auth/login"), false);
     assert.equal(isAuthGatePath("https://h/auth/callback"), false);
     assert.equal(isAuthGatePath("https://h/loginfoo"), false);

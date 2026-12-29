@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Numeric pinned-session jump to the Nth pinned session: 1–9 → indices 0–8,
 // 0 → 10th. Platform-aware chord — plain Cmd/Ctrl+digit in the Electron shell,
 // Cmd/Ctrl+Alt+digit in the browser (matched on e.code there, since Alt rewrites

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Modified for Triune.
 set -euo pipefail
 
 compose_file="deploy/cockroachdb/docker-compose.yml"
@@ -13,7 +14,7 @@ for target in "23.2.28:26323" "24.3.20:26324" "25.2.10:26325" "25.4.5:26326"; do
   version="${target%%:*}"
   port="${target##*:}"
   echo "Testing CockroachDB ${version} on SQL port ${port}"
-  OMNIGENT_TEST_DB_URI="cockroachdb+psycopg://root@localhost:${port}/defaultdb?sslmode=disable" \
+  TRIUNE_TEST_DB_URI="cockroachdb+psycopg://root@localhost:${port}/defaultdb?sslmode=disable" \
     uv run --extra all --extra cockroachdb pytest tests/stores tests/db \
       -m "not databricks" \
       -n 4 \

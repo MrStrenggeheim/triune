@@ -1,3 +1,4 @@
+# Modified for Triune.
 name: Security Scan
 
 # The single deterministic security scan for a PR. Runs ONCE per PR and produces
@@ -55,7 +56,7 @@ jobs:
           # Bootstrap without executing an Action pin supplied by the PR.
           git init .
           git remote add origin "$GITHUB_SERVER_URL/$REPO.git"
-          git sparse-checkout set --no-cone .github/scripts .github/security .github/dependabot-automerge.json
+          git sparse-checkout set --no-cone .github/actions/setup-uv .github/scripts .github/security .github/dependabot-automerge.json
           authorization=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')
           echo "::add-mask::$authorization"
           git -c "http.extraHeader=AUTHORIZATION: basic $authorization" fetch --depth=1 origin main
@@ -73,7 +74,6 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           AUTHOR_ASSOCIATION: ${{ github.event.pull_request.author_association }}
-          # Trusted-CI-bot allowlist in should-scan.sh (GitHub-set, not PR-controlled).
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
           PR_AUTHOR_TYPE: ${{ github.event.pull_request.user.type }}
           PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
@@ -82,16 +82,7 @@ jobs:
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
           MAINTAINERS: ${{ steps.maintainers.outputs.list }}
-        run: |
-          # Before this lands on main the scripts are absent there -- proceed
-          # (fail-open) so the introducing PR is not bricked.
-          if [ ! -f .github/scripts/security-scan/should-scan.sh ]; then
-            echo "::warning::security scanner not present on main yet; proceeding without scan (bootstrap)."
-            echo "scan=false" >> "$GITHUB_OUTPUT"
-            echo "reason=scanner absent on main (bootstrap)" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          bash .github/scripts/security-scan/should-scan.sh
+        run: bash .github/scripts/security-scan/should-scan.sh
 
       - name: Fetch PR diff
         if: ${{ steps.gate.outputs.scan == 'true' }}
@@ -163,7 +154,7 @@ jobs:
 
       - name: Install uv
         if: ${{ steps.gate.outputs.scan == 'true' }}
-        uses: omnigent-ai/omnigent/.github/actions/setup-uv@25521b2eb074b11ebe51fe5e3eaeb494e20101eb # self-contained setup
+        uses: ./.github/actions/setup-uv
 
       - name: OSV advisory scan (uv.lock)
         # Checks every package version pinned in the PR's uv.lock against the

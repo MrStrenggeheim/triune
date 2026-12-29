@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Explicit PR selection cannot leak back to the session's current checkout."""
 
 from __future__ import annotations
@@ -15,12 +16,12 @@ import pytest
 from filelock import FileLock
 from filelock import Timeout as FileLockTimeout
 
-from omnigent.runner import create_runner_app, pr_resource
-from omnigent.runner import github_resource as github
-from omnigent.runner.session_prs import PullRequestRef, SessionPrRegistry
-from omnigent.workspace_fs import WorkspaceReader
 from tests.budgets import budget
 from tests.runner.helpers import NullServerClient
+from triune.runner import create_runner_app, pr_resource
+from triune.runner import github_resource as github
+from triune.runner.session_prs import PullRequestRef, SessionPrRegistry
+from triune.workspace_fs import WorkspaceReader
 
 A = "https://github.com/example/one/pull/42"
 B = "https://github.com/example/two/pull/42"
@@ -28,7 +29,7 @@ B = "https://github.com/example/two/pull/42"
 
 @pytest.fixture
 def tracked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
-    monkeypatch.setenv("OMNIGENT_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_DATA_DIR", str(tmp_path))
     monkeypatch.setattr(github.shutil, "which", lambda _: "/bin/gh")
     monkeypatch.setattr(github._config, "github_account_preference", lambda _: None)
     monkeypatch.setattr(github, "_list_accounts", lambda _: (True, []))
@@ -828,7 +829,7 @@ async def test_shallow_diff_error_preserves_recovery_message(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The runner returns error.message so the server proxy preserves recovery advice."""
-    monkeypatch.setenv("OMNIGENT_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_DATA_DIR", str(tmp_path))
     responses = {
         ("rev-parse", "--verify", "--quiet", "origin/main^{commit}"): (0, "main-sha", ""),
         ("merge-base", "origin/main", "HEAD"): (1, "", ""),

@@ -1,3 +1,4 @@
+# Modified for Triune.
 import json
 import os
 import re
@@ -5,18 +6,18 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.cli import _bundle
-from omnigent.inner.bundle_skills import claude_native_skill_args
-from omnigent.runner.tool_dispatch import _execute_skill_tool
-from omnigent.runtime.prompt import build_instructions
-from omnigent.server.bundles import validate_agent_bundle
-from omnigent.spec import load, materialize_bundle
-from omnigent.tools.builtins.load_skill import LoadSkillTool, list_skill_resources
+from triune.cli import _bundle
+from triune.inner.bundle_skills import claude_native_skill_args
+from triune.runner.tool_dispatch import _execute_skill_tool
+from triune.runtime.prompt import build_instructions
+from triune.server.bundles import validate_agent_bundle
+from triune.spec import load, materialize_bundle
+from triune.tools.builtins.load_skill import LoadSkillTool, list_skill_resources
 
 _AGENT = Path(__file__).resolve().parents[2] / "dev" / "resolve-agent"
 
 
-@pytest.mark.parametrize("target_repo", ["omnigent", "omnigent-internal"])
+@pytest.mark.parametrize("target_repo", ["triune", "triune-internal"])
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-56fad6588d42f8"
 )

@@ -1,8 +1,9 @@
+# Modified for Triune.
 """Live native allocation against an explicitly configured test deployment.
 
-Set OMNIGENT_WARM_POOL_E2E=1 plus OMNIGENT_WARM_POOL_SERVER_URL,
-OMNIGENT_WARM_POOL_KUBECONFIG, OMNIGENT_WARM_POOL_CONTEXT,
-OMNIGENT_WARM_POOL_NAMESPACE, and OMNIGENT_WARM_POOL_NAME. The server must
+Set TRIUNE_WARM_POOL_E2E=1 plus TRIUNE_WARM_POOL_SERVER_URL,
+TRIUNE_WARM_POOL_KUBECONFIG, TRIUNE_WARM_POOL_CONTEXT,
+TRIUNE_WARM_POOL_NAMESPACE, and TRIUNE_WARM_POOL_NAME. The server must
 accept unauthenticated test requests and use this otherwise-idle warm pool.
 The real host and claude-sdk runner start without submitting a model prompt.
 """
@@ -24,15 +25,15 @@ import pytest
 
 pytestmark = [
     pytest.mark.skipif(
-        os.environ.get("OMNIGENT_WARM_POOL_E2E") != "1",
-        reason="set OMNIGENT_WARM_POOL_E2E=1 and the explicit test deployment settings",
+        os.environ.get("TRIUNE_WARM_POOL_E2E") != "1",
+        reason="set TRIUNE_WARM_POOL_E2E=1 and the explicit test deployment settings",
     ),
     pytest.mark.timeout(1080),
 ]
 
 
 def _setting(suffix: str) -> str:
-    name = f"OMNIGENT_WARM_POOL_{suffix}"
+    name = f"TRIUNE_WARM_POOL_{suffix}"
     value = os.environ.get(name, "").strip()
     assert value, f"{name} must explicitly select the test deployment"
     return value
@@ -41,7 +42,7 @@ def _setting(suffix: str) -> str:
 def _bundle() -> bytes:
     spec = (
         b"spec_version: 1\nname: warm-pool-e2e\n"
-        b"executor:\n  type: omnigent\n  config:\n    harness: claude-sdk\n"
+        b"executor:\n  type: triune\n  config:\n    harness: claude-sdk\n"
         b"prompt: Help the user inspect their sandbox workspace.\n"
     )
     buffer = io.BytesIO()
@@ -200,12 +201,12 @@ def test_managed_session_adopts_ready_pod_and_preserves_workspace_on_wake() -> N
                 "--",
                 "python3",
                 "-c",
-                "from omnigent.host.warm_bootstrap import _load_activation, _state_dir; "
+                "from triune.host.warm_bootstrap import _load_activation, _state_dir; "
                 "print(_load_activation(_state_dir()).host_id)",
             ).strip()
             assert bound_host_id == session["host_id"], "The selected Pod belongs to another host"
 
-            marker = f"/home/omnigent/workspace/WARM-POOL-E2E-{uuid.uuid4().hex}"
+            marker = f"/home/triune/workspace/WARM-POOL-E2E-{uuid.uuid4().hex}"
             content = "warm pool workspace is writable\n"
             kubectl(
                 "exec",

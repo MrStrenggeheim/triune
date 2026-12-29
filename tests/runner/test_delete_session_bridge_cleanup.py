@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Regression tests for ``DELETE /v1/sessions/{id}`` session cleanup.
 
 Covers two independent problems:
@@ -6,7 +7,7 @@ Covers two independent problems:
 Each native session's bridge dir holds a per-conversation bridge token + MCP
 config (secret material). ``DELETE /v1/sessions/{id}`` closes the pane but
 historically never removed this SEPARATE dir, so token-bearing
-``/tmp/omnigent-*`` (and ``~/.omnigent``) dirs accumulated even on a clean
+``/tmp/triune-*`` (and ``~/.triune``) dirs accumulated even on a clean
 delete. The delete path must now ``rmtree`` it — for ALL 11 native families,
 not just the original 5.
 
@@ -33,45 +34,45 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from omnigent.harnesses.antigravity_native.bridge import (
-    bridge_dir_for_bridge_id as antigravity_bridge_dir,
-)
-from omnigent.harnesses.claude_native.bridge import bridge_dir_for_bridge_id, prepare_bridge_dir
-from omnigent.harnesses.claude_native.bridge import (
-    bridge_dir_for_bridge_id as claude_bridge_dir,
-)
-from omnigent.harnesses.codex_native.bridge import (
-    bridge_dir_for_bridge_id as codex_bridge_dir,
-)
-from omnigent.harnesses.cursor_native.bridge import (
-    bridge_dir_for_session_id as cursor_bridge_dir,
-)
-from omnigent.harnesses.goose_native.bridge import (
-    bridge_dir_for_session_id as goose_bridge_dir,
-)
-from omnigent.harnesses.hermes_native.bridge import (
-    bridge_dir_for_session_id as hermes_bridge_dir,
-)
-from omnigent.harnesses.kimi_native.bridge import (
-    bridge_dir_for_session_id as kimi_bridge_dir,
-)
-from omnigent.harnesses.kiro_native.bridge import (
-    bridge_dir_for_session_id as kiro_bridge_dir,
-)
-from omnigent.harnesses.opencode_native.bridge import (
-    bridge_dir_for_bridge_id as opencode_bridge_dir,
-)
-from omnigent.harnesses.pi_native.bridge import (
-    bridge_dir_for_session_id as pi_bridge_dir,
-)
-from omnigent.harnesses.qwen_native.bridge import (
-    bridge_dir_for_session_id as qwen_bridge_dir,
-)
-from omnigent.inner.native_attachments import attachment_cache_dir, materialize_attachment
-from omnigent.runner import create_runner_app
-from omnigent.spec.types import AgentSpec, ExecutorSpec
 from tests.runner.conftest import _runner_client
 from tests.runner.helpers import NullServerClient
+from triune.harnesses.antigravity_native.bridge import (
+    bridge_dir_for_bridge_id as antigravity_bridge_dir,
+)
+from triune.harnesses.claude_native.bridge import bridge_dir_for_bridge_id, prepare_bridge_dir
+from triune.harnesses.claude_native.bridge import (
+    bridge_dir_for_bridge_id as claude_bridge_dir,
+)
+from triune.harnesses.codex_native.bridge import (
+    bridge_dir_for_bridge_id as codex_bridge_dir,
+)
+from triune.harnesses.cursor_native.bridge import (
+    bridge_dir_for_session_id as cursor_bridge_dir,
+)
+from triune.harnesses.goose_native.bridge import (
+    bridge_dir_for_session_id as goose_bridge_dir,
+)
+from triune.harnesses.hermes_native.bridge import (
+    bridge_dir_for_session_id as hermes_bridge_dir,
+)
+from triune.harnesses.kimi_native.bridge import (
+    bridge_dir_for_session_id as kimi_bridge_dir,
+)
+from triune.harnesses.kiro_native.bridge import (
+    bridge_dir_for_session_id as kiro_bridge_dir,
+)
+from triune.harnesses.opencode_native.bridge import (
+    bridge_dir_for_bridge_id as opencode_bridge_dir,
+)
+from triune.harnesses.pi_native.bridge import (
+    bridge_dir_for_session_id as pi_bridge_dir,
+)
+from triune.harnesses.qwen_native.bridge import (
+    bridge_dir_for_session_id as qwen_bridge_dir,
+)
+from triune.inner.native_attachments import attachment_cache_dir, materialize_attachment
+from triune.runner import create_runner_app
+from triune.spec.types import AgentSpec, ExecutorSpec
 
 # One resolver per native family — the session_id-keyed dir each harness leaves
 # behind. _delete_native_bridge_dirs falls back to session_id for every family
@@ -233,7 +234,7 @@ async def test_spec_fill_parked_across_delete_discards(tmp_path: Path) -> None:
         return AgentSpec(
             spec_version=1,
             name=agent_id,
-            executor=ExecutorSpec(type="omnigent"),
+            executor=ExecutorSpec(type="triune"),
         )
 
     app = create_runner_app(
@@ -380,7 +381,7 @@ async def test_delete_session_survives_a_failing_inflight_init(
         try:
             await asyncio.wait_for(resolver_started.wait(), timeout=5.0)
 
-            with caplog.at_level(logging.WARNING, logger="omnigent.runner.app"):
+            with caplog.at_level(logging.WARNING, logger="triune.runner.app"):
                 resp = await client.delete(f"/v1/sessions/{session_id}")
 
             assert resp.status_code == 200, (
@@ -388,7 +389,7 @@ async def test_delete_session_survives_a_failing_inflight_init(
                 f"reaps native resources never ran (body={resp.text[:200]})"
             )
             assert any(
-                record.name == "omnigent.runner.app"
+                record.name == "triune.runner.app"
                 and "failed while being cancelled" in record.getMessage()
                 for record in caplog.records
             ), "the init failure was swallowed silently instead of being logged"
@@ -403,8 +404,8 @@ async def test_delete_session_bounds_the_wait_on_a_slow_init_unwind(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Deletion proceeds after the timeout if cancelled initialization is still unwinding."""
-    from omnigent.runner import app as runner_app_mod
     from tests.runner.conftest import _FakeProcessManager, _ScriptedHarnessClient
+    from triune.runner import app as runner_app_mod
 
     session_id = f"conv_{uuid.uuid4().hex}"
     resolver_started = asyncio.Event()
@@ -438,7 +439,7 @@ async def test_delete_session_bounds_the_wait_on_a_slow_init_unwind(
         try:
             await asyncio.wait_for(resolver_started.wait(), timeout=5.0)
 
-            with caplog.at_level(logging.WARNING, logger="omnigent.runner.app"):
+            with caplog.at_level(logging.WARNING, logger="triune.runner.app"):
                 try:
                     resp = await asyncio.wait_for(
                         client.delete(f"/v1/sessions/{session_id}"), timeout=5.0
@@ -456,7 +457,7 @@ async def test_delete_session_bounds_the_wait_on_a_slow_init_unwind(
                 "run does not exercise the bound"
             )
             assert any(
-                record.name == "omnigent.runner.app"
+                record.name == "triune.runner.app"
                 and "did not finish within" in record.getMessage()
                 for record in caplog.records
             ), "the bounded wait timed out without logging a warning"

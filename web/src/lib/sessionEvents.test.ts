@@ -1,7 +1,7 @@
 // Modified for Triune.
 // Pin the wire envelopes for `session.*` SSE events.
 //
-// Each event in `omnigent/server/schemas.py` uses either a FLAT
+// Each event in `triune/server/schemas.py` uses either a FLAT
 // envelope (`{type, ...fields}`) or a NESTED envelope (`{type, data:
 // {...}}`). The parser in `sse.ts` must lift each into the same
 // camelCase TS interface; bugs in that lift are silent (the reducer
@@ -992,7 +992,7 @@ describe("response.elicitation_request (FLAT envelope)", () => {
       elicitation_id: "elicit_codex_mcp",
       params: {
         mode: "form",
-        message: 'Allow the omnigent MCP server to run tool "sys_read_inbox"?',
+        message: 'Allow the triune MCP server to run tool "sys_read_inbox"?',
         phase: "codex_mcp_elicitation",
         policy_name: "codex_native_mcp_elicitation",
         content_preview: "{}",
@@ -1214,7 +1214,7 @@ describe("session.usage (FLAT envelope)", () => {
   });
 
   it("accepts cost-only broadcasts (relay path, no context fields)", () => {
-    // The Omnigent relay path emits a session.usage carrying only the
+    // The Triune relay path emits a session.usage carrying only the
     // cumulative cost — context_tokens/window ride on response.completed.
     const out = parse("session.usage", {
       type: "session.usage",

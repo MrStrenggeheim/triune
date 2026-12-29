@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { useEffect, useState } from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -166,7 +167,7 @@ it.skip("remembers resized Explorer width, clamps to leave viewer room and resto
   fireEvent.keyDown(divider, { key: "End" });
   expect(screen.getByRole("region", { name: "Finder" })).toHaveStyle({ width: "640px" });
   expect(
-    JSON.parse(localStorage.getItem("omnigent:panel-size-preferences")!).explorerColumnWidthPx,
+    JSON.parse(localStorage.getItem("triune:panel-size-preferences")!).explorerColumnWidthPx,
   ).toBe(640);
   resize(720);
   expect(screen.getByRole("region", { name: "Finder" })).toHaveStyle({ width: "360px" });

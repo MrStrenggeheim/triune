@@ -1,12 +1,13 @@
+# Modified for Triune.
 """Shell policies must not abstain when a command exceeds their parsing budget."""
 
 from __future__ import annotations
 
 import pytest
 
-from omnigent.policies.builtins.github import github_policy
-from omnigent.policies.builtins.working_dir import block_working_dir_changes
 from tests.policies.builtins.helpers import tool_call_event
+from triune.policies.builtins.github import github_policy
+from triune.policies.builtins.working_dir import block_working_dir_changes
 
 
 @pytest.mark.parametrize("depth,expected", [(4, "DENY"), (5, "ASK"), (8, "ASK")])

@@ -180,7 +180,7 @@
   display: none;
   position: fixed;
   inset: 0 0 auto;
-  height: var(--omnigent-safe-top, env(safe-area-inset-top, 0px));
+  height: var(--triune-safe-top, env(safe-area-inset-top, 0px));
   z-index: 2147483647;
   pointer-events: none;
   background-color: var(--workspace-appbar);
@@ -246,7 +246,7 @@
    *      home-indicator devices (and only when `viewport-fit=cover`). The
    *      Android shell can't rely on `env()` alone (unreliable across WebView
    *      versions / nav modes), so it also injects measured insets as
-   *      `--omnigent-android-safe-area-*`; we fold those in with `max()` so the
+   *      `--triune-android-safe-area-*`; we fold those in with `max()` so the
    *      var stays universal and contributes nothing off the Android shell.
    *   2. Native bar footprint — the pixel height of the iOS shell's floating
    *      server switcher (top) and chat/terminal bar (bottom). The native
@@ -258,40 +258,36 @@
    *
    * The bottom chat/terminal bar overlays page content, so it feeds the
    * content inset. The top server switcher floats within the web header band
-   * (ChatHeader, --omnigent-header-height) and is narrower than it, so content
+   * (ChatHeader, --triune-header-height) and is narrower than it, so content
    * that already clears the header also clears the switcher — its size is
    * tracked here for symmetry/introspection but is intentionally NOT added to
    * the content top inset to avoid double-counting the header band. */
-  --omnigent-header-height: 3.5rem; /* web ChatHeader (h-14) */
-  --omnigent-safe-top: max(
-    env(safe-area-inset-top, 0px),
-    var(--omnigent-android-safe-area-top, 0px)
-  );
-  --omnigent-safe-bottom: max(
+  --triune-header-height: 3.5rem; /* web ChatHeader (h-14) */
+  --triune-safe-top: max(env(safe-area-inset-top, 0px), var(--triune-android-safe-area-top, 0px));
+  --triune-safe-bottom: max(
     env(safe-area-inset-bottom, 0px),
-    var(--omnigent-android-safe-area-bottom, 0px)
+    var(--triune-android-safe-area-bottom, 0px)
   );
-  --omnigent-safe-left: max(
+  --triune-safe-left: max(
     env(safe-area-inset-left, 0px),
-    var(--omnigent-android-safe-area-left, 0px)
+    var(--triune-android-safe-area-left, 0px)
   );
-  --omnigent-safe-right: max(
+  --triune-safe-right: max(
     env(safe-area-inset-right, 0px),
-    var(--omnigent-android-safe-area-right, 0px)
+    var(--triune-android-safe-area-right, 0px)
   );
-  --omnigent-native-top-bar: 0px; /* set by native bridge (px) */
-  --omnigent-native-bottom-bar: 0px; /* set by native bridge (px) */
-  --omnigent-top-bar-visible: 0; /* web-owned 0|1 */
-  --omnigent-bottom-bar-visible: 0; /* web-owned 0|1 */
+  --triune-native-top-bar: 0px; /* set by native bridge (px) */
+  --triune-native-bottom-bar: 0px; /* set by native bridge (px) */
+  --triune-top-bar-visible: 0; /* web-owned 0|1 */
+  --triune-bottom-bar-visible: 0; /* web-owned 0|1 */
   /* Android floating server-switcher pill footprint (margin + height).
      Used by the Android scroll-fade gradient so it starts at the pill
      bottom. Set once; if the pill size changes, update both values. */
-  --omnigent-android-switcher-margin: 8px;
-  --omnigent-android-switcher-height: 25px;
-  --omnigent-inset-top: var(--omnigent-safe-top);
-  --omnigent-inset-bottom: calc(
-    var(--omnigent-safe-bottom) + var(--omnigent-native-bottom-bar) *
-      var(--omnigent-bottom-bar-visible)
+  --triune-android-switcher-margin: 8px;
+  --triune-android-switcher-height: 25px;
+  --triune-inset-top: var(--triune-safe-top);
+  --triune-inset-bottom: calc(
+    var(--triune-safe-bottom) + var(--triune-native-bottom-bar) * var(--triune-bottom-bar-visible)
   );
 
   /* Tertiary gray for lighter/disabled/placeholder text. */
@@ -349,7 +345,7 @@
 }
 
 /* Presentation tokens compose over the generated palettes, including custom
- * accents applied at runtime. Omni keeps its signature accent; other palettes
+ * accents applied at runtime. Triune keeps its signature accent; other palettes
  * use their primary action color for every decorative brand surface. */
 :root:not(.dark):not([data-theme]) {
   --primary: color-mix(in srgb, var(--brand-accent) 80%, black);
@@ -872,10 +868,10 @@ aside[aria-label="Workspace"][data-maximized] {
 
 /* Native clearance uses window pixels, independent of rem and page zoom.
  * The preload supplies zoom; older shells fall back to 100%.
- * The embed build maps html selectors onto the .omnigent-app scope root. */
+ * The embed build maps html selectors onto the .triune-app scope root. */
 html[data-electron-mac] {
-  --mac-titlebar-height: calc(48px / var(--omnigent-electron-zoom, 1));
-  --mac-traffic-light-width: calc(88px / var(--omnigent-electron-zoom, 1));
+  --mac-titlebar-height: calc(48px / var(--triune-electron-zoom, 1));
+  --mac-traffic-light-width: calc(88px / var(--triune-electron-zoom, 1));
 }
 @media (min-width: 48rem) {
   /* Reserve the board's shared sidebar toggle only while navigation is closed. */
@@ -1071,21 +1067,21 @@ html[data-electron-mac] .breadcrumb-folder {
  * flow content stays visible without shrinking for floating iPad controls. */
 [data-ios-native].app-shell {
   height: 100lvh;
-  height: var(--omnigent-viewport-height, 100lvh);
+  height: var(--triune-viewport-height, 100lvh);
   min-height: 100lvh;
-  min-height: var(--omnigent-viewport-height, 100lvh);
+  min-height: var(--triune-viewport-height, 100lvh);
   max-height: 100lvh;
-  max-height: var(--omnigent-viewport-height, 100lvh);
+  max-height: var(--triune-viewport-height, 100lvh);
   overflow: hidden;
 }
 
 /* Native shells render beneath the status bar at every width. Keep floating
  * chat controls and the pinned Plan tracker below its safe area. */
 :is([data-ios-native], [data-android-native]) .chat-header {
-  top: max(0px, calc(var(--omnigent-safe-top) - 0.5rem));
+  top: max(0px, calc(var(--triune-safe-top) - 0.5rem));
 }
 :is([data-ios-native], [data-android-native]) .chat-plan-accordion {
-  margin-top: calc(var(--omnigent-header-height) + max(0px, var(--omnigent-safe-top) - 0.5rem));
+  margin-top: calc(var(--triune-header-height) + max(0px, var(--triune-safe-top) - 0.5rem));
 }
 
 /* Settings titles join the mobile header row beside the sidebar control. */
@@ -1114,11 +1110,11 @@ html[data-electron-mac] .breadcrumb-folder {
     right: 4rem;
     left: 4rem;
     z-index: 30;
-    height: var(--omnigent-header-height);
+    height: var(--triune-header-height);
     margin: 0;
     overflow: hidden;
     font-size: var(--text-ui);
-    line-height: var(--omnigent-header-height);
+    line-height: var(--triune-header-height);
     text-align: center;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -1126,7 +1122,7 @@ html[data-electron-mac] .breadcrumb-folder {
   }
 
   :is([data-ios-native], [data-android-native]) .settings-page-title {
-    top: max(0px, calc(var(--omnigent-safe-top) - 0.5rem));
+    top: max(0px, calc(var(--triune-safe-top) - 0.5rem));
   }
 }
 
@@ -1172,33 +1168,33 @@ html[data-electron-mac] .breadcrumb-folder {
   [data-android-native] .chat-conversation-content {
     /* header band + 1.5rem breathing room + OS safe area, sourced from the
        shared inset vars (was a hardcoded 5rem). */
-    padding-top: calc(var(--omnigent-header-height) + 1.5rem + var(--omnigent-inset-top));
+    padding-top: calc(var(--triune-header-height) + 1.5rem + var(--triune-inset-top));
   }
 
   [data-ios-native] .main-terminal-view,
   [data-android-native] .main-terminal-view {
-    padding-top: calc(3.25rem + var(--omnigent-inset-top));
+    padding-top: calc(3.25rem + var(--triune-inset-top));
   }
 
   [data-ios-native] .chat-scroll-fade {
     mask-image: linear-gradient(
       to bottom,
-      transparent calc(48px + var(--omnigent-inset-top)),
-      black calc(80px + var(--omnigent-inset-top)),
+      transparent calc(48px + var(--triune-inset-top)),
+      black calc(80px + var(--triune-inset-top)),
       black calc(100% - 32px),
       transparent 100%
     );
     -webkit-mask-image: linear-gradient(
       to bottom,
-      transparent calc(48px + var(--omnigent-inset-top)),
-      black calc(80px + var(--omnigent-inset-top)),
+      transparent calc(48px + var(--triune-inset-top)),
+      black calc(80px + var(--triune-inset-top)),
       black calc(100% - 32px),
       transparent 100%
     );
   }
 
   [data-ios-native] .turn-fold-row {
-    scroll-margin-top: calc(88px + var(--omnigent-inset-top));
+    scroll-margin-top: calc(88px + var(--triune-inset-top));
   }
 
   /* Android: the floating server-switcher pill sits at the top. Start the
@@ -1206,8 +1202,8 @@ html[data-electron-mac] .breadcrumb-folder {
      smoothly into view below it. */
   [data-android-native] .chat-scroll-fade {
     --fade-start: calc(
-      var(--omnigent-safe-top) + var(--omnigent-android-switcher-margin) +
-        var(--omnigent-android-switcher-height)
+      var(--triune-safe-top) + var(--triune-android-switcher-margin) +
+        var(--triune-android-switcher-height)
     );
     mask-image: linear-gradient(
       to bottom,
@@ -1227,7 +1223,7 @@ html[data-electron-mac] .breadcrumb-folder {
 
   [data-ios-native] .chat-composer-form,
   [data-android-native] .chat-composer-form {
-    padding-bottom: calc(0.75rem + var(--omnigent-safe-bottom));
+    padding-bottom: calc(0.75rem + var(--triune-safe-bottom));
   }
 }
 
@@ -1247,12 +1243,12 @@ html[data-electron-mac] .breadcrumb-folder {
   ):not(aside[aria-label="Workspace"] *):not([data-collapsed]):not(.is-peek) {
   /* Border-box floors the box at the padding sum, so each lateral inset is
    * capped at half the surface's published reservation (the rail's inline
-   * --omnigent-reserved-width) — without the var the full inset holds. */
-  --omnigent-lateral-inset-cap: calc(var(--omnigent-reserved-width, 100000px) / 2);
-  padding-top: var(--omnigent-safe-top);
-  padding-bottom: var(--omnigent-safe-bottom);
-  padding-left: min(var(--omnigent-safe-left), var(--omnigent-lateral-inset-cap));
-  padding-right: min(var(--omnigent-safe-right), var(--omnigent-lateral-inset-cap));
+   * --triune-reserved-width) — without the var the full inset holds. */
+  --triune-lateral-inset-cap: calc(var(--triune-reserved-width, 100000px) / 2);
+  padding-top: var(--triune-safe-top);
+  padding-bottom: var(--triune-safe-bottom);
+  padding-left: min(var(--triune-safe-left), var(--triune-lateral-inset-cap));
+  padding-right: min(var(--triune-safe-right), var(--triune-lateral-inset-cap));
 }
 
 /* At phone widths the open drawer's Search bubble pairs with the chat
@@ -1265,7 +1261,7 @@ html[data-electron-mac] .breadcrumb-folder {
     aside.conversations-sidebar:not(aside[aria-label="Workspace"] *):not([data-collapsed]):not(
       .is-peek
     ) {
-    padding-top: max(0px, calc(var(--omnigent-safe-top) - 0.5rem));
+    padding-top: max(0px, calc(var(--triune-safe-top) - 0.5rem));
   }
 }
 
@@ -2008,9 +2004,7 @@ html[data-electron-mac] .breadcrumb-folder {
   }
 }
 
-/* Otto working indicator: gentle bob + periodic blink (see OttoIcon.tsx).
- * Opt-in via .otto-working so the mascot can also render static. The global
- * reduced-motion gate below freezes both animations. */
+/* The working indicator bobs unless reduced motion is enabled. */
 @keyframes otto-bob {
   0%,
   100% {
@@ -2021,27 +2015,8 @@ html[data-electron-mac] .breadcrumb-folder {
   }
 }
 
-@keyframes otto-blink {
-  0%,
-  88%,
-  96%,
-  100% {
-    transform: scaleY(1);
-  }
-  92% {
-    transform: scaleY(0.1);
-  }
-}
-
 .otto-working {
   animation: otto-bob 1.6s ease-in-out infinite;
-}
-
-.otto-working .otto-eye {
-  /* fill-box puts the origin at each eye's own center so the blink collapses in place. */
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: otto-blink 3.4s ease-in-out infinite;
 }
 
 @keyframes compaction-slide {

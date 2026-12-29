@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Session-owned Codex skill grants across runner launch and tool dispatch."""
 
 from __future__ import annotations
@@ -13,21 +14,21 @@ from pathlib import Path
 import httpx
 import pytest
 
-from omnigent.entities import DEFAULT_ENVIRONMENT_ID
-from omnigent.inference_config import inference_config_scope
-from omnigent.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
-from omnigent.inner.os_env import CallerProcessOSEnvironment
-from omnigent.runner import create_runner_app
-from omnigent.runner.app import _build_spawn_env_from_spec
-from omnigent.runner.resource_registry import SessionResourceRegistry
-from omnigent.runner.tool_dispatch import _execute_os_env_tool
-from omnigent.runtime.harnesses import _HARNESS_MODULES
-from omnigent.runtime.harnesses.process_manager import (
+from tests.runner.helpers import NullServerClient
+from triune.entities import DEFAULT_ENVIRONMENT_ID
+from triune.inference_config import inference_config_scope
+from triune.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
+from triune.inner.os_env import CallerProcessOSEnvironment
+from triune.runner import create_runner_app
+from triune.runner.app import _build_spawn_env_from_spec
+from triune.runner.resource_registry import SessionResourceRegistry
+from triune.runner.tool_dispatch import _execute_os_env_tool
+from triune.runtime.harnesses import _HARNESS_MODULES
+from triune.runtime.harnesses.process_manager import (
     HarnessProcessManager,
     _build_harness_spawn_env,
 )
-from omnigent.spec.types import AgentSpec, ApiKeyAuth, ExecutorSpec
-from tests.runner.helpers import NullServerClient
+from triune.spec.types import AgentSpec, ApiKeyAuth, ExecutorSpec
 
 
 def _agent(workspace: Path, skills_filter: str | list[str] = "all") -> AgentSpec:
@@ -39,7 +40,7 @@ def _agent(workspace: Path, skills_filter: str | list[str] = "all") -> AgentSpec
             cwd=str(workspace), sandbox=OSEnvSandboxSpec(type="none", write_paths=["."])
         ),
         executor=ExecutorSpec(
-            type="omnigent",
+            type="triune",
             config={"harness": "codex"},
             model="test-model",
             auth=ApiKeyAuth(api_key="synthetic-test-key", base_url="http://127.0.0.1:1/v1"),

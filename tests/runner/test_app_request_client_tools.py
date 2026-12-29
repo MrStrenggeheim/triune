@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the runner-native client-side tool plumbing helpers.
 
 ``_merge_request_client_tools`` lets request-supplied client-side tools
@@ -18,7 +19,7 @@ from typing import Any
 
 import pytest
 
-from omnigent.runner.app import (
+from triune.runner.app import (
     TurnDispatch,
     _merge_request_client_tools,
     _schema_tool_name,

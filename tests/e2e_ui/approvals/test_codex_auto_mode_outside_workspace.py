@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E regression: Codex Auto mode still asks for user approval.
 
 A codex-native session created with the default permission stance runs
@@ -46,7 +47,7 @@ from tests.e2e_ui.conftest import (
     _create_native_codex_session,
     _ensure_runner_online,
     _server_state,
-    _temp_omnigent_mock_config,
+    _temp_triune_mock_config,
     configure_mock_llm,
     reset_mock_llm,
     set_fallback_mock_llm,
@@ -61,7 +62,7 @@ pytestmark = pytest.mark.skipif(
 
 _APPROVAL_CARD = '[data-testid="approval-card"]'
 # Must match the model in the mock openai provider config written by
-# _temp_omnigent_mock_config (conftest._CODEX_MOCK_MODEL).
+# _temp_triune_mock_config (conftest._CODEX_MOCK_MODEL).
 _CODEX_MOCK_MODEL = "gpt-4o"
 # Codex boots in the session terminal on bind; cold CI runners are slow, and
 # the mock turn itself is instant once the bridge is up.
@@ -85,7 +86,7 @@ def codex_auto_mode_mock_session(
     """
     respawned = _ensure_runner_online(live_server, tmp_path_factory)
     runner_id = str(_server_state["runner_id"])
-    with _temp_omnigent_mock_config(mock_llm_server_url, "codex"):
+    with _temp_triune_mock_config(mock_llm_server_url, "codex"):
         session_id = _create_native_codex_session(live_server, runner_id)
         try:
             yield (live_server, session_id)

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Unified discovery authorizes either a session editor or the host owner."""
 
 from __future__ import annotations
@@ -15,29 +16,29 @@ import pytest
 from fastapi import APIRouter, FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from omnigent.errors import OmnigentError
-from omnigent.host.frames import (
+from tests.budgets import budget
+from tests.server.helpers import build_agent_bundle
+from triune.errors import TriuneError
+from triune.host.frames import (
     HostHelloFrame,
     HostSkillsFrame,
     HostSkillsResultFrame,
     decode_host_frame,
 )
-from omnigent.host.identity import MANAGED_HOST_TOKEN_HEADER
-from omnigent.host.skills import HostSkillDiscovery
-from omnigent.runtime.agent_cache import AgentCache
-from omnigent.server.auth import LEVEL_EDIT, LEVEL_OWNER, LEVEL_READ
-from omnigent.server.host_registry import HostRegistry
-from omnigent.server.routes.sessions.routes_agent import register_agent_routes
-from omnigent.server.routes.skills import create_skills_router
-from omnigent.spec.skill_sources import resolve_session_skills
-from omnigent.spec.types import SkillSpec
-from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
-from omnigent.stores.artifact_store.local import LocalArtifactStore
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
-from omnigent.stores.host_store import HostStore
-from omnigent.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
-from tests.budgets import budget
-from tests.server.helpers import build_agent_bundle
+from triune.host.identity import MANAGED_HOST_TOKEN_HEADER
+from triune.host.skills import HostSkillDiscovery
+from triune.runtime.agent_cache import AgentCache
+from triune.server.auth import LEVEL_EDIT, LEVEL_OWNER, LEVEL_READ
+from triune.server.host_registry import HostRegistry
+from triune.server.routes.sessions.routes_agent import register_agent_routes
+from triune.server.routes.skills import create_skills_router
+from triune.spec.skill_sources import resolve_session_skills
+from triune.spec.types import SkillSpec
+from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
+from triune.stores.artifact_store.local import LocalArtifactStore
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.stores.host_store import HostStore
+from triune.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
 
 
 class _Auth:
@@ -103,8 +104,8 @@ def skills_app(db_uri: str, tmp_path: Path):
         prefix="/v1",
     )
 
-    @app.exception_handler(OmnigentError)
-    async def handle_error(request: Request, exc: OmnigentError) -> JSONResponse:
+    @app.exception_handler(TriuneError)
+    async def handle_error(request: Request, exc: TriuneError) -> JSONResponse:
         return JSONResponse(status_code=exc.http_status, content={"detail": exc.message})
 
     return app, registry, conn, conv, agent, hosts
@@ -233,8 +234,8 @@ async def test_presession_catalog_matches_filtered_invocations(
         ],
     )
     monkeypatch.setattr(app.state.agent_cache, "load", lambda *a, **kw: SimpleNamespace(spec=spec))
-    from omnigent.server.routes.builtin_agents import _to_agent_object as builtin_agent_object
-    from omnigent.server.routes.sessions.routes_permissions import (
+    from triune.server.routes.builtin_agents import _to_agent_object as builtin_agent_object
+    from triune.server.routes.sessions.routes_permissions import (
         _to_agent_object as session_agent_object,
     )
 
@@ -259,7 +260,7 @@ async def test_presession_catalog_matches_filtered_invocations(
                 params={
                     "host_id": conn.host_id,
                     "path": str(tmp_path),
-                    "harness": "omnigent",
+                    "harness": "triune",
                     "agent_id": agent.id,
                 },
                 headers={"x-test-user": "owner"},

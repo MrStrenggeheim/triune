@@ -1,8 +1,9 @@
+# Modified for Triune.
 """A held Claude permission prompt returns to the web after its bearer lapses.
 
 Real server (accounts auth), runner, Claude CLI, tmux, and hooks. Arranged:
 scripted Anthropic responses, a 60s runner-token TTL, a server restart to cut
-the held poll, and a sign-in stored the way ``omnigent login`` stores it.
+the held poll, and a sign-in stored the way ``triune login`` stores it.
 """
 
 from __future__ import annotations
@@ -24,13 +25,6 @@ from typing import Any
 import httpx
 import pytest
 
-from omnigent.harnesses.claude_native.bridge import (
-    BRIDGE_ID_LABEL_KEY,
-    bridge_dir_for_bridge_id,
-)
-from omnigent.runner.identity import OMNIGENT_INTERNAL_WS_ORIGIN, token_bound_runner_id
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
-from omnigent.stores.host_store import HostStore
 from tests._helpers.compat import apply_server_env, compat_server_cwd, server_executable
 from tests._helpers.live_server import find_free_port
 from tests._helpers.session import bundle_files, post_session_bundle
@@ -38,6 +32,13 @@ from tests.server.integration.mock_llm_server import (
     anthropic_sse_text_response,
     anthropic_sse_tool_call_response,
 )
+from triune.harnesses.claude_native.bridge import (
+    BRIDGE_ID_LABEL_KEY,
+    bridge_dir_for_bridge_id,
+)
+from triune.runner.identity import TRIUNE_INTERNAL_WS_ORIGIN, token_bound_runner_id
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.stores.host_store import HostStore
 
 pytestmark = [
     pytest.mark.skipif(
@@ -57,10 +58,10 @@ _RUNNER_TOKEN_TTL_S = 60
 # Patch the server's runner-token TTL, then run the normal CLI entry point.
 _SERVER_BOOT = (
     "import sys\n"
-    "import omnigent.server.routes.runner_tunnel as tunnel\n"
+    "import triune.server.routes.runner_tunnel as tunnel\n"
     "tunnel._MANAGED_RUNNER_TOKEN_TTL_S = int(sys.argv.pop(1))\n"
-    "from omnigent.cli import main\n"
-    "sys.argv[0] = 'omnigent'\n"
+    "from triune.cli import main\n"
+    "sys.argv[0] = 'triune'\n"
     "main()\n"
 )
 
@@ -158,7 +159,7 @@ def _wait(check: Callable[[], Any], description: str, timeout: float = 60) -> An
 
 
 class _AccountsServer:
-    """A real accounts-auth ``omnigent server`` that can be restarted in place."""
+    """A real accounts-auth ``triune server`` that can be restarted in place."""
 
     def __init__(self, tmp_path: Path) -> None:
         self.port = find_free_port()
@@ -174,16 +175,16 @@ class _AccountsServer:
         }
         self.env.update(
             HOME=str(tmp_path / "server-home"),
-            OMNIGENT_AUTH_PROVIDER="accounts",
-            OMNIGENT_ACCOUNTS_COOKIE_SECRET=_COOKIE_SECRET_HEX,
-            OMNIGENT_ACCOUNTS_BASE_URL=self.url,
-            OMNIGENT_ACCOUNTS_INIT_ADMIN_USERNAME=_OWNER,
-            OMNIGENT_ACCOUNTS_INIT_ADMIN_PASSWORD=_OWNER_PASSWORD,
-            OMNIGENT_ACCOUNTS_AUTO_OPEN="0",
-            OMNIGENT_ADMIN_CREDENTIALS_PATH=str(tmp_path / "admin-credentials"),
-            OMNIGENT_CONFIG_HOME=str(tmp_path / "server-config"),
-            OMNIGENT_DATA_DIR=str(tmp_path / "server-data"),
-            OMNIGENT_DISABLE_CATALOG_LOOKUP="1",
+            TRIUNE_AUTH_PROVIDER="accounts",
+            TRIUNE_ACCOUNTS_COOKIE_SECRET=_COOKIE_SECRET_HEX,
+            TRIUNE_ACCOUNTS_BASE_URL=self.url,
+            TRIUNE_ACCOUNTS_INIT_ADMIN_USERNAME=_OWNER,
+            TRIUNE_ACCOUNTS_INIT_ADMIN_PASSWORD=_OWNER_PASSWORD,
+            TRIUNE_ACCOUNTS_AUTO_OPEN="0",
+            TRIUNE_ADMIN_CREDENTIALS_PATH=str(tmp_path / "admin-credentials"),
+            TRIUNE_CONFIG_HOME=str(tmp_path / "server-config"),
+            TRIUNE_DATA_DIR=str(tmp_path / "server-data"),
+            TRIUNE_DISABLE_CATALOG_LOOKUP="1",
         )
         apply_server_env(self.env, _REPO)
 
@@ -297,14 +298,14 @@ def test_permission_prompt_returns_to_web_after_bearer_lapse(
         PYTHONPATH=os.pathsep.join(
             str(path) for path in (_REPO, _REPO / "sdks/python-client", _REPO / "sdks/ui")
         ),
-        OMNIGENT_CONFIG_HOME=str(tmp_path / "runner-config"),
-        OMNIGENT_DATA_DIR=str(runner_data),
-        OMNIGENT_PROCESS_LOG_FILE=str(tmp_path / "runner.log"),
-        OMNIGENT_DISABLE_CATALOG_LOOKUP="1",
-        OMNIGENT_RUNNER_ID=runner_id,
-        OMNIGENT_RUNNER_TUNNEL_BINDING_TOKEN=binding_token,
-        OMNIGENT_RUNNER_PARENT_PID=str(os.getpid()),
-        OMNIGENT_RUNNER_WORKSPACE=str(workspace),
+        TRIUNE_CONFIG_HOME=str(tmp_path / "runner-config"),
+        TRIUNE_DATA_DIR=str(runner_data),
+        TRIUNE_PROCESS_LOG_FILE=str(tmp_path / "runner.log"),
+        TRIUNE_DISABLE_CATALOG_LOOKUP="1",
+        TRIUNE_RUNNER_ID=runner_id,
+        TRIUNE_RUNNER_TUNNEL_BINDING_TOKEN=binding_token,
+        TRIUNE_RUNNER_PARENT_PID=str(os.getpid()),
+        TRIUNE_RUNNER_WORKSPACE=str(workspace),
         RUNNER_SERVER_URL=server.url,
         CLAUDE_CONFIG_DIR=str(config_dir),
         ANTHROPIC_AUTH_TOKEN="local-auth-lapse-test",
@@ -328,7 +329,7 @@ def test_permission_prompt_returns_to_web_after_bearer_lapse(
             base_url=server.url,
             headers={
                 "Authorization": f"Bearer {owner_token}",
-                "Origin": OMNIGENT_INTERNAL_WS_ORIGIN,
+                "Origin": TRIUNE_INTERNAL_WS_ORIGIN,
             },
             timeout=90,
             trust_env=False,
@@ -345,7 +346,7 @@ def test_permission_prompt_returns_to_web_after_bearer_lapse(
                 bundle_files({"permission-auth-lapse.yaml": spec}),
                 metadata={
                     "workspace": str(workspace),
-                    "labels": {"omnigent.wrapper": "claude-code-native-ui"},
+                    "labels": {"triune.wrapper": "claude-code-native-ui"},
                 },
             )
             response.raise_for_status()
@@ -360,7 +361,7 @@ def test_permission_prompt_returns_to_web_after_bearer_lapse(
 
             with (tmp_path / "runner-stdout.log").open("w") as log:
                 runner = subprocess.Popen(
-                    [sys.executable, "-m", "omnigent.runner._entry"],
+                    [sys.executable, "-m", "triune.runner._entry"],
                     cwd=workspace,
                     env=runner_env,
                     stdout=log,
@@ -426,14 +427,14 @@ def test_permission_prompt_returns_to_web_after_bearer_lapse(
             assert not _read_prompts(client, session_id), "The card outlived its rejected hook"
             assert not scripted.results, "Claude answered the Read without a verdict"
 
-            # The user signs in, as `omnigent login` would store it.
+            # The user signs in, as `triune login` would store it.
             login = _login(server.url)
             subprocess.run(
                 [
                     sys.executable,
                     "-c",
                     "import sys, time\n"
-                    "from omnigent.cli_auth import store_token\n"
+                    "from triune.cli_auth import store_token\n"
                     "store_token(sys.argv[1], sys.argv[2], sys.argv[3],"
                     " time.time() + float(sys.argv[4]))\n",
                     server.url,

@@ -1,3 +1,4 @@
+// Modified for Triune.
 /**
  * Rendering + interaction logic of the code-block node view: the mermaid
  * preview shows only for a non-empty `mermaid` block, the language <select>

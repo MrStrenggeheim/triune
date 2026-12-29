@@ -20,7 +20,7 @@ def test_llm_flaky_rotates_model_per_attempt(
 ) -> None:
     # Only the probe should fail twice, even when the suite forces zero retries.
     monkeypatch.setenv("PYTHONPATH", str(Path(__file__).resolve().parents[1]))
-    monkeypatch.delenv("OMNIGENT_TEST_MODEL_POOL_CLAUDE", raising=False)
+    monkeypatch.delenv("TRIUNE_TEST_MODEL_POOL_CLAUDE", raising=False)
     pytester.makeini("[pytest]\nmarkers = llm_flaky: rotate models on retries\n")
     pytester.makepyfile("""
 import pytest

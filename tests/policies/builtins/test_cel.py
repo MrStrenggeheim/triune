@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the cel_policy builtin factory."""
 
 from __future__ import annotations
@@ -8,10 +9,10 @@ import pytest
 
 pytest.importorskip("celpy", reason="cel-python not installed")
 
-from omnigent.policies.builtins.cel import cel_policy
-from omnigent.policies.function import FunctionPolicy
-from omnigent.policies.types import EvaluationContext
-from omnigent.spec.types import (
+from triune.policies.builtins.cel import cel_policy
+from triune.policies.function import FunctionPolicy
+from triune.policies.types import EvaluationContext
+from triune.spec.types import (
     FunctionPolicySpec,
     Phase,
     PhaseSelector,

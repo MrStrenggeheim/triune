@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Unit tests for cursor-native token-usage capture.
 
 Covers the pure pieces a live cursor-agent isn't needed for: normalizing the
@@ -20,7 +21,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from omnigent.harnesses.cursor_native import usage
+from triune.harnesses.cursor_native import usage
 
 # A representative cursor ``stop``-hook payload (live-captured field set).
 _TURN1 = {
@@ -127,7 +128,7 @@ class TestRecordUsageCli:
             [
                 sys.executable,
                 "-m",
-                "omnigent.harnesses.cursor_native.usage",
+                "triune.harnesses.cursor_native.usage",
                 "record-usage",
                 "--bridge-dir",
                 str(tmp_path),

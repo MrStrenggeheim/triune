@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: the local Composer submit shortcut persists and controls submission."""
 
 from __future__ import annotations
@@ -9,7 +10,7 @@ from urllib.parse import urlparse
 
 from playwright.sync_api import Page, Request, expect
 
-_STORAGE_KEY = "omnigent:composer-submit-with-mod-enter"
+_STORAGE_KEY = "triune:composer-submit-with-mod-enter"
 _COMPOSER_LABEL = "Message the agent"
 
 

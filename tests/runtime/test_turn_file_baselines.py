@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Prospective baselines preserve uncertainty and turn boundaries."""
 
 import os
@@ -5,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.runtime.turn_file_baselines import TurnFileBaselines
+from triune.runtime.turn_file_baselines import TurnFileBaselines
 
 
 @pytest.mark.skipif(
@@ -344,7 +345,7 @@ def test_agent_listing_uses_first_session_baseline_and_last_operation(
 def test_agent_listing_metadata_is_recorded_and_sorted_without_rechecking_disk(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from omnigent.runtime import turn_file_baselines
+    from triune.runtime import turn_file_baselines
 
     history = TurnFileBaselines(tmp_path)
     history.begin("session", "one")

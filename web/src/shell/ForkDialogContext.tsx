@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Cross-surface opener for the session fork/clone dialog. AppShell owns
 // the dialog and its state (open flag + optional truncation point); this
 // context lets descendants outside the header — e.g. ChatPage's

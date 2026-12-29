@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Native prompts use one-shot delivery, separate from reusable remote args."""
 
 from __future__ import annotations
@@ -7,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from omnigent.harnesses.claude_native import main as claude_native
+from triune.harnesses.claude_native import main as claude_native
 
 _MULTILINE = "line one\nline two\n\n  indented third"
 

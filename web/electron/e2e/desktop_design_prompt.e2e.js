@@ -1,5 +1,6 @@
+// Modified for Triune.
 // Run after building web: node --test --test-concurrency=1 e2e/desktop_design_prompt.e2e.js
-// OMNIGENT_PYTHON selects the backend; OMNIGENT_DESKTOP_COMPOSITED_VIDEO=1 films both cases.
+// TRIUNE_PYTHON selects the backend; TRIUNE_DESKTOP_COMPOSITED_VIDEO=1 films both cases.
 
 "use strict";
 
@@ -48,11 +49,11 @@ async function assertAnchored(page) {
       const rect = (selector) => document.querySelector(selector).getBoundingClientRect().toJSON();
       return {
         field: rect("#scenario-period"),
-        popup: rect("#__omni-popup"),
+        popup: rect("#__triune-popup"),
         dialog: rect("#capacity-dialog"),
         viewport: { width: innerWidth, height: innerHeight },
         clickable: ["input", "send", "close"].every((name) => {
-          const element = document.getElementById(`__omni-popup-${name}`);
+          const element = document.getElementById(`__triune-popup-${name}`);
           const box = element.getBoundingClientRect();
           return element.contains(
             document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2),
@@ -127,8 +128,8 @@ describe(
 
     before(
       async () => {
-        const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "omni-design-popup-"));
-        recordDir = process.env.OMNIGENT_DESKTOP_RECORD_DIR || path.join(tmpDir, "recordings");
+        const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "triune-design-popup-"));
+        recordDir = process.env.TRIUNE_DESKTOP_RECORD_DIR || path.join(tmpDir, "recordings");
         fs.mkdirSync(recordDir, { recursive: true });
         fixtures.native = await startFormFixture();
         fixtures.radix = await startRadixFormFixture();
@@ -166,7 +167,7 @@ describe(
         if (await sidebar.isVisible()) await sidebar.click();
         await window.getByRole("button", { name: "Open new", exact: true }).click();
         await window.getByRole("menuitem", { name: "Browser", exact: true }).click();
-        if (process.env.OMNIGENT_DESKTOP_COMPOSITED_VIDEO === "1") {
+        if (process.env.TRIUNE_DESKTOP_COMPOSITED_VIDEO === "1") {
           const resize = window.getByRole("separator", { name: "Resize panel", exact: true });
           for (let step = 0; step < 10; step += 1) {
             // oxlint-disable-next-line no-await-in-loop -- Resize using ordered keyboard gestures.
@@ -211,8 +212,8 @@ describe(
             "embedded fixture WebContentsView",
           );
           const period = page.locator("#scenario-period");
-          const popup = page.locator("#__omni-popup");
-          const input = page.locator("#__omni-popup-input");
+          const popup = page.locator("#__triune-popup");
+          const input = page.locator("#__triune-popup-input");
           await period.waitFor();
           await page.evaluate(() => {
             window.designNativeSubmits = 0;
@@ -261,18 +262,18 @@ describe(
           await assertModalIntact(page, kind);
           const beforeMessages = messages.length;
           await window.getByRole("button", { name: "Enter design mode", exact: true }).click();
-          await page.locator("#__omni-design-layer").waitFor({ state: "attached" });
+          await page.locator("#__triune-design-layer").waitFor({ state: "attached" });
 
           const selectPeriod = async () => {
             await period.click();
             await input.waitFor();
             const mounted = await period.evaluate((field, selector) => {
-              const layer = document.getElementById("__omni-design-layer");
+              const layer = document.getElementById("__triune-design-layer");
               const modal = field.closest(selector);
               return {
                 insideDialog:
                   layer.parentElement === modal &&
-                  document.getElementById("__omni-popup").closest(selector) === modal,
+                  document.getElementById("__triune-popup").closest(selector) === modal,
                 manualPopover:
                   layer.getAttribute("popover") === "manual" && layer.matches(":popover-open"),
               };
@@ -303,7 +304,7 @@ describe(
               window["__reproEvents"].some(
                 (event) =>
                   event.type === "keydown" &&
-                  event.target === "__omni-popup-input" &&
+                  event.target === "__triune-popup-input" &&
                   event.key === "a" &&
                   event.trusted,
               ),
@@ -314,7 +315,7 @@ describe(
           await page.keyboard.press("Shift+Enter");
           await assertModalIntact(page, kind);
           assert.equal(messages.length, beforeMessages, "Shift+Enter must not submit either form");
-          if (process.env.OMNIGENT_DESKTOP_COMPOSITED_VIDEO === "1") {
+          if (process.env.TRIUNE_DESKTOP_COMPOSITED_VIDEO === "1") {
             await page.waitForTimeout(1200);
           }
           await page.keyboard.press("Escape");
@@ -324,7 +325,7 @@ describe(
 
           await selectPeriod();
           await page.keyboard.type("Cancel this change.");
-          await page.locator("#__omni-popup-close").click();
+          await page.locator("#__triune-popup-close").click();
           await popup.waitFor({ state: "hidden" });
           await assertModalIntact(page, kind);
           assert.equal(
@@ -404,7 +405,7 @@ describe(
               { timeout: 45_000 },
             ),
             kind === "native"
-              ? page.locator("#__omni-popup-send").click()
+              ? page.locator("#__triune-popup-send").click()
               : page.keyboard.press("Enter"),
           ]);
           assert.equal(
@@ -428,7 +429,7 @@ describe(
           await selectPeriod();
           await page.keyboard.type("Discard on exit.");
           await window.getByRole("button", { name: "Exit design mode", exact: true }).click();
-          await page.locator("#__omni-design-layer").waitFor({ state: "detached" });
+          await page.locator("#__triune-design-layer").waitFor({ state: "detached" });
           await editPeriod(page);
           await assertEmbeddedFocus(electronApp, ids, period);
           await assertModalIntact(page, kind);

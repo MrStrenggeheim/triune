@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { matchesShortcutCommand, shortcutEnvironment } from "@/lib/keybindingPreferences";
 import { useShortcutHandlers } from "@/lib/shortcutDispatcher";
 // ⌘K (Ctrl+K on Win/Linux) toggles the global command palette. Sibling to the

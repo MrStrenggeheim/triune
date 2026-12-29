@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Codex web UI falls behind during high-volume native streaming.
 
 During a high-volume codex-native turn the TUI keeps producing output while
@@ -37,8 +38,8 @@ from pathlib import Path
 import httpx
 from playwright.sync_api import Page, expect
 
-from omnigent.harnesses.codex_native import forwarder as codex_native_forwarder
-from omnigent.harnesses.codex_native.bridge import (
+from triune.harnesses.codex_native import forwarder as codex_native_forwarder
+from triune.harnesses.codex_native.bridge import (
     CodexNativeBridgeState,
     write_bridge_state,
 )

@@ -273,7 +273,7 @@ def test_open_chat_switches_or_forks_from_the_same_list(
     chat.update_session(
         title="Release review",
         agent_name="claude-native-ui",
-        labels={"omnigent.wrapper": "claude-code-native-ui", "omnigent.ui": "terminal"},
+        labels={"triune.wrapper": "claude-code-native-ui", "triune.ui": "terminal"},
     )
     chat.seed_transcript(1)
     contract.json("/v1/sessions", lambda _: list_payload([chat.session_snapshot()]))
@@ -298,7 +298,7 @@ def test_open_chat_switches_or_forks_from_the_same_list(
         wrapper = "codex-native-ui" if harness == CODEX else "claude-code-native-ui"
         chat.update_session(
             agent_name=f"{harness}-ui",
-            labels={"omnigent.wrapper": wrapper, "omnigent.ui": "terminal"},
+            labels={"triune.wrapper": wrapper, "triune.ui": "terminal"},
         )
         return {
             "status": "ready",

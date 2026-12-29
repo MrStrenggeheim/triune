@@ -10,12 +10,12 @@ import pytest
 from fastapi import APIRouter, FastAPI, HTTPException
 from fastapi.responses import JSONResponse
 
-from omnigent.errors import ErrorCode, OmnigentError
-from omnigent.native.shell_resources import shell_resource_fields
-from omnigent.server.auth import LEVEL_EDIT, LEVEL_READ
-from omnigent.server.shell_resource_routes import register_shell_resource_routes
-from omnigent.server.shell_resources import SessionShellResources
-from omnigent.terminals.history import ActivityEntry, activity_page
+from triune.errors import ErrorCode, TriuneError
+from triune.native.shell_resources import shell_resource_fields
+from triune.server.auth import LEVEL_EDIT, LEVEL_READ
+from triune.server.shell_resource_routes import register_shell_resource_routes
+from triune.server.shell_resources import SessionShellResources
+from triune.terminals.history import ActivityEntry, activity_page
 
 
 @pytest.mark.parametrize(
@@ -65,15 +65,15 @@ async def test_shell_routes_authorize_exact_target_and_retain_output(action: str
     if action == "offline":
         get.side_effect = HTTPException(503, "Runner offline")
     if action in {"offline_typed", "offline_list"}:
-        get.side_effect = OmnigentError(
+        get.side_effect = TriuneError(
             "runner_token_private chat_private", code=ErrorCode.RUNNER_UNAVAILABLE
         )
     if action == "resource_missing":
-        get.side_effect = OmnigentError("private resource", code=ErrorCode.NOT_FOUND)
+        get.side_effect = TriuneError("private resource", code=ErrorCode.NOT_FOUND)
     if action == "denied_upstream":
         get.side_effect = HTTPException(403, {"error": {"code": "forbidden"}})
     if action == "replica":
-        get.side_effect = OmnigentError("replica details", code=ErrorCode.WRONG_REPLICA)
+        get.side_effect = TriuneError("replica details", code=ErrorCode.WRONG_REPLICA)
     if action == "protocol":
         get.side_effect = HTTPException(502, "invalid protocol body")
     if action == "mismatch":
@@ -87,7 +87,7 @@ async def test_shell_routes_authorize_exact_target_and_retain_output(action: str
         proxy_get=get,
         proxy_post=post,
         activity_for_conversation=AsyncMock(
-            side_effect=OmnigentError("offline capture", code=ErrorCode.RUNNER_UNAVAILABLE)
+            side_effect=TriuneError("offline capture", code=ErrorCode.RUNNER_UNAVAILABLE)
             if action == "offline_capture"
             else None,
             return_value=activity_page(
@@ -107,8 +107,8 @@ async def test_shell_routes_authorize_exact_target_and_retain_output(action: str
     )
     app = FastAPI()
 
-    @app.exception_handler(OmnigentError)
-    async def typed_error(_request, error: OmnigentError):
+    @app.exception_handler(TriuneError)
+    async def typed_error(_request, error: TriuneError):
         return JSONResponse({"error": {"code": error.code}}, status_code=error.http_status)
 
     app.include_router(router)
@@ -134,7 +134,7 @@ async def test_shell_routes_authorize_exact_target_and_retain_output(action: str
         "mismatch": 502,
         "unsupported": 409,
         "denied_upstream": 403,
-        "replica": OmnigentError("", code=ErrorCode.WRONG_REPLICA).http_status,
+        "replica": TriuneError("", code=ErrorCode.WRONG_REPLICA).http_status,
         "protocol": 502,
     }.get(action, 200)
     assert response.status_code == expected

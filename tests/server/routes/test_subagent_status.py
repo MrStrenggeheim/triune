@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Subagent inactivity publishes idle status without delivering runner completion."""
 
 from __future__ import annotations
@@ -17,19 +18,19 @@ import pytest
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from omnigent.entities import MessageData, NewConversationItem, SlashCommandData
-from omnigent.errors import OmnigentError
-from omnigent.runtime import session_stream
-from omnigent.server import session_live_state, session_metadata_logging
-from omnigent.server.routes import sessions
-from omnigent.server.routes._sessions import common
-from omnigent.server.routes.sessions import routes_events
-from omnigent.server.schemas import BackgroundTaskInfo, ErrorDetail
-from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
-from omnigent.stores.scheduled_task_store.sqlalchemy_store import SqlAlchemyScheduledTaskStore
 from tests.debug_log_helpers import capture_debug_rows
 from tests.server.routes.test_sessions_runner_relay import _ScriptedRunnerClient
+from triune.entities import MessageData, NewConversationItem, SlashCommandData
+from triune.errors import TriuneError
+from triune.runtime import session_stream
+from triune.server import session_live_state, session_metadata_logging
+from triune.server.routes import sessions
+from triune.server.routes._sessions import common
+from triune.server.routes.sessions import routes_events
+from triune.server.schemas import BackgroundTaskInfo, ErrorDetail
+from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.stores.scheduled_task_store.sqlalchemy_store import SqlAlchemyScheduledTaskStore
 
 _BACKGROUND_TASK = BackgroundTaskInfo(status="running", description="Wait for CI")
 
@@ -89,8 +90,8 @@ async def status_route(
 
     app = FastAPI()
 
-    @app.exception_handler(OmnigentError)
-    async def handle_error(request: Request, exc: OmnigentError) -> JSONResponse:
+    @app.exception_handler(TriuneError)
+    async def handle_error(request: Request, exc: TriuneError) -> JSONResponse:
         return JSONResponse(
             status_code=exc.http_status,
             content={"error": {"code": exc.code, "message": exc.message}},
@@ -452,7 +453,7 @@ async def test_status_observes_existing_session_metadata_off_event_loop(
     route = status_route
     sid = route.child_id if is_child else route.parent_id
     if is_child:
-        route.store.set_labels(sid, {"omnigent.wrapper": "claude-code-native-ui-subagent"})
+        route.store.set_labels(sid, {"triune.wrapper": "claude-code-native-ui-subagent"})
     monkeypatch.setattr(routes_events, "debug_sink_enabled", lambda: True)
     monkeypatch.setattr(session_metadata_logging, "debug_sink_enabled", lambda: True)
     event_loop_thread = threading.get_ident()
@@ -524,7 +525,7 @@ async def test_external_child_activity_uses_confirmed_outcome(
 ) -> None:
     route = status_route
     if wrapper is not None:
-        route.store.set_labels(route.child_id, {"omnigent.wrapper": wrapper})
+        route.store.set_labels(route.child_id, {"triune.wrapper": wrapper})
     monkeypatch.setattr(sessions, "_resolve_harness", lambda *args, **kwargs: harness)
     response = await route.client.post(
         f"/v1/sessions/{route.child_id}/events",
@@ -552,7 +553,7 @@ async def test_claude_child_idle_observations_do_not_complete_new_response_ids(
 ) -> None:
     route = status_route
     route.store.update_conversation(route.child_id, harness_override=harness)
-    route.store.set_labels(route.child_id, {"omnigent.wrapper": "claude-code-native-ui"})
+    route.store.set_labels(route.child_id, {"triune.wrapper": "claude-code-native-ui"})
 
     for turn in range(2):
         for observation in range(3):
@@ -621,7 +622,7 @@ async def test_native_completion_notices_share_the_initiating_request(
     route = status_route
     route.store.update_conversation(route.child_id, harness_override=harness)
     if wrapper is not None:
-        route.store.set_labels(route.child_id, {"omnigent.wrapper": wrapper})
+        route.store.set_labels(route.child_id, {"triune.wrapper": wrapper})
 
     def append_turn(response_id: str, *, is_meta: bool = False) -> None:
         request = NewConversationItem(
@@ -717,12 +718,12 @@ async def test_native_child_completes_once_per_confirmed_turn(
     status_route: _StatusRoute, harness: str, wrapper: str | None, native_harness: str
 ) -> None:
     """Delivery acknowledgments and repeated status posts do not duplicate actual results."""
-    from omnigent.server.routes._sessions.orchestration import _relay_runner_stream_once
+    from triune.server.routes._sessions.orchestration import _relay_runner_stream_once
 
     route = status_route
     route.store.update_conversation(route.child_id, harness_override=harness)
     if wrapper is not None:
-        route.store.set_labels(route.child_id, {"omnigent.wrapper": wrapper})
+        route.store.set_labels(route.child_id, {"triune.wrapper": wrapper})
     release = asyncio.Event()
     release.set()
     for index in range(2):

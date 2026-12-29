@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the ``detect_loop`` builtin policy.
 
 Covers:
@@ -17,8 +18,8 @@ import os
 
 import pytest
 
-from omnigent.policies.builtins.safety import _LOOP_STATE_KEY, _args_hash, detect_loop
 from tests.policies.builtins.helpers import tool_call_event as tc
+from triune.policies.builtins.safety import _LOOP_STATE_KEY, _args_hash, detect_loop
 
 
 def _state_with_hashes(hashes: list[str]) -> dict:

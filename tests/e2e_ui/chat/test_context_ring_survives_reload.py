@@ -1,9 +1,10 @@
+# Modified for Triune.
 """UI journey: the context-occupancy ring must survive a page refresh.
 
 For relay harnesses (claude-sdk — what polly's orchestrator brain runs on),
 the turn's ``context_tokens`` arrive on the live ``response.completed`` SSE
 event; the server must also persist them to the
-``omnigent.last_context_tokens`` label the session snapshot reads
+``triune.last_context_tokens`` label the session snapshot reads
 ``last_total_tokens`` from. A relay that skips that persistence leaves a
 refreshed page's snapshot seeding ``tokensUsed`` as null, the composer status
 line's ``showRing`` guard fails, and the context ring vanishes until the NEXT

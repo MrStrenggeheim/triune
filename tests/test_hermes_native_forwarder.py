@@ -17,8 +17,8 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.harnesses.hermes_native import forwarder as f
-from omnigent.harnesses.hermes_native import status as hstatus
+from triune.harnesses.hermes_native import forwarder as f
+from triune.harnesses.hermes_native import status as hstatus
 
 _SCHEMA = """
 CREATE TABLE sessions (
@@ -511,7 +511,7 @@ async def test_forward_loop_patches_external_session_id_once(tmp_path, monkeypat
     # headers), so intercept that — the loop no longer constructs
     # ``httpx.AsyncClient`` directly, so patching ``f.httpx`` would leave the
     # real factory client (and a real network call) in place.
-    monkeypatch.setattr("omnigent.cli_auth.open_server_client", _make_client)
+    monkeypatch.setattr("triune.cli_auth.open_server_client", _make_client)
 
     async def _sleep(_s):
         iteration["n"] += 1

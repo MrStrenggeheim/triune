@@ -1,8 +1,9 @@
+# Modified for Triune.
 """Tests for pagination entity and paginate_in_memory helper."""
 
 from __future__ import annotations
 
-from omnigent.entities.pagination import PagedList, paginate_in_memory
+from triune.entities.pagination import PagedList, paginate_in_memory
 
 # ── PagedList ─────────────────────────────────────────
 

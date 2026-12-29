@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the ``current_workspace_id`` / ``workspace_scope`` seam.
 
 The stores hardcode no workspace id: reads, filters, and inserts resolve it
@@ -11,12 +12,12 @@ from __future__ import annotations
 
 import sqlalchemy as sa
 
-from omnigent.db.db_models import (
+from triune.db.db_models import (
     DEFAULT_WORKSPACE_ID,
     current_workspace_id,
     workspace_scope,
 )
-from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
+from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
 
 
 def test_default_workspace_is_zero() -> None:

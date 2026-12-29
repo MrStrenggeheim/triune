@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: an OpenCode host configured for AWS Bedrock must read as ready.
 
 OpenCode reaches Amazon Bedrock through the AWS credential chain, not
@@ -5,7 +6,7 @@ OpenCode reaches Amazon Bedrock through the AWS credential chain, not
 enabled and AWS credentials in its environment used to report
 ``opencode-native`` as ``needs-auth`` and the picker disabled its row. Like
 ``test_credentialless_host_harness_readiness.py`` this drives a REAL
-``omnigent host`` daemon (isolated ``HOME``, placeholder AWS values that the
+``triune host`` daemon (isolated ``HOME``, placeholder AWS values that the
 readiness probe never contacts) so the picker renders its actual readiness map.
 """
 
@@ -57,7 +58,7 @@ def bedrock_opencode_host(
     live_server: str,
     tmp_path_factory: pytest.TempPathFactory,
 ) -> Iterator[dict[str, Any]]:
-    """A real ``omnigent host`` whose only OpenCode provider is Bedrock.
+    """A real ``triune host`` whose only OpenCode provider is Bedrock.
 
     Isolated ``HOME`` with the Bedrock-only ``opencode.json`` and placeholder AWS
     variables, no provider API keys. Yields the ``/v1/hosts`` row plus ``workspace``.
@@ -85,13 +86,13 @@ def bedrock_opencode_host(
         ),
         "TMPDIR": os.environ.get("TMPDIR", "/tmp"),
         "LANG": os.environ.get("LANG", "C.UTF-8"),
-        "OMNIGENT_HOST_NAME": host_name,
-        "OMNIGENT_HOST_ID": uuid.uuid4().hex,
+        "TRIUNE_HOST_NAME": host_name,
+        "TRIUNE_HOST_ID": uuid.uuid4().hex,
         **_AWS_PLACEHOLDER_ENV,
     }
     log_path = tmp / "host.log"
     with log_path.open("w") as log_handle:
-        argv = [sys.executable, "-m", "omnigent", "host", "--server", live_server]
+        argv = [sys.executable, "-m", "triune", "host", "--server", live_server]
         proc = subprocess.Popen(
             [*argv, "--non-interactive"],
             env=env,
@@ -107,7 +108,7 @@ def bedrock_opencode_host(
                 break
             if proc.poll() is not None:
                 raise RuntimeError(
-                    f"omnigent host exited early ({proc.returncode}):\n"
+                    f"triune host exited early ({proc.returncode}):\n"
                     f"{log_path.read_text()[-2000:]}"
                 )
             time.sleep(1.0)

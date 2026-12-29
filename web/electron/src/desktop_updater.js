@@ -1,5 +1,5 @@
 // Modified for Triune.
-// Desktop auto-update orchestration for the Omnigent Electron shell.
+// Desktop auto-update orchestration for the Triune Electron shell.
 //
 // Everything the shell needs to check for, download, and install its own
 // updates via `electron-updater` lives here, behind a small factory API. The
@@ -7,7 +7,7 @@
 // injected (`app`, `BrowserWindow`, `ipcMain`, `dialog`, `nativeImage`, the
 // `electron-updater` `autoUpdater`, settings load/save, and the trusted-sender
 // checks), then wires four thin seams to it: startup `init()`, the "Updates"
-// menu, the `omnigent:*update*` IPC surface (`registerIpc()`), and the
+// menu, the `triune:*update*` IPC surface (`registerIpc()`), and the
 // before-quit install handoff (`quitAndInstallIfPending()`).
 //
 // Design notes preserved from the original inline implementation:
@@ -158,7 +158,7 @@ function createDesktopUpdater({
     for (const win of BrowserWindow.getAllWindows()) {
       if (win.isDestroyed()) continue;
       try {
-        win.webContents.send("omnigent:update-status", status);
+        win.webContents.send("triune:update-status", status);
       } catch {
         // Window torn down between enumeration and send; ignore.
       }
@@ -242,7 +242,7 @@ function createDesktopUpdater({
       const isSecurity = isUpdateSecurityError(msg);
       const wasManualCheck = manualCheckInFlight;
       manualCheckInFlight = false;
-      console[isSecurity ? "error" : "warn"]("[omnigent] update error:", msg);
+      console[isSecurity ? "error" : "warn"]("[triune] update error:", msg);
       if (isSecurity || wasManualCheck) {
         broadcast({ state: isSecurity ? "error-security" : "idle", lastError: msg });
       } else if (currentUpdateStatus.state === "checking") {
@@ -381,28 +381,28 @@ function createDesktopUpdater({
   }
 
   function registerIpc() {
-    ipcMain.handle("omnigent:get-update-config", (event) => {
+    ipcMain.handle("triune:get-update-config", (event) => {
       if (!isPinnedOriginSender(event)) {
         throw new Error("get-update-config is only available to a connected server page");
       }
       return getConfig();
     });
 
-    ipcMain.handle("omnigent:get-update-status", (event) => {
+    ipcMain.handle("triune:get-update-status", (event) => {
       if (!isPinnedOriginSender(event)) {
         throw new Error("get-update-status is only available to a connected server page");
       }
       return currentUpdateStatus;
     });
 
-    ipcMain.handle("omnigent:update-check", async (event) => {
+    ipcMain.handle("triune:update-check", async (event) => {
       if (!isPinnedOriginSender(event)) {
         throw new Error("update-check is only available to a connected server page");
       }
       await checkForUpdates({ manual: true });
     });
 
-    ipcMain.handle("omnigent:update-download", async (event) => {
+    ipcMain.handle("triune:update-download", async (event) => {
       if (!isPinnedOriginSender(event)) {
         throw new Error("update-download is only available to a connected server page");
       }
@@ -417,7 +417,7 @@ function createDesktopUpdater({
       await downloadUpdate();
     });
 
-    ipcMain.handle("omnigent:update-install", async (event) => {
+    ipcMain.handle("triune:update-install", async (event) => {
       if (!isPinnedOriginSender(event)) {
         throw new Error("update-install is only available to a connected server page");
       }
@@ -434,7 +434,7 @@ function createDesktopUpdater({
       }
     });
 
-    ipcMain.handle("omnigent:set-update-config", async (event, patch) => {
+    ipcMain.handle("triune:set-update-config", async (event, patch) => {
       if (!isPinnedOriginSender(event)) {
         throw new Error("set-update-config is only available to a connected server page");
       }

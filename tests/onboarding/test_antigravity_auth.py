@@ -1,4 +1,4 @@
-"""Tests for ``omnigent/onboarding/antigravity_auth.py`` — the Gemini key store.
+"""Tests for ``triune/onboarding/antigravity_auth.py`` — the Gemini key store.
 
 Isolate config + secret store to a tmp dir (file backend) and assert the
 read/resolve/configured helpers — including the soft resolution that returns
@@ -14,9 +14,9 @@ from pathlib import Path
 import pytest
 import yaml
 
-from omnigent.onboarding import antigravity_auth, extra_install
-from omnigent.onboarding import secrets as secret_store
-from omnigent.onboarding.antigravity_auth import (
+from triune.onboarding import antigravity_auth, extra_install
+from triune.onboarding import secrets as secret_store
+from triune.onboarding.antigravity_auth import (
     ANTIGRAVITY_SECRET_NAME,
     antigravity_api_key_configured,
     antigravity_api_key_ref,
@@ -35,8 +35,8 @@ def _isolate(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
 
     :returns: The tmp config-home dir, so a test can write a ``config.yaml``.
     """
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path))
-    monkeypatch.setenv("OMNIGENT_DISABLE_KEYRING", "1")
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_DISABLE_KEYRING", "1")
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.delenv("ANTIGRAVITY_API_KEY", raising=False)
     return tmp_path
@@ -104,7 +104,7 @@ def test_inline_api_key_field_accepted(_isolate: Path, monkeypatch: pytest.Monke
 def test_dangling_keychain_ref_is_soft_none(_isolate: Path) -> None:
     """A reference to a never-stored keychain entry resolves softly to ``None``.
 
-    Failure (an ``OmnigentError`` escaping) would crash an antigravity run / the
+    Failure (an ``TriuneError`` escaping) would crash an antigravity run / the
     setup readout on a deleted secret instead of falling back to the SDK's
     ambient / Vertex credentials.
     """
@@ -193,8 +193,8 @@ def test_antigravity_install_command_prefers_uv(
         "install",
         "--python",
         "/opt/venv/bin/python",
-        f"omnigent-client @ {extra_source}#subdirectory=sdks/python-client",
-        f"omnigent-ui-sdk @ {extra_source}#subdirectory=sdks/ui",
+        f"triune-client @ {extra_source}#subdirectory=sdks/python-client",
+        f"triune-ui-sdk @ {extra_source}#subdirectory=sdks/ui",
         f"triune[antigravity] @ {extra_source}",
     ]
     assert not any("index" in part for part in cmd)
@@ -216,8 +216,8 @@ def test_antigravity_install_command_falls_back_to_pip(
         "-m",
         "pip",
         "install",
-        f"omnigent-client @ {extra_source}#subdirectory=sdks/python-client",
-        f"omnigent-ui-sdk @ {extra_source}#subdirectory=sdks/ui",
+        f"triune-client @ {extra_source}#subdirectory=sdks/python-client",
+        f"triune-ui-sdk @ {extra_source}#subdirectory=sdks/ui",
         f"triune[antigravity] @ {extra_source}",
     ]
     assert not any("index" in part for part in cmd)
@@ -238,9 +238,9 @@ def test_antigravity_install_command_uv_tool(
         "install",
         "--force",
         "--with",
-        f"omnigent-client @ {extra_source}#subdirectory=sdks/python-client",
+        f"triune-client @ {extra_source}#subdirectory=sdks/python-client",
         "--with",
-        f"omnigent-ui-sdk @ {extra_source}#subdirectory=sdks/ui",
+        f"triune-ui-sdk @ {extra_source}#subdirectory=sdks/ui",
         f"triune[antigravity] @ {extra_source}",
     ]
 
@@ -280,8 +280,8 @@ def test_install_antigravity_sdk_runs_command_then_rechecks(
             "-m",
             "pip",
             "install",
-            f"omnigent-client @ {extra_source}#subdirectory=sdks/python-client",
-            f"omnigent-ui-sdk @ {extra_source}#subdirectory=sdks/ui",
+            f"triune-client @ {extra_source}#subdirectory=sdks/python-client",
+            f"triune-ui-sdk @ {extra_source}#subdirectory=sdks/ui",
             f"triune[antigravity] @ {extra_source}",
         ]
     ]

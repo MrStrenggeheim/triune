@@ -12,8 +12,6 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from omnigent.runtime import pending_elicitations
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 from tests.budgets import budget
 from tests.server.helpers import create_session_for_agent, create_test_agent
 from tests.test_kiro_native_permissions import (
@@ -21,6 +19,8 @@ from tests.test_kiro_native_permissions import (
     _permission_result_msg,
     _record_bytes,
 )
+from triune.runtime import pending_elicitations
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 
 pytestmark = pytest.mark.asyncio
 
@@ -37,8 +37,8 @@ async def _wait_for_state(elicitation_id: str, state: str) -> None:
 async def test_kiro_mirror_recovers_unconfirmed_hook_without_advancing_queue(
     client: httpx.AsyncClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from omnigent import cli_auth
-    from omnigent.harnesses.kiro_native import permissions as knp
+    from triune import cli_auth
+    from triune.harnesses.kiro_native import permissions as knp
 
     monkeypatch.setattr(knp, "_DELIVERY_CONFIRM_TIMEOUT_S", 0.02)
     monkeypatch.setattr(knp, "_POLL_INTERVAL_S", 0.01)
@@ -249,8 +249,8 @@ async def test_kiro_child_delivery_stays_pending_in_parent_until_receipt(
     receipt: bool,
     disconnected: bool,
 ) -> None:
-    from omnigent.server.routes import sessions
-    from omnigent.server.routes._sessions import orchestration
+    from triune.server.routes import sessions
+    from triune.server.routes._sessions import orchestration
 
     monkeypatch.setattr(sessions, "_HARNESS_ELICITATION_REPARK_GRACE_S", 0.2)
     grace_expired = asyncio.Event()
@@ -389,7 +389,7 @@ async def test_kiro_child_delivery_stays_pending_in_parent_until_receipt(
 async def test_invalid_kiro_delivery_metadata_is_rejected(
     client: httpx.AsyncClient, delivery: dict, policy_name: str
 ) -> None:
-    from omnigent.server.routes import sessions
+    from triune.server.routes import sessions
 
     agent = await create_test_agent(client, "kiro-invalid-delivery")
     sid = await create_session_for_agent(client, agent["id"])
@@ -412,7 +412,7 @@ async def test_invalid_kiro_delivery_metadata_is_rejected(
 async def test_kiro_abandoned_wait_cleanup(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch, ending: str
 ) -> None:
-    from omnigent.server.routes import sessions
+    from triune.server.routes import sessions
 
     monkeypatch.setattr(sessions, "_HARNESS_ELICITATION_REPARK_GRACE_S", 0.1)
     agent = await create_test_agent(client, "kiro-cleanup")
@@ -550,8 +550,8 @@ async def test_kiro_malformed_approval_event_keeps_request_pending(
 async def test_new_kiro_worker_does_not_replay_legacy_server_verdict(
     client: httpx.AsyncClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from omnigent.harnesses.kiro_native import permissions as knp
-    from omnigent.server.routes import sessions
+    from triune.harnesses.kiro_native import permissions as knp
+    from triune.server.routes import sessions
 
     monkeypatch.setattr(knp, "_DELIVERY_CONFIRM_TIMEOUT_S", 0.02)
     monkeypatch.setattr(knp, "_POLL_INTERVAL_S", 0.001)

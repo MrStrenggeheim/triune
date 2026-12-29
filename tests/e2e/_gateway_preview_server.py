@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Local sandbox transport for the gateway-preview launch journey.
 
 Only cloud allocation and the user catalog are substituted. Registration,
@@ -11,10 +12,10 @@ import subprocess
 import sys
 from pathlib import Path
 
-from omnigent.host.identity import HOST_ID_ENV_VAR, HOST_NAME_ENV_VAR, HOST_TOKEN_ENV_VAR
-from omnigent.onboarding.sandboxes.base import SandboxHostLauncher
-from omnigent.server.managed_hosts import ManagedSandboxConfig, ManagedSandboxDeployment
 from tests._helpers.live_server import terminate_process
+from triune.host.identity import HOST_ID_ENV_VAR, HOST_NAME_ENV_VAR, HOST_TOKEN_ENV_VAR
+from triune.onboarding.sandboxes.base import SandboxHostLauncher
+from triune.server.managed_hosts import ManagedSandboxConfig, ManagedSandboxDeployment
 
 MODEL = "system.ai.gpt-6-astra"
 
@@ -50,11 +51,11 @@ class _LocalSandbox(SandboxHostLauncher):
             HOST_ID_ENV_VAR: host_id,
             HOST_NAME_ENV_VAR: host_name,
             HOST_TOKEN_ENV_VAR: token,
-            "OMNIGENT_DATA_DIR": str(self.root / "host-data"),
+            "TRIUNE_DATA_DIR": str(self.root / "host-data"),
         }
         with (self.root / "host.log").open("ab") as log:
             self.host = subprocess.Popen(
-                [sys.executable, "-m", "omnigent.host._daemon_entry", "--server", server_url],
+                [sys.executable, "-m", "triune.host._daemon_entry", "--server", server_url],
                 env=env,
                 cwd=workspace,
                 stdout=log,
@@ -79,10 +80,10 @@ async def _models(harness: str, user_id: str | None) -> list[dict]:
 
 
 def main() -> None:
-    import omnigent.server.app as server_app
-    from omnigent.cli import main as cli_main
+    import triune.server.app as server_app
+    from triune.cli import main as cli_main
 
-    root = Path(os.environ["OMNIGENT_E2E_GATEWAY_ROOT"])
+    root = Path(os.environ["TRIUNE_E2E_GATEWAY_ROOT"])
     launcher = _LocalSandbox(root)
     port = sys.argv[sys.argv.index("--port") + 1]
     deployment = ManagedSandboxDeployment.single(

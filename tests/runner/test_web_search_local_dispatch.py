@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Blast-radius tests for routing ``web_search`` through runner-local dispatch.
 
 These lock in the expectations behind the ``web_search`` dispatch fix: the tool
@@ -14,7 +15,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from omnigent.runner.tool_dispatch import (
+from triune.runner.tool_dispatch import (
     _ALL_LOCAL_TOOLS,
     _NATIVE_RELAY_BUILTIN_TOOLS,
     _execute_web_search_tool,
@@ -64,7 +65,7 @@ def test_dispatch_preserves_openai_passthrough_fence() -> None:
     ``invoke()`` raises its fence — the third-party backend is NEVER called.
     """
     spec = _spec_with_model("gpt-5.4-mini")  # provider → openai
-    with patch("omnigent.tools.builtins.web_search_perplexity.httpx.post") as mock_post:
+    with patch("triune.tools.builtins.web_search_perplexity.httpx.post") as mock_post:
         with pytest.raises(RuntimeError, match="passthrough"):
             asyncio.run(
                 _execute_web_search_tool({"query": "x"}, agent_spec=spec, conversation_id="c")
@@ -80,7 +81,7 @@ def test_dispatch_databricks_model_uses_function_mode() -> None:
     spec = _spec_with_model("databricks-claude-sonnet-4-6")
     fake_response = MagicMock()
     fake_response.json.return_value = {"choices": [{"message": {"content": "answer"}}]}
-    with patch("omnigent.tools.builtins.web_search_perplexity.httpx.post") as mock_post:
+    with patch("triune.tools.builtins.web_search_perplexity.httpx.post") as mock_post:
         mock_post.return_value = fake_response
         result = asyncio.run(
             _execute_web_search_tool({"query": "x"}, agent_spec=spec, conversation_id="c")

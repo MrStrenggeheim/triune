@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Launch errors retain queryable OS facts without adding private paths to attributes."""
 
 import errno
@@ -7,7 +8,7 @@ import os
 
 import pytest
 
-from omnigent.runner.native import orchestration
+from triune.runner.native import orchestration
 
 
 @pytest.mark.parametrize("wrapped", [False, True])

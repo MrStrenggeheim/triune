@@ -1,5 +1,5 @@
 # Modified for Triune: Check the legacy convenience API migration warning.
-"""Unit test: ``OmnigentClient.query(..., model_override=...)`` threads to Session.
+"""Unit test: ``TriuneClient.query(..., model_override=...)`` threads to Session.
 
 Mirrors :mod:`tests.frontends.sdk.test_client_query_reasoning`. Confirms
 that the public one-shot SDK surface (``client.query``) honors the
@@ -12,12 +12,12 @@ constructs internally — same pattern Corey's effort PR used for the
 from __future__ import annotations
 
 import pytest
-from omnigent_client._client import OmnigentClient
+from triune_client._client import TriuneClient
 
 
 @pytest.mark.asyncio
 async def test_legacy_convenience_methods_identify_the_required_server() -> None:
-    async with OmnigentClient("http://example.invalid") as client:
+    async with TriuneClient("http://example.invalid") as client:
         with pytest.warns(DeprecationWarning, match=r"legacy /v1/responses.*sessions_chat"):
             client.session(model="agent")
         with pytest.warns(DeprecationWarning, match=r"legacy /v1/responses.*sessions_chat"):
@@ -40,7 +40,7 @@ async def test_client_query_threads_model_override_to_temporary_session(
         """Concrete stub recording every setter call.
 
         Real class (not :class:`MagicMock`) so an unexpected attribute
-        access fails loudly — see ``.claude/skills/omnigent-testing``
+        access fails loudly — see ``.claude/skills/triune-testing``
         rule 3.
         """
 
@@ -62,7 +62,7 @@ async def test_client_query_threads_model_override_to_temporary_session(
             captured["stream"] = stream
             return "ok"
 
-    client = OmnigentClient("http://example.invalid")
+    client = TriuneClient("http://example.invalid")
     fake_session = _FakeSession()
     monkeypatch.setattr(client, "session", lambda **kwargs: fake_session)
     try:
@@ -112,7 +112,7 @@ async def test_client_query_omits_model_override_when_unset(
         async def query(self, input: object, *, files: object = None, stream: bool = False) -> str:
             return "ok"
 
-    client = OmnigentClient("http://example.invalid")
+    client = TriuneClient("http://example.invalid")
     fake_session = _FakeSession()
     monkeypatch.setattr(client, "session", lambda **kwargs: fake_session)
     try:

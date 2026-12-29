@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Unit tests for the comment-decoration ProseMirror plugin / TipTap extension.
 //
 // Coverage:

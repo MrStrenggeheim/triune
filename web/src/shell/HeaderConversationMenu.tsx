@@ -66,7 +66,7 @@ import {
 } from "@/hooks/useConversations";
 import { ProjectPicker } from "./ProjectPicker";
 import { markConversationUnread } from "@/hooks/useUnseenConversations";
-import { useOmnigentAnalytics } from "@/lib/analytics";
+import { useTriuneAnalytics } from "@/lib/analytics";
 import { useIsMobileViewport } from "@/hooks/useIsMobileViewport";
 import { useSession } from "@/hooks/useSession";
 import { useSessionRunnerOnline } from "@/hooks/RunnerHealthProvider";
@@ -224,7 +224,7 @@ export function HeaderConversationMenu({
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const isMobile = useIsMobileViewport();
-  const { trackClick } = useOmnigentAnalytics();
+  const { trackClick } = useTriuneAnalytics();
   const { sessionId, showShare, disabledShareReason, isOwner, canStop, hostId } =
     useHeaderSessionActions({
       conversationId: conversation.id,

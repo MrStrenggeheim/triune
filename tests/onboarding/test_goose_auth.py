@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Unit tests for the Goose onboarding readiness/config reporter."""
 
 from __future__ import annotations
@@ -8,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.onboarding import goose_auth
+from triune.onboarding import goose_auth
 
 # Realistic ``goose info -v`` stdout: the "goose Configuration:" block lists
 # GOOSE_MODEL / GOOSE_PROVIDER (2-space indented) followed by extensions.

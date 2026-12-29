@@ -1,18 +1,19 @@
+# Modified for Triune.
 """E2E reproduction: DB-schema mismatch journeys must end in actionable errors.
 
-A user whose ``chat.db`` was stamped by a newer Omnigent build hit two
+A user whose ``chat.db`` was stamped by a newer Triune build hit two
 failures in a row:
 
-1. ``omnigent server`` misreported the newer-build database as "schema is
+1. ``triune server`` misreported the newer-build database as "schema is
    out of date" and crashed attempting an automatic migration. This was
    fixed by the newer-schema guard ("reject schemas from newer builds"),
-   which now stops with a clear "newer than this version of Omnigent"
+   which now stops with a clear "newer than this version of Triune"
    message; ``test_server_rejects_newer_build_database_with_clear_message``
    guards that behavior.
 
 2. Following the error message's advice, the user ran
-   ``omnigent debug db-upgrade`` but typo'd the database path
-   (``~/omnigent/chat.db`` instead of ``~/.omnigent/chat.db``). SQLite
+   ``triune debug db-upgrade`` but typo'd the database path
+   (``~/triune/chat.db`` instead of ``~/.triune/chat.db``). SQLite
    cannot create a file inside a nonexistent directory, so the command
    crashed with a raw ``sqlite3.OperationalError: unable to open database
    file`` traceback that never mentions the path does not exist.
@@ -46,38 +47,38 @@ _UNKNOWN_REVISION = "ffffff999999"
 
 
 def _cli_env(tmp_path: Path) -> dict[str, str]:
-    """Environment for a spawned ``omnigent`` CLI, isolated from the host.
+    """Environment for a spawned ``triune`` CLI, isolated from the host.
 
     Points config/data dirs at the test's tmp dir so the subprocess never
-    reads or writes the developer's real ``~/.omnigent``, and guarantees the
-    subprocess imports the same ``omnigent`` package the test process runs.
+    reads or writes the developer's real ``~/.triune``, and guarantees the
+    subprocess imports the same ``triune`` package the test process runs.
 
     :param tmp_path: The test's tmp directory.
     :returns: Env mapping for :func:`subprocess.run`.
     """
-    import omnigent
+    import triune
 
-    repo_root = Path(omnigent.__file__).resolve().parent.parent
+    repo_root = Path(triune.__file__).resolve().parent.parent
     env = os.environ.copy()
-    env["OMNIGENT_CONFIG_HOME"] = str(tmp_path / "config-home")
-    env["OMNIGENT_DATA_DIR"] = str(tmp_path / "data-dir")
+    env["TRIUNE_CONFIG_HOME"] = str(tmp_path / "config-home")
+    env["TRIUNE_DATA_DIR"] = str(tmp_path / "data-dir")
     existing = env.get("PYTHONPATH", "")
     env["PYTHONPATH"] = f"{repo_root}{os.pathsep}{existing}" if existing else str(repo_root)
     return env
 
 
 def _run_cli(args: list[str], tmp_path: Path) -> subprocess.CompletedProcess[str]:
-    """Run ``omnigent <args>`` exactly as a user would, capturing output.
+    """Run ``triune <args>`` exactly as a user would, capturing output.
 
-    Uses ``python -m omnigent.cli`` so the observable console behavior is
+    Uses ``python -m triune.cli`` so the observable console behavior is
     deterministic (no interactive crash prompt in a non-TTY test run).
 
-    :param args: CLI arguments after the ``omnigent`` program name.
+    :param args: CLI arguments after the ``triune`` program name.
     :param tmp_path: The test's tmp directory (for env isolation).
     :returns: The completed process with captured stdout/stderr.
     """
     return subprocess.run(
-        [sys.executable, "-m", "omnigent.cli", *args],
+        [sys.executable, "-m", "triune.cli", *args],
         capture_output=True,
         text=True,
         timeout=_CLI_TIMEOUT_S,
@@ -88,7 +89,7 @@ def _run_cli(args: list[str], tmp_path: Path) -> subprocess.CompletedProcess[str
 def _seed_newer_build_db(db_path: Path) -> None:
     """Create a SQLite DB stamped with a revision unknown to this build.
 
-    Mirrors what a newer Omnigent build leaves behind: an
+    Mirrors what a newer Triune build leaves behind: an
     ``alembic_version`` table pointing at a migration this build's chain
     does not contain.
 
@@ -113,7 +114,7 @@ def test_db_upgrade_missing_db_path_reports_actionable_error(
     """``debug db-upgrade`` on a nonexistent SQLite path must say so.
 
     Journey (crash-report trace 2): the user follows the server's advice to
-    run ``omnigent debug db-upgrade`` but points it at a path that does not
+    run ``triune debug db-upgrade`` but points it at a path that does not
     exist (a typo'd directory). Today the command dies with a raw
     ``sqlite3.OperationalError: unable to open database file`` traceback
     that never tells the user the real problem — the database file (or its
@@ -153,13 +154,13 @@ def test_db_upgrade_missing_db_path_reports_actionable_error(
 def test_server_rejects_newer_build_database_with_clear_message(
     tmp_path: Path,
 ) -> None:
-    """``omnigent server`` must reject a newer-build DB with clear guidance.
+    """``triune server`` must reject a newer-build DB with clear guidance.
 
-    Journey (crash-report trace 1): the user starts Omnigent locally against
+    Journey (crash-report trace 1): the user starts Triune locally against
     a ``chat.db`` written by a newer build. The server must not misreport it
     as "schema is out of date" and attempt (and fail) an automatic
     migration; it must state the database is newer than this build and tell
-    the user to upgrade Omnigent. Regression guard for the newer-schema
+    the user to upgrade Triune. Regression guard for the newer-schema
     reject fix.
     """
     db_path = tmp_path / "chat.db"

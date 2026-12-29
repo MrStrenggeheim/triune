@@ -4,9 +4,8 @@ import { useSyncExternalStore } from "react";
 export type CompletionChannel = "system" | "tone";
 export type CompletionMode = CompletionChannel | "both" | "off";
 
-export const LEGACY_COMPLETION_MODE_STORAGE_KEY = "omnigent:completion-mode";
-export const COMPLETION_MODE_STORAGE_KEY = "omnigent:completion-channels";
-export const COMPLETION_MODE_EVENT = "omnigent:completion-mode-change";
+export const COMPLETION_MODE_STORAGE_KEY = "triune:completion-channels";
+export const COMPLETION_MODE_EVENT = "triune:completion-mode-change";
 
 const channelsByMode: Record<CompletionMode, readonly CompletionChannel[]> = {
   system: ["system"],
@@ -40,12 +39,6 @@ export function getCompletionMode(): CompletionMode {
         return modeFromChannels(channels.includes("system"), channels.includes("tone"));
       }
     }
-  } catch {
-    // Older preferences still apply if the channel list cannot be read.
-  }
-  try {
-    const legacy = window.localStorage.getItem(LEGACY_COMPLETION_MODE_STORAGE_KEY);
-    if (legacy === "system" || legacy === "tone" || legacy === "off") return legacy;
   } catch {
     // Storage can be unavailable in hardened or private browser contexts.
   }

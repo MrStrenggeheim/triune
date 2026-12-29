@@ -1,3 +1,4 @@
+# Modified for Triune.
 from __future__ import annotations
 
 import io
@@ -8,9 +9,9 @@ from typing import Any
 
 import pytest
 
-from omnigent.inner.hook_scripts import codex_router_hook as hook
-from omnigent.inner.hook_scripts import subagent_router
 from tests.inner.conftest import advertise_relay_tools, advertise_router
+from triune.inner.hook_scripts import codex_router_hook as hook
+from triune.inner.hook_scripts import subagent_router
 
 # Delivered plaintext in hook payloads (measured live); the name survives
 # from when it was assumed encrypted and now documents that either way the
@@ -185,7 +186,7 @@ def test_glm_rewrite_spawns_under_the_gateways_own_spelling(
     tmp_path: Path,
     router: _Router,
 ) -> None:
-    # GLM has no codex slug of its own; omnigent adds it to the session's
+    # GLM has no codex slug of its own; triune adds it to the session's
     # catalog under the exact id the gateway serves, so that id IS the slug.
     advertise_router(tmp_path)
     router.response = {"action": "rewrite", "model": "system.ai.glm-5-2", "rationale": "delegate"}
@@ -372,15 +373,15 @@ def test_redirect_denies_with_bare_session_create_instruction(
     reason = _redirect_reason(tmp_path, router)
 
     # Codex addresses an MCP tool by its BARE name plus a separate namespace
-    # field; the flattened ``omnigentsys_session_create`` spelling only shows up
+    # field; the flattened ``triunesys_session_create`` spelling only shows up
     # in codex's own logs and hook payloads and is not callable. The codex
     # phrasing therefore quotes bare names and names the server as the
     # namespace, never a prefixed spelling.
     assert "sys_session_create" in reason
     assert "sys_agent_list" in reason
-    assert "mcp__omnigent__" not in reason
-    assert "omnigentsys_session_create" not in reason
-    assert "omnigent" in reason
+    assert "mcp__triune__" not in reason
+    assert "triunesys_session_create" not in reason
+    assert "triune" in reason
     assert "sys_session_send" not in reason
     assert "claude-opus-4-8" in reason
     assert "claude-native" in reason

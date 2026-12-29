@@ -1,3 +1,4 @@
+# Modified for Triune.
 """GitHub PR reviewer and label shaping and panel integration coverage."""
 
 from __future__ import annotations
@@ -8,8 +9,8 @@ from unittest.mock import patch
 
 import pytest
 
-from omnigent.runner import github_resource
-from omnigent.runner.session_prs import PullRequestRef
+from triune.runner import github_resource
+from triune.runner.session_prs import PullRequestRef
 
 
 def _review(login: str | None, state: str) -> dict[str, object]:

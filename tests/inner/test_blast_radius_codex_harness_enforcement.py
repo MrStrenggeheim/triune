@@ -1,7 +1,8 @@
+# Modified for Triune.
 """Regression target: ``blast_radius`` must gate the direct ``codex`` harness too.
 
 The ``blast_radius`` policy (and any policy built on the ``tool_call`` seam) is
-enforced for harnesses whose shell surfaces as an Omnigent ``tool_call``
+enforced for harnesses whose shell surfaces as a Triune ``tool_call``
 (``sys_os_shell`` / claude-native ``Bash``), but is *silently not enforced* for
 the direct ``codex`` harness, whose shell executes inside the Codex process and
 is surfaced only *observationally*.
@@ -20,11 +21,11 @@ The user journey the ticket describes:
 The mechanism, pinned deterministically here without a live LLM: the in-process
 Codex executor surfaces its internally-executed shell as an *observational*
 :class:`ToolCallRequest` named ``"shell"`` with ``internally_executed=True``
-(``omnigent/inner/codex_executor.py::_codex_builtin_tool_request``). ``"shell"``
-is **not** in ``omnigent/policies/builtins/_shell.py::SHELL_TOOLS`` (which is
+(``triune/inner/codex_executor.py::_codex_builtin_tool_request``). ``"shell"``
+is **not** in ``triune/policies/builtins/_shell.py::SHELL_TOOLS`` (which is
 ``{sys_os_shell, Bash, bash, Shell, terminal, developer__shell, shell}``), so when that
 observed name is run through the exact runner-side gate the runner builds from
-the spec (:class:`omnigent.runner.policy.RunnerToolPolicyGate`), ``blast_radius``
+the spec (:class:`triune.runner.policy.RunnerToolPolicyGate`), ``blast_radius``
 returns ALLOW for a ``git push --force``. (In production these
 ``internally_executed`` observed calls are display-only and never reach the gate
 at all, so this ALLOW is the *generous* view of the gap.)
@@ -50,11 +51,11 @@ import asyncio
 
 import pytest
 
-from omnigent.inner.codex_executor import _codex_builtin_tool_request
-from omnigent.policies import resolve_function_policy
-from omnigent.policies.builtins._shell import SHELL_TOOLS
-from omnigent.runner.policy import RunnerToolPolicyGate, _GatedPolicy
-from omnigent.spec.types import FunctionPolicySpec, FunctionRef, Phase
+from triune.inner.codex_executor import _codex_builtin_tool_request
+from triune.policies import resolve_function_policy
+from triune.policies.builtins._shell import SHELL_TOOLS
+from triune.runner.policy import RunnerToolPolicyGate, _GatedPolicy
+from triune.spec.types import FunctionPolicySpec, FunctionRef, Phase
 
 # The genuinely-irreversible operation from the ticket's minimal reproduction.
 _FORCE_PUSH = "git push --force origin HEAD:refs/heads/main"
@@ -75,7 +76,7 @@ def _blast_radius_gate() -> RunnerToolPolicyGate:
         name="blast_radius",
         on=[Phase.TOOL_CALL],
         function=FunctionRef(
-            path="omnigent.policies.builtins.orchestration.blast_radius",
+            path="triune.policies.builtins.orchestration.blast_radius",
             arguments={"gate_pushes": False},
         ),
     )

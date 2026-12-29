@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Real Git scenarios for the standalone, read-only workspace inspector."""
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.runtime.workspace_git import WORKSPACE_GIT_SCRIPT, inspect_workspace_git
+from triune.runtime.workspace_git import WORKSPACE_GIT_SCRIPT, inspect_workspace_git
 
 
 def git(repository: Path, *args: str) -> str:

@@ -1,8 +1,9 @@
+# Modified for Triune.
 """compute tool (e2e fixture, multiple primitive args + default)."""
 
 from __future__ import annotations
 
-from omnigent_client.tools import tool
+from triune_client.tools import tool
 
 
 @tool

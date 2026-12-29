@@ -8,17 +8,17 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import httpx
 import pytest
 
-from omnigent.runner.proxy_mcp_manager import ProxyMcpManager
-from omnigent.runtime.prompt import native_connector_instructions
-from omnigent.server import personal_mcp
-from omnigent.server.mcp_registry import McpRegistry, McpRegistryConfig
-from omnigent.server.routes.connections_base import ConnectionError
-from omnigent.spec.types import AgentSpec, MCPServerConfig
-from omnigent.stores.credential_store.sqlalchemy_store import CredentialStore
-from omnigent.stores.preference_store.sqlalchemy_store import SqlAlchemyPreferenceStore
 from tests._helpers.https_server import enable_https
 from tests.server.helpers import create_test_session
 from tests.server.test_credential_store import _FakeCipher
+from triune.runner.proxy_mcp_manager import ProxyMcpManager
+from triune.runtime.prompt import native_connector_instructions
+from triune.server import personal_mcp
+from triune.server.mcp_registry import McpRegistry, McpRegistryConfig
+from triune.server.routes.connections_base import ConnectionError
+from triune.spec.types import AgentSpec, MCPServerConfig
+from triune.stores.credential_store.sqlalchemy_store import CredentialStore
+from triune.stores.preference_store.sqlalchemy_store import SqlAlchemyPreferenceStore
 
 
 @pytest.fixture
@@ -81,10 +81,10 @@ def endpoint(tmp_path, monkeypatch):
 
 @pytest.fixture
 def app(runtime_init, db_uri, tmp_path):
-    from omnigent.runtime import get_agent_cache, get_agent_store, get_conversation_store
-    from omnigent.server.app import create_app
-    from omnigent.stores.artifact_store.local import LocalArtifactStore
-    from omnigent.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
+    from triune.runtime import get_agent_cache, get_agent_store, get_conversation_store
+    from triune.server.app import create_app
+    from triune.stores.artifact_store.local import LocalArtifactStore
+    from triune.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
 
     presets = SqlAlchemyPreferenceStore(db_uri, authority_id="local")
     return create_app(

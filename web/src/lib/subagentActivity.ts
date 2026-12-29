@@ -70,8 +70,8 @@ export function nativeSubagentName(
   labels?: Readonly<Record<string, unknown>> | null,
 ): string | null {
   return (
-    text(labels?.["omnigent.codex_native.agent_nickname"]) ??
-    text(labels?.["omnigent.claude_native.agent_name"])
+    text(labels?.["triune.codex_native.agent_nickname"]) ??
+    text(labels?.["triune.claude_native.agent_name"])
   );
 }
 
@@ -111,21 +111,21 @@ export function subagentName(child: ChildSessionInfo): string {
   return (
     nativeSubagentName(labels) ??
     text(child.agent_name) ??
-    text(labels?.["omnigent.codex_native.agent_role"]) ??
-    text(labels?.["omnigent.antigravity_native.agent_role"]) ??
-    (labels?.["omnigent.claude_native.description"] ? titleAgent : tool !== task ? tool : null) ??
-    (!labels?.["omnigent.wrapper"] ? titleAgent : null) ??
+    text(labels?.["triune.codex_native.agent_role"]) ??
+    text(labels?.["triune.antigravity_native.agent_role"]) ??
+    (labels?.["triune.claude_native.description"] ? titleAgent : tool !== task ? tool : null) ??
+    (!labels?.["triune.wrapper"] ? titleAgent : null) ??
     "Agent"
   );
 }
 
 function rawSubagentTaskDescription(child: ChildSessionInfo): string | null {
   return (
-    meaningfulTaskSummary(child.labels?.["omnigent.subagent.card_summary"]) ??
-    meaningfulTaskSummary(child.labels?.["omnigent.subagent.task_summary"]) ??
-    meaningfulTaskSummary(child.labels?.["omnigent.codex_native.task_name"]) ??
+    meaningfulTaskSummary(child.labels?.["triune.subagent.card_summary"]) ??
+    meaningfulTaskSummary(child.labels?.["triune.subagent.task_summary"]) ??
+    meaningfulTaskSummary(child.labels?.["triune.codex_native.task_name"]) ??
     meaningfulTaskSummary(child.task_summary) ??
-    meaningfulTaskSummary(child.labels?.["omnigent.claude_native.description"])
+    meaningfulTaskSummary(child.labels?.["triune.claude_native.description"])
   );
 }
 

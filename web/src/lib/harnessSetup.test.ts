@@ -93,7 +93,7 @@ const PI_STEPS: SetupStepWire[] = [
   },
 ];
 
-// A qwen-shaped descriptor: install, then an UNTRACKED "omni setup"
+// A qwen-shaped descriptor: install, then an UNTRACKED "triune setup"
 // signpost (env-auth, not UI-authable) — the case that should get dropped when
 // a trackable step anchors the list.
 const QWEN_STEPS: SetupStepWire[] = [
@@ -483,7 +483,7 @@ describe("host setup capabilities", () => {
     expect(manualSetupCommand(install)).toBe("install-cli");
     expect(manualSetupCommand(install, true)).toBe("update-cli");
     expect(manualSetupCommand({ ...install, update_command: null }, true)).toBe("install-cli");
-    expect(manualSetupCommand({ ...install, command: "omni setup" })).toBeNull();
+    expect(manualSetupCommand({ ...install, command: "triune setup" })).toBeNull();
   });
 });
 
@@ -566,7 +566,7 @@ describe("resolveSetupSteps", () => {
 
   // TRIUNE-FULL-AUDIT-566017384e4a7a
   it.skip("keeps a sole untrackable step (non-installable harness fallback)", () => {
-    // A generic "run omni setup" step is untrackable but must still show —
+    // A generic "run triune setup" step is untrackable but must still show —
     // it's the only guidance for a harness the UI can't install.
     const generic: SetupStepWire[] = [
       {

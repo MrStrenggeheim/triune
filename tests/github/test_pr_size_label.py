@@ -1,3 +1,4 @@
+# Modified for Triune.
 from __future__ import annotations
 
 import importlib.util
@@ -52,7 +53,7 @@ def test_lock_files_are_generated(filename: str) -> None:
 
 @pytest.mark.parametrize(
     "filename",
-    ["omnigent/runtime/workflow.py", "docs/uv.lock.md", "src/package-lock.json.bak"],
+    ["triune/runtime/workflow.py", "docs/uv.lock.md", "src/package-lock.json.bak"],
 )
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d8411927b28b14"
@@ -66,7 +67,7 @@ def test_source_files_are_not_generated(filename: str) -> None:
 )
 def test_total_changes_excludes_generated() -> None:
     files = [
-        {"filename": "omnigent/a.py", "additions": 30, "deletions": 10},
+        {"filename": "triune/a.py", "additions": 30, "deletions": 10},
         {"filename": "uv.lock", "additions": 5000, "deletions": 4000},
         {"filename": "web/package-lock.json", "additions": 800, "deletions": 0},
     ]

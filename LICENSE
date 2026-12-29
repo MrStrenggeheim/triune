@@ -5,7 +5,7 @@ Triune combines code under different licenses. These are cumulative where a
 file contains both inherited code and new Triune changes, not a choice between
 two licenses for the same contribution.
 
-* Inherited Omnigent code and the custom baseline at commit
+* The upstream work identified in NOTICE and the custom baseline at commit
   4646d0bbd9492eed3bff0e95d39f8ac85d1b1eb8 retain Apache License 2.0 and their
   applicable third-party terms. Full Apache text: LICENSES/Apache-2.0.txt.
 * New copyrightable Triune additions and modifications made after that baseline,

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Extended unit tests for runner-side WS tunnel serve helpers.
 
 Covers dispatch_via_asgi, _tunnel_url construction, _refresh_auth_token,
@@ -14,15 +15,15 @@ import pytest
 from websockets.exceptions import InvalidStatus, WebSocketException
 from websockets.http11 import Response
 
-from omnigent.runner.transports.ws_tunnel import serve as serve_module
-from omnigent.runner.transports.ws_tunnel.frames import (
+from triune.runner.transports.ws_tunnel import serve as serve_module
+from triune.runner.transports.ws_tunnel.frames import (
     RequestFrame,
     ResponseBodyFrame,
     ResponseEndFrame,
     ResponseHeadFrame,
     decode_frame,
 )
-from omnigent.runner.transports.ws_tunnel.serve import (
+from triune.runner.transports.ws_tunnel.serve import (
     _refresh_auth_token,
     _tunnel_url,
     _websocket_auth_redirect_url,

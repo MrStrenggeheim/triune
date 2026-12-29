@@ -1,3 +1,4 @@
+# Modified for Triune.
 """A PATH-first ``gh`` stand-in and the checkout, stack and session built around it.
 
 The Pull Requests panel shells out to ``gh`` in the session workspace. Tests that
@@ -162,7 +163,7 @@ os_env:
 
 def open_pull_requests_tab(page: Page, base_url: str, session_id: str) -> Locator:
     """Open the session, select the Workspace rail's Pull Requests tab, return the rail."""
-    page.add_init_script("window.localStorage.setItem('omnigent:default-workspace-panel', 'open')")
+    page.add_init_script("window.localStorage.setItem('triune:default-workspace-panel', 'open')")
     page.goto(f"{base_url}/c/{session_id}")
     expect(page.get_by_label("Message the agent")).to_be_visible(timeout=30_000)
     open_right_rail(page)

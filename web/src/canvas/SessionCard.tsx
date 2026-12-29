@@ -1,3 +1,4 @@
+// Modified for Triune.
 // One session as a draggable card on the Canvas. Mirrors the sidebar row: the
 // same state badge (approval tag / running spinner / unread dot), the display
 // label, the working directory, the worktree branch, and the open PR.

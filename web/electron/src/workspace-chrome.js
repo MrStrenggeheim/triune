@@ -1,11 +1,12 @@
+// Modified for Triune.
 // Hiding the Databricks workspace navigation chrome around a workspace-hosted
-// Omnigent SPA. Kept in its own Electron-free module so the injection logic is
+// Triune SPA. Kept in its own Electron-free module so the injection logic is
 // unit-testable (test/workspace-chrome.test.js calls applyWorkspaceChromeHideCss
 // with a fake webContents) without requiring main.js, which boots the app.
 //
 // The mobile shells carry the same logic in
 // web/android/.../WorkspaceChromeScript.kt and
-// web/ios/Omnigent/WorkspaceChromeScript.swift. Keep the CSS identical in all
+// web/ios/Triune/WorkspaceChromeScript.swift. Keep the CSS identical in all
 // three so a fix in one shell isn't silently missing from the others.
 
 /**
@@ -13,17 +14,17 @@
  *
  * On a workspace the SPA is mounted as a workspace *page*, so Databricks wraps
  * it in its top-nav shell (the dark bar with the workspace switcher). In a
- * dedicated desktop window that chrome is just noise. We promote Omnigent's
- * own root — ``.omnigent-app``, the wrapper web's embed entry sets
+ * dedicated desktop window that chrome is just noise. We promote Triune's
+ * own root — ``.triune-app``, the wrapper web's embed entry sets
  * (``web/src/embed.tsx``) — to a full-viewport overlay so it paints over
- * the workspace bar. Keying on Omnigent's wrapper (defined in THIS repo)
+ * the workspace bar. Keying on Triune's wrapper (defined in THIS repo)
  * rather than the monolith-owned, unstable workspace nav markup keeps this
  * from silently breaking when Databricks reshuffles its chrome; on a
- * standalone (non-embed) build there is no ``.omnigent-app``, so the rule is
+ * standalone (non-embed) build there is no ``.triune-app``, so the rule is
  * a harmless no-op.
  */
 const WORKSPACE_CHROME_HIDE_CSS = `
-  .omnigent-app {
+  .triune-app {
     position: fixed !important;
     inset: 0 !important;
     z-index: 2147483647 !important;
@@ -37,7 +38,7 @@ const WORKSPACE_CHROME_HIDE_CSS = `
  * ``pathname.startsWith(WORKSPACE_UI_PATH)``, which silently skipped injection
  * whenever the loaded URL didn't match the mount path (auth redirects, path
  * variants) and left the workspace switcher visible. Because the CSS only
- * targets ``.omnigent-app`` — which exists solely in the workspace-embedded
+ * targets ``.triune-app`` — which exists solely in the workspace-embedded
  * build — injecting on every load is a harmless no-op on standalone servers.
  * Do not reintroduce a URL/path guard here.
  *

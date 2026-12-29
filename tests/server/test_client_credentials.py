@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Unit tests for the OAuth 2.0 client-credentials (machine-auth) grant.
 
 Three layers, all network-free:
@@ -31,11 +32,11 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from starlette.datastructures import FormData
 
-from omnigent.entities import Account
-from omnigent.server.auth import UnifiedAuthProvider
-from omnigent.server.device_grant_store import hash_secret
-from omnigent.server.oidc import OIDCConfig, mint_session_token
-from omnigent.server.routes.client_credentials import (
+from triune.entities import Account
+from triune.server.auth import UnifiedAuthProvider
+from triune.server.device_grant_store import hash_secret
+from triune.server.oidc import OIDCConfig, mint_session_token
+from triune.server.routes.client_credentials import (
     _SECRET_HASH_RE,
     _TOKEN_RATE_MAX,
     MachineClientConfig,
@@ -43,7 +44,7 @@ from omnigent.server.routes.client_credentials import (
     _presented_client,
     create_client_credentials_handler,
 )
-from omnigent.server.routes.device_auth import (
+from triune.server.routes.device_auth import (
     LOGIN_GRANT_CLIENT_ID,
     create_device_auth_router,
     create_oauth_token_router,
@@ -51,7 +52,7 @@ from omnigent.server.routes.device_auth import (
 )
 
 _COOKIE_SECRET = b"c" * 32
-_CLIENT_ID = "svc-omnigent"
+_CLIENT_ID = "svc-triune"
 _CLIENT_SECRET = "top-secret-machine-key"
 _SECRET_HASH = hash_secret(_CLIENT_SECRET, _COOKIE_SECRET)
 _MACHINE_SUB = "machine@example.com"
@@ -135,21 +136,21 @@ def _make_oidc_provider(*, provider_type: str = "github") -> UnifiedAuthProvider
 
 
 def _configure(monkeypatch: pytest.MonkeyPatch, *, ttl: str | None = None) -> None:
-    monkeypatch.setenv("OMNIGENT_MACHINE_CLIENT_ID", _CLIENT_ID)
-    monkeypatch.setenv("OMNIGENT_MACHINE_CLIENT_SECRET_HASH", _SECRET_HASH)
-    monkeypatch.setenv("OMNIGENT_MACHINE_SUB", _MACHINE_SUB)
+    monkeypatch.setenv("TRIUNE_MACHINE_CLIENT_ID", _CLIENT_ID)
+    monkeypatch.setenv("TRIUNE_MACHINE_CLIENT_SECRET_HASH", _SECRET_HASH)
+    monkeypatch.setenv("TRIUNE_MACHINE_SUB", _MACHINE_SUB)
     if ttl is not None:
-        monkeypatch.setenv("OMNIGENT_MACHINE_TOKEN_TTL", ttl)
+        monkeypatch.setenv("TRIUNE_MACHINE_TOKEN_TTL", ttl)
     else:
-        monkeypatch.delenv("OMNIGENT_MACHINE_TOKEN_TTL", raising=False)
+        monkeypatch.delenv("TRIUNE_MACHINE_TOKEN_TTL", raising=False)
 
 
 def _clear(monkeypatch: pytest.MonkeyPatch) -> None:
     for var in (
-        "OMNIGENT_MACHINE_CLIENT_ID",
-        "OMNIGENT_MACHINE_CLIENT_SECRET_HASH",
-        "OMNIGENT_MACHINE_SUB",
-        "OMNIGENT_MACHINE_TOKEN_TTL",
+        "TRIUNE_MACHINE_CLIENT_ID",
+        "TRIUNE_MACHINE_CLIENT_SECRET_HASH",
+        "TRIUNE_MACHINE_SUB",
+        "TRIUNE_MACHINE_TOKEN_TTL",
     ):
         monkeypatch.delenv(var, raising=False)
 
@@ -235,9 +236,9 @@ def test_config_disabled_when_unset(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.parametrize(
     "present",
     [
-        "OMNIGENT_MACHINE_CLIENT_ID",
-        "OMNIGENT_MACHINE_CLIENT_SECRET_HASH",
-        "OMNIGENT_MACHINE_SUB",
+        "TRIUNE_MACHINE_CLIENT_ID",
+        "TRIUNE_MACHINE_CLIENT_SECRET_HASH",
+        "TRIUNE_MACHINE_SUB",
     ],
 )
 @pytest.mark.skipif(
@@ -265,7 +266,7 @@ def test_config_raw_secret_in_place_of_hash_is_an_error(
     endpoint that 401s every correct credential for no visible reason.
     """
     _configure(monkeypatch)
-    monkeypatch.setenv("OMNIGENT_MACHINE_CLIENT_SECRET_HASH", _CLIENT_SECRET)
+    monkeypatch.setenv("TRIUNE_MACHINE_CLIENT_SECRET_HASH", _CLIENT_SECRET)
     with pytest.raises(RuntimeError, match="hash_secret digest"):
         MachineClientConfig.from_env()
 
@@ -276,7 +277,7 @@ def test_config_malformed_secret_hash_is_an_error(
 ) -> None:
     """Too short, non-hex, and too long are all refused."""
     _configure(monkeypatch)
-    monkeypatch.setenv("OMNIGENT_MACHINE_CLIENT_SECRET_HASH", bad)
+    monkeypatch.setenv("TRIUNE_MACHINE_CLIENT_SECRET_HASH", bad)
     with pytest.raises(RuntimeError, match="hash_secret digest"):
         MachineClientConfig.from_env()
 
@@ -298,7 +299,7 @@ def test_secret_hash_pattern_is_anchored() -> None:
 def test_config_uppercase_secret_hash_is_normalised(monkeypatch: pytest.MonkeyPatch) -> None:
     """An uppercased digest still matches — the comparison is exact-string."""
     _configure(monkeypatch)
-    monkeypatch.setenv("OMNIGENT_MACHINE_CLIENT_SECRET_HASH", _SECRET_HASH.upper())
+    monkeypatch.setenv("TRIUNE_MACHINE_CLIENT_SECRET_HASH", _SECRET_HASH.upper())
     config = MachineClientConfig.from_env()
     assert config is not None
     assert _client_matches(_CLIENT_ID, _CLIENT_SECRET, config, _COOKIE_SECRET) is True
@@ -313,7 +314,7 @@ def test_config_reserved_principal_is_an_error(
 ) -> None:
     """The machine principal must be a distinct identity, never a sentinel."""
     _configure(monkeypatch)
-    monkeypatch.setenv("OMNIGENT_MACHINE_SUB", reserved)
+    monkeypatch.setenv("TRIUNE_MACHINE_SUB", reserved)
     with pytest.raises(RuntimeError, match="reserved identity"):
         MachineClientConfig.from_env()
 
@@ -628,9 +629,9 @@ def test_token_basic_auth_urlencoded_secret_succeeds(monkeypatch: pytest.MonkeyP
     """A secret needing form-urlencoding round-trips through the Basic header."""
     secret = "p@ss word/+%"
     _clear(monkeypatch)
-    monkeypatch.setenv("OMNIGENT_MACHINE_CLIENT_ID", _CLIENT_ID)
-    monkeypatch.setenv("OMNIGENT_MACHINE_CLIENT_SECRET_HASH", hash_secret(secret, _COOKIE_SECRET))
-    monkeypatch.setenv("OMNIGENT_MACHINE_SUB", _MACHINE_SUB)
+    monkeypatch.setenv("TRIUNE_MACHINE_CLIENT_ID", _CLIENT_ID)
+    monkeypatch.setenv("TRIUNE_MACHINE_CLIENT_SECRET_HASH", hash_secret(secret, _COOKIE_SECRET))
+    monkeypatch.setenv("TRIUNE_MACHINE_SUB", _MACHINE_SUB)
     handler = create_client_credentials_handler(
         _make_oidc_provider(),
         _FakeStore(),  # type: ignore[arg-type]

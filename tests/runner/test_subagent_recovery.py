@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Restart recovery preserves dispatch identity across paging and concurrent work."""
 
 from __future__ import annotations
@@ -12,8 +13,8 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from omnigent.runner import subagent_recovery, subagent_work
-from omnigent.runner.subagent_recovery import SubagentRecovery, build_subagent_recovery
+from triune.runner import subagent_recovery, subagent_work
+from triune.runner.subagent_recovery import SubagentRecovery, build_subagent_recovery
 
 _PARENT = "parent-session"
 _CHILD = "child-reviewer"

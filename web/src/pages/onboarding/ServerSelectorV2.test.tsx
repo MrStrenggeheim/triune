@@ -1,6 +1,7 @@
 // Modified for Triune.
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import logoAsset from "@/assets/triune-logo.svg";
 import { ServerSelectorV2, type ServerSelectorV2Setup } from "./ServerSelectorV2";
 
 afterEach(cleanup);
@@ -25,6 +26,13 @@ function openPresetDropdown() {
 }
 
 describe("ServerSelectorV2", () => {
+  it("replaces the landing mark with the harness band during local setup", () => {
+    render(<ServerSelectorV2 setup={makeSetup()} />);
+    expect(screen.getByRole("img", { name: "Triune" })).toHaveAttribute("src", logoAsset);
+    fireEvent.click(screen.getByRole("button", { name: /get started locally/i }));
+    expect(screen.queryByRole("img", { name: "Triune" })).toBeNull();
+  });
+
   // TRIUNE-FULL-AUDIT-421fbb635e5715
   it.skip("starts on the landing step", () => {
     render(<ServerSelectorV2 setup={makeSetup()} />);
@@ -36,7 +44,7 @@ describe("ServerSelectorV2", () => {
     render(<ServerSelectorV2 setup={makeSetup()} />);
     fireEvent.click(screen.getByRole("button", { name: /get started locally/i }));
     // Local/Cloud switcher was replaced by a single local intro; install starts
-    // only after clicking Install Omnigent.
+    // only after clicking Install Triune.
     expect(screen.getByRole("heading", { name: /set up triune locally/i })).toBeInTheDocument();
     expect(screen.queryByText(/starting the local server/i)).not.toBeInTheDocument();
   });

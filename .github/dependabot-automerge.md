@@ -1,4 +1,5 @@
 # Dependabot auto-merge
+<!-- Modified for Triune. -->
 
 Ordinary stable dependency patches and minors can merge without maintainer approval
 when their diff, registry metadata, security reports and CI satisfy
@@ -7,8 +8,7 @@ remain normal Dependabot PRs for review. Individual PRs remain the default;
 only the cross-pinned MLflow packages are grouped.
 
 The Actions variable `DEPENDABOT_AUTOMERGE_MODE` selects `report` (read-only,
-also the default when unset) or `merge`. The worker runs every 30 minutes using
-scripts and policy from `main`, reading PR files as data. It never executes PR
+also the default when unset) or `merge`. Dispatch the worker manually on `main` to read PR files as data with the policy from `main`. It never executes PR
 code. Merge mode uses a repository-scoped GitHub App token, with no workflow-token
 fallback or branch-protection bypass.
 
@@ -19,7 +19,7 @@ fallback or branch-protection bypass.
 | Python | Stable patches/minors, including existing manifest floor and exact-pin increases and corresponding transitive graph updates | Full selected Python matrix, database/Windows CI, integration, full E2E/UI and production image build; PyPI artifact integrity and age |
 | JavaScript | Stable patches/minors across mapped workspace consumers, including catalogs and simple override pins | Frontend tests/types/build, browser contract, full backend/browser E2E and production image build; executed consumer steps, npm integrity and age |
 | GitHub Actions | Same-identity SHA-pin upgrades to stable minor/patch releases, exercised by PR CI | Verified upstream release pins, mapped occurrences (with named sharing exceptions) and required compatibility workflows |
-| Rust | Stable patches/minors in either Codex parity sidecar or omnidev, including corresponding manifest/graph updates | Actual tests for the affected workspace; sidecar updates also require browser E2E |
+| Rust | Stable patches/minors in either Codex parity sidecar or triunedev, including corresponding manifest/graph updates | Actual tests for the affected workspace; sidecar updates also require browser E2E |
 | Pre-commit | Stable patches/minors of `pre-commit-hooks` | Unchanged hook settings and successful Lint |
 
 Every changed version, including transitives, must qualify. Stable `0.x` minors
@@ -124,11 +124,7 @@ availability.
 The automatic Dependabot exception in `Maintainer Approval` requires the same
 CI and advisory evidence as the worker. Native GitHub auto-merge therefore cannot
 use structural eligibility alone to satisfy that required check. Label changes
-reevaluate approval so a hold also withdraws the automatic exception. Otto still
-requires an actual maintainer review; no internal workflow change is needed.
-The internal PR freshness updater explicitly excludes Dependabot. Keep branch
-refreshes for unattended dependency candidates in this worker; reviewed manual
-updates can continue through Otto's existing merge path.
+reevaluate approval so a hold also withdraws the automatic exception.
 These reads are not atomic with GitHub's merge operation, and a previously green
 approval can outlive its assessed base in native auto-merge. Strict up-to-date
 branch protection or a merge queue is needed for that platform-level guarantee;
@@ -139,13 +135,9 @@ does not make the PR eligible for the unattended worker.
 
 ## Lockfile regeneration
 
-The existing `/regen` and scheduled consistency repair workflows preserve pnpm's
-current lockfile instead of deleting it. Newly selected releases retain the
-workspace cooldown; unchanged pins avoid unrelated upgrades and downgrades.
-`/regen` uses uv 0.13.4, matching CI rather than the older pinned Action's default.
-These are repair paths, not a replacement dependency generator. Dependabot can
-still produce uv format/marker churn or incompatible transitive updates; those
-diffs remain manual. The evaluator never executes PR code to rewrite them.
+The owner can comment `/regen` on a same-repository PR or dispatch the lockfile smoke test.
+Both workflows preserve existing pins and upload lockfiles for review.
+Review the diff locally and run the affected tests before committing changes.
 
 ## Existing PRs and rollout verification
 
@@ -176,10 +168,8 @@ require manual refresh. Job conditions do not waive these checks.
 Only literal branch/path filters and simple directory prefixes can prove a workflow
 will not run; complex globs, negations and ignore filters are treated conservatively.
 A merge push can contain main's changes too, so PR paths cannot exclude push workflows.
-Ordinary package updates can still refresh. An Action update touching the current
-release workflow cannot: its PR job requests OIDC and binds `test-pypi`, even though
-its publish steps are skipped. Existing trusted-base preview/review workflows retain
-their own gates; this worker changes neither their definitions nor repository settings.
+Ordinary package updates can still refresh.
+Workflows requesting OIDC tokens require review even when publication steps are skipped.
 Dependabot may stop rebasing after another identity updates its branch; conflicts
 can need a maintainer's `@dependabot recreate`.
 DCO skips merge commits; observe it and App-triggered CI on the first live refresh.
@@ -209,7 +199,7 @@ For a read-only preview with Python 3.12+ and PyYAML 6.0.3:
 
 ```sh
 DEPENDABOT_AUTOMERGE_MODE=report python3 .github/scripts/dependabot_automerge.py \
-  --repository omnigent-ai/omnigent
+  --repository MrStrenggeheim/triune
 ```
 
 `--pr-number NUMBER` checks structural and registry eligibility only; it never

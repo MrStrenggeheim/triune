@@ -18,8 +18,8 @@ import httpx
 import pytest
 from packaging.version import Version
 
-from omnigent.harnesses.claude_native import forwarder
 from tests.e2e.conftest import create_runner_bound_session, register_inline_agent
+from triune.harnesses.claude_native import forwarder
 
 
 def _log(path: Path, uuid: str, role: str, text: str, **message: str) -> None:
@@ -58,7 +58,7 @@ async def test_subagent_idle_reporting_with_old_server(
     )
     response = http_client.patch(
         f"/v1/sessions/{parent_id}",
-        json={"labels": {"omnigent.wrapper": "claude-code-native-ui"}},
+        json={"labels": {"triune.wrapper": "claude-code-native-ui"}},
     )
     response.raise_for_status()
 

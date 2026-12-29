@@ -5,33 +5,33 @@ from pathlib import Path
 from typing import Any, TypeVar
 
 import httpx
-import omnigent_slack.service as service_module
 import pytest
 import respx
-from omnigent_slack.approvals import Verdict, parse_action_value
-from omnigent_slack.models import ThreadKey, UserConfig
-from omnigent_slack.omnigent import (
-    AuthRequiredError,
-    HarnessNotConfiguredError,
-    HostType,
-    HostUnavailableError,
-    OmnigentClient,
-    OmnigentError,
-    RunnerUnavailableError,
-    ServerUnreachableError,
-    StreamInterruptedError,
-)
-from omnigent_slack.service import (
+import triune_slack.service as service_module
+from slack_sdk.errors import SlackApiError
+from slack_sdk.web.async_slack_response import AsyncSlackResponse
+from triune_slack.approvals import Verdict, parse_action_value
+from triune_slack.models import ThreadKey, UserConfig
+from triune_slack.service import (
     _ACK_TEXT,
     _MANAGED_SANDBOX_NOT_READY_TEXT,
     _RUNNER_UNAVAILABLE_TEXT,
     _SERVER_UNREACHABLE_TEXT,
     _STREAM_INTERRUPTED_TEXT,
-    SlackOmnigentService,
+    SlackTriuneService,
 )
-from omnigent_slack.store import SQLiteStore
-from slack_sdk.errors import SlackApiError
-from slack_sdk.web.async_slack_response import AsyncSlackResponse
+from triune_slack.store import SQLiteStore
+from triune_slack.triune import (
+    AuthRequiredError,
+    HarnessNotConfiguredError,
+    HostType,
+    HostUnavailableError,
+    RunnerUnavailableError,
+    ServerUnreachableError,
+    StreamInterruptedError,
+    TriuneClient,
+    TriuneError,
+)
 
 
 class FakeStream:
@@ -237,7 +237,7 @@ class FakeSlackClient:
         return "".join(s.text for s in self.streams)
 
 
-class FakeOmnigentClient:
+class FakeTriuneClient:
     def __init__(self, final_text: str = "hello final") -> None:
         self.created: list[tuple[str, str]] = []
         # host_type each create_session / run_turn was asked for, so a test can
@@ -274,14 +274,14 @@ class FakeOmnigentClient:
         self.info_agent_name: str | None = "debby"
 
     async def get_session_activity(self, session_id: str) -> Any:
-        from omnigent_slack.omnigent import SessionActivity
+        from triune_slack.triune import SessionActivity
 
         return SessionActivity(
             status=self.route_status, pending_elicitation=self.route_pending_elicitation
         )
 
     async def get_session_info(self, session_id: str) -> Any:
-        from omnigent_slack.omnigent import SessionInfo
+        from triune_slack.triune import SessionInfo
 
         return SessionInfo(harness=self.info_harness, agent_name=self.info_agent_name)
 
@@ -350,13 +350,13 @@ class FakeOmnigentClient:
 
 
 class FakePool:
-    """Returns the same FakeOmnigentClient for every server URL, recording URLs."""
+    """Returns the same FakeTriuneClient for every server URL, recording URLs."""
 
-    def __init__(self, client: FakeOmnigentClient) -> None:
+    def __init__(self, client: FakeTriuneClient) -> None:
         self._client = client
         self.requested: list[str] = []
 
-    async def get(self, server_url: str, user_id: str = "") -> FakeOmnigentClient:
+    async def get(self, server_url: str, user_id: str = "") -> FakeTriuneClient:
         self.requested.append(server_url)
         return self._client
 
@@ -414,17 +414,17 @@ async def _store(tmp_path: Path) -> SQLiteStore:
 
 def _service(
     store: SQLiteStore,
-    omnigent: FakeOmnigentClient,
+    triune: FakeTriuneClient,
     *,
     setup: FakeSetup | None = None,
-) -> tuple[SlackOmnigentService, FakePool, FakeSetup]:
-    pool = FakePool(omnigent)
+) -> tuple[SlackTriuneService, FakePool, FakeSetup]:
+    pool = FakePool(triune)
     setup = setup or FakeSetup()
-    service = SlackOmnigentService(
+    service = SlackTriuneService(
         store=store,
         pool=pool,  # type: ignore[arg-type]
         setup=setup,  # type: ignore[arg-type]
-        server_url="http://omnigent.test",
+        server_url="http://triune.test",
     )
     return service, pool, setup
 
@@ -470,7 +470,7 @@ async def _poll_until(condition: Callable[[], _T], what: str) -> _T:
     return result
 
 
-async def _wait_for_turns(service: SlackOmnigentService) -> None:
+async def _wait_for_turns(service: SlackTriuneService) -> None:
     """Wait until the service's spawned turn tasks have finished.
 
     ``shutdown`` CANCELS an in-flight turn (and posts a restart notice), so a
@@ -494,8 +494,8 @@ async def _wait_for_stream_stop(client: FakeSlackClient) -> FakeStream:
 async def test_app_mention_creates_session_and_posts_response(tmp_path: Path) -> None:
     store = await _store(tmp_path)
     slack = FakeSlackClient()
-    omnigent = FakeOmnigentClient()
-    service, _pool, _setup = _service(store, omnigent)
+    triune = FakeTriuneClient()
+    service, _pool, _setup = _service(store, triune)
     await _configure_user(store, "T1", "U1")
 
     await service.handle_app_mention(
@@ -511,12 +511,12 @@ async def test_app_mention_creates_session_and_posts_response(tmp_path: Path) ->
     key = ThreadKey(team_id="T1", channel_id="C1", thread_ts="100.1")
     record = await store.get_session(key)
     assert record is not None and record.session_id == "conv_1"
-    assert omnigent.created[0][0] == "ag_1"
+    assert triune.created[0][0] == "ag_1"
     # Session title is "Slack: <thread permalink>" (a clickable URL the web UI
     # linkifies), not the old opaque "Slack C…/ts" descriptor.
-    assert omnigent.created[0][1] == "Slack: https://slack.test/archives/C1/p100.1"
-    assert omnigent.bound == ["conv_1"]
-    assert omnigent.turns == [("conv_1", "hello")]
+    assert triune.created[0][1] == "Slack: https://slack.test/archives/C1/p100.1"
+    assert triune.bound == ["conv_1"]
+    assert triune.turns == [("conv_1", "hello")]
     # The stream replies in-thread and delivers the streamed answer.
     assert stream.start_kwargs["thread_ts"] == "100.1"
     assert stream.text == "hello final"
@@ -532,7 +532,7 @@ async def test_app_mention_creates_session_and_posts_response(tmp_path: Path) ->
     info_text = slack.posts[0]["text"]
     assert "debby" in info_text  # agent name
     assert "claude-native" in info_text  # harness
-    assert "/c/conv_1|Open in Omnigent>" in info_text  # web-UI link
+    assert "/c/conv_1|Open in Triune>" in info_text  # web-UI link
     # The config summary comes FIRST, then the "Working on it…" ack: the thread
     # reads metadata → ack → answer.
     assert slack.posts[0]["order"] < slack.acks[0]["order"]
@@ -549,8 +549,8 @@ async def test_managed_session_skips_the_runner_launch(tmp_path: Path) -> None:
     # message until the launch settles. Creating one must go straight to the turn.
     store = await _store(tmp_path)
     slack = FakeSlackClient()
-    omnigent = FakeOmnigentClient()
-    service, _pool, _setup = _service(store, omnigent)
+    triune = FakeTriuneClient()
+    service, _pool, _setup = _service(store, triune)
     await _configure_user(store, "T1", "U1", workspace="", host_type="managed")
 
     await service.handle_app_mention(
@@ -564,12 +564,12 @@ async def test_managed_session_skips_the_runner_launch(tmp_path: Path) -> None:
     await service.shutdown()
 
     # The create asked for a managed host and NO runner was launched.
-    assert omnigent.created_host_types == ["managed"]
-    assert omnigent.launched == []
+    assert triune.created_host_types == ["managed"]
+    assert triune.launched == []
     # The turn still ran and answered, and it knows it is managed — so a lost
     # runner mid-turn won't be "fixed" by launching one on someone else's host.
-    assert omnigent.turns == [("conv_1", "hello")]
-    assert omnigent.turn_host_types == ["managed"]
+    assert triune.turns == [("conv_1", "hello")]
+    assert triune.turn_host_types == ["managed"]
     assert stream.text == "hello final"
     # The session is recorded as managed, so a follow-up after a restart still
     # knows not to launch a runner for this thread.
@@ -584,8 +584,8 @@ async def test_external_session_still_launches_a_runner(tmp_path: Path) -> None:
     # in the caller's workspace before the turn starts.
     store = await _store(tmp_path)
     slack = FakeSlackClient()
-    omnigent = FakeOmnigentClient()
-    service, _pool, _setup = _service(store, omnigent)
+    triune = FakeTriuneClient()
+    service, _pool, _setup = _service(store, triune)
     await _configure_user(store, "T1", "U1", workspace="/tmp/ws", host_id="h1")
 
     await service.handle_app_mention(
@@ -598,8 +598,8 @@ async def test_external_session_still_launches_a_runner(tmp_path: Path) -> None:
     await _wait_for_turns(service)
     await service.shutdown()
 
-    assert omnigent.created_host_types == ["external"]
-    assert omnigent.launched == [("conv_1", "/tmp/ws", "h1")]
+    assert triune.created_host_types == ["external"]
+    assert triune.launched == [("conv_1", "/tmp/ws", "h1")]
 
 
 async def test_failed_handle_unclaims_event_so_it_can_retry(tmp_path: Path) -> None:
@@ -609,8 +609,8 @@ async def test_failed_handle_unclaims_event_so_it_can_retry(tmp_path: Path) -> N
     # re-send with the same id is deduped away.
     store = await _store(tmp_path)
     slack = FakeSlackClient()
-    omnigent = FakeOmnigentClient()
-    service, _pool, _setup = _service(store, omnigent)
+    triune = FakeTriuneClient()
+    service, _pool, _setup = _service(store, triune)
     await _configure_user(store, "T1", "U1")
 
     boom = RuntimeError("DB hiccup mid-route")
@@ -643,7 +643,7 @@ async def test_failed_handle_unclaims_event_so_it_can_retry(tmp_path: Path) -> N
     await service.shutdown()
 
     # The retry actually ran the turn (it wasn't deduped away).
-    assert omnigent.turns == [("conv_1", "hello")]
+    assert triune.turns == [("conv_1", "hello")]
     assert stream.text == "hello final"
 
 
@@ -658,8 +658,8 @@ async def test_session_title_falls_back_when_permalink_unavailable(tmp_path: Pat
             raise RuntimeError("missing scope")
 
     slack = NoPermalinkSlack()
-    omnigent = FakeOmnigentClient()
-    service, _pool, _setup = _service(store, omnigent)
+    triune = FakeTriuneClient()
+    service, _pool, _setup = _service(store, triune)
     await _configure_user(store, "T1", "U1")
 
     await service.handle_app_mention(
@@ -672,8 +672,8 @@ async def test_session_title_falls_back_when_permalink_unavailable(tmp_path: Pat
     await _wait_for_turns(service)
     await service.shutdown()
 
-    assert len(omnigent.created) == 1
-    assert omnigent.created[0][1] == "Slack thread C1/100.1"
+    assert len(triune.created) == 1
+    assert triune.created[0][1] == "Slack thread C1/100.1"
 
 
 async def test_session_info_omits_missing_fields(tmp_path: Path) -> None:
@@ -681,10 +681,10 @@ async def test_session_info_omits_missing_fields(tmp_path: Path) -> None:
     # agent (unreadable or older session) — no "None", no crash.
     store = await _store(tmp_path)
     slack = FakeSlackClient()
-    omnigent = FakeOmnigentClient()
-    omnigent.info_harness = None
-    omnigent.info_agent_name = None
-    service, _pool, _setup = _service(store, omnigent)
+    triune = FakeTriuneClient()
+    triune.info_harness = None
+    triune.info_agent_name = None
+    service, _pool, _setup = _service(store, triune)
     await _configure_user(store, "T1", "U1")
 
     await service.handle_app_mention(
@@ -699,7 +699,7 @@ async def test_session_info_omits_missing_fields(tmp_path: Path) -> None:
 
     info_text = slack.posts[0]["text"]
     assert "None" not in info_text
-    assert "/c/conv_1|Open in Omnigent>" in info_text  # link still present
+    assert "/c/conv_1|Open in Triune>" in info_text  # link still present
 
 
 async def test_no_ack_when_session_cannot_start_host_unavailable(tmp_path: Path) -> None:
@@ -708,8 +708,8 @@ async def test_no_ack_when_session_cannot_start_host_unavailable(tmp_path: Path)
     # flicker to clear.
     store = await _store(tmp_path)
     slack = FakeSlackClient()
-    omnigent = HostUnavailableClient()
-    service, _pool, _setup = _service(store, omnigent)
+    triune = HostUnavailableClient()
+    service, _pool, _setup = _service(store, triune)
     await _configure_user(store, "T1", "U1")
 
     await service.handle_app_mention(
@@ -725,7 +725,7 @@ async def test_no_ack_when_session_cannot_start_host_unavailable(tmp_path: Path)
     assert slack.acks == []
     # The only durable post is the guidance.
     assert len(slack.posts) == 1
-    assert "omni host --server http://omnigent.test" in slack.posts[-1]["text"]
+    assert "triune host --server http://triune.test" in slack.posts[-1]["text"]
 
 
 async def test_failed_launch_deletes_the_created_session(tmp_path: Path) -> None:
@@ -734,8 +734,8 @@ async def test_failed_launch_deletes_the_created_session(tmp_path: Path) -> None
     # strand it on the server as an orphan.
     store = await _store(tmp_path)
     slack = FakeSlackClient()
-    omnigent = HostUnavailableClient()
-    service, _pool, _setup = _service(store, omnigent)
+    triune = HostUnavailableClient()
+    service, _pool, _setup = _service(store, triune)
     await _configure_user(store, "T1", "U1")
 
     await service.handle_app_mention(
@@ -750,20 +750,20 @@ async def test_failed_launch_deletes_the_created_session(tmp_path: Path) -> None
 
     # The created session was cleaned up, no binding was recorded, and the user
     # still got the launch guidance.
-    assert omnigent.deleted == ["conv_1"]
+    assert triune.deleted == ["conv_1"]
     key = ThreadKey(team_id="T1", channel_id="C1", thread_ts="100.1")
     assert await store.get_session(key) is None
-    assert "omni host --server http://omnigent.test" in slack.posts[-1]["text"]
+    assert "triune host --server http://triune.test" in slack.posts[-1]["text"]
 
 
-class CleanupFailsClient(FakeOmnigentClient):
+class CleanupFailsClient(FakeTriuneClient):
     async def launch_runner(
         self, session_id: str, *, workspace: str, host_id: str | None = None
     ) -> str:
         raise HostUnavailableError("no host")
 
     async def delete_session(self, session_id: str) -> None:
-        raise OmnigentError("delete failed")
+        raise TriuneError("delete failed")
 
 
 async def test_failed_launch_cleanup_failure_still_posts_guidance(tmp_path: Path) -> None:
@@ -771,8 +771,8 @@ async def test_failed_launch_cleanup_failure_still_posts_guidance(tmp_path: Path
     # and never replaces the user's launch-failure message.
     store = await _store(tmp_path)
     slack = FakeSlackClient()
-    omnigent = CleanupFailsClient()
-    service, _pool, _setup = _service(store, omnigent)
+    triune = CleanupFailsClient()
+    service, _pool, _setup = _service(store, triune)
     await _configure_user(store, "T1", "U1")
 
     await service.handle_app_mention(
@@ -786,7 +786,7 @@ async def test_failed_launch_cleanup_failure_still_posts_guidance(tmp_path: Path
     await service.shutdown()
 
     assert len(slack.posts) == 1
-    assert "omni host --server http://omnigent.test" in slack.posts[-1]["text"]
+    assert "triune host --server http://triune.test" in slack.posts[-1]["text"]
 
 
 async def test_channel_stream_passes_recipient_ids(tmp_path: Path) -> None:
@@ -794,8 +794,8 @@ async def test_channel_stream_passes_recipient_ids(tmp_path: Path) -> None:
     # bot supplies them from the turn (owner + team).
     store = await _store(tmp_path)
     slack = FakeSlackClient()
-    omnigent = FakeOmnigentClient()
-    service, _pool, _setup = _service(store, omnigent)
+    triune = FakeTriuneClient()
+    service, _pool, _setup = _service(store, triune)
     await _configure_user(store, "T1", "U1")
 
     await service.handle_app_mention(
@@ -813,7 +813,7 @@ async def test_channel_stream_passes_recipient_ids(tmp_path: Path) -> None:
     assert stream.start_kwargs["recipient_team_id"] == "T1"
 
 
-class StreamingClient(FakeOmnigentClient):
+class StreamingClient(FakeTriuneClient):
     """Streams ``final_text`` as delta chunks, then reports it as the final item.
 
     Mirrors a real turn where the delta events accumulate into exactly the final
@@ -846,7 +846,7 @@ class StreamingClient(FakeOmnigentClient):
         yield {"type": "response.completed", "response": {"status": "completed"}}
 
 
-class NoDeltaIdleClient(FakeOmnigentClient):
+class NoDeltaIdleClient(FakeTriuneClient):
     """Mirrors a real claude-native short answer: NO text deltas — the answer
     arrives only as a committed ``output_item.done`` — and the turn ends on
     ``session.status: idle`` (not ``response.completed``). The ack must stay live
@@ -882,8 +882,8 @@ async def test_no_delta_idle_answer_keeps_ack_until_visible(tmp_path: Path) -> N
     # stop() — never deleted early leaving the thread momentarily empty.
     store = await _store(tmp_path)
     slack = FakeSlackClient()
-    omnigent = NoDeltaIdleClient(final_text="Here is the answer.")
-    service, _pool, _setup = _service(store, omnigent)
+    triune = NoDeltaIdleClient(final_text="Here is the answer.")
+    service, _pool, _setup = _service(store, triune)
     await _configure_user(store, "T1", "U1")
 
     await service.handle_app_mention(
@@ -904,7 +904,7 @@ async def test_no_delta_idle_answer_keeps_ack_until_visible(tmp_path: Path) -> N
     assert slack.acks[0]["ts"] in slack.deleted_ts
 
 
-class MultiMessageClient(FakeOmnigentClient):
+class MultiMessageClient(FakeTriuneClient):
     """Streams two assistant messages back to back, each tagged with its own
     ``message_id`` — the claude-native shape when the agent narrates between tool
     calls. The deltas arrive with no boundary between the two messages.
@@ -943,8 +943,8 @@ async def test_back_to_back_messages_get_paragraph_break(tmp_path: Path) -> None
     # UI's separate bubbles.
     store = await _store(tmp_path)
     slack = FakeSlackClient()
-    omnigent = MultiMessageClient(final_text="")
-    service, _pool, _setup = _service(store, omnigent)
+    triune = MultiMessageClient(final_text="")
+    service, _pool, _setup = _service(store, triune)
     await _configure_user(store, "T1", "U1")
 
     await service.handle_app_mention(
@@ -989,7 +989,7 @@ def _tool_call_done(call_id: str) -> dict[str, Any]:
     }
 
 
-class SdkMultiMessageClient(FakeOmnigentClient):
+class SdkMultiMessageClient(FakeTriuneClient):
     """The claude-sdk shape: every delta is id-LESS (one bucket per turn), and the
     server commits each narration segment at its tool-call boundary as a
     ``response.output_item.done``.
@@ -1023,8 +1023,8 @@ async def test_sdk_harness_messages_get_paragraph_break(tmp_path: Path) -> None:
     # segments concatenate ("…once more.The credentials…").
     store = await _store(tmp_path)
     slack = FakeSlackClient()
-    omnigent = SdkMultiMessageClient(final_text="")
-    service, _pool, _setup = _service(store, omnigent)
+    triune = SdkMultiMessageClient(final_text="")
+    service, _pool, _setup = _service(store, triune)
     await _configure_user(store, "T1", "U1")
 
     await service.handle_app_mention(
@@ -1044,7 +1044,7 @@ async def test_sdk_harness_messages_get_paragraph_break(tmp_path: Path) -> None:
     assert slack.streamed_text.count("\n\n") == 1
 
 
-class NativeItemDoneClient(FakeOmnigentClient):
+class NativeItemDoneClient(FakeTriuneClient):
     """The claude-native shape with its committed-message events interleaved:
     id-tagged deltas plus a ``response.output_item.done`` per message, including
     one that lands mid-message.
@@ -1089,8 +1089,8 @@ async def test_native_boundary_unchanged_by_commits(tmp_path: Path) -> None:
     # commit that arrives mid-message does not split it.
     store = await _store(tmp_path)
     slack = FakeSlackClient()
-    omnigent = NativeItemDoneClient(final_text="")
-    service, _pool, _setup = _service(store, omnigent)
+    triune = NativeItemDoneClient(final_text="")
+    service, _pool, _setup = _service(store, triune)
     await _configure_user(store, "T1", "U1")
 
     await service.handle_app_mention(
@@ -1109,7 +1109,7 @@ async def test_native_boundary_unchanged_by_commits(tmp_path: Path) -> None:
     assert slack.streamed_text.count("\n\n") == 1
 
 
-class LeadingItemDoneClient(FakeOmnigentClient):
+class LeadingItemDoneClient(FakeTriuneClient):
     """Commits a message before any delta reaches the reply — the turn's first
     commit arrives with nothing on screen yet.
     """
@@ -1135,8 +1135,8 @@ async def test_commit_before_any_delta_adds_no_leading_break(tmp_path: Path) -> 
     # not push the turn's first words down behind a blank line.
     store = await _store(tmp_path)
     slack = FakeSlackClient()
-    omnigent = LeadingItemDoneClient(final_text="")
-    service, _pool, _setup = _service(store, omnigent)
+    triune = LeadingItemDoneClient(final_text="")
+    service, _pool, _setup = _service(store, triune)
     await _configure_user(store, "T1", "U1")
 
     await service.handle_app_mention(
@@ -1152,7 +1152,7 @@ async def test_commit_before_any_delta_adds_no_leading_break(tmp_path: Path) -> 
     assert slack.streamed_text == "Here is the answer."
 
 
-class RepeatedItemDoneClient(FakeOmnigentClient):
+class RepeatedItemDoneClient(FakeTriuneClient):
     """Commits twice with no delta in between (an item that carried no new visible
     text), then narrates again.
     """
@@ -1179,8 +1179,8 @@ async def test_repeated_commit_adds_a_single_break(tmp_path: Path) -> None:
     # Back-to-back commits are one boundary, not two — no stacked blank lines.
     store = await _store(tmp_path)
     slack = FakeSlackClient()
-    omnigent = RepeatedItemDoneClient(final_text="")
-    service, _pool, _setup = _service(store, omnigent)
+    triune = RepeatedItemDoneClient(final_text="")
+    service, _pool, _setup = _service(store, triune)
     await _configure_user(store, "T1", "U1")
 
     await service.handle_app_mention(
@@ -1203,7 +1203,7 @@ _SDK_NARRATION = (
 )
 
 
-class SdkNarrationClient(FakeOmnigentClient):
+class SdkNarrationClient(FakeTriuneClient):
     """A multi-agent orchestrator on an SDK harness, narrating across several of
     its own loop iterations: id-less deltas, one committed message per iteration.
     """
@@ -1230,8 +1230,8 @@ async def test_sdk_narration_reads_as_separate_blocks(tmp_path: Path) -> None:
     # with no separator ("…before drafting the spec.Now waiting on…").
     store = await _store(tmp_path)
     slack = FakeSlackClient()
-    omnigent = SdkNarrationClient(final_text="")
-    service, _pool, _setup = _service(store, omnigent)
+    triune = SdkNarrationClient(final_text="")
+    service, _pool, _setup = _service(store, triune)
     await _configure_user(store, "T1", "U1")
 
     await service.handle_app_mention(
@@ -1255,8 +1255,8 @@ async def test_long_answer_streams_in_full(tmp_path: Path) -> None:
     store = await _store(tmp_path)
     slack = FakeSlackClient()
     long_answer = "x" * 9000
-    omnigent = StreamingClient(final_text=long_answer)
-    service, _pool, _setup = _service(store, omnigent)
+    triune = StreamingClient(final_text=long_answer)
+    service, _pool, _setup = _service(store, triune)
     await _configure_user(store, "T1", "U1")
 
     await service.handle_app_mention(
@@ -1285,7 +1285,7 @@ async def test_turn_error_posts_separate_reply_and_keeps_answer(tmp_path: Path) 
     store = await _store(tmp_path)
     slack = FakeSlackClient()
 
-    class ErroringAfterAnswerClient(FakeOmnigentClient):
+    class ErroringAfterAnswerClient(FakeTriuneClient):
         async def run_turn(
             self,
             session_id: str,
@@ -1309,8 +1309,8 @@ async def test_turn_error_posts_separate_reply_and_keeps_answer(tmp_path: Path) 
                 "response": {"error": {"message": "boom"}},
             }
 
-    omnigent = ErroringAfterAnswerClient(final_text="the real answer")
-    service, _pool, _setup = _service(store, omnigent)
+    triune = ErroringAfterAnswerClient(final_text="the real answer")
+    service, _pool, _setup = _service(store, triune)
     await _configure_user(store, "T1", "U1")
 
     await service.handle_app_mention(
@@ -1342,7 +1342,7 @@ async def test_turn_error_without_answer_finalizes_with_generic_message(tmp_path
     store = await _store(tmp_path)
     slack = FakeSlackClient()
 
-    class ErroringNoAnswerClient(FakeOmnigentClient):
+    class ErroringNoAnswerClient(FakeTriuneClient):
         async def run_turn(
             self,
             session_id: str,
@@ -1358,8 +1358,8 @@ async def test_turn_error_without_answer_finalizes_with_generic_message(tmp_path
                 "response": {"error": {"message": "boom /secret/internal/path"}},
             }
 
-    omnigent = ErroringNoAnswerClient()
-    service, _pool, _setup = _service(store, omnigent)
+    triune = ErroringNoAnswerClient()
+    service, _pool, _setup = _service(store, triune)
     await _configure_user(store, "T1", "U1")
 
     await service.handle_app_mention(
@@ -1386,7 +1386,7 @@ async def test_exhausted_reconnect_shows_non_alarming_text(tmp_path: Path) -> No
     store = await _store(tmp_path)
     slack = FakeSlackClient()
 
-    class StreamInterruptedClient(FakeOmnigentClient):
+    class StreamInterruptedClient(FakeTriuneClient):
         async def run_turn(
             self,
             session_id: str,
@@ -1400,8 +1400,8 @@ async def test_exhausted_reconnect_shows_non_alarming_text(tmp_path: Path) -> No
             raise StreamInterruptedError("stream dropped mid-turn")
             yield  # pragma: no cover -- makes this an async generator
 
-    omnigent = StreamInterruptedClient()
-    service, _pool, _setup = _service(store, omnigent)
+    triune = StreamInterruptedClient()
+    service, _pool, _setup = _service(store, triune)
     await _configure_user(store, "T1", "U1")
 
     await service.handle_app_mention(
@@ -1430,8 +1430,8 @@ async def test_stream_closed_mid_turn_continues_in_new_stream(tmp_path: Path) ->
     store = await _store(tmp_path)
     slack = FakeSlackClient()
     slack.stream_close_after = 1
-    omnigent = StreamingClient(final_text="chunk-a" + "y" * 600)
-    service, _pool, _setup = _service(store, omnigent)
+    triune = StreamingClient(final_text="chunk-a" + "y" * 600)
+    service, _pool, _setup = _service(store, triune)
     await _configure_user(store, "T1", "U1")
 
     await service.handle_app_mention(
@@ -1464,8 +1464,8 @@ async def test_stream_message_not_found_also_reopens(tmp_path: Path) -> None:
     slack = FakeSlackClient()
     slack.stream_close_after = 1
     slack.stream_close_error = "message_not_found"
-    omnigent = StreamingClient(final_text="chunk-a" + "y" * 600)
-    service, _pool, _setup = _service(store, omnigent)
+    triune = StreamingClient(final_text="chunk-a" + "y" * 600)
+    service, _pool, _setup = _service(store, triune)
     await _configure_user(store, "T1", "U1")
 
     await service.handle_app_mention(
@@ -1492,7 +1492,7 @@ async def test_stream_closed_then_error_continues_and_posts_failure(tmp_path: Pa
     slack = FakeSlackClient()
     slack.stream_close_after = 1
 
-    class ClosedThenErrorClient(FakeOmnigentClient):
+    class ClosedThenErrorClient(FakeTriuneClient):
         async def run_turn(
             self,
             session_id: str,
@@ -1507,8 +1507,8 @@ async def test_stream_closed_then_error_continues_and_posts_failure(tmp_path: Pa
             yield {"type": "response.output_text.delta", "delta": "part two"}
             yield {"type": "response.failed", "response": {"error": {"message": "boom"}}}
 
-    omnigent = ClosedThenErrorClient()
-    service, _pool, _setup = _service(store, omnigent)
+    triune = ClosedThenErrorClient()
+    service, _pool, _setup = _service(store, triune)
     await _configure_user(store, "T1", "U1")
 
     await service.handle_app_mention(
@@ -1533,8 +1533,8 @@ async def test_stream_closed_then_error_continues_and_posts_failure(tmp_path: Pa
 async def test_empty_app_mention_prompts_without_creating_session(tmp_path: Path) -> None:
     store = await _store(tmp_path)
     slack = FakeSlackClient()
-    omnigent = FakeOmnigentClient()
-    service, _pool, _setup = _service(store, omnigent)
+    triune = FakeTriuneClient()
+    service, _pool, _setup = _service(store, triune)
 
     await service.handle_app_mention(
         body={"team_id": "T1", "event_id": "Ev1"},
@@ -1545,8 +1545,8 @@ async def test_empty_app_mention_prompts_without_creating_session(tmp_path: Path
     await _wait_for_turns(service)
     await service.shutdown()
 
-    assert omnigent.created == []
-    assert omnigent.bound == []
+    assert triune.created == []
+    assert triune.bound == []
     assert "Send a message" in slack.posts[0]["text"]
 
 
@@ -1557,8 +1557,8 @@ async def test_channel_thread_reply_without_mention_is_ignored(tmp_path: Path) -
     key = ThreadKey(team_id="T1", channel_id="C1", thread_ts="100.1")
     await store.upsert_session(key, "conv_existing", "title")
     slack = FakeSlackClient()
-    omnigent = FakeOmnigentClient()
-    service, _pool, _setup = _service(store, omnigent)
+    triune = FakeTriuneClient()
+    service, _pool, _setup = _service(store, triune)
 
     await service.handle_message(
         body={"team_id": "T1", "event_id": "Ev2"},
@@ -1576,9 +1576,9 @@ async def test_channel_thread_reply_without_mention_is_ignored(tmp_path: Path) -
     await _wait_for_turns(service)
     await service.shutdown()
 
-    assert omnigent.created == []
-    assert omnigent.bound == []
-    assert omnigent.turns == []
+    assert triune.created == []
+    assert triune.bound == []
+    assert triune.turns == []
     assert slack.posts == []
     assert slack.streams == []
 
@@ -1586,18 +1586,18 @@ async def test_channel_thread_reply_without_mention_is_ignored(tmp_path: Path) -
 async def test_direct_message_creates_session(tmp_path: Path) -> None:
     store = await _store(tmp_path)
     slack = FakeSlackClient()
-    omnigent = FakeOmnigentClient()
-    service, _pool, _setup = _service(store, omnigent)
+    triune = FakeTriuneClient()
+    service, _pool, _setup = _service(store, triune)
     await _configure_user(store, "T1", "U1")
 
     stream = await _run_dm_and_stop(service, slack)
     await _wait_for_turns(service)
     await service.shutdown()
 
-    assert len(omnigent.created) == 1
-    assert omnigent.created[0][0] == "ag_1"
-    assert omnigent.bound == ["conv_1"]
-    assert omnigent.turns == [("conv_1", "hello there")]
+    assert len(triune.created) == 1
+    assert triune.created[0][0] == "ag_1"
+    assert triune.bound == ["conv_1"]
+    assert triune.turns == [("conv_1", "hello there")]
     # A DM keys its session PER THREAD (like a channel): this top-level message
     # keys on its own ts, starting a new thread/session.
     record = await store.get_session(ThreadKey("T1", "D1", "100.1"))
@@ -1634,8 +1634,8 @@ async def test_direct_message_threaded_reply_reuses_existing_session(tmp_path: P
         owner_user_id="U1",
     )
     slack = FakeSlackClient()
-    omnigent = FakeOmnigentClient()
-    service, _pool, _setup = _service(store, omnigent)
+    triune = FakeTriuneClient()
+    service, _pool, _setup = _service(store, triune)
 
     await service.handle_message(
         body={"team_id": "T1", "event_id": "Ev2"},
@@ -1654,9 +1654,9 @@ async def test_direct_message_threaded_reply_reuses_existing_session(tmp_path: P
     await _wait_for_turns(service)
     await service.shutdown()
 
-    assert omnigent.created == []
-    assert omnigent.bound == []
-    assert omnigent.turns == [("conv_existing", "follow up")]
+    assert triune.created == []
+    assert triune.bound == []
+    assert triune.turns == [("conv_existing", "follow up")]
 
 
 async def test_direct_message_top_level_starts_new_session_per_thread(tmp_path: Path) -> None:
@@ -1668,8 +1668,8 @@ async def test_direct_message_top_level_starts_new_session_per_thread(tmp_path: 
         ThreadKey("T1", "D1", "099.9"), "conv_old", "title", owner_user_id="U1"
     )
     slack = FakeSlackClient()
-    omnigent = FakeOmnigentClient()
-    service, _pool, _setup = _service(store, omnigent)
+    triune = FakeTriuneClient()
+    service, _pool, _setup = _service(store, triune)
     await _configure_user(store, "T1", "U1")
 
     await service.handle_message(
@@ -1689,7 +1689,7 @@ async def test_direct_message_top_level_starts_new_session_per_thread(tmp_path: 
     await service.shutdown()
 
     # A new session was created for the new thread, keyed on the message ts.
-    assert omnigent.turns == [("conv_1", "brand new topic")]
+    assert triune.turns == [("conv_1", "brand new topic")]
     record = await store.get_session(ThreadKey("T1", "D1", "101.1"))
     assert record is not None and record.session_id == "conv_1"
 
@@ -1703,9 +1703,9 @@ async def test_message_while_server_busy_is_deflected(tmp_path: Path) -> None:
     key = ThreadKey(team_id="T1", channel_id="D1", thread_ts="100.1")
     await store.upsert_session(key, "conv_existing", "title", owner_user_id="U1")
     slack = FakeSlackClient()
-    omnigent = FakeOmnigentClient()
-    omnigent.route_status = "running"  # server is busy at route time
-    service, _pool, _setup = _service(store, omnigent)
+    triune = FakeTriuneClient()
+    triune.route_status = "running"  # server is busy at route time
+    service, _pool, _setup = _service(store, triune)
 
     await service.handle_message(
         body={"team_id": "T1", "event_id": "Ev2"},
@@ -1724,7 +1724,7 @@ async def test_message_while_server_busy_is_deflected(tmp_path: Path) -> None:
     await service.shutdown()
 
     # Deflected (not run) with a busy notice pointing at the web UI.
-    assert omnigent.turns == []
+    assert triune.turns == []
     busy = [e for e in slack.ephemerals if "still working on your previous" in e["text"].lower()]
     assert len(busy) == 1
     assert busy[0]["user"] == "U1"
@@ -1745,7 +1745,7 @@ async def test_second_message_while_local_stream_active_is_deflected(tmp_path: P
 
     release = asyncio.Event()
 
-    class BlockingClient(FakeOmnigentClient):
+    class BlockingClient(FakeTriuneClient):
         async def run_turn(
             self,
             session_id: str,
@@ -1759,9 +1759,9 @@ async def test_second_message_while_local_stream_active_is_deflected(tmp_path: P
             await release.wait()  # hold the first turn streaming locally
             yield {"type": "session.status", "status": "idle"}
 
-    omnigent = BlockingClient()
-    omnigent.route_status = "idle"  # server LOOKS idle (the race window)
-    service, _pool, _setup = _service(store, omnigent)
+    triune = BlockingClient()
+    triune.route_status = "idle"  # server LOOKS idle (the race window)
+    service, _pool, _setup = _service(store, triune)
 
     async def _send(text: str, ts: str, event_id: str) -> None:
         await service.handle_message(
@@ -1779,11 +1779,11 @@ async def test_second_message_while_local_stream_active_is_deflected(tmp_path: P
         )
 
     await _send("first", "101.1", "Ev1")
-    await _poll_until(lambda: omnigent.turns, "the first turn to start streaming")
+    await _poll_until(lambda: triune.turns, "the first turn to start streaming")
     await _send("second", "102.1", "Ev2")
 
     # Only the first turn ran; the second was deflected despite the idle snapshot.
-    assert omnigent.turns == [("conv_existing", "first")]
+    assert triune.turns == [("conv_existing", "first")]
     busy = [e for e in slack.ephemerals if "still working on your previous" in e["text"].lower()]
     assert len(busy) == 1
     release.set()
@@ -1799,10 +1799,10 @@ async def test_message_while_awaiting_action_points_to_pending_request(tmp_path:
     key = ThreadKey(team_id="T1", channel_id="D1", thread_ts="100.1")
     await store.upsert_session(key, "conv_existing", "title", owner_user_id="U1")
     slack = FakeSlackClient()
-    omnigent = FakeOmnigentClient()
-    omnigent.route_status = "waiting"
-    omnigent.route_pending_elicitation = True
-    service, _pool, _setup = _service(store, omnigent)
+    triune = FakeTriuneClient()
+    triune.route_status = "waiting"
+    triune.route_pending_elicitation = True
+    service, _pool, _setup = _service(store, triune)
 
     await service.handle_message(
         body={"team_id": "T1", "event_id": "Ev2"},
@@ -1820,7 +1820,7 @@ async def test_message_while_awaiting_action_points_to_pending_request(tmp_path:
     await _wait_for_turns(service)
     await service.shutdown()
 
-    assert omnigent.turns == []
+    assert triune.turns == []
     notices = [e for e in slack.ephemerals if "waiting on your response" in e["text"].lower()]
     assert len(notices) == 1
     assert notices[0]["user"] == "U1"
@@ -1834,10 +1834,10 @@ async def test_message_while_parked_in_process_points_to_pending_request(tmp_pat
     # generic "still working" one, by consulting the server's activity.
     store = await _store(tmp_path)
     slack = FakeSlackClient()
-    omnigent = ApprovalClient()
+    triune = ApprovalClient()
     # While parked, the server reports the session needs user action.
-    omnigent.route_pending_elicitation = True
-    service, _pool, _setup = _service(store, omnigent)
+    triune.route_pending_elicitation = True
+    service, _pool, _setup = _service(store, triune)
     await _configure_user(store, "T1", "U1")
 
     # First mention parks on the approval card (the turn keeps streaming).
@@ -1881,8 +1881,8 @@ async def test_idle_follow_up_message_runs_in_thread(tmp_path: Path) -> None:
     key = ThreadKey(team_id="T1", channel_id="D1", thread_ts="100.1")
     await store.upsert_session(key, "conv_existing", "title", owner_user_id="U1")
     slack = FakeSlackClient()
-    omnigent = FakeOmnigentClient()
-    service, _pool, _setup = _service(store, omnigent)
+    triune = FakeTriuneClient()
+    service, _pool, _setup = _service(store, triune)
 
     await service.handle_message(
         body={"team_id": "T1", "event_id": "Ev2"},
@@ -1902,8 +1902,8 @@ async def test_idle_follow_up_message_runs_in_thread(tmp_path: Path) -> None:
     await service.shutdown()
 
     # The follow-up ran against the existing session (no new session created).
-    assert omnigent.created == []
-    assert omnigent.turns == [("conv_existing", "follow up while idle")]
+    assert triune.created == []
+    assert triune.turns == [("conv_existing", "follow up while idle")]
     assert slack.ephemerals == []
 
 
@@ -1912,8 +1912,8 @@ async def test_direct_message_with_bot_mention_is_handled(tmp_path: Path) -> Non
     # get — it must be handled (mention stripped), not dropped as a duplicate.
     store = await _store(tmp_path)
     slack = FakeSlackClient()
-    omnigent = FakeOmnigentClient()
-    service, _pool, _setup = _service(store, omnigent)
+    triune = FakeTriuneClient()
+    service, _pool, _setup = _service(store, triune)
     await _configure_user(store, "T1", "U1")
 
     await service.handle_message(
@@ -1932,15 +1932,15 @@ async def test_direct_message_with_bot_mention_is_handled(tmp_path: Path) -> Non
     await _wait_for_turns(service)
     await service.shutdown()
 
-    assert len(omnigent.created) == 1
-    assert omnigent.turns == [("conv_1", "hello there")]
+    assert len(triune.created) == 1
+    assert triune.turns == [("conv_1", "hello there")]
 
 
 async def test_channel_message_without_session_is_ignored(tmp_path: Path) -> None:
     store = await _store(tmp_path)
     slack = FakeSlackClient()
-    omnigent = FakeOmnigentClient()
-    service, _pool, _setup = _service(store, omnigent)
+    triune = FakeTriuneClient()
+    service, _pool, _setup = _service(store, triune)
 
     await service.handle_message(
         body={"team_id": "T1", "event_id": "Ev3"},
@@ -1957,16 +1957,16 @@ async def test_channel_message_without_session_is_ignored(tmp_path: Path) -> Non
     await _wait_for_turns(service)
     await service.shutdown()
 
-    assert omnigent.created == []
-    assert omnigent.turns == []
+    assert triune.created == []
+    assert triune.turns == []
     assert slack.posts == []
 
 
 async def test_duplicate_event_is_ignored(tmp_path: Path) -> None:
     store = await _store(tmp_path)
     slack = FakeSlackClient()
-    omnigent = FakeOmnigentClient()
-    service, _pool, _setup = _service(store, omnigent)
+    triune = FakeTriuneClient()
+    service, _pool, _setup = _service(store, triune)
     await _configure_user(store, "T1", "U1")
     body = {"team_id": "T1", "event_id": "Ev1"}
     event = {"channel": "C1", "ts": "100.1", "user": "U1", "text": "<@B1> hello"}
@@ -1987,7 +1987,7 @@ async def test_duplicate_event_is_ignored(tmp_path: Path) -> None:
     await _wait_for_turns(service)
     await service.shutdown()
 
-    assert len(omnigent.turns) == 1
+    assert len(triune.turns) == 1
 
 
 async def test_generic_message_with_bot_mention_is_ignored(tmp_path: Path) -> None:
@@ -1995,8 +1995,8 @@ async def test_generic_message_with_bot_mention_is_ignored(tmp_path: Path) -> No
     key = ThreadKey(team_id="T1", channel_id="C1", thread_ts="100.1")
     await store.upsert_session(key, "conv_existing", "title")
     slack = FakeSlackClient()
-    omnigent = FakeOmnigentClient()
-    service, _pool, _setup = _service(store, omnigent)
+    triune = FakeTriuneClient()
+    service, _pool, _setup = _service(store, triune)
 
     await service.handle_message(
         body={"team_id": "T1", "event_id": "Ev2"},
@@ -2013,15 +2013,15 @@ async def test_generic_message_with_bot_mention_is_ignored(tmp_path: Path) -> No
     await _wait_for_turns(service)
     await service.shutdown()
 
-    assert omnigent.turns == []
+    assert triune.turns == []
     assert slack.posts == []
 
 
 async def test_unconfigured_user_is_prompted_and_no_turn_runs(tmp_path: Path) -> None:
     store = await _store(tmp_path)
     slack = FakeSlackClient()
-    omnigent = FakeOmnigentClient()
-    service, _pool, setup = _service(store, omnigent)
+    triune = FakeTriuneClient()
+    service, _pool, setup = _service(store, triune)
 
     await service.handle_app_mention(
         body={"team_id": "T1", "event_id": "Ev1"},
@@ -2033,8 +2033,8 @@ async def test_unconfigured_user_is_prompted_and_no_turn_runs(tmp_path: Path) ->
     await service.shutdown()
 
     # No session created; the user is nudged into setup instead.
-    assert omnigent.created == []
-    assert omnigent.turns == []
+    assert triune.created == []
+    assert triune.turns == []
     assert len(setup.prompted) == 1
     assert setup.prompted[0]["user_id"] == "U1"
     assert setup.prompted[0]["in_channel"] is True
@@ -2053,8 +2053,8 @@ async def test_channel_followup_from_other_user_is_ignored(tmp_path: Path) -> No
         owner_user_id="U1",
     )
     slack = FakeSlackClient()
-    omnigent = FakeOmnigentClient()
-    service, _pool, setup = _service(store, omnigent)
+    triune = FakeTriuneClient()
+    service, _pool, setup = _service(store, triune)
 
     await service.handle_app_mention(
         body={"team_id": "T1", "event_id": "Ev2"},
@@ -2071,7 +2071,7 @@ async def test_channel_followup_from_other_user_is_ignored(tmp_path: Path) -> No
     await _wait_for_turns(service)
     await service.shutdown()
 
-    assert omnigent.turns == []
+    assert triune.turns == []
     assert setup.prompted == []
     # No durable post clutters the thread — the notice is ephemeral, aimed at U2.
     assert slack.posts == []
@@ -2091,8 +2091,8 @@ async def test_non_owner_reply_rejected_without_session_record(tmp_path: Path) -
     # granted a fresh session in someone else's thread.
     store = await _store(tmp_path)
     slack = FakeSlackClient()
-    omnigent = FakeOmnigentClient()
-    service, _pool, setup = _service(store, omnigent)
+    triune = FakeTriuneClient()
+    service, _pool, setup = _service(store, triune)
     # U2 is configured, so the only thing stopping them is the ownership gate.
     await _configure_user(store, "T1", "U2")
 
@@ -2113,8 +2113,8 @@ async def test_non_owner_reply_rejected_without_session_record(tmp_path: Path) -
     await service.shutdown()
 
     # No session was created for U2, no setup prompt — just the private notice.
-    assert omnigent.turns == []
-    assert omnigent.created == []
+    assert triune.turns == []
+    assert triune.created == []
     assert setup.prompted == []
     assert slack.posts == []
     assert len(slack.ephemerals) == 1
@@ -2127,8 +2127,8 @@ async def test_owner_reply_in_own_thread_is_allowed(tmp_path: Path) -> None:
     # the ownership gate and runs, even after a store wipe (no session record).
     store = await _store(tmp_path)
     slack = FakeSlackClient()
-    omnigent = FakeOmnigentClient()
-    service, _pool, _setup = _service(store, omnigent)
+    triune = FakeTriuneClient()
+    service, _pool, _setup = _service(store, triune)
     await _configure_user(store, "T1", "U1")
 
     await service.handle_app_mention(
@@ -2149,7 +2149,7 @@ async def test_owner_reply_in_own_thread_is_allowed(tmp_path: Path) -> None:
     await service.shutdown()
 
     # The owner's turn ran (a fresh session, since the store had no record).
-    assert len(omnigent.created) == 1
+    assert len(triune.created) == 1
     assert slack.ephemerals == []
 
 
@@ -2158,8 +2158,8 @@ async def test_turn_runs_against_the_fixed_operator_server(tmp_path: Path) -> No
     # config only carries the agent/host/workspace choice.
     store = await _store(tmp_path)
     slack = FakeSlackClient()
-    omnigent = FakeOmnigentClient()
-    service, pool, _setup = _service(store, omnigent)
+    triune = FakeTriuneClient()
+    service, pool, _setup = _service(store, triune)
     await _configure_user(store, "T1", "U1", agent_id="ag_custom")
 
     await service.handle_app_mention(
@@ -2173,41 +2173,41 @@ async def test_turn_runs_against_the_fixed_operator_server(tmp_path: Path) -> No
     await service.shutdown()
 
     # Routed to the operator-fixed server (the only URL the pool is asked for).
-    assert pool.requested == ["http://omnigent.test"]
-    assert omnigent.created[0][0] == "ag_custom"
+    assert pool.requested == ["http://triune.test"]
+    assert triune.created[0][0] == "ag_custom"
     record = await store.get_session(ThreadKey("T1", "C1", "100.1"))
     assert record is not None
     assert record.owner_user_id == "U1"
 
 
-class ServerUnreachableClient(FakeOmnigentClient):
+class ServerUnreachableClient(FakeTriuneClient):
     async def create_session(
         self, agent_id: str, title: str, *, host_type: str = "external"
     ) -> str:
         raise ServerUnreachableError("boom")
 
 
-class HostUnavailableClient(FakeOmnigentClient):
+class HostUnavailableClient(FakeTriuneClient):
     async def launch_runner(
         self, session_id: str, *, workspace: str, host_id: str | None = None
     ) -> str:
         raise HostUnavailableError("no host")
 
 
-class AuthRequiredClient(FakeOmnigentClient):
+class AuthRequiredClient(FakeTriuneClient):
     async def create_session(
         self, agent_id: str, title: str, *, host_type: str = "external"
     ) -> str:
         raise AuthRequiredError("401")
 
 
-class ServerErrorClient(FakeOmnigentClient):
+class ServerErrorClient(FakeTriuneClient):
     async def create_session(
         self, agent_id: str, title: str, *, host_type: str = "external"
     ) -> str:
-        # Mirrors a 500 from POST /v1/sessions: a bare OmnigentError, NOT one of
+        # Mirrors a 500 from POST /v1/sessions: a bare TriuneError, NOT one of
         # the specifically-handled subclasses.
-        raise OmnigentError("Omnigent request failed with 500: internal_error")
+        raise TriuneError("Triune request failed with 500: internal_error")
 
 
 async def _wait_for_posts(client: FakeSlackClient, count: int) -> None:
@@ -2225,8 +2225,8 @@ async def _wait_for_ack_deleted(client: FakeSlackClient) -> None:
 async def test_unreachable_server_prompts_config_command(tmp_path: Path) -> None:
     store = await _store(tmp_path)
     slack = FakeSlackClient()
-    omnigent = ServerUnreachableClient()
-    service, _pool, _setup = _service(store, omnigent)
+    triune = ServerUnreachableClient()
+    service, _pool, _setup = _service(store, triune)
     await _configure_user(store, "T1", "U1")
 
     await service.handle_app_mention(
@@ -2242,7 +2242,7 @@ async def test_unreachable_server_prompts_config_command(tmp_path: Path) -> None
     # No session persisted; the user is told to reconfigure.
     assert await store.get_session(ThreadKey("T1", "C1", "100.1")) is None
     text = slack.posts[-1]["text"]
-    assert "/omnigent" in text
+    assert "/triune" in text
     assert "couldn't reach" in text.lower()
 
 
@@ -2254,8 +2254,8 @@ async def test_auth_required_prompts_relogin(tmp_path: Path) -> None:
     # "Working on it…" behind.
     store = await _store(tmp_path)
     slack = FakeSlackClient()
-    omnigent = AuthRequiredClient()
-    service, _pool, setup = _service(store, omnigent)
+    triune = AuthRequiredClient()
+    service, _pool, setup = _service(store, triune)
     await _configure_user(store, "T1", "U1")
 
     await service.handle_app_mention(
@@ -2288,7 +2288,7 @@ async def test_auth_required_mid_stream_prompts_relogin(tmp_path: Path) -> None:
     store = await _store(tmp_path)
     slack = FakeSlackClient()
 
-    class AuthMidStreamClient(FakeOmnigentClient):
+    class AuthMidStreamClient(FakeTriuneClient):
         async def run_turn(
             self,
             session_id: str,
@@ -2302,8 +2302,8 @@ async def test_auth_required_mid_stream_prompts_relogin(tmp_path: Path) -> None:
             raise AuthRequiredError("401 mid-stream")
             yield  # pragma: no cover -- makes this an async generator
 
-    omnigent = AuthMidStreamClient()
-    service, _pool, setup = _service(store, omnigent)
+    triune = AuthMidStreamClient()
+    service, _pool, setup = _service(store, triune)
     await _configure_user(store, "T1", "U1")
 
     await service.handle_app_mention(
@@ -2328,8 +2328,8 @@ async def test_auth_required_in_dm_skips_in_channel_pointer(tmp_path: Path) -> N
     # "check your DM" ephemeral pointer must NOT be posted (in_channel=False).
     store = await _store(tmp_path)
     slack = FakeSlackClient()
-    omnigent = AuthRequiredClient()
-    service, _pool, setup = _service(store, omnigent)
+    triune = AuthRequiredClient()
+    service, _pool, setup = _service(store, triune)
     await _configure_user(store, "T1", "U1")
 
     await service.handle_message(
@@ -2357,14 +2357,14 @@ async def test_auth_required_in_dm_skips_in_channel_pointer(tmp_path: Path) -> N
 
 
 async def test_server_error_creating_session_reports(tmp_path: Path) -> None:
-    # A 500 from create_session raises a bare OmnigentError (not one of the
+    # A 500 from create_session raises a bare TriuneError (not one of the
     # specifically-handled subclasses). It must still post a failure and never
     # strand the thread. The ack posts only after the session starts, so a
     # failed start leaves no placeholder to clear.
     store = await _store(tmp_path)
     slack = FakeSlackClient()
-    omnigent = ServerErrorClient()
-    service, _pool, _setup = _service(store, omnigent)
+    triune = ServerErrorClient()
+    service, _pool, _setup = _service(store, triune)
     await _configure_user(store, "T1", "U1")
 
     await service.handle_app_mention(
@@ -2382,7 +2382,7 @@ async def test_server_error_creating_session_reports(tmp_path: Path) -> None:
     # A failure reply was posted, and no session was persisted.
     assert await store.get_session(ThreadKey("T1", "C1", "100.1")) is None
     text = slack.posts[-1]["text"]
-    # A GENERIC startup-failure message — the raw OmnigentError detail (which can
+    # A GENERIC startup-failure message — the raw TriuneError detail (which can
     # carry a server status / internal string) is NOT echoed to the channel.
     assert "went wrong" in text.lower()
     assert "internal_error" not in text
@@ -2392,11 +2392,11 @@ async def test_server_error_creating_session_reports(tmp_path: Path) -> None:
     assert slack.ephemerals == []
 
 
-async def test_no_online_host_prompts_omni_host_command(tmp_path: Path) -> None:
+async def test_no_online_host_prompts_triune_host_command(tmp_path: Path) -> None:
     store = await _store(tmp_path)
     slack = FakeSlackClient()
-    omnigent = HostUnavailableClient()
-    service, _pool, _setup = _service(store, omnigent)
+    triune = HostUnavailableClient()
+    service, _pool, _setup = _service(store, triune)
     await _configure_user(store, "T1", "U1")
 
     await service.handle_app_mention(
@@ -2411,27 +2411,27 @@ async def test_no_online_host_prompts_omni_host_command(tmp_path: Path) -> None:
 
     assert await store.get_session(ThreadKey("T1", "C1", "100.1")) is None
     text = slack.posts[-1]["text"]
-    assert "omni host --server http://omnigent.test" in text
-    assert "/omnigent" in text
+    assert "triune host --server http://triune.test" in text
+    assert "/triune" in text
 
 
-class HarnessNotConfiguredClient(FakeOmnigentClient):
+class HarnessNotConfiguredClient(FakeTriuneClient):
     async def launch_runner(
         self, session_id: str, *, workspace: str, host_id: str | None = None
     ) -> str:
         raise HarnessNotConfiguredError(
-            "host failed to launch runner: claude CLI not found; run omnigent setup"
+            "host failed to launch runner: claude CLI not found; run triune setup"
         )
 
 
 async def test_harness_not_configured_412_surfaces_server_message(tmp_path: Path) -> None:
     # A 412 on runner launch (harness not set up on the host) is actionable — the
-    # server's message must reach the user so they know to run `omnigent setup`,
+    # server's message must reach the user so they know to run `triune setup`,
     # not a generic "request failed".
     store = await _store(tmp_path)
     slack = FakeSlackClient()
-    omnigent = HarnessNotConfiguredClient()
-    service, _pool, _setup = _service(store, omnigent)
+    triune = HarnessNotConfiguredClient()
+    service, _pool, _setup = _service(store, triune)
     await _configure_user(store, "T1", "U1")
 
     await service.handle_app_mention(
@@ -2447,11 +2447,11 @@ async def test_harness_not_configured_412_surfaces_server_message(tmp_path: Path
     # Session was not persisted (startup failed) and the actionable message shows.
     assert await store.get_session(ThreadKey("T1", "C1", "100.1")) is None
     text = slack.posts[-1]["text"]
-    assert "omnigent setup" in text
+    assert "triune setup" in text
     assert "status 412" not in text  # not the generic fallback
 
 
-class RunnerUnavailableTurnClient(FakeOmnigentClient):
+class RunnerUnavailableTurnClient(FakeTriuneClient):
     """run_turn reports no runner serving the session (503 runner_unavailable).
 
     Raising from run_turn models the client boundary after its own recovery is
@@ -2471,7 +2471,7 @@ class RunnerUnavailableTurnClient(FakeOmnigentClient):
     ) -> AsyncIterator[dict[str, Any]]:
         self.turns.append((session_id, text))
         self.turn_host_types.append(host_type)
-        raise RunnerUnavailableError("Omnigent runner is unavailable.")
+        raise RunnerUnavailableError("Triune runner is unavailable.")
         yield  # pragma: no cover -- makes this an async generator
 
 
@@ -2484,8 +2484,8 @@ async def test_managed_sandbox_not_ready_asks_for_a_retry(tmp_path: Path) -> Non
     # and not a promise that the sandbox is merely "still starting".
     store = await _store(tmp_path)
     slack = FakeSlackClient()
-    omnigent = RunnerUnavailableTurnClient()
-    service, _pool, _setup = _service(store, omnigent)
+    triune = RunnerUnavailableTurnClient()
+    service, _pool, _setup = _service(store, triune)
     await _configure_user(store, "T1", "U1", workspace="", host_type="managed")
 
     await service.handle_app_mention(
@@ -2498,7 +2498,7 @@ async def test_managed_sandbox_not_ready_asks_for_a_retry(tmp_path: Path) -> Non
     await _wait_for_turns(service)
     await service.shutdown()
 
-    assert omnigent.turn_host_types == ["managed"]
+    assert triune.turn_host_types == ["managed"]
     # A possibly-recoverable wait must not read as a broken turn.
     assert all("went wrong" not in stream.text for stream in slack.streams)
     # The notice is a public post naming the not-ready sandbox, and it does not
@@ -2518,8 +2518,8 @@ async def test_external_runner_unavailable_asks_for_a_retry(tmp_path: Path) -> N
     # claim a managed sandbox is starting on the user's own host.
     store = await _store(tmp_path)
     slack = FakeSlackClient()
-    omnigent = RunnerUnavailableTurnClient()
-    service, _pool, _setup = _service(store, omnigent)
+    triune = RunnerUnavailableTurnClient()
+    service, _pool, _setup = _service(store, triune)
     await _configure_user(store, "T1", "U1")
 
     await service.handle_app_mention(
@@ -2532,7 +2532,7 @@ async def test_external_runner_unavailable_asks_for_a_retry(tmp_path: Path) -> N
     await _wait_for_turns(service)
     await service.shutdown()
 
-    assert omnigent.turn_host_types == ["external"]
+    assert triune.turn_host_types == ["external"]
     assert all("went wrong" not in stream.text for stream in slack.streams)
     text = slack.posts[-1]["text"]
     assert text == _RUNNER_UNAVAILABLE_TEXT
@@ -2593,7 +2593,7 @@ async def _wait_any(*events: asyncio.Event) -> None:
                 w.cancel()
 
 
-class ApprovalClient(FakeOmnigentClient):
+class ApprovalClient(FakeTriuneClient):
     """A turn that streams, parks on an elicitation, then streams a tail.
 
     Pure-push model: the generator yields the elicitation event, then WAITS for
@@ -2637,7 +2637,7 @@ class ApprovalClient(FakeOmnigentClient):
         yield {"type": "session.status", "status": "idle", "response_id": "resp_1"}
 
 
-class PreambleThenCommittedAnswerClient(FakeOmnigentClient):
+class PreambleThenCommittedAnswerClient(FakeTriuneClient):
     """Mirrors the real AskUserQuestion shape: a preamble message (delta +
     committed), the elicitation, then a post-answer message delivered ONLY as a
     committed ``output_item.done`` (no deltas) — the deltas-race-behind-commit
@@ -2717,21 +2717,21 @@ def _card_session_id(card: dict[str, Any]) -> str:
     return str(_card_target(card).session_id)
 
 
-async def _wait_for_resolved(omnigent: "FakeOmnigentClient", count: int = 1) -> None:
+async def _wait_for_resolved(triune: "FakeTriuneClient", count: int = 1) -> None:
     """Wait until the turn has forwarded ``count`` approval verdicts to the server.
 
     The answer is now split across stream segments by an approval seal, so
     "first stream stopped" no longer marks turn completion — wait on the
     server-visible verdict instead.
     """
-    await _poll_until(lambda: len(omnigent.resolved) >= count, f"{count} resolved elicitation(s)")
+    await _poll_until(lambda: len(triune.resolved) >= count, f"{count} resolved elicitation(s)")
 
 
 async def test_tool_approval_approve_resumes_turn(tmp_path: Path) -> None:
     store = await _store(tmp_path)
     slack = FakeSlackClient()
-    omnigent = ApprovalClient()
-    service, _pool, _setup = _service(store, omnigent)
+    triune = ApprovalClient()
+    service, _pool, _setup = _service(store, triune)
     await _configure_user(store, "T1", "U1")
 
     await service.handle_app_mention(
@@ -2746,13 +2746,13 @@ async def test_tool_approval_approve_resumes_turn(tmp_path: Path) -> None:
     delivered = await service.handle_elicitation_action(
         session_id=sid, elicitation_id=eid, verdict=Verdict(accepted=True)
     )
-    await _wait_for_resolved(omnigent)
+    await _wait_for_resolved(triune)
     await _wait_for_turns(service)
     await service.shutdown()
 
     assert delivered is True
     # Verdict forwarded to the server as accept, then the turn resumed.
-    assert omnigent.resolved == [("conv_1", "elicit_1", True)]
+    assert triune.resolved == [("conv_1", "elicit_1", True)]
     # The answer is split by the approval seal: "work" streamed before the card,
     # "ing" after it — two separate stream segments in chronological order,
     # with the card posted between them.
@@ -2774,8 +2774,8 @@ async def test_short_pre_card_text_is_flushed_before_the_card(tmp_path: Path) ->
     # the card post's order tick.
     store = await _store(tmp_path)
     slack = FakeSlackClient()
-    omnigent = ApprovalClient()
-    service, _pool, _setup = _service(store, omnigent)
+    triune = ApprovalClient()
+    service, _pool, _setup = _service(store, triune)
     await _configure_user(store, "T1", "U1")
 
     await service.handle_app_mention(
@@ -2790,7 +2790,7 @@ async def test_short_pre_card_text_is_flushed_before_the_card(tmp_path: Path) ->
     await service.handle_elicitation_action(
         session_id=sid, elicitation_id=eid, verdict=Verdict(accepted=True)
     )
-    await _wait_for_resolved(omnigent)
+    await _wait_for_resolved(triune)
     await _wait_for_turns(service)
     await service.shutdown()
 
@@ -2815,7 +2815,7 @@ async def test_idle_stream_flushes_buffered_text_before_turn_end(
 
     release = asyncio.Event()
 
-    class IdleThenEndClient(FakeOmnigentClient):
+    class IdleThenEndClient(FakeTriuneClient):
         async def run_turn(
             self,
             session_id: str,
@@ -2833,8 +2833,8 @@ async def test_idle_stream_flushes_buffered_text_before_turn_end(
             await _wait_any(release)
             yield {"type": "session.status", "status": "idle", "response_id": "resp_1"}
 
-    omnigent = IdleThenEndClient(final_text="partial answer")
-    service, _pool, _setup = _service(store, omnigent)
+    triune = IdleThenEndClient(final_text="partial answer")
+    service, _pool, _setup = _service(store, triune)
     await _configure_user(store, "T1", "U1")
 
     await service.handle_app_mention(
@@ -2867,8 +2867,8 @@ async def test_idle_stream_flushes_buffered_text_before_turn_end(
 async def test_tool_approval_deny_forwards_decline(tmp_path: Path) -> None:
     store = await _store(tmp_path)
     slack = FakeSlackClient()
-    omnigent = ApprovalClient()
-    service, _pool, _setup = _service(store, omnigent)
+    triune = ApprovalClient()
+    service, _pool, _setup = _service(store, triune)
     await _configure_user(store, "T1", "U1")
 
     await service.handle_app_mention(
@@ -2883,11 +2883,11 @@ async def test_tool_approval_deny_forwards_decline(tmp_path: Path) -> None:
     await service.handle_elicitation_action(
         session_id=sid, elicitation_id=eid, verdict=Verdict(accepted=False)
     )
-    await _wait_for_resolved(omnigent)
+    await _wait_for_resolved(triune)
     await _wait_for_turns(service)
     await service.shutdown()
 
-    assert omnigent.resolved == [("conv_1", "elicit_1", False)]
+    assert triune.resolved == [("conv_1", "elicit_1", False)]
     assert "Denied" in slack.updates[-1]["blocks"][0]["text"]["text"]
 
 
@@ -2898,8 +2898,8 @@ async def test_elicitation_resolved_externally_finalizes_without_posting(tmp_pat
     # continuation must still stream.
     store = await _store(tmp_path)
     slack = FakeSlackClient()
-    omnigent = ApprovalClient()
-    service, _pool, _setup = _service(store, omnigent)
+    triune = ApprovalClient()
+    service, _pool, _setup = _service(store, triune)
     await _configure_user(store, "T1", "U1")
 
     await service.handle_app_mention(
@@ -2910,13 +2910,13 @@ async def test_elicitation_resolved_externally_finalizes_without_posting(tmp_pat
     )
     await _wait_for_card(slack)
     # No Slack click — resolve elsewhere; the fixture then emits the push.
-    omnigent.resolve_externally.set()
+    triune.resolve_externally.set()
     await _wait_for_turns(service)
     await service.shutdown()
 
     # We posted NO verdict (answered elsewhere), the card shows the neutral
     # outcome, and the continuation ("ing") streamed after the card.
-    assert omnigent.resolved == []
+    assert triune.resolved == []
     assert "Answered elsewhere" in slack.updates[-1]["blocks"][0]["text"]["text"]
     assert any("ing" in s.text for s in slack.streams)
 
@@ -2928,8 +2928,8 @@ async def test_abandoned_elicitation_at_turn_end_is_declined(tmp_path: Path) -> 
     # mislabel it "Answered elsewhere" (nothing answered it).
     store = await _store(tmp_path)
     slack = FakeSlackClient()
-    omnigent = ApprovalClient()
-    service, _pool, _setup = _service(store, omnigent)
+    triune = ApprovalClient()
+    service, _pool, _setup = _service(store, triune)
     await _configure_user(store, "T1", "U1")
 
     # Neither a Slack click nor an external resolve — the card just sits open.
@@ -2945,7 +2945,7 @@ async def test_abandoned_elicitation_at_turn_end_is_declined(tmp_path: Path) -> 
 
     # The abandoned request was declined server-side (accepted=False), and the
     # card shows the abandonment label with a retry hint — not "Answered elsewhere".
-    assert omnigent.resolved == [("conv_1", "elicit_1", False)]
+    assert triune.resolved == [("conv_1", "elicit_1", False)]
     assert slack.updates
     card_text = slack.updates[-1]["blocks"][0]["text"]["text"]
     assert "Not answered" in card_text
@@ -2969,8 +2969,8 @@ async def test_elicitation_card_post_failure_declines_and_unregisters(tmp_path: 
             return await super().chat_postMessage(**kwargs)
 
     slack = CardPostFailsClient()
-    omnigent = ApprovalClient()
-    service, _pool, _setup = _service(store, omnigent)
+    triune = ApprovalClient()
+    service, _pool, _setup = _service(store, triune)
     await _configure_user(store, "T1", "U1")
 
     await service.handle_app_mention(
@@ -2981,12 +2981,12 @@ async def test_elicitation_card_post_failure_declines_and_unregisters(tmp_path: 
     )
     # The turn's ApprovalClient waits for a resolve; the card-post failure declines
     # it, which unblocks the stream and ends the turn without the 600s backstop.
-    await _wait_for_resolved(omnigent)
+    await _wait_for_resolved(triune)
     await _wait_for_turns(service)
     await service.shutdown()
 
     # The request was declined server-side so the park releases (no orphaned wait).
-    assert omnigent.resolved == [("conv_1", "elicit_1", False)]
+    assert triune.resolved == [("conv_1", "elicit_1", False)]
     # No live coordinator waiter left behind.
     assert service.elicitations._pending == {}  # type: ignore[attr-defined]
 
@@ -3010,8 +3010,8 @@ async def test_verdict_post_failure_shows_delivery_failed_not_approved(tmp_path:
             # The click reached us, but delivering it to the server fails.
             raise ServerUnreachableError("verdict POST failed")
 
-    omnigent = FailingResolveClient()
-    service, _pool, _setup = _service(store, omnigent)
+    triune = FailingResolveClient()
+    service, _pool, _setup = _service(store, triune)
     await _configure_user(store, "T1", "U1")
 
     await service.handle_app_mention(
@@ -3062,8 +3062,8 @@ async def test_delivery_failed_releases_server_park_at_turn_end(tmp_path: Path) 
             if accepted:
                 raise ServerUnreachableError("verdict POST failed")
 
-    omnigent = RecordingResolveClient()
-    service, _pool, _setup = _service(store, omnigent)
+    triune = RecordingResolveClient()
+    service, _pool, _setup = _service(store, triune)
     await _configure_user(store, "T1", "U1")
 
     await service.handle_app_mention(
@@ -3082,8 +3082,8 @@ async def test_delivery_failed_releases_server_park_at_turn_end(tmp_path: Path) 
 
     # Two calls: the failed verdict delivery (accepted=True), then the park-release
     # decline (accepted=False) at turn end so the server isn't left wedged.
-    assert (eid, True) in omnigent.resolve_calls
-    assert (eid, False) in omnigent.resolve_calls
+    assert (eid, True) in triune.resolve_calls
+    assert (eid, False) in triune.resolve_calls
     # Card still shows the delivery-failure label, not "Approved".
     card_text = slack.updates[-1]["blocks"][0]["text"]["text"]
     assert "Couldn't be delivered" in card_text
@@ -3094,8 +3094,8 @@ async def test_resolver_tasks_are_cancelled_on_shutdown(tmp_path: Path) -> None:
     # not orphaned ("Task was destroyed but it is pending").
     store = await _store(tmp_path)
     slack = FakeSlackClient()
-    omnigent = ApprovalClient()
-    service, _pool, _setup = _service(store, omnigent)
+    triune = ApprovalClient()
+    service, _pool, _setup = _service(store, triune)
     await _configure_user(store, "T1", "U1")
 
     await service.handle_app_mention(
@@ -3128,7 +3128,7 @@ async def test_denied_approval_does_not_resurrect_prior_answer(
     store = await _store(tmp_path)
     slack = FakeSlackClient()
 
-    class DeniedNoAnswerClient(FakeOmnigentClient):
+    class DeniedNoAnswerClient(FakeTriuneClient):
         async def run_turn(
             self,
             session_id: str,
@@ -3146,7 +3146,7 @@ async def test_denied_approval_does_not_resurrect_prior_answer(
             yield {"type": "response.elicitation_resolved", "elicitation_id": "elicit_rm"}
             yield {"type": "session.status", "status": "idle", "response_id": "resp_1"}
 
-    omnigent = DeniedNoAnswerClient()
+    triune = DeniedNoAnswerClient()
     # A stale prior-turn answer exists on the server, pinned to a fixed id so it
     # equals the pre-turn baseline (i.e. it is NOT new this turn).
     prior = httpx.Response(
@@ -3162,12 +3162,12 @@ async def test_denied_approval_does_not_resurrect_prior_answer(
             ]
         },
     )
-    history = OmnigentClient("http://history.test")
+    history = TriuneClient("http://history.test")
     route = respx.get("http://history.test/v1/sessions/conv_1/items").mock(
         side_effect=[httpx.Response(503) if baseline_unavailable else prior, prior]
     )
-    monkeypatch.setattr(omnigent, "latest_assistant_message", history.latest_assistant_message)
-    service, _pool, _setup = _service(store, omnigent)
+    monkeypatch.setattr(triune, "latest_assistant_message", history.latest_assistant_message)
+    service, _pool, _setup = _service(store, triune)
     await _configure_user(store, "T1", "U1")
 
     await service.handle_app_mention(
@@ -3200,9 +3200,9 @@ async def test_denied_approval_does_not_resurrect_prior_answer(
 async def test_tool_approval_timeout_declines(tmp_path: Path) -> None:
     store = await _store(tmp_path)
     slack = FakeSlackClient()
-    omnigent = ApprovalClient()
+    triune = ApprovalClient()
     # Zero timeout: no click arrives, so the worker gives up and declines.
-    service, _pool, _setup = _service(store, omnigent)
+    service, _pool, _setup = _service(store, triune)
     service.elicitations._timeout = 0.05  # type: ignore[attr-defined]
     await _configure_user(store, "T1", "U1")
 
@@ -3212,13 +3212,13 @@ async def test_tool_approval_timeout_declines(tmp_path: Path) -> None:
         client=slack,
         context={"bot_user_id": "B1"},
     )
-    await _wait_for_resolved(omnigent)
+    await _wait_for_resolved(triune)
     await _wait_for_turns(service)
     await service.shutdown()
 
     # Timed out → declined to the server so the parked turn doesn't hang, and the
     # card tells the user it was dropped and how to retry.
-    assert omnigent.resolved == [("conv_1", "elicit_1", False)]
+    assert triune.resolved == [("conv_1", "elicit_1", False)]
     outcome_text = slack.updates[-1]["blocks"][0]["text"]["text"]
     assert "Timed out" in outcome_text
     assert "again to retry" in outcome_text
@@ -3226,7 +3226,7 @@ async def test_tool_approval_timeout_declines(tmp_path: Path) -> None:
 
 async def test_stale_approval_click_is_reported_as_not_delivered(tmp_path: Path) -> None:
     store = await _store(tmp_path)
-    service, _pool, _setup = _service(store, FakeOmnigentClient())
+    service, _pool, _setup = _service(store, FakeTriuneClient())
 
     # No turn is parked on this id, so the click finds no waiter.
     delivered = await service.handle_elicitation_action(
@@ -3243,8 +3243,8 @@ async def test_form_elicitation_forwards_selections_as_content(tmp_path: Path) -
     # accept — so the agent actually receives the user's choice.
     store = await _store(tmp_path)
     slack = FakeSlackClient()
-    omnigent = ApprovalClient(elicitation_id="elicit_form", event=_form_elicitation_event())
-    service, _pool, _setup = _service(store, omnigent)
+    triune = ApprovalClient(elicitation_id="elicit_form", event=_form_elicitation_event())
+    service, _pool, _setup = _service(store, triune)
     await _configure_user(store, "T1", "U1")
 
     await service.handle_app_mention(
@@ -3261,12 +3261,12 @@ async def test_form_elicitation_forwards_selections_as_content(tmp_path: Path) -
     await service.handle_elicitation_action(
         session_id=sid, elicitation_id=eid, verdict=Verdict(accepted=True, content={"store": "0"})
     )
-    await _wait_for_resolved(omnigent)
+    await _wait_for_resolved(triune)
     await _wait_for_turns(service)
     await service.shutdown()
 
-    assert omnigent.resolved == [("conv_1", "elicit_form", True)]
-    assert omnigent.resolved_content == [{"store": "Redis"}]
+    assert triune.resolved == [("conv_1", "elicit_form", True)]
+    assert triune.resolved_content == [{"store": "Redis"}]
     # Card outcome reads "Answered" for a form, not "Approved".
     assert "Answered" in slack.updates[-1]["blocks"][0]["text"]["text"]
 
@@ -3308,10 +3308,8 @@ async def test_unsupported_typed_input_links_to_web_ui(tmp_path: Path) -> None:
     # posts a link to resolve it in the web UI and does NOT block or auto-resolve.
     store = await _store(tmp_path)
     slack = FakeSlackClient()
-    omnigent = ApprovalClient(
-        elicitation_id="elicit_typed", event=_typed_input_elicitation_event()
-    )
-    service, _pool, _setup = _service(store, omnigent)
+    triune = ApprovalClient(elicitation_id="elicit_typed", event=_typed_input_elicitation_event())
+    service, _pool, _setup = _service(store, triune)
     await _configure_user(store, "T1", "U1")
 
     await service.handle_app_mention(
@@ -3330,8 +3328,8 @@ async def test_unsupported_typed_input_links_to_web_ui(tmp_path: Path) -> None:
     # A link to the approve page was posted; no approval card, no auto-resolve.
     links = [p for p in slack.posts if "/approve/conv_1/elicit_typed" in str(p.get("text"))]
     assert links, "expected a web-UI link for the unsupported elicitation"
-    assert "http://omnigent.test/approve/conv_1/elicit_typed" in links[0]["text"]
-    assert omnigent.resolved == []
+    assert "http://triune.test/approve/conv_1/elicit_typed" in links[0]["text"]
+    assert triune.resolved == []
     assert not any(
         any(b.get("type") == "actions" for b in (p.get("blocks") or [])) for p in slack.posts
     )
@@ -3343,8 +3341,8 @@ async def test_url_mode_binary_renders_approval_card(tmp_path: Path) -> None:
     # posts to the resolve endpoint regardless of mode.
     store = await _store(tmp_path)
     slack = FakeSlackClient()
-    omnigent = ApprovalClient(elicitation_id="elicit_url", event=_url_binary_elicitation_event())
-    service, _pool, _setup = _service(store, omnigent)
+    triune = ApprovalClient(elicitation_id="elicit_url", event=_url_binary_elicitation_event())
+    service, _pool, _setup = _service(store, triune)
     await _configure_user(store, "T1", "U1")
 
     await service.handle_app_mention(
@@ -3359,12 +3357,12 @@ async def test_url_mode_binary_renders_approval_card(tmp_path: Path) -> None:
     await service.handle_elicitation_action(
         session_id=sid, elicitation_id=eid, verdict=Verdict(accepted=True)
     )
-    await _wait_for_resolved(omnigent)
+    await _wait_for_resolved(triune)
     await _wait_for_turns(service)
     await service.shutdown()
 
     # Rendered as an Approve/Deny card and resolved via the endpoint — no web link.
-    assert omnigent.resolved == [("conv_1", "elicit_url", True)]
+    assert triune.resolved == [("conv_1", "elicit_url", True)]
     assert not any("/approve/" in str(p.get("text")) for p in slack.posts)
 
 
@@ -3376,8 +3374,8 @@ async def test_post_answer_message_only_committed_is_not_dropped(tmp_path: Path)
     # the recovery (which silently truncated the reply in the thread).
     store = await _store(tmp_path)
     slack = FakeSlackClient()
-    omnigent = PreambleThenCommittedAnswerClient(_form_elicitation_event())
-    service, _pool, _setup = _service(store, omnigent)
+    triune = PreambleThenCommittedAnswerClient(_form_elicitation_event())
+    service, _pool, _setup = _service(store, triune)
     await _configure_user(store, "T1", "U1")
 
     await service.handle_app_mention(
@@ -3392,7 +3390,7 @@ async def test_post_answer_message_only_committed_is_not_dropped(tmp_path: Path)
     await service.handle_elicitation_action(
         session_id=sid, elicitation_id=eid, verdict=Verdict(accepted=True, content={"store": "A"})
     )
-    await _wait_for_resolved(omnigent)
+    await _wait_for_resolved(triune)
     # The verdict unblocks the answer stream; let it finish before cancelling tasks.
     await _wait_for_turns(service)
     await service.shutdown()
@@ -3401,7 +3399,7 @@ async def test_post_answer_message_only_committed_is_not_dropped(tmp_path: Path)
     assert any("You picked A. Full summary here." in s.text for s in slack.streams)
 
 
-class PreambleThenSilentAfterElicitationClient(FakeOmnigentClient):
+class PreambleThenSilentAfterElicitationClient(FakeTriuneClient):
     """The turn produces NO answer text on the stream at all — a preamble seals
     at the elicitation, and after resolution the answer never streams (it lives
     only in the server's committed message). Exercises the no-delta fallback
@@ -3439,12 +3437,12 @@ async def test_post_elicitation_answer_recovered_when_stream_silent(tmp_path: Pa
     # and recover the committed final message from the snapshot — exactly once.
     store = await _store(tmp_path)
     slack = FakeSlackClient()
-    omnigent = PreambleThenSilentAfterElicitationClient(_form_elicitation_event())
+    triune = PreambleThenSilentAfterElicitationClient(_form_elicitation_event())
     # The server's newest assistant message is the answer that never streamed.
     # Leaving the id unpinned gives each snapshot a fresh id, so the post-turn
     # final message is correctly seen as newer than the pre-turn baseline.
-    omnigent.latest_message = "Understood — leaving the file in place."
-    service, _pool, _setup = _service(store, omnigent)
+    triune.latest_message = "Understood — leaving the file in place."
+    service, _pool, _setup = _service(store, triune)
     await _configure_user(store, "T1", "U1")
 
     await service.handle_app_mention(
@@ -3475,8 +3473,8 @@ async def test_elicitation_clears_working_placeholder(tmp_path: Path) -> None:
     store = await _store(tmp_path)
     slack = FakeSlackClient()
     # No preamble text before the elicitation, so only the ack could be showing.
-    omnigent = ApprovalClient(elicitation_id="elicit_1")
-    service, _pool, _setup = _service(store, omnigent)
+    triune = ApprovalClient(elicitation_id="elicit_1")
+    service, _pool, _setup = _service(store, triune)
     await _configure_user(store, "T1", "U1")
 
     await service.handle_app_mention(
@@ -3494,7 +3492,7 @@ async def test_elicitation_clears_working_placeholder(tmp_path: Path) -> None:
     await service.handle_elicitation_action(
         session_id=sid, elicitation_id=eid, verdict=Verdict(accepted=True)
     )
-    await _wait_for_resolved(omnigent)
+    await _wait_for_resolved(triune)
     await _wait_for_turns(service)
     await service.shutdown()
 
@@ -3502,7 +3500,7 @@ async def test_elicitation_clears_working_placeholder(tmp_path: Path) -> None:
 # ── Stream enhancements: reasoning, policy-deny, files, todos ─────────
 
 
-class EventScriptClient(FakeOmnigentClient):
+class EventScriptClient(FakeTriuneClient):
     """Streams a fixed list of events, then settles idle.
 
     Lets a test assert how the service surfaces reasoning / policy-deny /

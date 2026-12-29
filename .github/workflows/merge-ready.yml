@@ -1,3 +1,4 @@
+# Modified for Triune.
 name: Merge Ready
 run-name: "${{ github.event_name == 'workflow_dispatch' && format('Merge Ready #{0} ({1})', inputs.pr, inputs.sha) || '' }}"
 
@@ -29,7 +30,7 @@ on:
   pull_request_target:
     types: [labeled, unlabeled]
   workflow_run:
-    workflows: [PR Template, CI, Lint, Docker build, E2E UI Tests, E2E Tests, Integration Tests, UI Snapshot, web Tests, Android Bundle, Security Scan, Trivy CVE Scan, Windows (native), Maintainer Approval]
+    workflows: [CI, Lint, Docker build, E2E UI Tests, E2E Tests, Integration Tests, UI Snapshot, web Tests, Android Bundle, Security Scan, Trivy CVE Scan, Windows (native), Maintainer Approval]
     types: [completed]
   check_run:
     types: [completed]
@@ -266,8 +267,6 @@ jobs:
         run: |
           python3 .github/scripts/maintainer_approval.py \
             --repository "$REPO" --pr-number "$PR" \
-            --trusted-author 'omni-resolve-agent[bot]' \
-            --trusted-successor 'omni-resolve-agent[bot]' \
             --check-dependency-reports
 
       - name: Compute gate outcome

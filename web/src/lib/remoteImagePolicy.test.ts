@@ -7,9 +7,9 @@ import {
 } from "./remoteImagePolicy";
 
 const path = "/v1/sessions/source/resources/files/file-one/content";
-const config = { origin: "https://triune.test", basePath: "/omnigent" };
+const config = { origin: "https://triune.test", basePath: "/triune" };
 describe("canonical session file routes", () => {
-  it.each([path, `/omnigent${path}`, `https://triune.test/omnigent${path}`])(
+  it.each([path, `/triune${path}`, `https://triune.test/triune${path}`])(
     "normalizes exact routes: %s",
     (source) => {
       expect(parseSessionFileSource(source, config)).toEqual({
@@ -20,20 +20,20 @@ describe("canonical session file routes", () => {
     },
   );
   it.each([
-    `https://elsewhere.test/omnigent${path}`,
-    `https://triune.test.evil/omnigent${path}`,
-    `https://user:secret@triune.test/omnigent${path}`,
+    `https://elsewhere.test/triune${path}`,
+    `https://triune.test.evil/triune${path}`,
+    `https://user:secret@triune.test/triune${path}`,
     `https://triune.test${path}`,
-    `//triune.test/omnigent${path}`,
-    `/omnigent-lookalike${path}`,
-    `/omnigent/omnigent${path}`,
+    `//triune.test/triune${path}`,
+    `/triune-lookalike${path}`,
+    `/triune/triune${path}`,
     `${path}?download=true`,
     `${path}#hash`,
     `${path}?`,
     `${path}#`,
     `${path}/`,
     `${path}/../content`,
-    `https://triune.test/omnigent/../omnigent${path}`,
+    `https://triune.test/triune/../triune${path}`,
     path.replace("source", "%73ource"),
     path.replace("source", "%2F"),
     path.replace("source", "%252f"),

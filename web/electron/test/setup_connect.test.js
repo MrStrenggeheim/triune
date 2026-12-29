@@ -1,3 +1,4 @@
+// Modified for Triune.
 "use strict";
 
 const { it } = require("node:test");
@@ -6,7 +7,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { JSDOM } = require("jsdom");
 
-const SERVER = "https://workspace.cloud.databricks.com/omnigent?o=123";
+const SERVER = "https://workspace.cloud.databricks.com/triune?o=123";
 const tick = () =>
   new Promise((resolve) => {
     setImmediate(resolve);
@@ -24,7 +25,7 @@ async function harness(
   const requests = [];
   const cancellations = [];
   let progress;
-  dom.window.omnigentSetup = {
+  dom.window.triuneSetup = {
     getServerUrl: async () => SERVER,
     getManagedServers: async () => [],
     getRecentServers: async () => recents,
@@ -186,19 +187,19 @@ it("does not pretend login stopped if cancellation itself fails", async (t) => {
 
 it("names recent servers that named themselves, keeping the host visible", async (t) => {
   const h = await harness(t, {
-    recents: ["https://omni.example/", "http://localhost:6767/"],
-    serverNames: { "https://omni.example": "Acme Engineering" },
+    recents: ["https://triune.example/", "http://localhost:6767/"],
+    serverNames: { "https://triune.example": "Acme Engineering" },
   });
   await tick();
   const labels = [...h.document.querySelectorAll("#recents-list .recent-btn")].map(
     (button) => button.textContent,
   );
-  assert.deepEqual(labels, ["Acme Engineering (omni.example)", "localhost:6767"]);
+  assert.deepEqual(labels, ["Acme Engineering (triune.example)", "localhost:6767"]);
 });
 
 it("lists hosts when the shell has no server names", async (t) => {
-  const h = await harness(t, { recents: ["https://omni.example/"] });
+  const h = await harness(t, { recents: ["https://triune.example/"] });
   await tick();
   const [button] = h.document.querySelectorAll("#recents-list .recent-btn");
-  assert.equal(button.textContent, "omni.example");
+  assert.equal(button.textContent, "triune.example");
 });

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: PDF files render inline through the FileViewer's <PdfViewer>.
 
 A file the server classifies as ``application/pdf`` (via

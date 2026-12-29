@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: shell policies gate the full ``env -S`` split-string invocation.
 
 coreutils ``env -S '<words>'`` splits the string into words and prepends
@@ -84,7 +85,7 @@ guardrails:
     github_guard:
       type: function
       function:
-        path: omnigent.policies.builtins.github.github_policy
+        path: triune.policies.builtins.github.github_policy
         arguments:
           write_repos: ["octo/hello"]
           write_branches: ["main"]
@@ -103,7 +104,7 @@ def _gated_session(base_url: str, runner_id: str, mock_url: str, command: str) -
     """
     # A fresh non-git cwd: if the policy fails to gate the push, git exits
     # immediately with "not a git repository" and never touches the network.
-    workspace = Path(tempfile.mkdtemp(prefix="omnigent-e2e-envsplit-"))
+    workspace = Path(tempfile.mkdtemp(prefix="triune-e2e-envsplit-"))
     name = f"env_split_probe_{uuid.uuid4().hex[:8]}"
     model = f"env-split-probe-{uuid.uuid4().hex[:8]}"
 

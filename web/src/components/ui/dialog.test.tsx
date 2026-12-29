@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createRef } from "react";
@@ -8,14 +9,14 @@ import { Dialog, DialogContent, DialogOverlay, DialogPortal, DialogTitle } from 
 // The iOS shell keeps the WKWebView layout viewport full-height when the soft
 // keyboard opens, so a modal capped at `85vh` and centered on `50%` would sit
 // partly behind the keyboard. DialogContent pins its height cap and centering
-// origin to the keyboard-aware `--omnigent-viewport-height` — but only inside
+// origin to the keyboard-aware `--triune-viewport-height` — but only inside
 // the iOS shell. These tests pin that gating.
 
 function setIOS(on: boolean): void {
   if (on) {
-    (window as unknown as Record<string, unknown>).omnigentNative = { kind: "ios" };
+    (window as unknown as Record<string, unknown>).triuneNative = { kind: "ios" };
   } else {
-    delete (window as unknown as Record<string, unknown>).omnigentNative;
+    delete (window as unknown as Record<string, unknown>).triuneNative;
   }
 }
 
@@ -41,8 +42,8 @@ describe("DialogContent keyboard-aware sizing", () => {
     renderDialog();
     const content = screen.getByRole("dialog");
     // Inline style (not a class) so it wins over any caller's max-h-[85vh].
-    expect(content.style.maxHeight).toContain("--omnigent-viewport-height");
-    expect(content.style.top).toContain("--omnigent-viewport-height");
+    expect(content.style.maxHeight).toContain("--triune-viewport-height");
+    expect(content.style.top).toContain("--triune-viewport-height");
   });
 
   // TRIUNE-FULL-AUDIT-b2801693fa2a69

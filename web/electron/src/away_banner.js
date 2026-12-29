@@ -1,10 +1,11 @@
+// Modified for Triune.
 // Detect when a shell window's main frame has navigated AWAY from its pinned
 // server (e.g. an SSO redirect to an identity provider) and stayed away. Kept
 // free of Electron imports so the behavior can be tested with a fake
 // webContents — the same pattern as workspace-root-bounce.js.
 //
 // "Away" is origin-based, so it covers every subpage of the server (a
-// Databricks ``…/omnigent`` mount with query args included): any committed
+// Databricks ``…/triune`` mount with query args included): any committed
 // main-frame URL on the pinned origin counts as "back", and the last such
 // URL is remembered so the banner can offer to return to the exact page the
 // user was on. Same-origin AUTH-GATE pages (the platform login page, the

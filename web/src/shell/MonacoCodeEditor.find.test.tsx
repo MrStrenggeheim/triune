@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Tests for the MonacoCodeEditor "Find in file" toggle wiring.
 //
 // The toolbar's Find button flips a `searchOpen` prop; the editor mirrors

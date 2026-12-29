@@ -9,7 +9,7 @@ import threading
 
 import pytest
 
-from omnigent.server.executors import REQUEST_THREADS, install_request_executor, run_background
+from triune.server.executors import REQUEST_THREADS, install_request_executor, run_background
 
 pytestmark = pytest.mark.asyncio
 _caller = contextvars.ContextVar[str]("caller")

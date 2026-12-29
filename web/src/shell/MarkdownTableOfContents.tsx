@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { TooltipButton } from "@/components/ui/tooltip";
 // Table of contents for markdown files, extracted from rendered heading elements.
 

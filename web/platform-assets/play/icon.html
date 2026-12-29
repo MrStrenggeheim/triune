@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Triune • Store icon</title>
+  </head>
+  <body style="margin: 0">
+    <canvas width="512" height="512" aria-label="Three violet strokes on navy"></canvas>
+    <script>
+      const image = new Image();
+      image.src = "../../public/triune-logo.svg";
+      image.onload = () => {
+        const canvas = document.querySelector("canvas");
+        const context = canvas.getContext("2d");
+        context.fillStyle = "#1E2742";
+        context.fillRect(0, 0, canvas.width, canvas.height);
+        const size = (canvas.width * 0.703) / (28 / 32);
+        const inset = (canvas.width - size) / 2;
+        context.drawImage(image, inset, inset, size, size);
+        canvas.dataset.ready = "true";
+      };
+    </script>
+  </body>
+</html>

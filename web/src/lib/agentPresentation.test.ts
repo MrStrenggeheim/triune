@@ -11,8 +11,8 @@ const child = (fields: Partial<ChildSessionInfo> = {}): ChildSessionInfo => ({
   tool: "codex-native-ui",
   session_name: "task",
   labels: {
-    "omnigent.wrapper": "codex-native-ui-subagent",
-    "omnigent.codex_native.agent_nickname": "Curie",
+    "triune.wrapper": "codex-native-ui-subagent",
+    "triune.codex_native.agent_nickname": "Curie",
   },
   busy: false,
   current_task_status: "completed",
@@ -40,8 +40,8 @@ it.skip("lets current generated task/name metadata replace captured names and ta
   const display = agentPresentation({
     child: child({
       labels: {
-        "omnigent.codex_native.agent_nickname": "Boole",
-        "omnigent.subagent.card_summary": "Review keyboard focus",
+        "triune.codex_native.agent_nickname": "Boole",
+        "triune.subagent.card_summary": "Review keyboard focus",
       },
     }),
     recordedName: "codex-native-ui",

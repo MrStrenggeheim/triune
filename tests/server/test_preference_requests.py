@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Preference admission shares a budget and retains cancelled worker slots."""
 
 import asyncio
@@ -8,9 +9,9 @@ from contextvars import ContextVar
 import pytest
 from fastapi import HTTPException
 
-from omnigent.db.db_models import workspace_scope
-from omnigent.server import preference_requests as module
 from tests._helpers.polling import poll_until_async
+from triune.db.db_models import workspace_scope
+from triune.server import preference_requests as module
 
 
 @pytest.mark.parametrize("managed", [False, True])

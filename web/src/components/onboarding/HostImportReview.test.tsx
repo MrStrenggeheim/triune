@@ -97,7 +97,7 @@ describe("ImportReviewGate", () => {
     fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
 
     await waitFor(() => expect(screen.queryByText("Your setup is ready")).toBeNull());
-    expect(window.localStorage.getItem("omnigent:imports-reviewed:a")).not.toBeNull();
+    expect(window.localStorage.getItem("triune:imports-reviewed:a")).not.toBeNull();
 
     cleanup();
     renderWithClient(<ImportReviewGate />);
@@ -106,7 +106,7 @@ describe("ImportReviewGate", () => {
   });
 
   it("skips offline, reviewed, and empty hosts, and names the host among several", async () => {
-    window.localStorage.setItem("omnigent:imports-reviewed:reviewed", "x");
+    window.localStorage.setItem("triune:imports-reviewed:reviewed", "x");
     serve(
       [host("offline", { status: "offline" }), host("reviewed"), host("empty"), host("fresh")],
       { offline: ["a"], reviewed: ["b"], fresh: ["c"] },
@@ -117,8 +117,8 @@ describe("ImportReviewGate", () => {
     expect(screen.getByText("/c")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     await waitFor(() => expect(screen.queryByText("Your setup is ready")).toBeNull());
-    expect(window.localStorage.getItem("omnigent:imports-reviewed:fresh")).not.toBeNull();
-    expect(window.localStorage.getItem("omnigent:imports-reviewed:empty")).toBeNull();
+    expect(window.localStorage.getItem("triune:imports-reviewed:fresh")).not.toBeNull();
+    expect(window.localStorage.getItem("triune:imports-reviewed:empty")).toBeNull();
   });
 
   it("stays closed when the import_review feature is disabled", () => {
@@ -194,7 +194,7 @@ describe("ImportReviewGate with a requested host", () => {
   });
 
   it("shows a reviewed target and clears the request on dismiss", async () => {
-    window.localStorage.setItem("omnigent:imports-reviewed:target", "x");
+    window.localStorage.setItem("triune:imports-reviewed:target", "x");
     serve([host("target"), host("other")], { target: ["t"], other: ["o"] });
     requestImportReview({ hostId: "target" });
     renderWithClient(<ImportReviewGate />);

@@ -1,7 +1,8 @@
+# Modified for Triune.
 """Tests for native-Codex provider routing (configure harnesses parity).
 
-Covers :func:`omnigent.inner.codex_executor._provider_codex_config_overrides`
-and :func:`omnigent.harnesses.codex_native.app_server.resolve_native_codex_launch` —
+Covers :func:`triune.inner.codex_executor._provider_codex_config_overrides`
+and :func:`triune.harnesses.codex_native.app_server.resolve_native_codex_launch` —
 the path that makes a native Codex terminal route through a ``configure
 harness`` provider just like the in-process codex harness, instead of only
 the Databricks ucode profile. Providers are constructed via the real config
@@ -18,26 +19,26 @@ from pathlib import Path
 import pytest
 import yaml
 
-from omnigent.errors import OmnigentError
-from omnigent.harnesses.codex_native.app_server import (
+from triune.errors import TriuneError
+from triune.harnesses.codex_native.app_server import (
     build_codex_native_server,
     codex_session_meta_model_provider,
     resolve_native_codex_launch,
 )
-from omnigent.inner.codex_executor import _provider_codex_config_overrides
-from omnigent.spec.types import AgentSpec, ApiKeyAuth, ExecutorSpec, ProviderAuth
+from triune.inner.codex_executor import _provider_codex_config_overrides
+from triune.spec.types import AgentSpec, ApiKeyAuth, ExecutorSpec, ProviderAuth
 
 
 @pytest.fixture()
 def _isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Isolate config + ambient so codex routing resolution is deterministic."""
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path))
-    monkeypatch.setenv("OMNIGENT_DISABLE_KEYRING", "1")
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_DISABLE_KEYRING", "1")
     monkeypatch.setenv("HOME", str(tmp_path))
     for var in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY", "CODEX_HOME"):
         monkeypatch.delenv(var, raising=False)
     monkeypatch.delenv("DATABRICKS_CONFIG_PROFILE", raising=False)
-    monkeypatch.setattr("omnigent.onboarding.ambient._ollama_reachable", lambda: False)
+    monkeypatch.setattr("triune.onboarding.ambient._ollama_reachable", lambda: False)
     return tmp_path
 
 
@@ -89,7 +90,7 @@ def test_native_codex_inline_api_key_routes_to_declared_endpoint(
             name="inline-auth",
             instructions="Test inline credentials.",
             executor=ExecutorSpec(
-                type="omnigent", auth=ApiKeyAuth(api_key=api_key, base_url=endpoint_url)
+                type="triune", auth=ApiKeyAuth(api_key=api_key, base_url=endpoint_url)
             ),
         )
     else:
@@ -119,7 +120,7 @@ def test_native_codex_resolved_api_key_preserves_literal_dollars(
     _isolated: Path, monkeypatch: pytest.MonkeyPatch, fragment: str | None
 ) -> None:
     """Literal dollars must neither change the bearer nor trigger login fallback."""
-    monkeypatch.delenv("OMNIGENT_KEY_FRAGMENT", raising=False)
+    monkeypatch.delenv("TRIUNE_KEY_FRAGMENT", raising=False)
     if fragment is None:
         monkeypatch.delenv("KEY_FRAGMENT", raising=False)
     else:
@@ -129,7 +130,7 @@ def test_native_codex_resolved_api_key_preserves_literal_dollars(
         spec_version=1,
         name="literal-key",
         instructions="Test literal credentials.",
-        executor=ExecutorSpec(type="omnigent", auth=ApiKeyAuth(api_key=api_key)),
+        executor=ExecutorSpec(type="triune", auth=ApiKeyAuth(api_key=api_key)),
     )
 
     launch = resolve_native_codex_launch(model="test-model", spec=spec)
@@ -158,7 +159,7 @@ def test_provider_codex_overrides_coerce_chat_wire_to_responses() -> None:
     )
     joined = "\n".join(overrides)
     assert 'model="qwen/qwen3.7-plus"' in joined
-    assert 'model_provider="omnigent_provider"' in joined
+    assert 'model_provider="triune_provider"' in joined
     assert 'base_url="https://openrouter.ai/api/v1"' in joined
     # chat is coerced to responses; codex >= 0.137 rejects a chat config.
     assert 'wire_api="responses"' in joined
@@ -188,7 +189,7 @@ def test_provider_codex_overrides_omit_model_line_when_none() -> None:
     )
     joined = "\n".join(overrides)
     assert "model=" not in joined.replace("model_provider=", "")  # no bare model= line
-    assert 'model_provider="omnigent_provider"' in joined
+    assert 'model_provider="triune_provider"' in joined
 
 
 def test_resolve_native_codex_launch_key_default_routes_via_overrides(
@@ -285,7 +286,7 @@ def test_resolve_native_codex_launch_subscription_ignores_private_inherited_home
     """
     A private inherited ``CODEX_HOME`` does not hide the real Codex login.
 
-    Nested Omnigent runs can inherit a per-session private Codex home from
+    Nested Triune runs can inherit a per-session private Codex home from
     the parent native terminal. Subscription routing must check the same real
     ``~/.codex`` source that the app-server launch will bridge from; otherwise
     it falls through to a key provider even though the Codex CLI is logged in.
@@ -309,7 +310,7 @@ def test_resolve_native_codex_launch_subscription_ignores_private_inherited_home
         },
     )
     _write_codex_login(_isolated, logged_in=True)
-    inherited = _isolated / ".omnigent" / "codex-native" / "abc123" / "codex-home"
+    inherited = _isolated / ".triune" / "codex-native" / "abc123" / "codex-home"
     inherited.mkdir(parents=True)
     monkeypatch.setenv("CODEX_HOME", str(inherited))
 
@@ -335,7 +336,7 @@ def test_resolve_native_codex_launch_subscription_no_login_falls_through_to_key(
     """
     # No ambient providers, so the fall-through target is unambiguously the
     # explicitly-configured key (not a detected env key / Ollama).
-    monkeypatch.setattr("omnigent.onboarding.ambient._ollama_reachable", lambda: False)
+    monkeypatch.setattr("triune.onboarding.ambient._ollama_reachable", lambda: False)
     _seed(
         _isolated,
         {
@@ -372,7 +373,7 @@ def test_resolve_native_codex_launch_subscription_no_login_no_alternative_uses_l
     user lands on is ChatGPT's, not a custom config.toml provider's. Failure
     with base_url/auth overrides would mean we fabricated a route from nothing.
     """
-    monkeypatch.setattr("omnigent.onboarding.ambient._ollama_reachable", lambda: False)
+    monkeypatch.setattr("triune.onboarding.ambient._ollama_reachable", lambda: False)
     _seed(
         _isolated,
         {"codex-subscription": {"kind": "subscription", "cli": "codex", "default": True}},
@@ -488,7 +489,7 @@ def test_resolve_native_codex_launch_dismissed_config_provider_pins_openai(
     codex kept answering through the gateway after Remove). The launch must
     pin codex's built-in ``openai`` provider instead.
     """
-    monkeypatch.setattr("omnigent.onboarding.ambient._ollama_reachable", lambda: False)
+    monkeypatch.setattr("triune.onboarding.ambient._ollama_reachable", lambda: False)
     codex_dir = _isolated / ".codex"
     codex_dir.mkdir()
     (codex_dir / "config.toml").write_text(_DISMISSIBLE_CODEX_CONFIG)
@@ -513,7 +514,7 @@ def test_resolve_native_codex_launch_undismissed_config_provider_routes_via_pin(
     ``openai``. Failure here means the no-provider neutralization fires too
     broadly and breaks the feature's golden path.
     """
-    monkeypatch.setattr("omnigent.onboarding.ambient._ollama_reachable", lambda: False)
+    monkeypatch.setattr("triune.onboarding.ambient._ollama_reachable", lambda: False)
     codex_dir = _isolated / ".codex"
     codex_dir.mkdir()
     (codex_dir / "config.toml").write_text(_DISMISSIBLE_CODEX_CONFIG)
@@ -533,7 +534,7 @@ def test_config_provider_shadowed_by_nondefault_explicit_entry_still_pins(
     still selects the provider from config.toml. An empty launch would make a
     synthesized resume rollout record OpenAI and lose this provider's auth.
     """
-    monkeypatch.setattr("omnigent.onboarding.ambient._ollama_reachable", lambda: False)
+    monkeypatch.setattr("triune.onboarding.ambient._ollama_reachable", lambda: False)
     codex_dir = _isolated / ".codex"
     codex_dir.mkdir()
     (codex_dir / "config.toml").write_text(_DISMISSIBLE_CODEX_CONFIG)
@@ -560,7 +561,7 @@ def test_shadowed_config_detection_uses_active_profile_provider(
     _isolated: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The fallback pins the provider selected by Codex's active profile."""
-    monkeypatch.setattr("omnigent.onboarding.ambient._ollama_reachable", lambda: False)
+    monkeypatch.setattr("triune.onboarding.ambient._ollama_reachable", lambda: False)
     codex_dir = _isolated / ".codex"
     codex_dir.mkdir()
     (codex_dir / "config.toml").write_text(
@@ -604,7 +605,7 @@ def _spec(*, auth: ProviderAuth | None = None, profile: str | None = None) -> Ag
         spec_version=1,
         name="test-codex-native",
         instructions="You are a test agent.",
-        executor=ExecutorSpec(type="omnigent", config=config, model=None, auth=auth),
+        executor=ExecutorSpec(type="triune", config=config, model=None, auth=auth),
         llm=None,
         os_env=None,
     )
@@ -706,7 +707,7 @@ def test_spec_without_auth_keeps_machine_resolution(_isolated: Path) -> None:
 
 def test_spec_provider_auth_undeclared_fails_loud(_isolated: Path) -> None:
     """A spec naming an undeclared provider raises instead of a silent timeout."""
-    with pytest.raises(OmnigentError, match="does-not-exist"):
+    with pytest.raises(TriuneError, match="does-not-exist"):
         resolve_native_codex_launch(
             model=None, spec=_spec(auth=ProviderAuth(name="does-not-exist"))
         )
@@ -958,7 +959,7 @@ def test_ambient_openai_selection_still_marks_login_required(_isolated: Path) ->
 
 
 def test_configured_provider_wins_over_ambient_builtin(_isolated: Path) -> None:
-    """An Omnigent provider default still routes ahead of the ambient built-in."""
+    """A Triune provider default still routes ahead of the ambient built-in."""
     _write_ambient_codex_config(_isolated, 'model_provider = "amazon-bedrock"\n')
     _seed(
         _isolated,
@@ -1081,7 +1082,7 @@ def test_global_api_key_routes_without_model_or_cli_login(
     launch = resolve_native_codex_launch(model=None)
 
     config = tomllib.loads("\n".join(launch.config_overrides))
-    assert config["model_provider"] == "omnigent_provider"
+    assert config["model_provider"] == "triune_provider"
     assert "model" not in config
     assert launch.model is None
     assert launch.login_required is False

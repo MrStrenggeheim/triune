@@ -1,4 +1,5 @@
 # Dependency CI selection
+<!-- Modified for Triune. -->
 
 The existing CI, E2E, E2E UI and Integration workflows use
 `dependency_scope.py` to select consumers of isolated dependency changes.
@@ -7,11 +8,11 @@ do not determine test coverage.
 
 | Modified files | Tests retained in these workflows |
 | --- | --- |
-| `dev/omnidev/Cargo.lock` | Locked `omnidev` build and Rust tests |
+| `dev/triunedev/Cargo.lock` | Locked `triunedev` build and Rust tests |
 | `tests/codex_parity/sidecar/Cargo.lock` | Locked sidecar build, Codex parity, two UI shards containing every sidecar fixture consumer |
 | `pnpm-lock.yaml`, `web/package.json` | Full server E2E (including lockfile pin guards), browser-contract and UI E2E suites; web tests and other existing workflows still run |
 | `.pre-commit-config.yaml` | Existing full pre-commit checks; no runtime tests |
-| Any other file, added/deleted/renamed file, or unknown checkout | Full existing suites plus `omnidev` |
+| Any other file, added/deleted/renamed file, or unknown checkout | Full existing suites plus `triunedev` |
 
 Bundles run the union of their consumers. Python dependencies, harness CLI
 pins, workflow changes, and workspace configuration changes retain full CI.
@@ -45,7 +46,7 @@ retry cannot be hidden by an older success with a completion timestamp.
 For automatic Dependabot updates, Maintainer Approval checks policy eligibility
 without waiting for CI. Merge Ready validates the security scan, advisory
 inventory, successful consumer jobs and completed workflows for the current
-head and main. The scheduled worker repeats those evidence checks before merging.
+head and main. The manually dispatched worker repeats those evidence checks before merging.
 Human approval retains the existing manual path; required CI still applies.
 
 Granting an automatic exemption first resets Merge Ready to pending so results

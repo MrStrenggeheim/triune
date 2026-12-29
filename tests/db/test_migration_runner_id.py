@@ -1,11 +1,12 @@
-"""Tests for the ``omnigent_conversation_metadata.runner_id`` column.
+# Modified for Triune.
+"""Tests for the ``triune_conversation_metadata.runner_id`` column.
 
 Per ``designs/RUNNER.md`` Phase 0: the column is nullable, no FK
 (runner records aren't persisted in v1), and is the load-bearing
 column for hard conversation affinity.
 
 After the schema split (aa1b2c3d4e5f), ``runner_id`` lives on
-``omnigent_conversation_metadata`` rather than ``conversations``.
+``triune_conversation_metadata`` rather than ``conversations``.
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.engine import Engine
 
-from omnigent.db.utils import clear_engine_cache, get_or_create_engine
+from triune.db.utils import clear_engine_cache, get_or_create_engine
 
 
 @pytest.fixture
@@ -33,7 +34,7 @@ def db_engine(tmp_path: Path) -> Iterator[Engine]:
 
 
 def test_migration_adds_runner_id_column_nullable(db_engine: Engine) -> None:
-    """The migration creates ``omnigent_conversation_metadata.runner_id`` as nullable VARCHAR(64).
+    """The migration creates ``triune_conversation_metadata.runner_id`` as nullable VARCHAR(64).
 
     Three properties matter:
     1. The column exists at all (proves the migration includes it).
@@ -46,15 +47,15 @@ def test_migration_adds_runner_id_column_nullable(db_engine: Engine) -> None:
     it'd need a value at insert time; (3) is mostly cosmetic but a
     drift signal.
     """
-    cols = sa.inspect(db_engine).get_columns("omnigent_conversation_metadata")
+    cols = sa.inspect(db_engine).get_columns("triune_conversation_metadata")
     runner_id_cols = [c for c in cols if c["name"] == "runner_id"]
     assert len(runner_id_cols) == 1, (
-        f"Expected exactly one 'runner_id' column on omnigent_conversation_metadata, "
+        f"Expected exactly one 'runner_id' column on triune_conversation_metadata, "
         f"got {len(runner_id_cols)}. "
         f"If 0, the migration didn't include the column."
     )
     runner_id_col = runner_id_cols[0]
-    assert runner_id_col["nullable"], "omnigent_conversation_metadata.runner_id must be NULLABLE"
+    assert runner_id_col["nullable"], "triune_conversation_metadata.runner_id must be NULLABLE"
     # SQLite reports VARCHAR(64) as VARCHAR(64); SQLAlchemy normalizes the
     # type. Compare on the type's class string rather than the raw repr.
     assert "VARCHAR" in str(runner_id_col["type"]).upper(), (
@@ -81,11 +82,11 @@ def test_runner_id_round_trip_null_and_value(db_engine: Engine) -> None:
             {"id": "0d42a93a625e91d8b607d375fbd860ad", "ts": 1700000000},
         )
         conn.execute(
-            sa.text("INSERT INTO omnigent_conversation_metadata (id, kind) VALUES (:id, 1)"),
+            sa.text("INSERT INTO triune_conversation_metadata (id, kind) VALUES (:id, 1)"),
             {"id": "0d42a93a625e91d8b607d375fbd860ad"},
         )
         result = conn.execute(
-            sa.text("SELECT runner_id FROM omnigent_conversation_metadata WHERE id = :id"),
+            sa.text("SELECT runner_id FROM triune_conversation_metadata WHERE id = :id"),
             {"id": "0d42a93a625e91d8b607d375fbd860ad"},
         ).scalar_one()
         assert result is None, f"Expected NULL on default-insert; got {result!r}"
@@ -101,13 +102,13 @@ def test_runner_id_round_trip_null_and_value(db_engine: Engine) -> None:
         )
         conn.execute(
             sa.text(
-                "INSERT INTO omnigent_conversation_metadata (id, kind, runner_id) "
+                "INSERT INTO triune_conversation_metadata (id, kind, runner_id) "
                 "VALUES (:id, 1, :rid)"
             ),
             {"id": "ee91e92728c76ca2647ad5459b008754", "rid": "runner-uuid-abc"},
         )
         result = conn.execute(
-            sa.text("SELECT runner_id FROM omnigent_conversation_metadata WHERE id = :id"),
+            sa.text("SELECT runner_id FROM triune_conversation_metadata WHERE id = :id"),
             {"id": "ee91e92728c76ca2647ad5459b008754"},
         ).scalar_one()
         assert result == "runner-uuid-abc", (
@@ -119,16 +120,16 @@ def test_runner_id_round_trip_null_and_value(db_engine: Engine) -> None:
 
 
 def test_no_foreign_key_constraint_on_runner_id(db_engine: Engine) -> None:
-    """``omnigent_conversation_metadata.runner_id`` MUST NOT have a foreign key constraint.
+    """``triune_conversation_metadata.runner_id`` MUST NOT have a foreign key constraint.
 
     Per RUNNER.md §5 "Persistence" the runner registry is in-memory
     only — there's no ``runners`` table for the column to reference.
     A FK here would either (a) require a runners table we don't have,
     or (b) silently succeed against a phantom row. Either is wrong.
     """
-    fks = sa.inspect(db_engine).get_foreign_keys("omnigent_conversation_metadata")
+    fks = sa.inspect(db_engine).get_foreign_keys("triune_conversation_metadata")
     runner_fks = [fk for fk in fks if "runner_id" in fk.get("constrained_columns", [])]
     assert runner_fks == [], (
-        f"omnigent_conversation_metadata.runner_id should have no FK; got {runner_fks}. "
+        f"triune_conversation_metadata.runner_id should have no FK; got {runner_fks}. "
         f"Runner records aren't persisted in v1, so any FK would be a bug."
     )

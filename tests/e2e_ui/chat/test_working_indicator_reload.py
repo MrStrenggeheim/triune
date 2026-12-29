@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Reload behavior for the main chat Working indicator.
 
 The regression covered here is specific to an active main session whose
@@ -18,7 +19,7 @@ from playwright.sync_api import Page, expect
 def _publish_status(
     base_url: str, session_id: str, status: str, response_id: str | None = None
 ) -> None:
-    """Publish a session status through the same Omnigent route native harnesses use.
+    """Publish a session status through the same Triune route native harnesses use.
 
     :param base_url: Base URL of the local e2e server, e.g.
         ``"http://127.0.0.1:51234"``.
@@ -1006,7 +1007,7 @@ def _hold_for_recording(page: Page, milliseconds: int = 1_500) -> None:
     :param milliseconds: Hold time when recording, e.g. ``1500``.
     :returns: None.
     """
-    if os.environ.get("OMNIGENT_E2E_RECORD_DIR"):
+    if os.environ.get("TRIUNE_E2E_RECORD_DIR"):
         page.wait_for_timeout(milliseconds)
 
 

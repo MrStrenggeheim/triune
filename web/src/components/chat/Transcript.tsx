@@ -1,3 +1,4 @@
+// Modified for Triune.
 import {
   closeTranscriptHistoryWindow,
   pageTranscriptHistoryWindow,
@@ -13,7 +14,6 @@ import {
   useChatScrollPreference,
 } from "@/lib/chatScrollPreference";
 import { useStartupInputReceipts } from "./StartupInputReceipts";
-// Modified for Triune.
 import { useTranscriptConvergenceDisplay } from "@/hooks/useTranscriptConvergenceDisplay";
 import { useResourceViewId } from "@/lib/panelFolder";
 import {
@@ -756,7 +756,7 @@ function TranscriptImpl({
               <>
                 {/* Use the header inset so a request never displaces the visible rows. */}
                 {(display.loadingMoreHistory || historyWindow?.loading === "older") && (
-                  <div className="pointer-events-none absolute inset-x-0 top-[calc(var(--omnigent-header-height)+var(--omnigent-inset-top))]">
+                  <div className="pointer-events-none absolute inset-x-0 top-[calc(var(--triune-header-height)+var(--triune-inset-top))]">
                     <HistoryLoadingIndicator />
                   </div>
                 )}

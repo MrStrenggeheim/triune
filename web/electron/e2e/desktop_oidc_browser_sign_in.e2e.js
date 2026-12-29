@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Desktop e2e: OIDC sign-in through a stand-in system browser (see
 // fixtures/fakeSystemBrowser.cjs). Proves the app window never reaches the IdP,
 // and that the session renews, survives a relaunch, and stays signed out.
@@ -63,7 +64,7 @@ describe(
     let server;
 
     before(async () => {
-      tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "omni-desktop-oidc-"));
+      tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "triune-desktop-oidc-"));
       idp = await startFakeOidcIdp();
       server = await spawnServer(tmpDir, { env: (url) => oidcServerEnv(idp, url) });
     });
@@ -75,7 +76,7 @@ describe(
     });
 
     it("signs in outside the app, renews silently, survives a relaunch, and signs out", async () => {
-      // A scratch HOME keeps the refresh grant (~/.omnigent) out of the real one.
+      // A scratch HOME keeps the refresh grant (~/.triune) out of the real one.
       const home = path.join(tmpDir, "home");
       fs.mkdirSync(home, { recursive: true });
       const userDataDir = path.join(tmpDir, "user-data");
@@ -108,7 +109,7 @@ describe(
         const me = await app.window.evaluate(() => fetch("/v1/me").then((r) => r.json()));
         assert.equal(me.user_id, idp.email);
         assert.ok(
-          fs.existsSync(path.join(home, ".omnigent", "oidc_tokens.json")),
+          fs.existsSync(path.join(home, ".triune", "oidc_tokens.json")),
           "the refresh grant was not stored",
         );
 
@@ -148,7 +149,7 @@ describe(
         assert.equal(await app.window.locator("#err").textContent(), "");
         assert.equal(await sessionCookie(app.electronApp, server.serverUrl), null);
         const tokens = JSON.parse(
-          fs.readFileSync(path.join(home, ".omnigent", "oidc_tokens.json"), "utf8"),
+          fs.readFileSync(path.join(home, ".triune", "oidc_tokens.json"), "utf8"),
         );
         assert.deepEqual(tokens, {});
         assert.deepEqual(await browserOpens(app.electronApp), []);

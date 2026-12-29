@@ -7,12 +7,12 @@ from dataclasses import fields
 import pytest
 from sqlalchemy import delete, event, insert, update
 
-from omnigent.db.db_models import (
+from triune.db.db_models import (
     SqlConversation,
     SqlConversationMetadata,
     workspace_scope,
 )
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 
 
 @pytest.fixture(params=["conversation_store", "split_db_conversation_store"])
@@ -30,12 +30,12 @@ def test_activity_projection_matches_light_read_and_preserves_branch_validation(
     child = store.create_conversation(
         parent_conversation_id=root.id,
         labels={
-            "omnigent.branch.source_conversation_id": root.id,
-            "omnigent.branch.inherited_item_count": "-1",
-            "omnigent.side_chat.source_id": "legacy-source",
-            "omnigent.pinned.local": "100",
-            "omnigent.pinned.other": "200",
-            "omni_project": "A project",
+            "triune.branch.source_conversation_id": root.id,
+            "triune.branch.inherited_item_count": "-1",
+            "triune.side_chat.source_id": "legacy-source",
+            "triune.pinned.local": "100",
+            "triune.pinned.other": "200",
+            "triune_project": "A project",
             "private-label": "must still pass through the viewer filter",
         },
     )
@@ -66,7 +66,7 @@ def test_activity_projection_matches_light_read_and_preserves_branch_validation(
         pytest.fail("Activity reads must not hydrate general conversation metadata")
 
     monkeypatch.setattr(store, "get_conversations", no_general_hydration)
-    import omnigent.stores.conversation_store.sqlalchemy_store as module
+    import triune.stores.conversation_store.sqlalchemy_store as module
 
     monkeypatch.setattr(module, "_to_conversation", no_general_hydration)
     monkeypatch.setattr(module, "_decode_session_overrides", no_general_hydration)
@@ -102,7 +102,7 @@ def test_activity_projection_matches_light_read_and_preserves_branch_validation(
     for field in fields(row):
         if field.name not in activity_fields:
             assert getattr(row, field.name) == getattr(defaults, field.name), field.name
-    store.set_labels(child.id, {"omnigent.branch.inherited_item_count": "0"})
+    store.set_labels(child.id, {"triune.branch.inherited_item_count": "0"})
     store.set_session_live_status(child.id, "failed")
     refreshed = store.get_activity_conversations([child.id])[child.id]
     assert refreshed.live_status == "failed"
@@ -131,7 +131,7 @@ def test_activity_projection_tenant_scope_missing_metadata_and_empty_reads(
                     "workspace_id": 17,
                 },
             )
-        store.set_labels(first.id, {"omni_project": "other tenant"})
+        store.set_labels(first.id, {"triune_project": "other tenant"})
         with store._engine.begin() as connection:
             connection.execute(
                 insert(SqlConversationMetadata), {"id": first.id, "workspace_id": 17}
@@ -140,7 +140,7 @@ def test_activity_projection_tenant_scope_missing_metadata_and_empty_reads(
         other = store.get_activity_conversations([first.id])[first.id]
         assert other.updated_at == 17
         assert other.live_status == "running"
-        assert other.labels == {"omni_project": "other tenant"}
+        assert other.labels == {"triune_project": "other tenant"}
     row = store.get_activity_conversations([first.id])[first.id]
     assert row.updated_at == first.updated_at
     assert row.live_status is None

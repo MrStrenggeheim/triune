@@ -1,11 +1,12 @@
+# Modified for Triune.
 """Tests for the CLI-side daemon-launch polling helpers.
 
-Covers ``omnigent.host.daemon_launch``: the online-wait loops must poll
+Covers ``triune.host.daemon_launch``: the online-wait loops must poll
 through *transient* transport errors (connection refused while the local
 server is still binding, a dropped keepalive) instead of crashing on the
 first one, and must surface the last transport error when the deadline
 expires. A regression here reproduces the CI failure where a single
-refused status poll killed ``omnigent run`` with a bare
+refused status poll killed ``triune run`` with a bare
 ``httpx.ConnectError`` even though the deadline had 50+ seconds left.
 """
 
@@ -15,9 +16,9 @@ import click
 import httpx
 import pytest
 
-from omnigent.cli_auth import OMNIGENT_SLICE_KEY_HEADER
-from omnigent.host import daemon_launch
-from omnigent.host.daemon_launch import (
+from triune.cli_auth import TRIUNE_SLICE_KEY_HEADER
+from triune.host import daemon_launch
+from triune.host.daemon_launch import (
     open_daemon_client,
     runner_is_online,
     wait_for_host_online,
@@ -31,14 +32,14 @@ def _no_ambient_host(monkeypatch: pytest.MonkeyPatch) -> None:
 
     ``databricks_request_headers`` (reached via ``open_daemon_client`` with no
     explicit host) falls back to the CLI's own host_id, so on a machine that IS
-    a host (a persisted ``~/.omnigent/config.yaml`` ``host:`` section) the
+    a host (a persisted ``~/.triune/config.yaml`` ``host:`` section) the
     "no slice key" assertions would pick up that ambient identity.
     """
     monkeypatch.setattr(
-        "omnigent.host.identity.load_host_identity_if_present",
+        "triune.host.identity.load_host_identity_if_present",
         lambda *a, **k: None,
     )
-    monkeypatch.delenv("OMNIGENT_RUNNER_SLICE_KEY", raising=False)
+    monkeypatch.delenv("TRIUNE_RUNNER_SLICE_KEY", raising=False)
 
 
 class _FlakyThenOnline:
@@ -117,7 +118,7 @@ class _HtmlThenOnline:
         if self.requests_seen <= self.html_polls:
             return httpx.Response(
                 200,
-                text="<!doctype html><title>omnigent</title>",
+                text="<!doctype html><title>triune</title>",
                 headers={"content-type": "text/html"},
             )
         return httpx.Response(200, json=self.body)
@@ -139,7 +140,7 @@ class _AlwaysHtml:
         self.requests_seen += 1
         return httpx.Response(
             200,
-            text="<!doctype html><title>omnigent</title>",
+            text="<!doctype html><title>triune</title>",
             headers={"content-type": "text/html"},
         )
 
@@ -377,24 +378,24 @@ async def test_open_daemon_client_pins_slice_key_on_workspace_mount() -> None:
     are preserved.
     """
     async with open_daemon_client(
-        "https://ws.example.com/api/2.0/omnigent",
+        "https://ws.example.com/api/2.0/triune",
         {"Authorization": "Bearer t"},
         "host_abc123",
     ) as client:
-        assert client.headers.get(OMNIGENT_SLICE_KEY_HEADER) == "host_abc123"
+        assert client.headers.get(TRIUNE_SLICE_KEY_HEADER) == "host_abc123"
         assert client.headers.get("Authorization") == "Bearer t"
 
 
 async def test_open_daemon_client_no_slice_key_off_workspace() -> None:
     """An unsharded server has no sharding layer, so no key is baked."""
     async with open_daemon_client("http://test", {}, "host_abc123") as client:
-        assert OMNIGENT_SLICE_KEY_HEADER not in client.headers
+        assert TRIUNE_SLICE_KEY_HEADER not in client.headers
 
 
 async def test_open_daemon_client_no_slice_key_without_host() -> None:
     """A hostless (local) session leaves routing to the default fallback."""
-    async with open_daemon_client("https://ws.example.com/api/2.0/omnigent", {}, None) as client:
-        assert OMNIGENT_SLICE_KEY_HEADER not in client.headers
+    async with open_daemon_client("https://ws.example.com/api/2.0/triune", {}, None) as client:
+        assert TRIUNE_SLICE_KEY_HEADER not in client.headers
 
 
 def test_daemon_poll_intervals_open_tight_then_hold_at_the_cadence() -> None:

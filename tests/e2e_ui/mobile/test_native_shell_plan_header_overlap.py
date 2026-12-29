@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: native shells — the pinned Plan header must stay clear of the floating controls.
 
 The iOS WKWebView shell shifts the floating chat header down by the OS
@@ -13,19 +14,19 @@ the Plan progress header is pinned at the top → the floating controls on the
 left and right overlap the blue bar.
 
 The Android shell shifts the header by the same rule (keyed off
-``--omnigent-android-safe-area-top``, since Android's WebView reports
+``--triune-android-safe-area-top``, since Android's WebView reports
 ``env(safe-area-inset-top)`` as 0), so the journey is exercised under both
 shells.
 
 The e2e_ui harness runs the SPA in plain Chromium, so each shell is emulated
 the same way ``test_android_shell.py`` emulates Android: a minimal
-``window.omnigentNative = {kind: ..., ...}`` bridge is injected before any
+``window.triuneNative = {kind: ..., ...}`` bridge is injected before any
 app script runs, which makes ``isIOSShell()`` / ``isAndroidShell()`` true and
 the ``AppShell`` tag its root ``data-ios-native`` / ``data-android-native`` —
 activating the exact ``index.css`` rules the real shells use. The notch is
 emulated per platform: on iOS via CDP ``Emulation.setSafeAreaInsetsOverride``
 (so ``env(safe-area-inset-top)`` resolves to a real 47px iPhone-13-class
-inset), on Android by injecting ``--omnigent-android-safe-area-top`` the way
+inset), on Android by injecting ``--triune-android-safe-area-top`` the way
 the native layer does.
 
 The plan is published straight through the Sessions events route (the same
@@ -49,13 +50,13 @@ _IPHONE_VIEWPORT = {"width": 390, "height": 664}
 _IPHONE_SAFE_AREA = {"top": 47, "left": 0, "bottom": 34, "right": 0}
 
 # Minimal stand-in for the iOS WKWebView bridge (``web/ios``'s injected
-# ``window.omnigentNative``). Runs before any app script on every navigation
+# ``window.triuneNative``). Runs before any app script on every navigation
 # (``add_init_script``), so ``nativeApi()`` in ``nativeBridge.ts`` sees a
 # native iOS shell. ``kind`` is what ``isIOSShell()`` keys off; every other
 # member is a guarded no-op so unrelated native calls (badge / notify /
 # insets / view-mode / sidebar-drag subscriptions) don't throw under the stub.
 _IOS_SHELL_INIT_SCRIPT = """
-window.omnigentNative = {
+window.triuneNative = {
   kind: "ios",
   setBadgeCount: function () {},
   notify: function () { return Promise.resolve(false); },
@@ -74,7 +75,7 @@ window.omnigentNative = {
 # what ``isAndroidShell()`` keys off; the rest keep unrelated native calls
 # from throwing under the stub.
 _ANDROID_SHELL_INIT_SCRIPT = """
-window.omnigentNative = {
+window.triuneNative = {
   kind: "android",
   setBadgeCount: function () {},
   notify: function () { return Promise.resolve(false); },
@@ -197,10 +198,10 @@ def test_native_shell_plan_header_clears_floating_controls(
     if shell == "android":
         # Android's WebView reports env(safe-area-inset-top) as 0; the native
         # layer measures the OS inset and injects it as a CSS var, which
-        # index.css folds into --omnigent-safe-top (see test_android_shell.py).
+        # index.css folds into --triune-safe-top (see test_android_shell.py).
         page.evaluate(
             "() => document.documentElement.style"
-            f".setProperty('--omnigent-android-safe-area-top', '{_IPHONE_SAFE_AREA['top']}px')"
+            f".setProperty('--triune-android-safe-area-top', '{_IPHONE_SAFE_AREA['top']}px')"
         )
 
     tracker = page.locator(_TRACKER)

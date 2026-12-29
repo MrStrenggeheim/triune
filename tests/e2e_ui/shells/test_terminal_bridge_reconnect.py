@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Browser terminals recover after transport errors and temporary routing misses.
 
 Proxy a real terminal WebSocket and close it twice, letting the browser
@@ -89,7 +90,7 @@ def test_embedded_terminal_reconnects_after_transport_close(
     if surface == "agent-terminal":
         response = httpx.patch(
             f"{base_url}/v1/sessions/{session_id}",
-            json={"labels": {"omnigent.ui": "terminal"}},
+            json={"labels": {"triune.ui": "terminal"}},
             timeout=10,
         )
         response.raise_for_status()

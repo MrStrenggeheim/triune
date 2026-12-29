@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Codex discovery failures retain diagnostics for the launch that failed."""
 
 from __future__ import annotations
@@ -14,19 +15,19 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from omnigent.debug_logging import PRIMARY_SESSION_ID_ENV_VAR, record_to_row
-from omnigent.harnesses.codex_native import forwarder
-from omnigent.harnesses.codex_native.app_server import CodexAppServerClient, CodexNativeAppServer
-from omnigent.harnesses.codex_native.bridge import (
+from triune.debug_logging import PRIMARY_SESSION_ID_ENV_VAR, record_to_row
+from triune.harnesses.codex_native import forwarder
+from triune.harnesses.codex_native.app_server import CodexAppServerClient, CodexNativeAppServer
+from triune.harnesses.codex_native.bridge import (
     read_bridge_startup_error,
     read_bridge_state,
     write_bridge_startup_error,
 )
-from omnigent.inner.terminal import TerminalInstance
-from omnigent.process_logging import RedactingLogFormatter
-from omnigent.runner.native import orchestration
+from triune.inner.terminal import TerminalInstance
+from triune.process_logging import RedactingLogFormatter
+from triune.runner.native import orchestration
 
-_STDERR_ENV = "OMNIGENT_HARNESS_STDERR_ENABLED"
+_STDERR_ENV = "TRIUNE_HARNESS_STDERR_ENABLED"
 
 
 @dataclass
@@ -151,7 +152,7 @@ async def test_startup_failure_is_visible_at_error_and_belongs_to_child(
     monkeypatch.setenv(PRIMARY_SESSION_ID_ENV_VAR, "parent-runner-session")
     monkeypatch.setattr(forwarder, "wait_for_thread_started", AsyncMock(side_effect=error))
 
-    with caplog.at_level(logging.ERROR, logger="omnigent.runner.app"):
+    with caplog.at_level(logging.ERROR, logger="triune.runner.app"):
         await _discover(
             startup,
             thread_start_timeout_seconds=configured_timeout,
@@ -214,7 +215,7 @@ async def test_failure_snapshots_reader_and_process_before_cleanup(
         forwarder, "wait_for_thread_started", AsyncMock(side_effect=RuntimeError())
     )
 
-    with caplog.at_level(logging.ERROR, logger="omnigent.runner.app"):
+    with caplog.at_level(logging.ERROR, logger="triune.runner.app"):
         await _discover(startup)
 
     [record] = _failure_records(caplog)
@@ -242,7 +243,7 @@ async def test_failure_diagnostics_use_original_launch_not_registry_replacement(
         forwarder, "wait_for_thread_started", AsyncMock(side_effect=TimeoutError())
     )
 
-    with caplog.at_level(logging.ERROR, logger="omnigent.runner.app"):
+    with caplog.at_level(logging.ERROR, logger="triune.runner.app"):
         await _discover(startup)
 
     [record] = _failure_records(caplog)
@@ -303,7 +304,7 @@ async def test_terminal_exit_fails_without_waiting_for_thread_timeout(
         raise AssertionError("unreachable")
 
     monkeypatch.setattr(forwarder, "wait_for_thread_started", thread_never_starts)
-    with caplog.at_level(logging.ERROR, logger="omnigent.runner.app"):
+    with caplog.at_level(logging.ERROR, logger="triune.runner.app"):
         await asyncio.wait_for(
             _discover(
                 startup,
@@ -377,7 +378,7 @@ async def test_timeout_captures_tui_exit_when_discovery_misses_it(
         "_wait_for_codex_thread_or_terminal_exit",
         timeout_without_detecting_exit,
     )
-    with caplog.at_level(logging.ERROR, logger="omnigent.runner.app"):
+    with caplog.at_level(logging.ERROR, logger="triune.runner.app"):
         await asyncio.wait_for(
             _discover(startup, terminal_instance=terminal, thread_start_timeout_seconds=120),
             timeout=1,
@@ -702,7 +703,7 @@ async def test_failure_emits_bounded_redacted_stderr_at_error_level(
         forwarder, "wait_for_thread_started", AsyncMock(side_effect=TimeoutError())
     )
 
-    with caplog.at_level(logging.ERROR, logger="omnigent.runner.app"):
+    with caplog.at_level(logging.ERROR, logger="triune.runner.app"):
         await _discover(startup)
 
     [record] = _failure_records(caplog)
@@ -742,7 +743,7 @@ async def test_failure_omits_stderr_without_capture_opt_in(
         forwarder, "wait_for_thread_started", AsyncMock(side_effect=TimeoutError())
     )
 
-    with caplog.at_level(logging.ERROR, logger="omnigent.runner.app"):
+    with caplog.at_level(logging.ERROR, logger="triune.runner.app"):
         await _discover(startup)
 
     [record] = _failure_records(caplog)
@@ -779,14 +780,14 @@ async def test_diagnostics_error_preserves_original_failure_and_cleanup(
 
     discovery_error = TimeoutError("thread did not start")
     monkeypatch.setattr(
-        "omnigent.harnesses.codex_native.diagnostics.collect_codex_startup_diagnostics",
+        "triune.harnesses.codex_native.diagnostics.collect_codex_startup_diagnostics",
         broken_diagnostics,
     )
     monkeypatch.setattr(
         forwarder, "wait_for_thread_started", AsyncMock(side_effect=discovery_error)
     )
 
-    with caplog.at_level(logging.ERROR, logger="omnigent.runner.app"):
+    with caplog.at_level(logging.ERROR, logger="triune.runner.app"):
         await _discover(startup)
 
     [record] = _failure_records(caplog)
@@ -816,7 +817,7 @@ async def test_cancellation_cleans_up_without_reporting_startup_failure(
         forwarder, "wait_for_thread_started", AsyncMock(side_effect=asyncio.CancelledError())
     )
 
-    with caplog.at_level(logging.ERROR, logger="omnigent.runner.app"):
+    with caplog.at_level(logging.ERROR, logger="triune.runner.app"):
         with pytest.raises(asyncio.CancelledError):
             await _discover(startup)
 
@@ -850,11 +851,11 @@ async def test_success_starts_forwarder_without_reporting_startup_failure(
         forwarder, "wait_for_thread_started", AsyncMock(return_value="thread-ready")
     )
     monkeypatch.setattr(forwarder, "supervise_forwarder", supervise)
-    monkeypatch.setattr("omnigent.cli_auth.open_server_client", open_server_client)
-    monkeypatch.setattr("omnigent.runner._entry._make_auth_token_factory", lambda: None)
+    monkeypatch.setattr("triune.cli_auth.open_server_client", open_server_client)
+    monkeypatch.setattr("triune.runner._entry._make_auth_token_factory", lambda: None)
     monkeypatch.setenv("RUNNER_SERVER_URL", "http://127.0.0.1:1")
 
-    with caplog.at_level(logging.ERROR, logger="omnigent.runner.app"):
+    with caplog.at_level(logging.ERROR, logger="triune.runner.app"):
         await _discover(startup)
 
     assert _failure_records(caplog) == []
@@ -935,8 +936,8 @@ def test_launch_projection_arms_exit_watch(tmp_path: Path) -> None:
     ``tmux_socket``, the earlier bare ``!=`` guard could only have misfired on
     a launch path that omitted the key.
     """
-    from omnigent.entities.session_resources import terminal_resource_view
-    from omnigent.terminals.registry import TerminalListEntry, TerminalRegistry
+    from triune.entities.session_resources import terminal_resource_view
+    from triune.terminals.registry import TerminalListEntry, TerminalRegistry
 
     session_id = "conv_launch"
     instance = _live_terminal(tmp_path)
@@ -972,7 +973,7 @@ def test_launch_projection_without_socket_still_arms(tmp_path: Path) -> None:
     fast-fail. The decision now keeps the instance so an early exit still
     fails fast.
     """
-    from omnigent.terminals.registry import TerminalRegistry
+    from triune.terminals.registry import TerminalRegistry
 
     session_id = "conv_launch_nosocket"
     instance = _live_terminal(tmp_path)

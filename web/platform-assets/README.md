@@ -1,11 +1,17 @@
 # Platform Assets
 
-Shared native-platform assets for wrappers around the Omnigent web UI.
+<!-- Modified for Triune. -->
+
+Shared native-platform assets for wrappers around the Triune web UI.
 
 - `AppIcon.icon` is the Apple Icon Composer source of truth for the app icon.
-  The iOS project references it directly. Electron consumes generated
-  artifacts in `electron/icons/` (`Assets.car`, `icon.icns`, `icon.png`, and
-  `icon.ico`) so packaging does not require Xcode 26.
+  The iOS project references it directly.
+  Electron compiles it on macOS with Xcode during distribution builds.
+  Local builds also use the static Triune icons under `electron/icons/`.
+- `play/` contains the English Play listing artwork.
+  From the project root, run `heavy-job -- .venv/bin/python scripts/render_play_assets.py` with Playwright Chromium installed.
+  The feature graphic illustrates a conversation about a workspace checklist.
+  The full-bleed navy icon uses the shared violet mark.
 - `logos/` contains the setup-screen logo SVGs. Electron loads them from
   `platform-assets` at runtime; iOS symlinks them into its asset catalog so the
   SwiftUI setup screen uses the same sources.
@@ -27,4 +33,4 @@ Every dimension is a multiple of the stroke width `s`, so the proportions hold a
 
 The 70.3% home-screen scale is shared with the other apps of the suite, so their icons match in size.
 On Android adaptive icons the same rule means a 66 dp safe circle on the 108 dp layer.
-`Assets.car` and `icon.icns` must be recompiled from `AppIcon.icon` on a Mac after mark changes.
+Rebuild and inspect both macOS release architectures after a mark change.

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: ⌘/Ctrl+K opens the command palette and jumps to a session.
 
 Covers the command palette added in ``ap-web/src/shell/CommandPalette.tsx`` and

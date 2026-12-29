@@ -1,8 +1,9 @@
+# Modified for Triune.
 """count_chars fixture tool (sync; returns character count)."""
 
 from __future__ import annotations
 
-from omnigent_client.tools import tool
+from triune_client.tools import tool
 
 
 @tool

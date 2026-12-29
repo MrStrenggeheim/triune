@@ -1,4 +1,5 @@
-"""Tests for the request-phase data helpers in ``omnigent.policies.schema``.
+# Modified for Triune.
+"""Tests for the request-phase data helpers in ``triune.policies.schema``.
 
 ``request_user_text`` and ``request_attachments`` normalize the REQUEST-phase
 ``event["data"]`` — a ``{"user_content", "attachments"}`` dict from the server
@@ -12,7 +13,7 @@ import os
 
 import pytest
 
-from omnigent.policies.schema import request_attachments, request_user_text
+from triune.policies.schema import request_attachments, request_user_text
 
 
 @pytest.mark.skipif(

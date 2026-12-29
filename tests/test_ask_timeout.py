@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Drift guard for the policy-ASK delivery timeouts.
 
 A policy ASK is a human-in-the-loop gate: the verdict is delivered
@@ -15,11 +16,11 @@ unreachable server still fails out promptly. If any delivery budget drops
 below ``DEFAULT_ASK_TIMEOUT`` again, these fail loudly.
 """
 
-import omnigent.runner.pending_approvals as pending_approvals
-import omnigent.runner.tool_dispatch as tool_dispatch
-import omnigent.runtime.harnesses._scaffold as scaffold
-from omnigent.runner import policy_proxy
-from omnigent.spec.types import DEFAULT_ASK_TIMEOUT
+import triune.runner.pending_approvals as pending_approvals
+import triune.runner.tool_dispatch as tool_dispatch
+import triune.runtime.harnesses._scaffold as scaffold
+from triune.runner import policy_proxy
+from triune.spec.types import DEFAULT_ASK_TIMEOUT
 
 # The deciding policy's default ASK budget — one day. Every delivery client
 # that can park behind the gate is pinned to this so none caps the wait first.

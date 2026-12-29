@@ -80,6 +80,7 @@ import {
 import { readChatFileMarkdown } from "@/lib/chatFileCards";
 import { isPathologicalMarkdownText } from "@/lib/markdownText";
 import { splitArtifactMarkdown } from "@/artifacts/artifactProtocol";
+import { useCompanion } from "@/mobile/CompanionContext";
 import { StreamingSvg } from "@/artifacts/StreamingSvg";
 import { DesktopLinkDestinationContext } from "@/workbench/WorkbenchLinkDestination";
 
@@ -758,6 +759,7 @@ export function FilePathAwareMessageResponse({
   // plain break-anywhere text instead. Both call sites (assistant text blocks
   // and the user bubble) flow through here, so this one guard covers both.
   const pathological = useMemo(() => isPathologicalMarkdownText(text), [text]);
+  const companion = useCompanion();
   const artifactParts = useMemo(() => {
     if (!isString || pathological) return [];
     const cards =
@@ -775,7 +777,7 @@ export function FilePathAwareMessageResponse({
     );
   }, [isString, pathological, text, userQuotes, fileLinks, sessionId, streamingSvg]);
   // Warm the lazy chunk during generation so closing the fence needn't wait on a download.
-  const previewingSvg = artifactParts.at(-1)?.kind === "streaming-svg";
+  const previewingSvg = !companion && artifactParts.at(-1)?.kind === "streaming-svg";
   useEffect(() => {
     if (previewingSvg)
       void loadArtifactFrame().catch((error) =>
@@ -813,6 +815,10 @@ export function FilePathAwareMessageResponse({
                   />
                 )}
               />
+            ) : companion && part.kind !== "markdown" ? (
+              <p key={part.offset} className="text-ui text-muted-foreground">
+                Interactive previews are unavailable in this app.
+              </p>
             ) : part.kind === "artifact" ? (
               <div key={`artifact:${part.offset}`} className="my-4 min-w-0 first:mt-0 last:mb-0">
                 <Suspense fallback={<ContentSkeleton label="Loading artifact…" rows={3} />}>

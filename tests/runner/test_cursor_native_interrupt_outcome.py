@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Cursor interrupts wait for the stop hook's actual turn outcome."""
 
 from __future__ import annotations
@@ -12,17 +13,6 @@ from unittest.mock import AsyncMock, Mock
 import httpx
 import pytest
 
-from omnigent.entities import ConversationItem, MessageData, PagedList
-from omnigent.harnesses.cursor_native import bridge
-from omnigent.harnesses.cursor_native import forwarder as fwd
-from omnigent.harnesses.cursor_native import status as cursor_status
-from omnigent.runner import app as runner_app
-from omnigent.runner import subagent_work
-from omnigent.server.routes._sessions.orchestration import (
-    _enrich_terminal_status_with_subagent_output,
-)
-from omnigent.spec.types import AgentSpec, ExecutorSpec
-from omnigent.stores.conversation_store import ConversationStore
 from tests.budgets import budget
 from tests.runner.conftest import (
     _drain_session_event_queue,
@@ -31,6 +21,17 @@ from tests.runner.conftest import (
     _ScriptedHarnessClient,
 )
 from tests.runner.helpers import NullServerClient
+from triune.entities import ConversationItem, MessageData, PagedList
+from triune.harnesses.cursor_native import bridge
+from triune.harnesses.cursor_native import forwarder as fwd
+from triune.harnesses.cursor_native import status as cursor_status
+from triune.runner import app as runner_app
+from triune.runner import subagent_work
+from triune.server.routes._sessions.orchestration import (
+    _enrich_terminal_status_with_subagent_output,
+)
+from triune.spec.types import AgentSpec, ExecutorSpec
+from triune.stores.conversation_store import ConversationStore
 
 
 @pytest.mark.parametrize("append_later", [False, True], ids=["backlog", "during-retry"])
@@ -162,14 +163,14 @@ async def test_cursor_interrupt_delivers_actual_stop_outcome(
     injected: list[object] = []
     monkeypatch.setattr(bridge, "inject_interrupt", lambda path, **kw: injected.append(path))
     monkeypatch.setattr(
-        "omnigent.runner.native.orchestration._auto_create_cursor_terminal", AsyncMock()
+        "triune.runner.native.orchestration._auto_create_cursor_terminal", AsyncMock()
     )
 
     async def resolve_spec(*_args: Any, **_kwargs: Any) -> AgentSpec:
         return AgentSpec(
             spec_version=1,
             name="research",
-            executor=ExecutorSpec(type="omnigent", config={"harness": "cursor-native"}),
+            executor=ExecutorSpec(type="triune", config={"harness": "cursor-native"}),
         )
 
     app = runner_app.create_runner_app(

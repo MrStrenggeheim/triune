@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for integration journey-suite model selection."""
 
 from __future__ import annotations
@@ -9,8 +10,8 @@ import pytest
 from tests import _model_pools
 from tests.integration.model_selection import resolve_default_model
 
-_SPREAD_ENV = "OMNIGENT_TEST_MODEL_SPREAD"
-_GPT_POOL_ENV = "OMNIGENT_TEST_MODEL_POOL_GPT"
+_SPREAD_ENV = "TRIUNE_TEST_MODEL_SPREAD"
+_GPT_POOL_ENV = "TRIUNE_TEST_MODEL_POOL_GPT"
 
 
 @pytest.fixture(autouse=True)

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the policy registry route (``GET /v1/policy-registry``)."""
 
 from __future__ import annotations
@@ -38,7 +39,7 @@ async def test_internal_only_policies_excluded_from_registry(
     allowlist (for sys_session_send to attach them) but don't appear in the
     UI's policy selector.
     """
-    from omnigent.policies.registry import get_registry, load_registry
+    from triune.policies.registry import get_registry, load_registry
 
     # Ensure the registry is loaded with all built-in policies.
     load_registry()

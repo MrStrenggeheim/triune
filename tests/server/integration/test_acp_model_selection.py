@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Exercise ACP model policy through persisted sessions and runner launch wiring."""
 
 from __future__ import annotations
@@ -12,12 +13,12 @@ import httpx
 import pytest
 import yaml
 
-from omnigent.runner.app import _build_spawn_env_from_spec
-from omnigent.runtime import get_agent_cache, get_agent_store, get_conversation_store
-from omnigent.server.routes._sessions import orchestration
-from omnigent.server.routes._sessions.helpers import _load_agent_spec_for_session
 from tests._helpers.providers import isolate_provider_resolution
 from tests.server.helpers import build_agent_bundle, create_test_agent
+from triune.runner.app import _build_spawn_env_from_spec
+from triune.runtime import get_agent_cache, get_agent_store, get_conversation_store
+from triune.server.routes._sessions import orchestration
+from triune.server.routes._sessions.helpers import _load_agent_spec_for_session
 
 pytestmark = pytest.mark.asyncio
 
@@ -63,7 +64,7 @@ def _isolated_provider_config(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -
 def _executor(provider: str | None = "curated") -> dict[str, Any]:
     """Build an ACP executor whose command is never started by these metadata-only tests."""
     executor: dict[str, Any] = {
-        "type": "omnigent",
+        "type": "triune",
         "config": {"harness": "acp:synthetic"},
     }
     if provider is not None:
@@ -102,7 +103,7 @@ def _break_provider_resolution(
     def fail_resolution(*_args: object, **_kwargs: object) -> None:
         raise RuntimeError("provider configuration unavailable")
 
-    monkeypatch.setattr("omnigent.runtime.workflow._resolve_provider_for_build", fail_resolution)
+    monkeypatch.setattr("triune.runtime.workflow._resolve_provider_for_build", fail_resolution)
     return 500
 
 

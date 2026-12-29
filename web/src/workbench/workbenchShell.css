@@ -3,7 +3,7 @@
   --workbench-header-height: var(--density-header-height, 48px);
   --background: var(--workspace-content);
   background: var(--workspace-content);
-  padding-bottom: var(--omnigent-safe-bottom, 0px);
+  padding-bottom: var(--triune-safe-bottom, 0px);
 }
 
 .unified-workbench .conversations-sidebar {
@@ -59,21 +59,21 @@ html[data-electron-mac] .unified-workbench .sidebar-header-row {
 }
 .unified-workbench:is([data-ios-native], [data-android-native]),
 :root[data-ios-standalone] .unified-workbench {
-  padding-top: var(--omnigent-safe-top, 0px);
-  padding-bottom: var(--omnigent-safe-bottom, 0px);
+  padding-top: var(--triune-safe-top, 0px);
+  padding-bottom: var(--triune-safe-bottom, 0px);
 }
 /* Extend the actual app-bar paint into the shell-owned top inset. */
 .unified-workbench:is([data-ios-native], [data-android-native]) .workbench-app-bar::before {
   content: "";
   position: absolute;
   inset: auto 0 100%;
-  height: var(--omnigent-safe-top, 0px);
+  height: var(--triune-safe-top, 0px);
   background: var(--workspace-appbar);
   pointer-events: none;
 }
 .unified-workbench:is([data-ios-native], [data-android-native]) .conversations-sidebar,
 :root[data-ios-standalone] .unified-workbench .conversations-sidebar {
-  top: calc(var(--workbench-header-height) + var(--omnigent-safe-top, 0px));
+  top: calc(var(--workbench-header-height) + var(--triune-safe-top, 0px));
 }
 
 /* All docked view roots share one content surface. */
@@ -168,8 +168,8 @@ html[data-electron-mac] .unified-workbench .sidebar-header-row {
 
 /* The global application bar is in normal flow, unlike legacy routed headers. */
 .unified-workbench .workbench-routed-page {
-  --omnigent-header-height: 0px;
-  --omnigent-inset-top: 0px;
+  --triune-header-height: 0px;
+  --triune-inset-top: 0px;
   --background: var(--workspace-content);
   background: var(--workspace-content);
 }

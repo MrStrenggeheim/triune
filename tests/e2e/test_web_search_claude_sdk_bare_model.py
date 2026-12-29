@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E regression tests: web_search on claude-sdk with bare / prefixed models.
 
 A ``web_search`` builtin with an explicit ``search_provider`` must be
@@ -31,7 +32,6 @@ import uuid
 import httpx
 import yaml
 
-from omnigent.runner.identity import OMNIGENT_INTERNAL_WS_ORIGIN
 from tests._helpers.session import bundle_files, post_session_bundle
 from tests.e2e.conftest import (
     configure_mock_llm,
@@ -41,6 +41,7 @@ from tests.e2e.conftest import (
     reset_mock_llm,
     send_user_message_to_session,
 )
+from triune.runner.identity import TRIUNE_INTERNAL_WS_ORIGIN
 
 
 def _register_web_search_agent(
@@ -74,7 +75,7 @@ def _register_web_search_agent(
             "You are a research assistant. Use the web_search tool for any live question."
         ),
         "executor": {
-            "type": "omnigent",
+            "type": "triune",
             "model": model,
             "config": {"harness": "claude-sdk"},
             "auth": {
@@ -92,7 +93,7 @@ def _register_web_search_agent(
     data = yaml.safe_dump(config).encode()
     bundle_bytes = bundle_files({"config.yaml": data})
     resp = post_session_bundle(
-        client.post, "/v1/sessions", bundle_bytes, headers={"Origin": OMNIGENT_INTERNAL_WS_ORIGIN}
+        client.post, "/v1/sessions", bundle_bytes, headers={"Origin": TRIUNE_INTERNAL_WS_ORIGIN}
     )
     if resp.status_code not in (200, 201, 409):
         raise RuntimeError(f"agent register failed: {resp.status_code} {resp.text[:500]}")
@@ -142,7 +143,7 @@ def _drive_one_turn_and_capture(
     response_id = send_user_message_to_session(
         http_client,
         session_id=session_id,
-        content="What is the latest omnigent release? Search the live web.",
+        content="What is the latest triune release? Search the live web.",
     )
     body = poll_session_until_terminal(
         http_client, session_id=session_id, response_id=response_id, timeout=180
@@ -187,12 +188,12 @@ def test_web_search_advertised_with_bare_model_on_claude_sdk(
         agent_label="bare",
     )
     names = _advertised_tool_names(reqs)
-    # Guard the guard: the Omnigent MCP relay must be alive, otherwise a
+    # Guard the guard: the Triune MCP relay must be alive, otherwise a
     # missing web_search would prove nothing about provider inference.
-    assert any(n.startswith("mcp__omnigent__") for n in names), (
-        f"no Omnigent MCP tools advertised at all — relay broken? tools: {sorted(names)}"
+    assert any(n.startswith("mcp__triune__") for n in names), (
+        f"no Triune MCP tools advertised at all — relay broken? tools: {sorted(names)}"
     )
-    assert "mcp__omnigent__web_search" in names, (
+    assert "mcp__triune__web_search" in names, (
         "web_search builtin (search_provider: duckduckgo) is absent from the "
         "claude-sdk session's tool surface when executor.model is a bare "
         "string — parse_model_string inferred provider 'openai', the "
@@ -227,7 +228,7 @@ def test_prefixed_model_not_forwarded_verbatim_to_anthropic(
     # With the prefix the provider inference is correct, so web_search must
     # be present on this path already (guards the facet-1 mechanism).
     names = _advertised_tool_names(reqs)
-    assert "mcp__omnigent__web_search" in names, (
+    assert "mcp__triune__web_search" in names, (
         f"web_search missing even with anthropic/ prefix; tools: {sorted(names)}"
     )
     wire_models = {req.get("model") for req in reqs}

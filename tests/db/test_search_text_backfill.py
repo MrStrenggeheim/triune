@@ -5,14 +5,14 @@ import sqlite3
 
 import pytest
 
-from omnigent.db.search_text_backfill import backfill_search_text
-from omnigent.db.utils import bound_tool_search_text, clear_engine_cache
-from omnigent.entities.conversation import (
+from triune.db.search_text_backfill import backfill_search_text
+from triune.db.utils import bound_tool_search_text, clear_engine_cache
+from triune.entities.conversation import (
     FunctionCallOutputData,
     MessageData,
     NewConversationItem,
 )
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 
 _LEGACY_TEXT = "headterm " + "middleterm " * 2000 + "tailterm"
 

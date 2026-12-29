@@ -107,11 +107,11 @@ const removeLocalConversationMock = vi.fn();
 let searchParams = new URLSearchParams();
 let projects: { id: string | null; name: string }[] = [];
 
-const RECENT_KEY = "omnigent:recent-workspaces";
+const RECENT_KEY = "triune:recent-workspaces";
 // Prompt history is scoped per conversation; the landing composer writes under
 // the newly created session id (``conv_new`` in these tests), so the recall
 // stack lives at the prefixed key, not the bare one.
-const PROMPT_HISTORY_KEY = "omnigent:prompt-history:conv_new";
+const PROMPT_HISTORY_KEY = "triune:prompt-history:conv_new";
 // The seeded working directory (from the host's persisted recent) that the
 // create body must carry through.
 const SEEDED_WORKSPACE = "/Users/corey/universe/src/foo";
@@ -983,7 +983,7 @@ describe("NewChatLandingScreen create flow", () => {
           workspace: SEEDED_WORKSPACE,
         }),
       );
-      expect(submitted.mock.calls[0][0].labels).not.toHaveProperty("omnigent.harness_account_id");
+      expect(submitted.mock.calls[0][0].labels).not.toHaveProperty("triune.harness_account_id");
       expect(submitted.mock.calls[0][0].model_override).toBe(
         harness === "claude-native" ? "opus" : undefined,
       );
@@ -1072,7 +1072,7 @@ describe("NewChatLandingScreen create flow", () => {
     const tokens = vi
       .mocked(authenticatedFetch)
       .mock.calls.filter(([, init]) => init?.method === "POST")
-      .map((call) => JSON.parse(call[1]!.body as string).labels["omnigent.client_create_token"]);
+      .map((call) => JSON.parse(call[1]!.body as string).labels["triune.client_create_token"]);
     expect(tokens[0]).toBe(tokens[1]);
     expect(navigateMock).not.toHaveBeenCalled();
   });
@@ -1150,7 +1150,7 @@ describe("NewChatLandingScreen create flow", () => {
       expect(screen.getByTestId("new-chat-landing-error")).toBeInTheDocument();
       await screen.findByText("context.txt");
       expect(JSON.parse(sessionStorage.getItem(scope)!).createToken).toBe(
-        metadata.labels["omnigent.client_create_token"],
+        metadata.labels["triune.client_create_token"],
       );
       await waitFor(() => expect(screen.getByTestId("new-chat-landing-submit")).toBeEnabled());
       fireEvent.click(screen.getByTestId("new-chat-landing-submit"));
@@ -1163,8 +1163,8 @@ describe("NewChatLandingScreen create flow", () => {
       await waitFor(() => expect(authenticatedFetch).toHaveBeenCalledTimes(4));
       const changed = vi.mocked(authenticatedFetch).mock.calls[3]![1]!.body as FormData;
       expect(
-        JSON.parse(changed.get("metadata") as string).labels["omnigent.client_create_token"],
-      ).not.toBe(metadata.labels["omnigent.client_create_token"]);
+        JSON.parse(changed.get("metadata") as string).labels["triune.client_create_token"],
+      ).not.toBe(metadata.labels["triune.client_create_token"]);
     },
   );
 
@@ -1241,14 +1241,14 @@ describe("NewChatLandingScreen create flow", () => {
       const attempt = reloadAfterChunkError();
       await waitFor(() => expect(bytes).toHaveBeenCalled());
       expect(reload).not.toHaveBeenCalled();
-      expect(sessionStorage.getItem("omnigent:chunk-reload-at")).toBeNull();
+      expect(sessionStorage.getItem("triune:chunk-reload-at")).toBeNull();
       await act(async () => {
         finish();
         expect(await attempt).toBe(success);
       });
       expect(reload).toHaveBeenCalledTimes(success ? 1 : 0);
       if (!success) {
-        expect(sessionStorage.getItem("omnigent:chunk-reload-at")).toBeNull();
+        expect(sessionStorage.getItem("triune:chunk-reload-at")).toBeNull();
         expect(screen.getByText("B.txt")).toBeVisible();
       }
       bytes.mockRejectedValue(new Error("quota"));
@@ -1283,7 +1283,7 @@ describe("NewChatLandingScreen create flow", () => {
       fireEvent.click(screen.getByTestId("new-chat-landing-submit"));
       await screen.findByTestId("new-chat-landing-error");
       const form = vi.mocked(authenticatedFetch).mock.lastCall![1]!.body as FormData;
-      return JSON.parse(String(form.get("metadata"))).labels["omnigent.client_create_token"];
+      return JSON.parse(String(form.get("metadata"))).labels["triune.client_create_token"];
     };
     const original = await send("A");
     fireEvent.click(screen.getByLabelText("Remove same.txt"));
@@ -1322,14 +1322,14 @@ describe("NewChatLandingScreen create flow", () => {
       if (String(path).startsWith("/v1/sessions/original?"))
         return Response.json({
           id: "original",
-          labels: { "omnigent.client_create_token": existing.token },
+          labels: { "triune.client_create_token": existing.token },
           pending_inputs: [
             { item_id: "5ac601ca84a25bb6802ca9f4f64aa137", created_by: "owner", content: [] },
           ],
         });
       if (String(path).includes("after=decoy"))
         return Response.json({
-          data: [{ id: "original", labels: { "omnigent.client_create_token": existing.token } }],
+          data: [{ id: "original", labels: { "triune.client_create_token": existing.token } }],
           has_more: false,
         });
       return Response.json({
@@ -1338,7 +1338,7 @@ describe("NewChatLandingScreen create flow", () => {
           {
             id: "child",
             parent_session_id: "original",
-            labels: { "omnigent.client_create_token": unresolved.token },
+            labels: { "triune.client_create_token": unresolved.token },
           },
         ],
         has_more: true,
@@ -1379,7 +1379,7 @@ describe("NewChatLandingScreen create flow", () => {
     fireEvent.click(screen.getByTestId("new-chat-landing-submit"));
     await waitFor(() => expect(posts()).toHaveLength(3));
     const retry = posts()[2][1]!.body as FormData;
-    expect(JSON.parse(String(retry.get("metadata"))).labels["omnigent.client_create_token"]).toBe(
+    expect(JSON.parse(String(retry.get("metadata"))).labels["triune.client_create_token"]).toBe(
       unresolved.token,
     );
   });
@@ -1427,7 +1427,7 @@ describe("NewChatLandingScreen create flow", () => {
     async (present) => {
       vi.stubGlobal("indexedDB", new IDBFactory());
       vi.mocked(getCurrentUserId).mockReturnValue("owner");
-      sessionStorage.setItem("omnigent.landingDraftTab", "legacy");
+      sessionStorage.setItem("triune.landingDraftTab", "legacy");
       const scope = "initial-input:" + location.origin + ":owner:legacy";
       if (present)
         sessionStorage.setItem(scope, JSON.stringify({ message: "", files: [], project: "" }));
@@ -1728,7 +1728,7 @@ describe("NewChatLandingScreen create flow", () => {
   it.each(["host", "sandbox", "embedded"] as const)(
     "ignores legacy MCP launch preferences in the %s composer",
     async (surface) => {
-      localStorage.setItem("omnigent:last-mcp-services", JSON.stringify(["tracker"]));
+      localStorage.setItem("triune:last-mcp-services", JSON.stringify(["tracker"]));
       const submitted = vi.fn();
       vi.mocked(authenticatedFetch).mockImplementation(async (path, init) => {
         if (path !== "/v1/sessions" || init?.method !== "POST") {
@@ -1839,7 +1839,7 @@ describe("NewChatLandingScreen create flow", () => {
     });
     expect(body.id).toBeUndefined();
     expect(body.labels).toEqual({
-      "omnigent.client_create_token": expect.stringMatching(/^[0-9a-f]{32}$/),
+      "triune.client_create_token": expect.stringMatching(/^[0-9a-f]{32}$/),
       ...composerContextToLabels({
         workingDirectory: { kind: "selected", path: SEEDED_WORKSPACE },
         worktree: { kind: "none" },
@@ -1877,14 +1877,14 @@ describe("NewChatLandingScreen create flow", () => {
       isOurs({
         id: "conv_pushed",
         parent_session_id: null,
-        labels: { "omnigent.client_create_token": "1234567890abcdef1234567890abcdef" },
+        labels: { "triune.client_create_token": "1234567890abcdef1234567890abcdef" },
       }),
     ).toBe(true);
     expect(
       isOurs({
         id: "conv_wrong",
         parent_session_id: null,
-        labels: { "omnigent.client_create_token": "ffffffffffffffffffffffffffffffff" },
+        labels: { "triune.client_create_token": "ffffffffffffffffffffffffffffffff" },
       }),
     ).toBe(false);
     expect(isOurs({ id: "conv_missing", parent_session_id: null })).toBe(false);
@@ -1892,7 +1892,7 @@ describe("NewChatLandingScreen create flow", () => {
       isOurs({
         id: "conv_child",
         parent_session_id: "conv_parent",
-        labels: { "omnigent.client_create_token": "1234567890abcdef1234567890abcdef" },
+        labels: { "triune.client_create_token": "1234567890abcdef1234567890abcdef" },
       }),
     ).toBe(false);
 
@@ -1900,7 +1900,7 @@ describe("NewChatLandingScreen create flow", () => {
       announcePushedSession?.({
         id: "conv_pushed",
         parent_session_id: null,
-        labels: { "omnigent.client_create_token": "1234567890abcdef1234567890abcdef" },
+        labels: { "triune.client_create_token": "1234567890abcdef1234567890abcdef" },
       }),
     );
     await waitFor(() =>
@@ -2135,12 +2135,12 @@ describe("NewChatLandingScreen create flow", () => {
     const firstRow = {
       id: "conv_first",
       parent_session_id: null,
-      labels: { "omnigent.client_create_token": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
+      labels: { "triune.client_create_token": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
     };
     const secondRow = {
       id: "conv_second",
       parent_session_id: null,
-      labels: { "omnigent.client_create_token": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" },
+      labels: { "triune.client_create_token": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" },
     };
     expect(pushMatchers[0]?.(firstRow)).toBe(true);
     expect(pushMatchers[0]?.(secondRow)).toBe(false);
@@ -2186,7 +2186,7 @@ describe("NewChatLandingScreen create flow", () => {
   });
 
   it("records the launched workspace under its host without corrupting other recents", async () => {
-    // Write-back hygiene for omnigent:recent-workspaces: the launched path
+    // Write-back hygiene for triune:recent-workspaces: the launched path
     // moves to the front of ITS host's list (deduplicated, not appended
     // twice), and other hosts' lists survive untouched. A corrupted or
     // cross-host write here is what later feeds recent[0] into the composer's
@@ -2237,12 +2237,12 @@ describe("NewChatLandingScreen create flow", () => {
 
     await waitFor(() => expect(announcePushedSession).not.toBeNull());
     const [, createInit] = vi.mocked(authenticatedFetch).mock.calls[0] as [string, RequestInit];
-    const token = JSON.parse(createInit.body as string).labels["omnigent.client_create_token"];
+    const token = JSON.parse(createInit.body as string).labels["triune.client_create_token"];
     act(() =>
       announcePushedSession?.({
         id: "conv_pushed",
         parent_session_id: null,
-        labels: { "omnigent.client_create_token": token },
+        labels: { "triune.client_create_token": token },
       }),
     );
 
@@ -2269,18 +2269,18 @@ describe("NewChatLandingScreen create flow", () => {
     await waitFor(() => expect(pushMatchers).toHaveLength(1));
     const isOurs = pushMatchers[0]!;
     const [, createInit] = vi.mocked(authenticatedFetch).mock.calls[0] as [string, RequestInit];
-    const token = JSON.parse(createInit.body as string).labels["omnigent.client_create_token"];
+    const token = JSON.parse(createInit.body as string).labels["triune.client_create_token"];
     const ours: SessionListWireItem = {
       id: "conv_mine",
       parent_session_id: null,
-      labels: { "omnigent.client_create_token": token },
+      labels: { "triune.client_create_token": token },
     };
     expect(isOurs(ours)).toBe(true);
 
     expect(
       isOurs({
         ...ours,
-        labels: { "omnigent.client_create_token": "ffffffffffffffffffffffffffffffff" },
+        labels: { "triune.client_create_token": "ffffffffffffffffffffffffffffffff" },
       }),
     ).toBe(false);
     expect(isOurs({ ...ours, labels: undefined })).toBe(false);
@@ -2399,7 +2399,7 @@ describe("NewChatLandingScreen create flow", () => {
     renderLanding();
     await waitForWorkspaceSeed();
     const input = screen.getByTestId("new-chat-landing-input");
-    fireEvent.change(input, { target: { value: "omnigent" } });
+    fireEvent.change(input, { target: { value: "triune" } });
 
     fireEvent.keyDown(input, { key: "Enter", keyCode: 229 });
     expect(authenticatedFetch).not.toHaveBeenCalled();
@@ -2671,9 +2671,9 @@ describe("NewChatLandingScreen create flow", () => {
     // the UI keys off to render the terminal wrapper. Dropping them would make
     // a native Claude Code session render as a plain chat.
     expect(body.labels).toEqual({
-      "omnigent.ui": "terminal",
-      "omnigent.wrapper": "claude-code-native-ui",
-      "omnigent.client_create_token": expect.stringMatching(/^[0-9a-f]{32}$/),
+      "triune.ui": "terminal",
+      "triune.wrapper": "claude-code-native-ui",
+      "triune.client_create_token": expect.stringMatching(/^[0-9a-f]{32}$/),
       ...composerContextToLabels({
         workingDirectory: { kind: "selected", path: SEEDED_WORKSPACE },
         worktree: { kind: "none" },
@@ -2703,9 +2703,9 @@ describe("NewChatLandingScreen create flow", () => {
     // agent name (unlike claude, whose wrapper is "claude-code-native-ui").
     // The runner/server key off exactly this value to boot the agy terminal.
     expect(body.labels).toEqual({
-      "omnigent.ui": "terminal",
-      "omnigent.wrapper": "antigravity-native-ui",
-      "omnigent.client_create_token": expect.stringMatching(/^[0-9a-f]{32}$/),
+      "triune.ui": "terminal",
+      "triune.wrapper": "antigravity-native-ui",
+      "triune.client_create_token": expect.stringMatching(/^[0-9a-f]{32}$/),
       ...composerContextToLabels({
         workingDirectory: { kind: "selected", path: SEEDED_WORKSPACE },
         worktree: { kind: "none" },
@@ -2737,7 +2737,7 @@ describe("NewChatLandingScreen create flow", () => {
     // permission mode.
     expect(body.terminal_launch_args).toEqual(["--permission-mode", "bypassPermissions"]);
     expect(
-      JSON.parse(localStorage.getItem("omnigent:last-mode-by-harness") ?? "{}")["claude-native"]
+      JSON.parse(localStorage.getItem("triune:last-mode-by-harness") ?? "{}")["claude-native"]
         ?.mode,
     ).toBe("bypassPermissions");
   });
@@ -2747,7 +2747,7 @@ describe("NewChatLandingScreen create flow", () => {
     // session must auto-fill it (the "Mode:" pill reflects it) and post it
     // WITHOUT the user re-opening the pill.
     localStorage.setItem(
-      "omnigent:last-mode-by-harness",
+      "triune:last-mode-by-harness",
       JSON.stringify({ "claude-native": { mode: "plan" } }),
     );
     setAgents([agent({ id: "ag_native", name: "claude-native-ui", display_name: "Claude Code" })]);
@@ -2793,7 +2793,7 @@ describe("NewChatLandingScreen create flow", () => {
     },
   ])("seeds the last launched mode for $harness", async (testCase) => {
     localStorage.setItem(
-      "omnigent:last-mode-by-harness",
+      "triune:last-mode-by-harness",
       JSON.stringify({ [testCase.harness]: { mode: testCase.mode } }),
     );
     setAgents([
@@ -2835,7 +2835,7 @@ describe("NewChatLandingScreen create flow", () => {
     // session's default.
     await waitFor(() =>
       expect(
-        JSON.parse(localStorage.getItem("omnigent:last-mode-by-harness") ?? "{}")["claude-native"]
+        JSON.parse(localStorage.getItem("triune:last-mode-by-harness") ?? "{}")["claude-native"]
           ?.mode,
       ).toBe("acceptEdits"),
     );
@@ -2856,7 +2856,7 @@ describe("NewChatLandingScreen create flow", () => {
 
     await waitFor(() =>
       expect(
-        JSON.parse(localStorage.getItem("omnigent:last-mode-by-harness") ?? "{}")["codex-native"]
+        JSON.parse(localStorage.getItem("triune:last-mode-by-harness") ?? "{}")["codex-native"]
           ?.mode,
       ).toBe("bypass"),
     );
@@ -2874,7 +2874,7 @@ describe("NewChatLandingScreen create flow", () => {
     // Codex has a pick on record; selecting Claude Code (no pick) must stay on
     // its default — modes are keyed per harness, not shared.
     localStorage.setItem(
-      "omnigent:last-mode-by-harness",
+      "triune:last-mode-by-harness",
       JSON.stringify({ "codex-native": { mode: "full-access" } }),
     );
     setAgents([agent({ id: "ag_native", name: "claude-native-ui", display_name: "Claude Code" })]);
@@ -2923,8 +2923,8 @@ describe("NewChatLandingScreen create flow", () => {
     await waitFor(() => expect(authenticatedFetch).toHaveBeenCalledTimes(1));
     const [, init] = vi.mocked(authenticatedFetch).mock.calls[0] as [string, RequestInit];
     const body = JSON.parse(init.body as string);
-    expect(body.labels?.["omnigent.wrapper"]).toBe("opencode-native-ui");
-    expect(body.labels?.["omnigent.codex_native.bypass_sandbox"]).toBeUndefined();
+    expect(body.labels?.["triune.wrapper"]).toBe("opencode-native-ui");
+    expect(body.labels?.["triune.codex_native.bypass_sandbox"]).toBeUndefined();
     expect(body.terminal_launch_args).toBeUndefined();
   });
 
@@ -2954,8 +2954,8 @@ describe("NewChatLandingScreen create flow", () => {
     const [, init] = vi.mocked(authenticatedFetch).mock.calls[0] as [string, RequestInit];
     const body = JSON.parse(init.body as string);
     expect(body.agent_id).toBe("ag_acp");
-    expect(body.labels?.["omnigent.wrapper"]).toBeUndefined();
-    expect(body.labels?.["omnigent.codex_native.bypass_sandbox"]).toBeUndefined();
+    expect(body.labels?.["triune.wrapper"]).toBeUndefined();
+    expect(body.labels?.["triune.codex_native.bypass_sandbox"]).toBeUndefined();
     expect(body.terminal_launch_args).toBeUndefined();
   });
 
@@ -2974,7 +2974,7 @@ describe("NewChatLandingScreen create flow", () => {
 
     renderLanding();
     await waitForWorkspaceSeed();
-    expect(localStorage.getItem("omnigent:recent-harnesses")).toBeNull();
+    expect(localStorage.getItem("triune:recent-harnesses")).toBeNull();
 
     selectAgent("ag_opencode");
     typeMessage("go");
@@ -2982,7 +2982,7 @@ describe("NewChatLandingScreen create flow", () => {
     await waitFor(() => expect(authenticatedFetch).toHaveBeenCalledTimes(1));
     // Stored under the canonical harness id, not the agent name or wrapper.
     await waitFor(() =>
-      expect(JSON.parse(localStorage.getItem("omnigent:recent-harnesses") ?? "[]")).toEqual([
+      expect(JSON.parse(localStorage.getItem("triune:recent-harnesses") ?? "[]")).toEqual([
         "opencode-native",
       ]),
     );
@@ -3004,7 +3004,7 @@ describe("NewChatLandingScreen create flow", () => {
     typeMessage("go");
     fireEvent.click(screen.getByTestId("new-chat-landing-submit"));
     await waitFor(() => expect(authenticatedFetch).toHaveBeenCalledTimes(1));
-    expect(localStorage.getItem("omnigent:recent-harnesses")).toBeNull();
+    expect(localStorage.getItem("triune:recent-harnesses")).toBeNull();
   });
 
   it("omits terminal_launch_args when permission mode is left at default for claude-native", async () => {
@@ -3027,7 +3027,7 @@ describe("NewChatLandingScreen create flow", () => {
     const body = JSON.parse(init.body as string);
     // Anchor on the wrapper label so the absence check below isn't vacuous
     // against a malformed body.
-    expect(body.labels?.["omnigent.wrapper"]).toBe("claude-code-native-ui");
+    expect(body.labels?.["triune.wrapper"]).toBe("claude-code-native-ui");
     // "Default" → no flag persisted (undefined is dropped by JSON.stringify),
     // so the runner launches claude with its own default.
     expect(body.terminal_launch_args).toBeUndefined();
@@ -3056,9 +3056,8 @@ describe("NewChatLandingScreen create flow", () => {
     // such flag — so assert the exact spelling, not merely "some args".
     expect(body.terminal_launch_args).toEqual(["--dangerously-skip-permissions"]);
     expect(
-      JSON.parse(localStorage.getItem("omnigent:last-mode-by-harness") ?? "{}")[
-        "antigravity-native"
-      ]?.mode,
+      JSON.parse(localStorage.getItem("triune:last-mode-by-harness") ?? "{}")["antigravity-native"]
+        ?.mode,
     ).toBe("skip");
   });
 
@@ -3078,7 +3077,7 @@ describe("NewChatLandingScreen create flow", () => {
     await waitFor(() => expect(authenticatedFetch).toHaveBeenCalledTimes(1));
     const [, init] = vi.mocked(authenticatedFetch).mock.calls[0] as [string, RequestInit];
     expect(JSON.parse(init.body as string).terminal_launch_args).toEqual(["--mode", "plan"]);
-    const stored = JSON.parse(localStorage.getItem("omnigent:last-mode-by-harness") ?? "{}")[
+    const stored = JSON.parse(localStorage.getItem("triune:last-mode-by-harness") ?? "{}")[
       "cursor-native"
     ];
     expect(stored?.mode).toBe("plan");
@@ -3102,7 +3101,7 @@ describe("NewChatLandingScreen create flow", () => {
     const [, init] = vi.mocked(authenticatedFetch).mock.calls[0] as [string, RequestInit];
     const body = JSON.parse(init.body as string);
     // Anchor so the absence check is not vacuous against a malformed body.
-    expect(body.labels?.["omnigent.wrapper"]).toBe("antigravity-native-ui");
+    expect(body.labels?.["triune.wrapper"]).toBe("antigravity-native-ui");
     // Untouched → agy keeps its own request-review prompt.
     expect(body.terminal_launch_args).toBeUndefined();
   });
@@ -3113,7 +3112,7 @@ describe("NewChatLandingScreen create flow", () => {
     ]);
     renderLanding();
     await waitForWorkspaceSeed();
-    // agy exposes no firing pre-tool hook, so Omnigent cannot re-gate tools
+    // agy exposes no firing pre-tool hook, so Triune cannot re-gate tools
     // once this is armed — the banner is the only guardrail the user gets.
     expect(screen.queryByTestId("new-chat-landing-agy-skip-banner")).toBeNull();
     pickPermissionOption("skip");
@@ -3174,7 +3173,7 @@ describe("NewChatLandingScreen create flow", () => {
   });
 
   // TRIUNE-FULL-AUDIT-3706489f327fea
-  it.skip("rides an omni-setup model along to create for pi-native", async () => {
+  it.skip("rides a triune-setup model along to create for pi-native", async () => {
     setAgents([
       agent({
         id: "ag_pi",
@@ -3186,13 +3185,13 @@ describe("NewChatLandingScreen create flow", () => {
     vi.mocked(useHostModelOptions).mockReturnValue({
       data: [
         {
-          id: "omnigent-openai/system.ai.gpt-5-6-sol",
-          model: "omnigent-openai/system.ai.gpt-5-6-sol",
+          id: "triune-openai/system.ai.gpt-5-6-sol",
+          model: "triune-openai/system.ai.gpt-5-6-sol",
           displayName: "GPT 5.6 Sol",
         },
         {
-          id: "omnigent/databricks-claude-sonnet-4-6",
-          model: "omnigent/databricks-claude-sonnet-4-6",
+          id: "triune/databricks-claude-sonnet-4-6",
+          model: "triune/databricks-claude-sonnet-4-6",
           displayName: "Claude Sonnet 4.6",
         },
       ],
@@ -3207,11 +3206,11 @@ describe("NewChatLandingScreen create flow", () => {
     await waitForWorkspaceSeed();
     openAgentModels("ag_pi");
     const fullNameRow = document.querySelector(
-      '[data-testid="new-chat-landing-agent-model-omnigent-openai/system.ai.gpt-5-6-sol"]',
+      '[data-testid="new-chat-landing-agent-model-triune-openai/system.ai.gpt-5-6-sol"]',
     );
     expect(fullNameRow).not.toBeNull();
     expect(fullNameRow).toHaveTextContent("GPT 5.6 Sol");
-    expect(fullNameRow).toHaveAttribute("title", "omnigent-openai/system.ai.gpt-5-6-sol");
+    expect(fullNameRow).toHaveAttribute("title", "triune-openai/system.ai.gpt-5-6-sol");
     fireEvent.change(screen.getByTestId("new-chat-landing-agent-model-search"), {
       target: { value: "gpt sol" },
     });
@@ -3225,12 +3224,12 @@ describe("NewChatLandingScreen create flow", () => {
     await waitFor(() => expect(authenticatedFetch).toHaveBeenCalledTimes(1));
     const [, init] = vi.mocked(authenticatedFetch).mock.calls[0] as [string, RequestInit];
     const body = JSON.parse(init.body as string);
-    expect(body.model_override).toBe("omnigent-openai/system.ai.gpt-5-6-sol");
+    expect(body.model_override).toBe("triune-openai/system.ai.gpt-5-6-sol");
     expect(body.reasoning_effort).toBeUndefined();
-    expect(body.labels?.["omnigent.wrapper"]).toBe("pi-native-ui");
+    expect(body.labels?.["triune.wrapper"]).toBe("pi-native-ui");
     expect(
-      JSON.parse(localStorage.getItem("omnigent:last-mode-by-harness") ?? "{}")["pi-native"]?.model,
-    ).toBe("omnigent-openai/system.ai.gpt-5-6-sol");
+      JSON.parse(localStorage.getItem("triune:last-mode-by-harness") ?? "{}")["pi-native"]?.model,
+    ).toBe("triune-openai/system.ai.gpt-5-6-sol");
   });
 
   // TRIUNE-FULL-AUDIT-e1ec299d952180
@@ -3239,7 +3238,7 @@ describe("NewChatLandingScreen create flow", () => {
     // the new session must auto-fill it and post it WITHOUT re-opening the
     // picker — the same remember-your-pick behavior the permission mode has.
     localStorage.setItem(
-      "omnigent:last-mode-by-harness",
+      "triune:last-mode-by-harness",
       JSON.stringify({ "claude-native": { model: "opus", effort: "high" } }),
     );
     setAgents([agent({ id: "ag_native", name: "claude-native-ui", display_name: "Claude Code" })]);
@@ -3263,7 +3262,7 @@ describe("NewChatLandingScreen create flow", () => {
   // TRIUNE-FULL-AUDIT-a1fbdfa0ea25f8
   it.skip("clears remembered model + effort when both create-composer picks return to Default", async () => {
     localStorage.setItem(
-      "omnigent:last-mode-by-harness",
+      "triune:last-mode-by-harness",
       JSON.stringify({ "claude-native": { model: "opus", effort: "high" } }),
     );
     setAgents([agent({ id: "ag_native", name: "claude-native-ui", display_name: "Claude Code" })]);
@@ -3286,7 +3285,7 @@ describe("NewChatLandingScreen create flow", () => {
 
     fireEvent.click(screen.getByTestId("new-chat-landing-agent-model-default"));
     fireEvent.click(screen.getByTestId("new-chat-landing-agent-effort-default"));
-    const stored = JSON.parse(localStorage.getItem("omnigent:last-mode-by-harness") ?? "{}")[
+    const stored = JSON.parse(localStorage.getItem("triune:last-mode-by-harness") ?? "{}")[
       "claude-native"
     ];
     expect(stored?.model).toBe("");
@@ -3307,7 +3306,7 @@ describe("NewChatLandingScreen create flow", () => {
     // Effort is already on record. Picking only the model must merge — not
     // clobber — so the next session seeds BOTH from storage.
     localStorage.setItem(
-      "omnigent:last-mode-by-harness",
+      "triune:last-mode-by-harness",
       JSON.stringify({ "claude-native": { effort: "high" } }),
     );
     setAgents([agent({ id: "ag_native", name: "claude-native-ui", display_name: "Claude Code" })]);
@@ -3327,7 +3326,7 @@ describe("NewChatLandingScreen create flow", () => {
 
     // The launched snapshot contains both the new model and seeded effort.
     await waitFor(() => {
-      const stored = JSON.parse(localStorage.getItem("omnigent:last-mode-by-harness") ?? "{}")[
+      const stored = JSON.parse(localStorage.getItem("triune:last-mode-by-harness") ?? "{}")[
         "claude-native"
       ];
       expect(stored?.model).toBe("opus");
@@ -3341,7 +3340,7 @@ describe("NewChatLandingScreen create flow", () => {
     // resolve to unselected so the create never posts a dead model id (and the
     // valid stored effort still seeds).
     localStorage.setItem(
-      "omnigent:last-mode-by-harness",
+      "triune:last-mode-by-harness",
       JSON.stringify({ "claude-native": { model: "ancient-model", effort: "high" } }),
     );
     setAgents([agent({ id: "ag_native", name: "claude-native-ui", display_name: "Claude Code" })]);
@@ -3408,8 +3407,7 @@ describe("NewChatLandingScreen create flow", () => {
       "never",
     ]);
     expect(
-      JSON.parse(localStorage.getItem("omnigent:last-mode-by-harness") ?? "{}")["codex-native"]
-        ?.mode,
+      JSON.parse(localStorage.getItem("triune:last-mode-by-harness") ?? "{}")["codex-native"]?.mode,
     ).toBe("full-access");
   });
 
@@ -3429,7 +3427,7 @@ describe("NewChatLandingScreen create flow", () => {
     await waitFor(() => expect(authenticatedFetch).toHaveBeenCalledTimes(1));
     const [, init] = vi.mocked(authenticatedFetch).mock.calls[0] as [string, RequestInit];
     const body = JSON.parse(init.body as string);
-    expect(body.labels?.["omnigent.wrapper"]).toBe("codex-native-ui");
+    expect(body.labels?.["triune.wrapper"]).toBe("codex-native-ui");
     expect(body.terminal_launch_args).toBeUndefined();
   });
 
@@ -3594,7 +3592,7 @@ describe("NewChatLandingScreen create flow", () => {
 
     // TRIUNE-FULL-AUDIT-fd720abaebdd40
     it.skip("auto-fills from the stored default when a branch is named", () => {
-      localStorage.setItem("omnigent:default-base-branch", "main");
+      localStorage.setItem("triune:default-base-branch", "main");
       renderLanding();
       openWorktree();
       setBranch("feature/login");
@@ -3610,14 +3608,14 @@ describe("NewChatLandingScreen create flow", () => {
       // The user can type freely; it doesn't touch the setting.
       fireEvent.change(baseInput(), { target: { value: "whatever" } });
       expect(baseInput().value).toBe("whatever");
-      expect(localStorage.getItem("omnigent:default-base-branch")).toBeNull();
+      expect(localStorage.getItem("triune:default-base-branch")).toBeNull();
     });
 
     // TRIUNE-FULL-AUDIT-c48e0c26f68245
     it.skip("keeps a base the user CLEARED, even after reopening the dialog", async () => {
       // The reported bug: explicitly emptying the base must stick — reopening
       // the dropdown must not re-fill it from the default.
-      localStorage.setItem("omnigent:default-base-branch", "main");
+      localStorage.setItem("triune:default-base-branch", "main");
       renderLanding();
       openWorktree();
       setBranch("feature/login");
@@ -3632,7 +3630,7 @@ describe("NewChatLandingScreen create flow", () => {
 
     // TRIUNE-FULL-AUDIT-d41090ef4d3cc8
     it.skip("keeps a base the user typed, even after reopening the dialog", async () => {
-      localStorage.setItem("omnigent:default-base-branch", "main");
+      localStorage.setItem("triune:default-base-branch", "main");
       renderLanding();
       openWorktree();
       setBranch("feature/login");
@@ -3645,7 +3643,7 @@ describe("NewChatLandingScreen create flow", () => {
 
     // TRIUNE-FULL-AUDIT-1d2687911b4bfd
     it.skip("re-arms auto-fill when the branch name is cleared and re-entered", () => {
-      localStorage.setItem("omnigent:default-base-branch", "main");
+      localStorage.setItem("triune:default-base-branch", "main");
       renderLanding();
       openWorktree();
       setBranch("feature/login");
@@ -3662,7 +3660,7 @@ describe("NewChatLandingScreen create flow", () => {
 
     // TRIUNE-FULL-AUDIT-1da389bd9058aa
     it.skip("seeds from the current default after it changes, on a re-entered branch", () => {
-      localStorage.setItem("omnigent:default-base-branch", "main");
+      localStorage.setItem("triune:default-base-branch", "main");
       renderLanding();
       openWorktree();
       setBranch("feature/login");
@@ -3677,7 +3675,7 @@ describe("NewChatLandingScreen create flow", () => {
   });
 
   it("posts the stored default base branch without the user touching the field", async () => {
-    localStorage.setItem("omnigent:default-base-branch", "main");
+    localStorage.setItem("triune:default-base-branch", "main");
     vi.mocked(authenticatedFetch).mockResolvedValueOnce({
       ok: true,
       json: async () => ({ id: "conv_new" }),

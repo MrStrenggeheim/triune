@@ -1,6 +1,7 @@
+// Modified for Triune.
 "use strict";
 
-/** macOS NSUserDefaults key in the ai.omnigent.desktop preference domain. */
+/** macOS NSUserDefaults key in the io.github.mrstrenggeheim.triune.desktop preference domain. */
 const DEVELOPER_MODE_KEY = "DeveloperMode";
 
 /**

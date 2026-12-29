@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E (hermetic): every native harness renders its session without crashing.
 
 A crash-safety matrix over ALL native model-picker harnesses. Each case shapes
@@ -47,7 +48,7 @@ def _patch_session_as_harness(
 
     :param page: Playwright page before navigation.
     :param session_id: Seeded session id to reshape.
-    :param wrapper: ``omnigent.wrapper`` label, e.g. ``"cursor-native-ui"``.
+    :param wrapper: ``triune.wrapper`` label, e.g. ``"cursor-native-ui"``.
     :param harness: Harness family, e.g. ``"cursor"``.
     :param llm_model: Reported model id for the session.
     :param model_options: Native picker rows exposed on the snapshot.
@@ -74,7 +75,7 @@ def _patch_session_as_harness(
         else:
             route.continue_()
             return
-        payload["labels"] = {**payload.get("labels", {}), "omnigent.wrapper": wrapper}
+        payload["labels"] = {**payload.get("labels", {}), "triune.wrapper": wrapper}
         payload["harness"] = harness
         payload["llm_model"] = llm_model
         payload["model_options"] = model_options
@@ -172,12 +173,12 @@ _HARNESS_CASES = [
     pytest.param(
         "pi-native-ui",
         "pi",
-        "omnigent-openai/system.ai.gpt-5-6-sol",
+        "triune-openai/system.ai.gpt-5-6-sol",
         None,
         [
             {
-                "id": "omnigent-openai/system.ai.gpt-5-6-sol",
-                "model": "omnigent-openai/system.ai.gpt-5-6-sol",
+                "id": "triune-openai/system.ai.gpt-5-6-sol",
+                "model": "triune-openai/system.ai.gpt-5-6-sol",
                 "displayName": "system.ai.gpt-5-6-sol",
             }
         ],

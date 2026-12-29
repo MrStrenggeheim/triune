@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Persisted, app-global preferences for resizable panel widths.
 //
 // The resize hooks keep live width in module-level stores so panels do not
@@ -19,7 +20,7 @@ export interface PanelSizePreferences {
 
 export type PanelSizePreferenceKey = keyof PanelSizePreferences;
 
-const STORAGE_KEY = "omnigent:panel-size-preferences";
+const STORAGE_KEY = "triune:panel-size-preferences";
 
 function isValidWidth(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value > 0;

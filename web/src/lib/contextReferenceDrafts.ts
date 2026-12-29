@@ -1,6 +1,7 @@
+// Modified for Triune.
 import type { ComposerReference } from "./contextReferences";
 
-const prefix = "omnigent.contextReferenceDraft:";
+const prefix = "triune.contextReferenceDraft:";
 const listeners = new Map<string, Set<() => void>>();
 export function readReferenceDraft(id: string): ComposerReference[] {
   try {

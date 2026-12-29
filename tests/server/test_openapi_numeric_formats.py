@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Numeric ``format`` guard for the checked-in OpenAPI artifact.
 
 Whereas :mod:`tests.server.test_openapi_drift` guards that

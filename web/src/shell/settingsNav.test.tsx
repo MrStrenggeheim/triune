@@ -198,7 +198,7 @@ describe("SettingsDirectory", () => {
   // TRIUNE-FULL-AUDIT-42b032fa973698
   it.each([false, true])("keeps the native switcher in General on mobile=%s", async (mobile) => {
     mocks.singleUser = true;
-    vi.stubGlobal("omnigentNative", {
+    vi.stubGlobal("triuneNative", {
       kind: "ios",
       getServerPicker: async () => ({ currentOrigin: "https://local.example", recentServers: [] }),
       switchServer: vi.fn(),
@@ -375,7 +375,7 @@ describe("useSettingsRoute", () => {
   it.each(["host & laptop / %2F?#é", "settings"])(
     "decodes an embedded host detail route once for %s",
     (hostId) => {
-      expect(routeHook(`/ml/omnigent-embed/settings/hosts/${encodeURIComponent(hostId)}`)).toEqual({
+      expect(routeHook(`/ml/triune-embed/settings/hosts/${encodeURIComponent(hostId)}`)).toEqual({
         inSettings: true,
         section: "hosts",
         hostId,
@@ -516,7 +516,7 @@ describe("useSettingsRoute", () => {
     // Basename-agnostic: the sidebar rebases links behind the app's back in the
     // embed, so detection keys off the `settings` segment wherever it lands.
     mocks.accountsEnabled = true;
-    expect(routeHook("/ml/omnigent-embed/settings/members")).toEqual({
+    expect(routeHook("/ml/triune-embed/settings/members")).toEqual({
       inSettings: true,
       section: "members",
     });
@@ -549,7 +549,7 @@ describe("custom agent settings availability", () => {
       mocks.customAgentsEnabled = true;
       mocks.agentInstall = true;
       expect(
-        routeHook(`/ml/omnigent-embed/settings/custom-agents/${encodeURIComponent(agentId)}`),
+        routeHook(`/ml/triune-embed/settings/custom-agents/${encodeURIComponent(agentId)}`),
       ).toEqual({
         inSettings: true,
         section: "custom-agents",
@@ -623,7 +623,7 @@ describe("custom agent settings availability", () => {
     expect(
       groups.flatMap((group) => group.items).filter((item) => item.id === "harnesses"),
     ).toHaveLength(1);
-    expect(routeHook("/ml/omnigent-embed/settings/custom-agents/agent-1")).toEqual({
+    expect(routeHook("/ml/triune-embed/settings/custom-agents/agent-1")).toEqual({
       inSettings: true,
       section: "custom-agents",
       agentId: "agent-1",

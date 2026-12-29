@@ -4,15 +4,15 @@
 #
 # Installs Triune with matching SDKs from the latest published GitHub release.
 # Without a release it builds this repository's main branch from source.
-# The small install.sh entry point omits optional Databricks integration.
+# Both entry points install Databricks support only on explicit request.
 #
 # Options:
-#   --version X   install that published release, e.g. 0.1.0
+#   --version X   install a specific published release
 #   --source      build main from source (requires Node 22.13+ and pnpm)
 #   --repo URL    build that repository and ref from source, e.g. URL@branch
-#   --extra NAME  install an optional-dependency extra (repeatable, or
-#                 comma-separated), in addition to databricks
-#   --no-databricks  omit the default Databricks extra and CLI
+#   --extra NAME  install optional extras (repeatable or comma-separated)
+#                 --extra databricks includes the Databricks CLI
+#   --no-databricks  still accepted, now the default
 #   --non-interactive, --verbose
 #
 # uv and git (only for source builds) are required; the installer offers to install
@@ -23,12 +23,9 @@
 
 set -eu
 
-# Package identity is distinct from inherited Python import names.
 PACKAGE_NAME="triune"
 VERSION=
-# Databricks workspace login is included; --extra adds other integrations.
 EXTRAS=
-INCLUDE_DATABRICKS=true
 DATABRICKS_CLI_VERSION=1.21.0
 # SHA-256 values from this release's official SHA256SUMS manifest.
 DATABRICKS_CLI_SHA256_LINUX_AMD64=5599f6a4c01535142cdb1aa16527ec68e6aa849bd7ce72581ec4ed491e9d16b7
@@ -57,7 +54,7 @@ ESC=$(printf '\033')
 RESET=
 BOLD=
 DIM=
-MAGENTA=
+ACCENT=
 GREEN=
 YELLOW=
 RED=
@@ -71,9 +68,8 @@ init_style() {
     RESET="${ESC}[0m"
     BOLD="${ESC}[1m"
     DIM="${ESC}[2m"
-    # Brand accent — Otto's magenta-pink (#F43BA6), matching the Python CLI
-    # palette in omnigent/inner/ui.py so the installer and the tool agree.
-    MAGENTA="${ESC}[38;2;244;59;166m"
+    # Triune mark color (#7869B9) from web/platform-assets/README.md.
+    ACCENT="${ESC}[38;2;120;105;185m"
     GREEN="${ESC}[32m"
     YELLOW="${ESC}[33m"
     RED="${ESC}[31m"
@@ -83,16 +79,17 @@ init_style() {
 # Modified for Triune; the same three tilted strokes identify the product.
 print_banner() {
   use_terminal_ui || return 0
-  printf '\n%s  /// Triune%s\n' "$MAGENTA" "$RESET"
+  printf '\n%s  /// Triune%s\n' "$ACCENT" "$RESET"
   printf '%s  all your agents, one workspace%s\n\n' "$DIM" "$RESET"
 }
 
 usage() {
   printf 'Usage: install_oss.sh [--non-interactive] [--verbose] [--version X | --source | --repo URL] [--extra NAME] [--no-databricks]\n'
+  printf 'Use --extra databricks to include Databricks support and its CLI.\n'
 }
 
 step() {
-  printf '%s==>%s %s\n' "$MAGENTA" "$RESET" "$1"
+  printf '%s==>%s %s\n' "$ACCENT" "$RESET" "$1"
 }
 
 verbose() {
@@ -134,12 +131,13 @@ run_with_spinner() {
     return
   fi
 
-  log_file="${TMPDIR:-/tmp}/omnigent-oss-installer.$$.log"
-  status_file="${TMPDIR:-/tmp}/omnigent-oss-installer.$$.status"
+  log_file="${TMPDIR:-/tmp}/triune-oss-installer.$$.log"
+  status_file="${TMPDIR:-/tmp}/triune-oss-installer.$$.status"
   rm -f "$log_file" "$status_file"
 
   (
-    if "$@" >"$log_file" 2>&1; then
+    # A release check can call fail (exit). Always let this process report its status.
+    if ( "$@" ) >"$log_file" 2>&1; then
       printf '0\n' >"$status_file"
     else
       printf '%s\n' "$?" >"$status_file"
@@ -150,7 +148,7 @@ run_with_spinner() {
   frame=0
   while [ ! -f "$status_file" ]; do
     spinner="$(spinner_frame "$frame")"
-    printf '\r\033[K%s%s%s %s%s%s' "$MAGENTA" "$spinner" "$RESET" "$BOLD" "$label" "$RESET"
+    printf '\r\033[K%s%s%s %s%s%s' "$ACCENT" "$spinner" "$RESET" "$BOLD" "$label" "$RESET"
     frame=$((frame + 1))
     sleep 0.1
   done
@@ -182,7 +180,7 @@ parse_args() {
         VERBOSE=true
         ;;
       --no-databricks)
-        INCLUDE_DATABRICKS=false
+        : # Already the default. Explicit extras still apply.
         ;;
       --source)
         FORCE_SOURCE=true
@@ -224,9 +222,6 @@ parse_args() {
     esac
     shift
   done
-  if [ "$INCLUDE_DATABRICKS" = true ] && ! has_databricks_extra; then
-    EXTRAS="databricks${EXTRAS:+,$EXTRAS}"
-  fi
 }
 
 has_databricks_extra() {
@@ -292,7 +287,6 @@ resolve_install_source() {
       step "Using Triune release $RELEASE_TAG"
       return
     fi
-    [ -z "$VERSION" ] || fail "Triune release $VERSION was not found in https://github.com/$RELEASE_REPO/releases."
     warn "No published Triune release found; building from source instead."
   fi
   [ -z "$VERSION" ] || fail "--version selects a published release and cannot be combined with --source or --repo."
@@ -301,7 +295,7 @@ resolve_install_source() {
   normalize_repo_url
 }
 
-# Set RELEASE_TAG and download that release's SHA256SUMS into RELEASE_DIR.
+# Only an absent latest release permits the automatic source fallback.
 find_release() {
   if [ -n "$VERSION" ]; then
     case "$VERSION" in
@@ -310,49 +304,52 @@ find_release() {
       *) RELEASE_TAG="triune-v$VERSION" ;;
     esac
   else
-    latest_url="$(curl -fsSLo /dev/null -w '%{url_effective}' "https://github.com/$RELEASE_REPO/releases/latest" 2>/dev/null)" || return 1
+    latest_url="$(curl -fsSLo /dev/null -w '%{url_effective}' "https://github.com/$RELEASE_REPO/releases/latest")" ||
+      fail "Could not check the latest Triune release. Retry or use --source to build main."
     case "$latest_url" in
-      */releases/tag/triune-*) RELEASE_TAG="${latest_url##*/releases/tag/}" ;;
-      *) return 1 ;;
+      "https://github.com/$RELEASE_REPO/releases") return 1 ;;
+      "https://github.com/$RELEASE_REPO/releases/tag/triune-v"*) RELEASE_TAG="${latest_url##*/releases/tag/}" ;;
+      *) fail "Unexpected Triune release URL. Retry or use --source to build main." ;;
     esac
   fi
-  RELEASE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/triune-release.XXXXXX")"
-  curl -fsSL "$(release_asset_url SHA256SUMS)" -o "$RELEASE_DIR/SHA256SUMS" 2>/dev/null
+  # Match the tag and wheel contract in deploy/local/release_origin.py.
+  release_version="${RELEASE_TAG#triune-v}"
+  case "$release_version" in
+    '' | [!0-9]* | *[!0-9A-Za-z.]*) fail "Invalid Triune release tag $RELEASE_TAG. Use --version X.Y.Z or --source." ;;
+  esac
+  [ "${#release_version}" -le 64 ] || fail "Triune release version is too long."
+  RELEASE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/triune-release.XXXXXX")" || fail "Could not create the release directory."
+  curl -fsSL "$(release_asset_url SHA256SUMS)" -o "$RELEASE_DIR/SHA256SUMS" ||
+    fail "Could not download SHA256SUMS for $RELEASE_TAG. Check https://github.com/$RELEASE_REPO/releases or use --source to build main."
+
+  wheel_suffix="$release_version-py3-none-any.whl"
+  backend_wheel="triune-$wheel_suffix"
+  client_wheel="triune_client-$wheel_suffix"
+  ui_wheel="triune_ui_sdk-$wheel_suffix"
+  awk -v backend="$backend_wheel" -v client="$client_wheel" -v ui="$ui_wheel" '
+    $0 == $1 "  " $2 && length($1) == 64 && $1 ~ /^[0-9a-f]+$/ { seen[$2]++ }
+    END { exit !(NR == 3 && seen[backend] == 1 && seen[client] == 1 && seen[ui] == 1) }
+  ' "$RELEASE_DIR/SHA256SUMS" ||
+    fail "Incompatible release $RELEASE_TAG. SHA256SUMS must list exactly $backend_wheel, $client_wheel and $ui_wheel. Choose a matching release or rerun with --source to build main."
 }
 
 release_asset_url() {
   printf 'https://github.com/%s/releases/download/%s/%s' "$RELEASE_REPO" "$RELEASE_TAG" "$1"
 }
 
-# Download the release wheels listed in SHA256SUMS and verify every checksum.
+# Download only the three validated names and verify every checksum.
 download_release() {
-  wheel_count=0
-  while read -r _checksum wheel_name; do
-    case "$wheel_name" in
-      */* | "") fail "SHA256SUMS of $RELEASE_TAG lists an unexpected entry: $wheel_name" ;;
-      *.whl) ;;
-      *) fail "SHA256SUMS of $RELEASE_TAG lists a non-wheel file: $wheel_name" ;;
-    esac
+  for wheel_name in "$backend_wheel" "$client_wheel" "$ui_wheel"; do
     curl -fsSL "$(release_asset_url "$wheel_name")" -o "$RELEASE_DIR/$wheel_name" ||
       fail "Could not download $wheel_name from release $RELEASE_TAG."
-    wheel_count=$((wheel_count + 1))
-  done <"$RELEASE_DIR/SHA256SUMS"
-  [ "$wheel_count" -eq 3 ] || fail "Release $RELEASE_TAG should list three wheels in SHA256SUMS, found $wheel_count."
+  done
   if command -v sha256sum >/dev/null 2>&1; then
-    (cd "$RELEASE_DIR" && sha256sum -c --quiet SHA256SUMS) || fail "Checksum mismatch in release $RELEASE_TAG."
+    (cd "$RELEASE_DIR" && sha256sum -c --strict --quiet SHA256SUMS) || fail "Checksum mismatch in release $RELEASE_TAG."
   elif command -v shasum >/dev/null 2>&1; then
-    (cd "$RELEASE_DIR" && shasum -a 256 -c --quiet SHA256SUMS) || fail "Checksum mismatch in release $RELEASE_TAG."
+    (cd "$RELEASE_DIR" && shasum -a 256 -c --strict --quiet SHA256SUMS) || fail "Checksum mismatch in release $RELEASE_TAG."
   else
     fail "sha256sum or shasum is required to verify the release download."
   fi
-}
-
-release_wheel() {
-  for wheel_path in "$RELEASE_DIR"/"$1"-*.whl; do
-    [ -f "$wheel_path" ] || fail "Release $RELEASE_TAG has no $1 wheel."
-    printf '%s' "$wheel_path"
-    return
-  done
 }
 
 cleanup_release_dir() {
@@ -401,10 +398,7 @@ check_platform() {
   esac
 }
 
-# Hard prerequisites. uv is always required (it performs the install). git is
-# only needed for a from-source `--repo` install — a PyPI wheel install never
-# touches git — so we check it only in that mode. The installer OFFERS to
-# install each with a trusted one-line installer rather than just failing.
+# uv performs every install. Only source builds need git.
 check_prerequisites() {
   ensure_uv
 }
@@ -434,8 +428,8 @@ ensure_git() {
 # and fall back to a fail-with-hint on decline/non-interactive/failure.
 ensure_uv() {
   if command -v uv >/dev/null 2>&1; then
-    OMNIGENT_LEDGER_DEP_UV=preexisting
-    export OMNIGENT_LEDGER_DEP_UV
+    TRIUNE_LEDGER_DEP_UV=preexisting
+    export TRIUNE_LEDGER_DEP_UV
     step "uv is available"
     return
   fi
@@ -454,8 +448,8 @@ ensure_uv() {
       done
     fi
     if command -v uv >/dev/null 2>&1; then
-      OMNIGENT_LEDGER_DEP_UV=omnigent
-      export OMNIGENT_LEDGER_DEP_UV
+      TRIUNE_LEDGER_DEP_UV=triune
+      export TRIUNE_LEDGER_DEP_UV
       step "Installed uv"
       return
     fi
@@ -466,9 +460,8 @@ ensure_uv() {
 
 # ── Harness toolchain ────────────────────────────────────────────────
 #
-# Node 22+/npm power the Claude/Codex/Pi harnesses; the default PyPI install
-# and the bare web UI don't need them, so a missing one is a warning here.
-# With --repo (source build) npm is required up front, so it becomes an error.
+# Node 22+/npm power the Claude/Codex/Pi harnesses and build the web UI.
+# Published wheels already include the UI.
 
 # Report a missing prereq: fatal when building from source, otherwise a warning.
 require_or_warn() {
@@ -502,8 +495,8 @@ install_node_with_nvm() {
 
 check_node() {
   if node_is_supported; then
-    OMNIGENT_LEDGER_DEP_NODE=preexisting
-    export OMNIGENT_LEDGER_DEP_NODE
+    TRIUNE_LEDGER_DEP_NODE=preexisting
+    export TRIUNE_LEDGER_DEP_NODE
     step "Node.js $(node --version) is available"
     return
   fi
@@ -549,8 +542,8 @@ check_pnpm() {
 
 check_npm() {
   if command -v npm >/dev/null 2>&1; then
-    OMNIGENT_LEDGER_DEP_NPM=preexisting
-    export OMNIGENT_LEDGER_DEP_NPM
+    TRIUNE_LEDGER_DEP_NPM=preexisting
+    export TRIUNE_LEDGER_DEP_NPM
     step "npm is available (installs the Claude/Codex/Pi harness CLIs on first run)"
   else
     require_or_warn "npm not found — needed to install the Claude/Codex/Pi harness CLIs (https://nodejs.org)."
@@ -579,8 +572,8 @@ linux_pkg_install_cmd() {
 
 check_tmux() {
   if command -v tmux >/dev/null 2>&1; then
-    OMNIGENT_LEDGER_DEP_TMUX=preexisting
-    export OMNIGENT_LEDGER_DEP_TMUX
+    TRIUNE_LEDGER_DEP_TMUX=preexisting
+    export TRIUNE_LEDGER_DEP_TMUX
     step "tmux is available"
     return
   fi
@@ -601,8 +594,8 @@ check_tmux() {
         # Run directly (not via run_with_spinner) so sudo can prompt for a password.
         sh -c "$install_cmd" || warn "tmux install failed — run manually: $install_cmd"
         if command -v tmux >/dev/null 2>&1; then
-          OMNIGENT_LEDGER_DEP_TMUX=omnigent
-          export OMNIGENT_LEDGER_DEP_TMUX
+          TRIUNE_LEDGER_DEP_TMUX=triune
+          export TRIUNE_LEDGER_DEP_TMUX
           step "tmux installed"
         fi
         return
@@ -646,8 +639,8 @@ check_bubblewrap() {
   [ "$(uname -s)" = Linux ] || return 0
 
   if command -v bwrap >/dev/null 2>&1; then
-    OMNIGENT_LEDGER_DEP_BWRAP=preexisting
-    export OMNIGENT_LEDGER_DEP_BWRAP
+    TRIUNE_LEDGER_DEP_BWRAP=preexisting
+    export TRIUNE_LEDGER_DEP_BWRAP
     step "bubblewrap (bwrap) is available"
     check_bwrap_usable
     return
@@ -658,8 +651,8 @@ check_bubblewrap() {
     # Run directly (not via run_with_spinner) so sudo can prompt for a password.
     sh -c "$install_cmd" || warn "bubblewrap install failed — run manually: $install_cmd"
     if command -v bwrap >/dev/null 2>&1; then
-      OMNIGENT_LEDGER_DEP_BWRAP=omnigent
-      export OMNIGENT_LEDGER_DEP_BWRAP
+      TRIUNE_LEDGER_DEP_BWRAP=triune
+      export TRIUNE_LEDGER_DEP_BWRAP
       check_bwrap_usable
       return
     fi
@@ -672,7 +665,7 @@ check_bubblewrap() {
   fi
 }
 
-install_omnigent() {
+install_triune() {
   # Extras apply to every install mode.
   extras_suffix=
   if [ -n "$EXTRAS" ]; then
@@ -686,23 +679,20 @@ install_omnigent() {
     # Pair the backend with the SDKs from the same source; uv tool install
     # does not apply the checkout's tool.uv.sources mapping.
     set -- "$@" \
-      --with "omnigent-client @ ${INSTALL_URL}#subdirectory=sdks/python-client" \
-      --with "omnigent-ui-sdk @ ${INSTALL_URL}#subdirectory=sdks/ui"
+      --with "triune-client @ ${INSTALL_URL}#subdirectory=sdks/python-client" \
+      --with "triune-ui-sdk @ ${INSTALL_URL}#subdirectory=sdks/ui"
     target="${PACKAGE_NAME}${extras_suffix} @ ${INSTALL_URL}"
     if [ -n "$BUILD_COMMIT" ]; then
-      OMNIGENT_BUILD_COMMIT="$BUILD_COMMIT"
-      export OMNIGENT_BUILD_COMMIT
+      TRIUNE_BUILD_COMMIT="$BUILD_COMMIT"
+      export TRIUNE_BUILD_COMMIT
     fi
   else
     step "Installing Triune $RELEASE_TAG${extras_suffix:+ $extras_suffix} (Python $PYTHON_VERSION)"
     run_with_spinner "download and verify release" download_release
-    triune_wheel="$(release_wheel triune)"
-    client_wheel="$(release_wheel omnigent_client)"
-    ui_wheel="$(release_wheel omnigent_ui_sdk)"
     set -- "$@" \
-      --with "omnigent-client @ file://$client_wheel" \
-      --with "omnigent-ui-sdk @ file://$ui_wheel"
-    target="${PACKAGE_NAME}${extras_suffix} @ file://$triune_wheel"
+      --with "triune-client @ file://$RELEASE_DIR/$client_wheel" \
+      --with "triune-ui-sdk @ file://$RELEASE_DIR/$ui_wheel"
+    target="${PACKAGE_NAME}${extras_suffix} @ file://$RELEASE_DIR/$backend_wheel"
   fi
   run_with_spinner "uv tool install" uv tool install "$@" "$target"
 }
@@ -725,7 +715,7 @@ install_databricks_cli() (
     darwin:arm64) databricks_sha256="$DATABRICKS_CLI_SHA256_DARWIN_ARM64" ;;
   esac
 
-  databricks_tmp="$(mktemp -d "${TMPDIR:-/tmp}/omnigent-databricks.XXXXXX")" || exit 1
+  databricks_tmp="$(mktemp -d "${TMPDIR:-/tmp}/triune-databricks.XXXXXX")" || exit 1
   trap 'rm -rf "$databricks_tmp"' 0
   trap 'exit 1' 1 2 15
   databricks_archive="databricks_cli_${DATABRICKS_CLI_VERSION}_${databricks_os}_${databricks_arch}.zip"
@@ -763,10 +753,10 @@ ensure_databricks_cli() {
   fi
   if [ -n "$databricks_cli" ]; then
     if ! "$databricks_cli" auth login --help >/dev/null 2>&1; then
-      fail "Databricks CLI at $databricks_cli cannot run auth login. Update it using https://docs.databricks.com/aws/en/dev-tools/cli/install, then rerun this installer, or use --no-databricks to install without workspace login dependencies."
+      fail "Databricks CLI at $databricks_cli cannot run auth login. Update it using https://docs.databricks.com/aws/en/dev-tools/cli/install or rerun without the databricks extra."
     fi
-    OMNIGENT_LEDGER_DEP_DATABRICKS=preexisting
-    export OMNIGENT_LEDGER_DEP_DATABRICKS
+    TRIUNE_LEDGER_DEP_DATABRICKS=preexisting
+    export TRIUNE_LEDGER_DEP_DATABRICKS
     step "Databricks CLI is available at $databricks_cli"
     return
   fi
@@ -774,8 +764,8 @@ ensure_databricks_cli() {
   if ! run_with_spinner "Install Databricks CLI $DATABRICKS_CLI_VERSION" install_databricks_cli "$1"; then
     fail "Databricks CLI installation failed. Check the error above and rerun this installer."
   fi
-  OMNIGENT_LEDGER_DEP_DATABRICKS=omnigent
-  export OMNIGENT_LEDGER_DEP_DATABRICKS
+  TRIUNE_LEDGER_DEP_DATABRICKS=triune
+  export TRIUNE_LEDGER_DEP_DATABRICKS
   step "Installed Databricks CLI at $1/databricks"
 }
 
@@ -826,8 +816,8 @@ maybe_add_bin_to_path() {
 
   path_line="export PATH=\"$bin_dir:\$PATH\""
   profile="$(pick_profile)"
-  begin_marker="# >>> Omnigent installer >>>"
-  end_marker="# <<< Omnigent installer <<<"
+  begin_marker="# >>> Triune installer >>>"
+  end_marker="# <<< Triune installer <<<"
 
   warn "$bin_dir is not on PATH."
   if [ "$NON_INTERACTIVE" = true ]; then
@@ -841,7 +831,7 @@ maybe_add_bin_to_path() {
       step "PATH is already configured in $profile"
       return
     fi
-    fail "$profile already has an Triune installer block. Update it manually to: $path_line"
+    fail "$profile already has a Triune installer block. Update it manually to: $path_line"
   fi
 
   if ! prompt_yes_no "Add $bin_dir to PATH in $profile?"; then
@@ -870,8 +860,8 @@ write_install_ledger() {
     return 0
   fi
   if [ -n "$LEDGER_PROFILE" ]; then
-    OMNIGENT_LEDGER_PROFILE="$LEDGER_PROFILE"
-    export OMNIGENT_LEDGER_PROFILE
+    TRIUNE_LEDGER_PROFILE="$LEDGER_PROFILE"
+    export TRIUNE_LEDGER_PROFILE
   fi
   ledger_command_path="$PATH"
   if ! path_contains "$bin_dir"; then
@@ -884,7 +874,7 @@ write_install_ledger() {
   fi
 }
 
-verify_omnigent() {
+verify_triune() {
   bin_dir="$1"
   cli_path="$bin_dir/triune"
 
@@ -898,17 +888,9 @@ verify_omnigent() {
 
   "$cli_path" --help >/dev/null
   step "Verified $cli_path"
-
-  # `omni` is a shorthand alias installed alongside `omnigent`; check it so a
-  # packaging regression that drops it surfaces here rather than later.
-  for alias_cmd in omnigent omni; do
-    if [ ! -x "$bin_dir/$alias_cmd" ] && ! command -v "$alias_cmd" >/dev/null 2>&1; then
-      warn "the $alias_cmd alias was not installed (expected a console-script entry point alongside triune)."
-    fi
-  done
 }
 
-# No setup step here by design: the first `omnigent` run configures a model
+# No setup step here by design: the first `triune` run configures a model
 # credential and offers to install the harness CLI you pick.
 print_next_steps() {
   bin_dir="$1"
@@ -920,7 +902,7 @@ print_next_steps() {
 
   printf '\n%sTriune installed successfully.%s\n\n' "$BOLD" "$RESET"
   printf 'Start Triune and open it in your browser:\n'
-  printf '  %s%striune start --server ""%s\n\n' "$command_prefix" "$MAGENTA" "$RESET"
+  printf '  %s%striune start --server ""%s\n\n' "$command_prefix" "$ACCENT" "$RESET"
   printf 'Or launch a specific coding harness:\n'
   printf '  %striune claude          # Claude Code\n' "$command_prefix"
   printf '  %striune codex           # Codex\n\n' "$command_prefix"
@@ -930,7 +912,7 @@ print_next_steps() {
   printf '  %striune uninstall --yes\n\n' "$command_prefix"
   if has_databricks_extra; then
     printf 'Connect to a Databricks-hosted Triune server:\n'
-    printf '  %somnigent login <workspace-url>/omnigent\n\n' "$command_prefix"
+    printf '  %striune login <workspace-url>/triune\n\n' "$command_prefix"
     printf '%sDatabricks dependencies and CLI are installed. To use a workspace\n' "$DIM"
     printf 'as your model provider, select Databricks in triune setup.%s\n' "$RESET"
   fi
@@ -953,9 +935,9 @@ main() {
   check_pnpm
   check_tmux
   check_bubblewrap
-  install_omnigent
+  install_triune
   bin_dir="$(uv_tool_bin_dir)"
-  verify_omnigent "$bin_dir"
+  verify_triune "$bin_dir"
   if has_databricks_extra; then
     ensure_databricks_cli "$bin_dir"
   fi

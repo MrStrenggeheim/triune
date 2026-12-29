@@ -356,7 +356,7 @@ def test_composer_files_new_session_into_project(seeded_session: tuple[str, str]
 
     The sidebar's per-project "new session" pencil lands here with the project
     pre-scoped. On Send the session must be *born filed*: the create
-    ``POST /v1/sessions`` carries the legacy ``omni_project`` label so the
+    ``POST /v1/sessions`` carries the legacy ``triune_project`` label so the
     sidebar groups the new row under its project from its first appearance —
     instead of briefly showing it under the ungrouped "Sessions" section until
     the follow-up ``project_id`` move (``moveConversationToProject``) catches up
@@ -445,10 +445,10 @@ async def _drive_born_filed(base_url: str, session_id: str) -> None:
             body = create_bodies[0]
             assert body["host_id"] == _HOST_ID, body
             # Born filed, first-class: the create names the project so the
-            # server files it at insert. No legacy omni_project label and no
+            # server files it at insert. No legacy triune_project label and no
             # follow-up move — the row is a member from its first appearance,
             # with no window where it exists unfiled.
             assert body["project_id"] == _PROJECT_ID, body
-            assert (body.get("labels") or {}).get("omni_project") is None, body
+            assert (body.get("labels") or {}).get("triune_project") is None, body
         finally:
             await browser.close()

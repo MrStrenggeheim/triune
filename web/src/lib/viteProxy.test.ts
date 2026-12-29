@@ -1,3 +1,4 @@
+// Modified for Triune.
 import path from "node:path";
 import { loadConfigFromFile } from "vite";
 import { expect, it, vi } from "vitest";
@@ -25,9 +26,9 @@ it.skip.each([
   ].map((setting) => ({ name: "invalid setting", setting, expected: null })),
 ])("configures proxy headers: $name", async ({ setting, expected }) => {
   try {
-    vi.stubEnv("OMNIGENT_URL", origin);
-    vi.stubEnv("OMNIGENT_AUTH_TOKEN", "");
-    vi.stubEnv("OMNIGENT_PROXY_HEADERS", setting);
+    vi.stubEnv("TRIUNE_URL", origin);
+    vi.stubEnv("TRIUNE_AUTH_TOKEN", "");
+    vi.stubEnv("TRIUNE_PROXY_HEADERS", setting);
     const result = loadConfigFromFile(
       { command: "serve", mode: "development" },
       path.resolve(__dirname, "../../vite.config.ts"),

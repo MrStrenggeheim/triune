@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Drop cue for a file drag, portalled into the drop target so it covers exactly
 // the region that accepts the drop. pointer-events-none keeps it out of the way.
 

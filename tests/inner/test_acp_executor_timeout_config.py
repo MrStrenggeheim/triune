@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for ACP executor timeout configuration."""
 
 from __future__ import annotations
@@ -10,8 +11,7 @@ import pytest
 
 _TIMEOUT_ENV = "HARNESS_ACP_PROMPT_TIMEOUT_S"
 _PRINT_TIMEOUT = (
-    "from omnigent.inner.acp_executor import _PROMPT_TIMEOUT_SECONDS; "
-    "print(_PROMPT_TIMEOUT_SECONDS)"
+    "from triune.inner.acp_executor import _PROMPT_TIMEOUT_SECONDS; print(_PROMPT_TIMEOUT_SECONDS)"
 )
 
 

@@ -4,11 +4,9 @@
 set -euo pipefail
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
-app=/home/agent/apps/omnigent
-legacy_python=/home/agent/.local/share/uv/tools/omnigent/bin/python
+app=/home/agent/apps/triune
 source=/home/agent/projects/triune
 tool_python="$app/current/venv/bin/python"
-[[ -x "$tool_python" ]] || tool_python="$legacy_python"
 
 agent_command=(runuser -u agent -- env HOME=/home/agent
     PATH=/home/agent/.local/bin:/usr/local/bin:/usr/bin:/bin)
@@ -21,8 +19,7 @@ discard_failed_published_stage() {
     fi
 }
 
-# Older stable-update units invoke this script through flock(1), which passes
-# its locked file descriptor to the command. Direct invocations take the same lock.
+# Reuse the service lock when invoked under flock, or acquire it directly.
 deployment_lock=/run/lock/stable-updates.lock
 lock_fd=
 for descriptor in /proc/$$/fd/*; do
@@ -356,14 +353,11 @@ if [[ ! -L "$app/pending" ]]; then
     [[ ${1:-} != --published ]] || { echo "Published stage disappeared." >&2; exit 1; }
     echo "No custom release staged; the running installation stays unchanged."
     as_agent "$tool_python" - <<'PY'
-from importlib.metadata import PackageNotFoundError, version
+from importlib.metadata import version
 
-try:
-    installed = version("triune")
-except PackageNotFoundError:
-    installed = version("omnigent")
+installed = version("triune")
 print(f"Installed workspace package: {installed}.")
-print("Update the Triune main checkout, then run omni-custom build and stage.")
+print("Update the Triune main checkout, then run triune-custom build and stage.")
 PY
     exit 0
 fi
@@ -385,10 +379,10 @@ if [[ "${1:-}" == --check ]]; then
     exit 0
 fi
 
-if ! systemctl is-active --quiet omnigent.target \
-    || ! systemctl is-active --quiet omnigent-server.service \
-    || ! systemctl is-active --quiet omnigent-host.service; then
-    echo "Omnigent is intentionally stopped or unhealthy; refusing automatic deployment." >&2
+if ! systemctl is-active --quiet triune.target \
+    || ! systemctl is-active --quiet triune-server.service \
+    || ! systemctl is-active --quiet triune-host.service; then
+    echo "Triune is intentionally stopped or unhealthy; refusing automatic deployment." >&2
     exit 1
 fi
 sessions="$app/session-restart.json"
@@ -411,8 +405,8 @@ finish_deployment() {
 }
 
 activation_ready() {
-    systemctl is-active --quiet omnigent-server.service \
-        && systemctl is-active --quiet omnigent-host.service \
+    systemctl is-active --quiet triune-server.service \
+        && systemctl is-active --quiet triune-host.service \
         && as_agent /usr/bin/python3 - "$candidate" "$1" <<'PY'
 import json
 import subprocess
@@ -429,7 +423,7 @@ with urlopen("http://127.0.0.1:6767/api/version", timeout=5) as response:
     assert identity["version"] == expected
     if sys.argv[2] == "--published":
         assert identity.get("release_admission") == "draining"
-for unit in ("omnigent-server.service", "omnigent-host.service"):
+for unit in ("triune-server.service", "triune-host.service"):
     pid = subprocess.check_output(["systemctl", "show", unit, "-p", "MainPID", "--value"], text=True).strip()
     argv = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
     assert argv[0].startswith(str(candidate / "venv/bin/python").encode()), unit
@@ -487,7 +481,7 @@ import shutil
 import sys
 from pathlib import Path
 
-state = Path.home() / ".omnigent"
+state = Path.home() / ".triune"
 estimate = (state / "chat.db").stat().st_size
 for name in ("chat.db-wal", "config.yaml", "auth_tokens.json"):
     try:
@@ -516,7 +510,7 @@ recover() {
     trap - EXIT
     if (( result != 0 && stopped == 1 )); then
         echo "Deployment failed. Restoring the prior code and saved application state." >&2
-        systemctl stop omnigent.target omnigent-host.service omnigent-server.service
+        systemctl stop triune.target triune-host.service triune-server.service
         as_agent /usr/bin/python3 -I - "$app" "$previous" "$backup" "$source" <<'PY'
 import shutil
 import sys
@@ -527,7 +521,7 @@ sys.path.insert(0, str(source))
 from deploy.local.session_restart import clear_activation_attempt, replace_release_link
 
 replace_release_link(app / "current", previous)
-state = Path.home() / ".omnigent"
+state = Path.home() / ".triune"
 for name in ("chat.db", "config.yaml", "auth_tokens.json"):
     saved = backup / name
     if (backup / "complete").exists() and saved.exists():
@@ -537,7 +531,7 @@ if (backup / "complete").exists():
         (state / ("chat.db" + suffix)).unlink(missing_ok=True)
 clear_activation_attempt(app, backup)
 PY
-        systemctl start omnigent.target omnigent-server.service omnigent-host.service || echo "Service recovery needs attention." >&2
+        systemctl start triune.target triune-server.service triune-host.service || echo "Service recovery needs attention." >&2
         restart_sessions || echo "Saved sessions need another recovery attempt." >&2
     fi
     if (( result != 0 )); then discard_failed_published_stage; fi
@@ -547,9 +541,9 @@ trap recover EXIT
 
 # Wait for both processes: stopping a target alone can return while its
 # propagated service jobs are still queued, and a subsequent start cancels them.
-if ! systemctl stop omnigent.target omnigent-host.service omnigent-server.service; then
-    systemctl start omnigent.target omnigent-server.service omnigent-host.service
-    for unit in omnigent.target omnigent-server.service omnigent-host.service; do
+if ! systemctl stop triune.target triune-host.service triune-server.service; then
+    systemctl start triune.target triune-server.service triune-host.service
+    for unit in triune.target triune-server.service triune-host.service; do
         systemctl is-active --quiet "$unit" || { echo "Service recovery needs attention: $unit" >&2; exit 1; }
     done
     exit 1
@@ -566,7 +560,7 @@ app, candidate, previous, backup, sessions, source = map(Path, sys.argv[1:])
 sys.path.insert(0, str(source))
 from deploy.local.session_restart import record_activation_attempt, replace_release_link, save
 
-state = Path.home() / ".omnigent"
+state = Path.home() / ".triune"
 with sqlite3.connect(state / "chat.db") as original:
     with sqlite3.connect(backup / "chat.db") as saved:
         original.backup(saved)
@@ -585,12 +579,11 @@ save(backup / sessions.name, restart)
 (backup / "complete").touch()
 record_activation_attempt(app, backup, restart["retention_rollback"])
 replace_release_link(app / "current", candidate)
-for command in ("triune", "omnigent", "omni"):
-    target = Path.home() / ".local/bin" / command
-    replace_release_link(target, app / "current/venv/bin" / command)
+target = Path.home() / ".local/bin/triune"
+replace_release_link(target, app / "current/venv/bin/triune")
 PY
 
-systemctl start omnigent.target omnigent-server.service omnigent-host.service
+systemctl start triune.target triune-server.service triune-host.service
 for attempt in {1..30}; do
     if activation_ready "${1:-}"; then
         stopped=0

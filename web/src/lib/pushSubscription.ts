@@ -6,7 +6,7 @@ import { isElectronShell, isNativeShell } from "@/lib/nativeBridge";
 
 const SERVICE_WORKER_PATH = "/completion-service-worker.js";
 const COMPLETION_API_PATH = "/v1/completion-notifications";
-const DEVICE_ID_STORAGE_KEY = "omnigent:completion-device-id";
+const DEVICE_ID_STORAGE_KEY = "triune:completion-device-id";
 
 export function getCompletionDeviceId(): string {
   const key = withBasePath(`/${DEVICE_ID_STORAGE_KEY}`);

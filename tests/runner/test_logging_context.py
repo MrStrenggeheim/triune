@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Runner debug rows retain the child session, including non-raising init failures."""
 
 import logging
@@ -6,10 +7,10 @@ import os
 import httpx
 import pytest
 
-from omnigent import debug_logging as dl
-from omnigent.runner import create_runner_app
 from tests.debug_log_helpers import capture_debug_rows
 from tests.runner.helpers import NullServerClient
+from triune import debug_logging as dl
+from triune.runner import create_runner_app
 
 
 @pytest.mark.asyncio
@@ -27,7 +28,7 @@ async def test_runner_request_overrides_primary_and_logs_failed_init(
 
     @app.get("/v1/sessions/{session_id}/logging-probe")
     async def probe(session_id: str) -> dict[str, str]:
-        logging.getLogger("omnigent.runner.test").info("child probe")
+        logging.getLogger("triune.runner.test").info("child probe")
         return {"id": session_id}
 
     with capture_debug_rows("runner") as rows:
@@ -40,7 +41,7 @@ async def test_runner_request_overrides_primary_and_logs_failed_init(
             assert response.status_code == 501
             probe_response = await client.get("/v1/sessions/child/logging-probe")
             assert probe_response.status_code == 200
-        logging.getLogger("omnigent.runner.test").info("process probe")
+        logging.getLogger("triune.runner.test").info("process probe")
     failure = next(row for row in rows if row["event_name"] == "runner_session_init_failed")
     assert failure["session_id"] == "child"
     assert failure["attributes"]["runner_id"] == "runner_parent"

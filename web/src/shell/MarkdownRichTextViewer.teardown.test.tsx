@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Regression guard for the save-after-teardown state leak (PR review, the
 // handleSave "Force clean" comment block).
 //

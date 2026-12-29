@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Unit tests for the kimi-native transcript forwarder.
 
 Covers the pure parsing/discovery helpers against kimi's real ``wire.jsonl``
@@ -24,9 +25,10 @@ from pathlib import Path
 import httpx
 import pytest
 
-import omnigent.harnesses.kimi_native.forwarder as fwd
-import omnigent.native._native_forwarder_health as forwarder_health
-from omnigent.harnesses.kimi_native.forwarder import (
+import triune.harnesses.kimi_native.forwarder as fwd
+import triune.native._native_forwarder_health as forwarder_health
+from tests.budgets import budget
+from triune.harnesses.kimi_native.forwarder import (
     KimiWireItem,
     _discover_wire,
     _ForwardState,
@@ -42,7 +44,6 @@ from omnigent.harnesses.kimi_native.forwarder import (
     read_kimi_wire_items,
     read_new_kimi_wire_items,
 )
-from tests.budgets import budget
 
 _FIXTURES = Path(__file__).parent / "fixtures" / "kimi_wire"
 
@@ -114,13 +115,13 @@ class TestRowToItem:
             "event": {
                 "type": "content.part",
                 "uuid": "67ce67f7",
-                "part": {"type": "text", "text": "This is **Omnigent**."},
+                "part": {"type": "text", "text": "This is **Triune**."},
             },
         }
         item = _row_to_item(9, row)
         assert item is not None
         assert item.role == "assistant"
-        assert item.text == "This is **Omnigent**."
+        assert item.text == "This is **Triune**."
         assert item.response_id == "kimi:67ce67f7"
 
     @pytest.mark.skipif(
@@ -569,7 +570,7 @@ class TestReadNewIncremental:
     def test_usage_state_survives_terminal_recreation(self, tmp_path: Path) -> None:
         """clear_kimi_bridge_state resets only the wire cursor.
 
-        The cumulative usage state belongs to the Omnigent session, not the
+        The cumulative usage state belongs to the Triune session, not the
         terminal: zeroing it on terminal recreation would make every later
         cumulative post a server-ignored decrease.
         """
@@ -689,7 +690,7 @@ def _no_window(monkeypatch: pytest.MonkeyPatch) -> None:
     Also stubs pricing to "unresolvable" so payload assertions stay
     cost-free; cost tests override ``fetch_model_pricing`` afterwards.
     """
-    from omnigent.llms import context_window
+    from triune.llms import context_window
 
     monkeypatch.setattr(context_window, "find_model_context_window", lambda _m, **_kw: None)
     monkeypatch.setattr(context_window, "fetch_model_pricing", lambda _m: None)
@@ -855,7 +856,7 @@ class TestUsageSync:
     async def test_context_window_included_when_resolvable(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        from omnigent.llms import context_window
+        from triune.llms import context_window
 
         monkeypatch.setattr(context_window, "find_model_context_window", lambda _m, **_kw: 262_144)
         client = _RecordingClient()
@@ -890,7 +891,7 @@ class TestUsageSync:
     async def test_context_window_lookup_retries_after_transient_failure(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        from omnigent.llms import context_window
+        from triune.llms import context_window
 
         attempts = 0
 
@@ -989,7 +990,7 @@ class TestUsageSync:
         re-reading the same wire rows on restart is idempotent."""
         import logging
 
-        caplog.set_level(logging.WARNING, logger="omnigent.kimi_native_forwarder")
+        caplog.set_level(logging.WARNING, logger="triune.kimi_native_forwarder")
         _no_window(monkeypatch)
         client = _RecordingClient()
         first = _sync(tmp_path)
@@ -1039,7 +1040,7 @@ class TestUsageSync:
         diagnostic."""
         import logging
 
-        caplog.set_level(logging.WARNING, logger="omnigent.kimi_native_forwarder")
+        caplog.set_level(logging.WARNING, logger="triune.kimi_native_forwarder")
         _no_window(monkeypatch)
         client = _RecordingClient()
         launch_ms = 1786275843173
@@ -1144,7 +1145,7 @@ class TestUsageSync:
         sync retries the persist, and the next successful write captures the
         current state. Replay after recovery stays idempotent.
         """
-        from omnigent.harnesses.kimi_native import forwarder as fwd
+        from triune.harnesses.kimi_native import forwarder as fwd
 
         _no_window(monkeypatch)
         client = _RecordingClient()
@@ -1182,7 +1183,7 @@ class TestUsageSync:
         is a trusted fresh start — re-reading cannot fix it."""
         import logging
 
-        caplog.set_level(logging.WARNING, logger="omnigent.kimi_native_forwarder")
+        caplog.set_level(logging.WARNING, logger="triune.kimi_native_forwarder")
         (tmp_path / "kimi_usage_state.json").write_text("{corrupt", encoding="utf-8")
 
         state, trusted = _read_usage_state(tmp_path)
@@ -1200,7 +1201,7 @@ class TestUsageSync:
         suspended, so a re-read sees the same empty file)."""
         import logging
 
-        caplog.set_level(logging.WARNING, logger="omnigent.kimi_native_forwarder")
+        caplog.set_level(logging.WARNING, logger="triune.kimi_native_forwarder")
         (tmp_path / "kimi_usage_state.json").write_text("", encoding="utf-8")
 
         state, trusted = _read_usage_state(tmp_path)
@@ -1216,7 +1217,7 @@ class TestUsageSync:
         exception that would crash the forwarder into a restart loop."""
         import logging
 
-        caplog.set_level(logging.WARNING, logger="omnigent.kimi_native_forwarder")
+        caplog.set_level(logging.WARNING, logger="triune.kimi_native_forwarder")
         (tmp_path / "kimi_usage_state.json").write_bytes(b"\xff\xfe{}")
 
         state, trusted = _read_usage_state(tmp_path)
@@ -1230,7 +1231,7 @@ class TestUsageSync:
     ) -> None:
         import logging
 
-        caplog.set_level(logging.WARNING, logger="omnigent.kimi_native_forwarder")
+        caplog.set_level(logging.WARNING, logger="triune.kimi_native_forwarder")
         (tmp_path / "kimi_usage_state.json").write_text(json.dumps(payload), encoding="utf-8")
 
         state, trusted = _read_usage_state(tmp_path)
@@ -1373,7 +1374,7 @@ class TestUsageSync:
 
         # A transient read failure hid the prior state at startup and persists
         # through the suspended row (recovery re-reads before dropping).
-        from omnigent.harnesses.kimi_native import forwarder as fwd
+        from triune.harnesses.kimi_native import forwarder as fwd
 
         real_read = fwd._read_usage_state
         monkeypatch.setattr(fwd, "_read_usage_state", lambda _b: (None, False))
@@ -1445,7 +1446,7 @@ class TestUsageSync:
         )
         assert _write_usage_state(tmp_path, prior) is True
 
-        from omnigent.harnesses.kimi_native import forwarder as fwd
+        from triune.harnesses.kimi_native import forwarder as fwd
 
         real_read = fwd._read_usage_state
         monkeypatch.setattr(fwd, "_read_usage_state", lambda _b: (None, False))
@@ -1474,7 +1475,7 @@ class TestUsageSync:
         once the file reads again the suspension lifts and new rows bill."""
         import logging
 
-        caplog.set_level(logging.WARNING, logger="omnigent.kimi_native_forwarder")
+        caplog.set_level(logging.WARNING, logger="triune.kimi_native_forwarder")
         _no_window(monkeypatch)
         client = _RecordingClient()
         # A directory at the state path raises OSError on read: transient.
@@ -1551,8 +1552,8 @@ class TestUsageSync:
         monotonic clamp then bills the later turns as $0) and overcharge a
         cheap→expensive switch.
         """
-        from omnigent.llms import context_window
-        from omnigent.llms.context_window import ModelPricing
+        from triune.llms import context_window
+        from triune.llms.context_window import ModelPricing
 
         _no_window(monkeypatch)
         rates = {
@@ -1622,8 +1623,8 @@ class TestUsageSync:
 
         A partial sum would under-report; omitting defers to the server's
         current-model token pricing (the pre-segment behavior)."""
-        from omnigent.llms import context_window
-        from omnigent.llms.context_window import ModelPricing
+        from triune.llms import context_window
+        from triune.llms.context_window import ModelPricing
 
         _no_window(monkeypatch)
         rates = {"system.ai.kimi-k3": ModelPricing(input_per_token=3e-6, output_per_token=15e-6)}
@@ -1650,8 +1651,8 @@ class TestUsageSync:
     ) -> None:
         """Per-model segments persist, so a restarted forwarder keeps pricing
         pre-restart tokens at their own model after a switch."""
-        from omnigent.llms import context_window
-        from omnigent.llms.context_window import ModelPricing
+        from triune.llms import context_window
+        from triune.llms.context_window import ModelPricing
 
         _no_window(monkeypatch)
         rates = {
@@ -1699,8 +1700,8 @@ class TestUsageSync:
     ) -> None:
         """Cost is a running sum: a rate change (fallback→catalog, catalog
         bump) between runs prices only tokens accrued AFTER it."""
-        from omnigent.llms import context_window
-        from omnigent.llms.context_window import ModelPricing
+        from triune.llms import context_window
+        from triune.llms.context_window import ModelPricing
 
         _no_window(monkeypatch)
         client = _RecordingClient()
@@ -1744,8 +1745,8 @@ class TestUsageSync:
     ) -> None:
         """A pricing outage omits the cost only while a delta is unpriced;
         the accrued history is never repriced when pricing returns."""
-        from omnigent.llms import context_window
-        from omnigent.llms.context_window import ModelPricing
+        from triune.llms import context_window
+        from triune.llms.context_window import ModelPricing
 
         _no_window(monkeypatch)
         client = _RecordingClient()
@@ -2915,7 +2916,7 @@ class TestForwardLoopPostFailures:
         def _alerted() -> bool:
             return any("undelivered" in rec.message for rec in caplog.records)
 
-        with caplog.at_level(logging.ERROR, logger="omnigent.kimi_native_forwarder"):
+        with caplog.at_level(logging.ERROR, logger="triune.kimi_native_forwarder"):
             await _drive_loop_until(tmp_path, [_prompt_row()], _alerted, pane_alive=lambda: False)
         alerts = [rec for rec in caplog.records if "undelivered" in rec.message]
         assert alerts and alerts[0].levelno == logging.ERROR
@@ -2958,7 +2959,7 @@ class TestForwardLoopPostFailures:
             _assistant_row("u1", "reply"),
             _turn_ended_row("completed"),
         ]
-        with caplog.at_level(logging.ERROR, logger="omnigent.kimi_native_forwarder"):
+        with caplog.at_level(logging.ERROR, logger="triune.kimi_native_forwarder"):
             await _drive_loop_until(tmp_path, rows, lambda: bool(posted))
         assert posted == [("idle", "reply")]
         assert any("superseded" in rec.message for rec in caplog.records)
@@ -3051,7 +3052,7 @@ async def _drive_loop(
     pane_alive: Callable[[], bool] | None = None,
 ) -> None:
     """Run the real forwarder loop until *until* holds, then cancel it."""
-    from omnigent.harnesses.kimi_native import forwarder as fwd
+    from triune.harnesses.kimi_native import forwarder as fwd
 
     _no_window(monkeypatch)
     monkeypatch.setattr(fwd.httpx, "AsyncClient", lambda **_kw: client)
@@ -3225,7 +3226,7 @@ class TestForwardLoopUsage:
     ) -> None:
         """Resuming a pre-existing kimi session must not bill its history.
 
-        Only usage stamped at/after the Omnigent launch epoch counts; the
+        Only usage stamped at/after the Triune launch epoch counts; the
         transcript is still mirrored in full.
         """
         home = tmp_path / "home"
@@ -3333,7 +3334,7 @@ class TestForwardLoopUsage:
         and still advances the cursor past every row (design ruling:
         transcript liveness wins over usage durability).
         """
-        from omnigent.harnesses.kimi_native import forwarder as fwd
+        from triune.harnesses.kimi_native import forwarder as fwd
 
         home = tmp_path / "home"
         bridge = tmp_path / "bridge"
@@ -3383,7 +3384,7 @@ class TestReadWireResilience:
         must leave a (once-per-file) diagnostic rather than vanish silently."""
         import logging
 
-        caplog.set_level(logging.WARNING, logger="omnigent.kimi_native_forwarder")
+        caplog.set_level(logging.WARNING, logger="triune.kimi_native_forwarder")
         wire = tmp_path / "wire.jsonl"
         good = json.dumps(
             {
@@ -3407,7 +3408,7 @@ class TestReadWireResilience:
     ) -> None:
         import logging
 
-        caplog.set_level(logging.WARNING, logger="omnigent.kimi_native_forwarder")
+        caplog.set_level(logging.WARNING, logger="triune.kimi_native_forwarder")
         wire = tmp_path / "wire.jsonl"
         wire.write_text('{"type": "turn.prom\n', encoding="utf-8")
 
@@ -3420,7 +3421,7 @@ class TestReadWireResilience:
     ) -> None:
         import logging
 
-        caplog.set_level(logging.WARNING, logger="omnigent.kimi_native_forwarder")
+        caplog.set_level(logging.WARNING, logger="triune.kimi_native_forwarder")
         missing = tmp_path / "gone" / "wire.jsonl"
 
         assert read_kimi_wire_items(missing, 0) == []

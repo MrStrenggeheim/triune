@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for claude-native model resolution from the agent spec.
 
 ``_claude_native_model_from_spec`` is the seam that turns a session's
@@ -14,8 +15,8 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.runner.app import ResolvedSpec, _claude_native_model_from_spec
-from omnigent.spec.types import AgentSpec, ExecutorSpec
+from triune.runner.app import ResolvedSpec, _claude_native_model_from_spec
+from triune.spec.types import AgentSpec, ExecutorSpec
 
 
 def _spec(model: str | None) -> AgentSpec:

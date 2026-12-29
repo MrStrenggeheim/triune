@@ -1,11 +1,12 @@
+# Modified for Triune.
 """UI journey: the composer must interrupt a running hermes/qwen turn.
 
 Reproduces the stop-button no-interrupt defect: the ``hermes`` and
 ``qwen`` SDK executors historically inherited the base no-op
-``interrupt_session`` (``omnigent/inner/executor.py``), so clicking the web
+``interrupt_session`` (``triune/inner/executor.py``), so clicking the web
 Stop button while a turn was in flight cancelled nothing — the active harness
 CLI subprocess kept running to completion, unlike kimi
-(``omnigent/inner/kimi_executor.py``) which terminates it.
+(``triune/inner/kimi_executor.py``) which terminates it.
 
 Journey per harness:
 
@@ -37,7 +38,7 @@ The stub CLIs are faithful to what each executor actually drives:
 
 The stub CLI paths reach the harness through a **dedicated runner**: the
 ``stub_harness_runner`` fixture spawns its own runner subprocess whose
-environment carries ``OMNIGENT_HERMES_PATH`` / ``OMNIGENT_QWEN_PATH`` (and
+environment carries ``TRIUNE_HERMES_PATH`` / ``TRIUNE_QWEN_PATH`` (and
 the ``HERMES_``/``QWEN_``-prefixed state-dir vars that survive the
 executors' deny-by-default spawn-env filter), then binds the test session
 to it. Nothing is written to ``os.environ`` and nothing depends on when the
@@ -216,8 +217,8 @@ def stub_harness_runner(
     pytest process had at session start, so injecting the stubs there would
     be order-dependent under sharded CI. Instead this spawns a second runner
     (the unauthenticated local server accepts any runner whose id is derived
-    from its binding token) with ``OMNIGENT_HERMES_PATH`` /
-    ``OMNIGENT_QWEN_PATH`` and the stub state-dir vars in its subprocess env
+    from its binding token) with ``TRIUNE_HERMES_PATH`` /
+    ``TRIUNE_QWEN_PATH`` and the stub state-dir vars in its subprocess env
     — ``os.environ`` is never mutated and no boot-order assumption is made.
 
     Function-scoped on purpose: under sharded CI an arbitrary number of
@@ -229,7 +230,7 @@ def stub_harness_runner(
     Yields ``(runner_id, state_dir)``: the runner to bind sessions to, and
     the dir the stubs write their pid/cancel markers into.
     """
-    from omnigent.runner.identity import token_bound_runner_id
+    from triune.runner.identity import token_bound_runner_id
 
     state_dir = tmp_path_factory.mktemp("harness_stub_state")
     bin_dir = tmp_path_factory.mktemp("harness_stub_bin")
@@ -249,22 +250,22 @@ def stub_harness_runner(
     env = {
         **os.environ,
         "PYTHONPATH": f"{_REPO_ROOT}{os.pathsep}{os.environ.get('PYTHONPATH', '')}",
-        "OMNIGENT_RUNNER_ID": runner_id,
-        "OMNIGENT_RUNNER_TUNNEL_BINDING_TOKEN": binding_token,
-        "OMNIGENT_RUNNER_PARENT_PID": str(os.getpid()),
+        "TRIUNE_RUNNER_ID": runner_id,
+        "TRIUNE_RUNNER_TUNNEL_BINDING_TOKEN": binding_token,
+        "TRIUNE_RUNNER_PARENT_PID": str(os.getpid()),
         "RUNNER_SERVER_URL": live_server,
-        # The harness wraps resolve the vendor CLI from OMNIGENT_<H>_PATH;
+        # The harness wraps resolve the vendor CLI from TRIUNE_<H>_PATH;
         # the STUB_STATE_DIR vars ride the executors' filtered spawn env
         # because they carry the harness's own allowed prefix
         # (HERMES_ / QWEN_).
-        "OMNIGENT_HERMES_PATH": str(hermes_stub),
-        "OMNIGENT_QWEN_PATH": str(qwen_stub),
+        "TRIUNE_HERMES_PATH": str(hermes_stub),
+        "TRIUNE_QWEN_PATH": str(qwen_stub),
         "HERMES_STUB_STATE_DIR": str(state_dir),
         "QWEN_STUB_STATE_DIR": str(state_dir),
     }
     log_handle = open(log_path, "w")  # noqa: SIM115 — fd dup'd into child; closed below
     proc = subprocess.Popen(
-        [sys.executable, "-m", "omnigent.runner._entry"],
+        [sys.executable, "-m", "triune.runner._entry"],
         env=env,
         stdout=log_handle,
         stderr=subprocess.STDOUT,
@@ -386,7 +387,7 @@ def test_composer_interrupts_running_turn(
         assert _wait_for(pid_file.exists, _TURN_START_TIMEOUT_S), (
             f"stub {harness} CLI never started a turn within "
             f"{_TURN_START_TIMEOUT_S:.0f}s — check the harness wrap booted "
-            f"(OMNIGENT_{harness.upper()}_PATH resolution / runner logs)"
+            f"(TRIUNE_{harness.upper()}_PATH resolution / runner logs)"
         )
         stub_pid = int(pid_file.read_text().strip())
         assert _pid_alive(stub_pid), "stub CLI exited before Stop was clicked"

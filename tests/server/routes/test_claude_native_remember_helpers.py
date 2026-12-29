@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the claude-native "don't ask again" pure helpers.
 
 The persistent allow-rule affordance for non-edit native tools relies
@@ -14,9 +15,9 @@ tests pin the gating and URL-parsing edge cases directly.
 
 from __future__ import annotations
 
-from omnigent.policies.builtins.safety import NATIVE_WRITE_TOOLS
-from omnigent.server.routes._sessions.common import _CLAUDE_NATIVE_EDIT_TOOLS
-from omnigent.server.routes.sessions import (
+from triune.policies.builtins.safety import NATIVE_WRITE_TOOLS
+from triune.server.routes._sessions.common import _CLAUDE_NATIVE_EDIT_TOOLS
+from triune.server.routes.sessions import (
     _allow_remember_eligible,
     _claude_native_remember_host,
 )

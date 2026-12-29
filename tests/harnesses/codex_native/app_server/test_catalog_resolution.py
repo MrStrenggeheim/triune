@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Catalog resolution tests for Codex app server."""
 
 from __future__ import annotations
@@ -9,7 +10,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from omnigent.harnesses.codex_native.app_server import (
+from triune.harnesses.codex_native.app_server import (
     NativeCodexLaunch,
     build_codex_native_server,
 )
@@ -17,13 +18,13 @@ from omnigent.harnesses.codex_native.app_server import (
 
 @pytest.fixture
 def _databricks_catalog(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
-    from omnigent.harnesses.codex_native import app_server
-    from omnigent.models import model_catalog_store
+    from triune.harnesses.codex_native import app_server
+    from triune.models import model_catalog_store
 
     cfg_path = tmp_path / "databrickscfg"
     cfg_path.write_text("[prof]\nhost = https://h.example.com/\n")
     monkeypatch.setenv("DATABRICKS_CONFIG_FILE", str(cfg_path))
-    monkeypatch.setenv("OMNIGENT_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_DATA_DIR", str(tmp_path))
     # The launch's explicit executable, not PATH's default, must key the lookup.
     monkeypatch.setattr(app_server, "_find_codex_cli", lambda: "/other/codex")
     fingerprint = app_server.codex_catalog_fingerprint(
@@ -64,10 +65,10 @@ def test_build_codex_native_server_reuses_catalog_model(
     credentials = Mock(side_effect=RuntimeError("credentials unavailable"))
     discovery = Mock(side_effect=RuntimeError("discovery unavailable"))
     monkeypatch.setattr(
-        "omnigent.runtime.credentials.databricks.resolve_databricks_workspace", credentials
+        "triune.runtime.credentials.databricks.resolve_databricks_workspace", credentials
     )
     monkeypatch.setattr(
-        "omnigent.models.databricks_model_discovery.discover_databricks_codex_models", discovery
+        "triune.models.databricks_model_discovery.discover_databricks_codex_models", discovery
     )
     monkeypatch.setenv("DATABRICKS_HOST", "https://ambient.example.com")
 
@@ -116,8 +117,8 @@ def test_resolve_databricks_codex_model_catalog_miss_keeps_discovery(
 ) -> None:
     from types import SimpleNamespace
 
-    from omnigent.harnesses.codex_native.app_server import _resolve_databricks_codex_model
-    from omnigent.models import model_catalog_store
+    from triune.harnesses.codex_native.app_server import _resolve_databricks_codex_model
+    from triune.models import model_catalog_store
 
     path = model_catalog_store.catalog_path("codex-native", _databricks_catalog)
     if catalog_state == "missing":
@@ -136,10 +137,10 @@ def test_resolve_databricks_codex_model_catalog_miss_keeps_discovery(
     credentials = Mock(return_value=SimpleNamespace(token="tok"))
     discovery = Mock(return_value=("system.ai.gpt-1-2-test",))
     monkeypatch.setattr(
-        "omnigent.runtime.credentials.databricks.resolve_databricks_workspace", credentials
+        "triune.runtime.credentials.databricks.resolve_databricks_workspace", credentials
     )
     monkeypatch.setattr(
-        "omnigent.models.databricks_model_discovery.discover_databricks_codex_models", discovery
+        "triune.models.databricks_model_discovery.discover_databricks_codex_models", discovery
     )
 
     assert (
@@ -164,7 +165,7 @@ def test_resolve_databricks_codex_model_does_not_reuse_other_catalog(
 ) -> None:
     from types import SimpleNamespace
 
-    from omnigent.harnesses.codex_native.app_server import _resolve_databricks_codex_model
+    from triune.harnesses.codex_native.app_server import _resolve_databricks_codex_model
 
     profile = "other" if changed == "profile" else "prof"
     host = (
@@ -177,11 +178,11 @@ def test_resolve_databricks_codex_model_does_not_reuse_other_catalog(
     codex_path = "/other/codex" if changed == "binary" else sys.executable
     discovery = Mock(return_value=("system.ai.gpt-1-2-test",))
     monkeypatch.setattr(
-        "omnigent.runtime.credentials.databricks.resolve_databricks_workspace",
+        "triune.runtime.credentials.databricks.resolve_databricks_workspace",
         lambda profile: SimpleNamespace(token="tok"),
     )
     monkeypatch.setattr(
-        "omnigent.models.databricks_model_discovery.discover_databricks_codex_models", discovery
+        "triune.models.databricks_model_discovery.discover_databricks_codex_models", discovery
     )
 
     assert (
@@ -209,18 +210,18 @@ def test_resolve_databricks_codex_model_matches_servable_ids(
     from types import SimpleNamespace
     from unittest.mock import patch
 
-    from omnigent.harnesses.codex_native.app_server import _resolve_databricks_codex_model
+    from triune.harnesses.codex_native.app_server import _resolve_databricks_codex_model
 
     monkeypatch.setenv("DATABRICKS_CONFIG_FILE", str(tmp_path / "databrickscfg"))
-    monkeypatch.setenv("OMNIGENT_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_DATA_DIR", str(tmp_path))
     servable = ("system.ai.gpt-5-6-sol", "system.ai.gpt-5-6-luna")
     with (
         patch(
-            "omnigent.runtime.credentials.databricks.resolve_databricks_workspace",
+            "triune.runtime.credentials.databricks.resolve_databricks_workspace",
             return_value=SimpleNamespace(token="tok"),
         ),
         patch(
-            "omnigent.models.databricks_model_discovery.discover_databricks_codex_models",
+            "triune.models.databricks_model_discovery.discover_databricks_codex_models",
             return_value=servable,
         ),
     ):
@@ -252,10 +253,10 @@ def test_resolve_databricks_codex_model_discovery_failure_warns_without_tracebac
     import logging
     from unittest.mock import patch
 
-    from omnigent.harnesses.codex_native.app_server import _resolve_databricks_codex_model
+    from triune.harnesses.codex_native.app_server import _resolve_databricks_codex_model
 
     monkeypatch.setenv("DATABRICKS_CONFIG_FILE", str(tmp_path / "databrickscfg"))
-    monkeypatch.setenv("OMNIGENT_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_DATA_DIR", str(tmp_path))
 
     def _raise(profile: str | None) -> None:
         raise OSError(
@@ -265,11 +266,11 @@ def test_resolve_databricks_codex_model_discovery_failure_warns_without_tracebac
 
     with (
         patch(
-            "omnigent.runtime.credentials.databricks.resolve_databricks_workspace",
+            "triune.runtime.credentials.databricks.resolve_databricks_workspace",
             side_effect=_raise,
         ),
-        patch("omnigent.onboarding.ucode_state.read_ucode_state", return_value=None),
-        caplog.at_level(logging.WARNING, logger="omnigent.harnesses.codex_native.app_server"),
+        patch("triune.onboarding.ucode_state.read_ucode_state", return_value=None),
+        caplog.at_level(logging.WARNING, logger="triune.harnesses.codex_native.app_server"),
     ):
         resolved = _resolve_databricks_codex_model(
             "https://h.example.com", "prof", "databricks-gpt-9-9"

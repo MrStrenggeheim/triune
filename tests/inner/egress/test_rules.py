@@ -1,4 +1,5 @@
-"""Tests for omnigent.inner.egress.rules — DSL parsing and matching."""
+# Modified for Triune.
+"""Tests for triune.inner.egress.rules — DSL parsing and matching."""
 
 from __future__ import annotations
 
@@ -6,7 +7,7 @@ import os
 
 import pytest
 
-from omnigent.inner.egress.rules import (
+from triune.inner.egress.rules import (
     check_host,
     check_request,
     parse_rule,

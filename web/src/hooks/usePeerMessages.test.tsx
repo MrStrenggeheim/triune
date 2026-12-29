@@ -5,14 +5,14 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { authenticatedFetch } from "@/lib/identity";
 import { useViewerId } from "@/hooks/useViewerId";
-import { getOmnigentServerIdentity } from "@/lib/host";
+import { getTriuneServerIdentity } from "@/lib/host";
 import { conversationRegistry } from "@/store/conversationRegistry";
 import type { UserMessageBlock } from "@/lib/blocks";
 import { fetchIncomingPeerMessages, fetchPeerMessages, usePeerMessages } from "./usePeerMessages";
 
 vi.mock("@/lib/identity", () => ({ authenticatedFetch: vi.fn() }));
 vi.mock("@/hooks/useViewerId", () => ({ useViewerId: vi.fn(() => "account") }));
-vi.mock("@/lib/host", () => ({ getOmnigentServerIdentity: vi.fn(() => "server") }));
+vi.mock("@/lib/host", () => ({ getTriuneServerIdentity: vi.fn(() => "server") }));
 const fetch = vi.mocked(authenticatedFetch);
 const outbox = vi.fn<typeof authenticatedFetch>();
 const history = vi.fn<typeof authenticatedFetch>();
@@ -60,7 +60,7 @@ beforeEach(() => {
       String(path).includes("/peer-messages?") ? outbox(path, options) : history(path, options),
     );
   vi.mocked(useViewerId).mockReturnValue("account");
-  vi.mocked(getOmnigentServerIdentity).mockReturnValue("server");
+  vi.mocked(getTriuneServerIdentity).mockReturnValue("server");
 });
 afterEach(() => {
   cleanup();
@@ -186,7 +186,7 @@ it("scopes queries to account and server and cancels superseded chat requests", 
   vi.mocked(useViewerId).mockReturnValue("other-account");
   rerender({ id: "next" });
   await waitFor(() => expect(outbox).toHaveBeenCalledTimes(3));
-  vi.mocked(getOmnigentServerIdentity).mockReturnValue("other-server");
+  vi.mocked(getTriuneServerIdentity).mockReturnValue("other-server");
   rerender({ id: "next" });
   await waitFor(() => expect(outbox).toHaveBeenCalledTimes(4));
 });
@@ -383,7 +383,7 @@ it("cancels incoming reads and rejects stale history/registry data across accoun
     client.getQueryData(["peer-messages", "incoming", "other-account", "server", "chat"]),
   ).toBeDefined();
   history.mockImplementation(async () => page([historyMessage("other-server")]));
-  vi.mocked(getOmnigentServerIdentity).mockReturnValue("other-server");
+  vi.mocked(getTriuneServerIdentity).mockReturnValue("other-server");
   rerender();
   await waitFor(() =>
     expect(result.current.messages.map((item) => item.id)).toEqual(["other-server"]),

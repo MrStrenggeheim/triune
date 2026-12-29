@@ -9,8 +9,8 @@ from dataclasses import replace
 
 import pytest
 
-import omnigent.extensions.registry as registry
-from omnigent.extensions import (
+import triune.extensions.registry as registry
+from triune.extensions import (
     EXTENSION_API_VERSION,
     CommandContribution,
     ExtensionEntrypoints,
@@ -82,10 +82,10 @@ def _manifest(
     return ExtensionManifest(
         id=extension_id,
         display_name="Acme Review",
-        distribution=f"omnigent-{extension_id.replace('.', '-')}",
+        distribution=f"triune-{extension_id.replace('.', '-')}",
         version="1.2.0",
         extension_api=EXTENSION_API_VERSION,
-        requires_omnigent=">=0.1,<1",
+        requires_triune=">=0.1,<1",
         entrypoints=ExtensionEntrypoints(
             browser="dist/extension.js",
             browser_css="dist/extension.css",
@@ -273,8 +273,8 @@ def test_does_not_record_unverified_or_core_asset_package(
             "core",
             core,
             distribution=core.distribution,
-            module="omnigent.extensions",
-            files=("omnigent/__init__.py",),
+            module="triune.extensions",
+            files=("triune/__init__.py",),
         ),
     )
 
@@ -317,12 +317,12 @@ def test_records_raising_entry_point(monkeypatch: pytest.MonkeyPatch) -> None:
         ({"id": "review"}, "publisher-qualified"),
         ({"id": "Acme.Review"}, "publisher-qualified"),
         ({"display_name": ""}, "display_name"),
-        ({"distribution": " omnigent-review"}, "distribution"),
+        ({"distribution": " triune-review"}, "distribution"),
         ({"version": "not a version"}, "invalid version"),
         ({"extension_api": EXTENSION_API_VERSION + 1}, "extension API"),
         ({"extension_api": True}, "extension API"),
-        ({"requires_omnigent": "definitely-not-a-range"}, "invalid Triune requirement"),
-        ({"requires_omnigent": "<0"}, "requires Triune"),
+        ({"requires_triune": "definitely-not-a-range"}, "invalid Triune requirement"),
+        ({"requires_triune": "<0"}, "requires Triune"),
     ],
 )
 def test_rejects_invalid_manifest_fields(
@@ -345,7 +345,7 @@ def test_rejects_invalid_manifest_fields(
         {"id": None},
         {"display_name": 123},
         {"version": b"1.0"},
-        {"requires_omnigent": None},
+        {"requires_triune": None},
     ],
 )
 def test_non_string_manifest_fields_raise_typed_error(change: dict[str, object]) -> None:
@@ -631,7 +631,7 @@ def test_core_compatibility_uses_release_line(
     accepted: bool,
 ) -> None:
     monkeypatch.setattr(registry, "VERSION", running_version)
-    manifest = replace(_manifest(), requires_omnigent=requirement)
+    manifest = replace(_manifest(), requires_triune=requirement)
     _install_entry_points(monkeypatch, _EntryPoint("review", manifest))
 
     state = registry.plugin_state()
@@ -724,8 +724,8 @@ def test_rejects_community_collision_with_builtin(monkeypatch: pytest.MonkeyPatc
 def test_accepts_multiple_builtins_from_core_distribution(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    first = replace(_manifest("zeta.review"), distribution="omnigent")
-    second = replace(_manifest("acme.notes"), distribution="omnigent")
+    first = replace(_manifest("zeta.review"), distribution="triune")
+    second = replace(_manifest("acme.notes"), distribution="triune")
     monkeypatch.setattr(registry, "_builtin_manifests", lambda: (first, second))
     _install_entry_points(monkeypatch)
 

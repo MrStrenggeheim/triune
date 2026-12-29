@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Modified for Triune. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
@@ -23,7 +24,7 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:networkSecurityConfig="@xml/network_security_config"
         android:supportsRtl="true"
-        android:theme="@style/Theme.Omnigent">
+        android:theme="@style/Theme.Triune">
 
         <!-- Lets an EMM/MDM preconfigure server URLs; read by ManagedConfig. -->
         <meta-data
@@ -42,13 +43,10 @@
             </intent-filter>
         </activity>
 
-        <!--
-          Compatibility receiver for browsers that fall back from Auth Tab to Custom Tabs: the
-          Databricks return page, and the native OIDC redirect (PKCE keeps an intercepted code
-          useless to any other app claiming the scheme).
-        -->
+        <!-- Custom Tabs handoff for a registered workspace integration only. -->
         <activity
-            android:name=".OAuthCallbackActivity"
+            android:name=".WorkspaceCallbackActivity"
+            android:enabled="${workspaceEnabled}"
             android:exported="true">
             <intent-filter android:autoVerify="${databricksOAuthRedirectAutoVerify}">
                 <action android:name="android.intent.action.VIEW" />
@@ -64,15 +62,20 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data
-                    android:scheme="ai.omnigent.android"
+                    android:scheme="${applicationId}"
                     android:host="mobile-redirect" />
             </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".OAuthCallbackActivity"
+            android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data
-                    android:scheme="ai.omnigent.android"
+                    android:scheme="${applicationId}"
                     android:sspPrefix="/oauth/callback" />
             </intent-filter>
         </activity>

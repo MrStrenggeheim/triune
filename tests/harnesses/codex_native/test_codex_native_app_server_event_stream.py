@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Event-stream lifecycle regressions for the native Codex app-server client."""
 
 from __future__ import annotations
@@ -8,7 +9,7 @@ import json
 
 from websockets.asyncio.server import ServerConnection, serve
 
-from omnigent.harnesses.codex_native.app_server import CodexAppServerClient
+from triune.harnesses.codex_native.app_server import CodexAppServerClient
 
 #: Seconds within which a waiting event consumer must settle once its
 #: connection is gone. Generous against CI jitter, tiny against a hang.

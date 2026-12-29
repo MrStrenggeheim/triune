@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Workspace resolution for native-terminal launches must not read a dead cwd."""
 
 from __future__ import annotations
@@ -7,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.runner.native.orchestration import _runner_workspace_dir
+from triune.runner.native.orchestration import _runner_workspace_dir
 
 
 @pytest.mark.skipif(
@@ -20,7 +21,7 @@ def test_env_wins_without_touching_cwd(tmp_path: Path, monkeypatch: pytest.Monke
     runner whose worktree had been removed under it died with ``FileNotFoundError``
     from ``os.getcwd()`` while the answer sat in the environment all along.
     """
-    monkeypatch.setenv("OMNIGENT_RUNNER_WORKSPACE", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_RUNNER_WORKSPACE", str(tmp_path))
 
     def _dead_cwd() -> Path:
         raise FileNotFoundError(2, "No such file or directory")
@@ -34,7 +35,7 @@ def test_env_wins_without_touching_cwd(tmp_path: Path, monkeypatch: pytest.Monke
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7a1748398413fb"
 )
 def test_falls_back_to_cwd_when_unset(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("OMNIGENT_RUNNER_WORKSPACE", raising=False)
+    monkeypatch.delenv("TRIUNE_RUNNER_WORKSPACE", raising=False)
     monkeypatch.chdir(tmp_path)
 
     assert Path(_runner_workspace_dir()).resolve() == tmp_path.resolve()
@@ -44,7 +45,7 @@ def test_falls_back_to_cwd_when_unset(tmp_path: Path, monkeypatch: pytest.Monkey
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a872333510828e"
 )
 def test_empty_env_value_falls_back(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("OMNIGENT_RUNNER_WORKSPACE", "")
+    monkeypatch.setenv("TRIUNE_RUNNER_WORKSPACE", "")
     monkeypatch.chdir(tmp_path)
 
     assert Path(_runner_workspace_dir()).resolve() == tmp_path.resolve()
@@ -54,7 +55,7 @@ def test_empty_env_value_falls_back(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-002dcec1655d9f"
 )
 def test_dead_cwd_without_env_reports_the_condition(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("OMNIGENT_RUNNER_WORKSPACE", raising=False)
+    monkeypatch.delenv("TRIUNE_RUNNER_WORKSPACE", raising=False)
 
     def _dead_cwd() -> Path:
         raise FileNotFoundError(2, "No such file or directory")
@@ -76,7 +77,7 @@ def test_removed_worktree_is_the_real_shape(
     worktree.mkdir()
     monkeypatch.chdir(worktree)
     worktree.rmdir()
-    monkeypatch.setenv("OMNIGENT_RUNNER_WORKSPACE", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_RUNNER_WORKSPACE", str(tmp_path))
 
     with pytest.raises(FileNotFoundError):
         os.getcwd()

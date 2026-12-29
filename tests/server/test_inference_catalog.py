@@ -13,17 +13,17 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 
-from omnigent.errors import OmnigentError
-from omnigent.models import model_catalog
-from omnigent.models.model_catalog import ModelEntry, ModelListing
-from omnigent.models.model_metadata import ModelMetadata, ModelReasoningMetadata, ModelWireAPI
-from omnigent.server.inference_catalog import SandboxInferenceService, ambient_gateway_providers
-from omnigent.server.managed_hosts import (
+from triune.errors import TriuneError
+from triune.models import model_catalog
+from triune.models.model_catalog import ModelEntry, ModelListing
+from triune.models.model_metadata import ModelMetadata, ModelReasoningMetadata, ModelWireAPI
+from triune.server.inference_catalog import SandboxInferenceService, ambient_gateway_providers
+from triune.server.managed_hosts import (
     ManagedSandboxConfig,
     ManagedSandboxDeployment,
     parse_sandbox_config,
 )
-from omnigent.spec.types import ProviderAuth
+from triune.spec.types import ProviderAuth
 
 
 @pytest.fixture(autouse=True)
@@ -352,7 +352,7 @@ async def test_literal_credentials_rejected_at_startup_and_before_snapshot(locat
         )
     assert "literal-test-token" not in str(error.value)
     requests = []
-    with pytest.raises(OmnigentError, match="api_key_ref") as error:
+    with pytest.raises(TriuneError, match="api_key_ref") as error:
         await SandboxInferenceService(state, transport=_transport(requests=requests)).prepare(
             "agent_sandbox", "codex-native", "alice"
         )
@@ -419,7 +419,7 @@ async def test_aliases_resolve_and_cycles_fail():
     assert snapshot is not None
     assert snapshot["catalog"]["default_model"] == "gateway/main"
     family["models"] = {"primary": "fast", "fast": "primary"}
-    with pytest.raises(OmnigentError, match="cycle"):
+    with pytest.raises(TriuneError, match="cycle"):
         await service.prepare("agent_sandbox", "codex-native", "alice")
 
 
@@ -474,7 +474,7 @@ async def test_duplicate_family_aliases_must_agree(harness, same_target):
         snapshot = await service.prepare("agent_sandbox", harness, "alice")
         assert snapshot["catalog"]["default_model"] == "gateway/fast"
     else:
-        with pytest.raises(OmnigentError, match="ambiguous"):
+        with pytest.raises(TriuneError, match="ambiguous"):
             await service.prepare("agent_sandbox", harness, "alice")
 
 
@@ -501,7 +501,7 @@ async def test_fixed_family_alias_ignores_other_family_definition():
 async def test_conflicting_spec_auth_and_unsupported_transport_fail():
     state = _state()
     service = SandboxInferenceService(state, transport=_transport())
-    with pytest.raises(OmnigentError, match="conflicts"):
+    with pytest.raises(TriuneError, match="conflicts"):
         await service.prepare(
             "agent_sandbox", "codex-native", "alice", ProviderAuth(type="provider", name="other")
         )
@@ -588,7 +588,7 @@ def _unity_state():
 @pytest.mark.asyncio
 async def test_unity_uses_owner_connection_and_pins_workspace_without_token(monkeypatch):
     resolver = AsyncMock(return_value=("owner-token", "https://workspace.example"))
-    monkeypatch.setattr("omnigent.server.inference_catalog.resolve_databricks_token", resolver)
+    monkeypatch.setattr("triune.server.inference_catalog.resolve_databricks_token", resolver)
     requests = []
 
     def respond(request):
@@ -631,7 +631,7 @@ async def test_bifrost_does_not_require_unrelated_unity_connection(monkeypatch):
     state.databricks_store = object()
     state.databricks_client = object()
     resolver = AsyncMock(return_value=None)
-    monkeypatch.setattr("omnigent.server.inference_catalog.resolve_databricks_token", resolver)
+    monkeypatch.setattr("triune.server.inference_catalog.resolve_databricks_token", resolver)
     snapshot = await SandboxInferenceService(state, transport=_transport()).prepare(
         "agent_sandbox", "codex-native", "alice"
     )
@@ -645,8 +645,8 @@ async def test_bifrost_does_not_require_unrelated_unity_connection(monkeypatch):
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-855be22f4dd75a"
 )
 async def test_unbound_harness_keeps_its_baseline_when_a_binding_is_added_later():
-    from omnigent.inference_config import binding_for_harness
-    from omnigent.server.managed_hosts import deployment_with_inference_snapshot
+    from triune.inference_config import binding_for_harness
+    from triune.server.managed_hosts import deployment_with_inference_snapshot
 
     state = _state()
     service = SandboxInferenceService(state)
@@ -663,7 +663,7 @@ async def test_unbound_harness_keeps_its_baseline_when_a_binding_is_added_later(
 
 
 def test_legacy_restore_does_not_adopt_new_inference_bindings():
-    from omnigent.server.managed_hosts import deployment_with_inference_snapshot
+    from triune.server.managed_hosts import deployment_with_inference_snapshot
 
     state = _state()
     restored = deployment_with_inference_snapshot(state.sandbox_config, None)
@@ -747,7 +747,7 @@ async def test_unity_materialization_retains_operator_models_and_label(monkeypat
         anthropic={"models": {"default": "system.ai.private", "fast": "system.ai.fast"}},
     )
     monkeypatch.setattr(
-        "omnigent.server.inference_catalog.resolve_databricks_token",
+        "triune.server.inference_catalog.resolve_databricks_token",
         AsyncMock(return_value=("owner-token", "https://workspace.example")),
     )
     monkeypatch.setattr(
@@ -785,7 +785,7 @@ async def test_another_saved_binding_cannot_persist_embedded_credentials(field, 
     family[field] = value
     config["providers"]["other"] = {"kind": "gateway", "openai": family}
     config["inference"]["harnesses"]["acp:other"] = {"provider": "other"}
-    with pytest.raises(OmnigentError) as error:
+    with pytest.raises(TriuneError) as error:
         await SandboxInferenceService(state, transport=_transport()).prepare(
             "agent_sandbox", "codex-native", "alice"
         )

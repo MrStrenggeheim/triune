@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Triune • Chat and workspace</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        width: 1024px;
+        height: 500px;
+        overflow: hidden;
+        font-family: system-ui, sans-serif;
+        background:
+          radial-gradient(74% 120% at 90% 11%, #aaa8ed, transparent),
+          linear-gradient(114deg, #211f49, #503e89 53%, #8069b9);
+        color: #292541;
+      }
+      main {
+        width: 100%;
+        height: 100%;
+        position: relative;
+        isolation: isolate;
+        overflow: hidden;
+      }
+      .strokes {
+        position: absolute;
+        inset: -240px -130px;
+        transform: rotate(22deg);
+        display: flex;
+        justify-content: center;
+        gap: 82px;
+        opacity: 0.17;
+      }
+      .strokes span {
+        border-radius: 300px;
+        height: 780px;
+        width: 144px;
+        background: linear-gradient(#e0d9fc, #ccc9ff00);
+        position: relative;
+      }
+      .strokes span:nth-child(odd) {
+        top: 190px;
+      }
+      .strokes span:nth-child(3) {
+        top: 50px;
+      }
+      .strokes span:nth-child(2) {
+        top: -200px;
+      }
+      .sheet {
+        position: absolute;
+        border: 1px solid #fff9;
+        border-radius: 26px;
+        padding: 24px;
+        box-shadow: 0 30px 60px #19183947;
+      }
+      .files {
+        left: 174px;
+        top: 76px;
+        width: 353px;
+        height: 282px;
+        transform: rotate(-5deg);
+        background: #ded9f8;
+      }
+      .chat {
+        left: 426px;
+        top: 131px;
+        width: 408px;
+        transform: rotate(3deg);
+        background: #f8f6ff;
+      }
+      h1 {
+        font-size: 23px;
+        margin: 0 0 15px;
+        letter-spacing: -0.7px;
+        display: flex;
+        gap: 9px;
+        align-items: center;
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        min-height: 60px;
+        font-size: 19px;
+        border-top: 1px solid #665d9e36;
+        font-weight: 540;
+      }
+      .row svg,
+      h1 svg {
+        color: #6753ad;
+      }
+      .row.active {
+        background: #fff9;
+        border-radius: 12px;
+        padding-left: 9px;
+        margin-left: -9px;
+        border-color: transparent;
+      }
+      svg {
+        width: 24px;
+        height: 24px;
+        stroke: currentColor;
+        fill: none;
+        stroke-width: 1.9;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .bubble {
+        margin-left: auto;
+        background: #6551a8;
+        color: #fff;
+        font-size: 21px;
+        font-weight: 500;
+        line-height: 1.35;
+        padding: 12px 18px;
+        width: fit-content;
+        border-radius: 19px 19px 4px 19px;
+      }
+      .answer {
+        font-size: 21px;
+        line-height: 1.4;
+        letter-spacing: -0.45px;
+        margin: 22px 0 12px;
+      }
+      .file {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+        width: fit-content;
+        color: #58469b;
+        font-size: 17px;
+        font-weight: 600;
+        background: #ede9fe;
+        border-radius: 12px;
+        padding: 10px 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <main aria-label="A workspace and a conversation about a project checklist">
+      <div class="strokes" aria-hidden="true">
+        <span></span><span></span><span></span><span></span><span></span>
+      </div>
+      <section class="sheet files">
+        <h1>
+          <svg viewBox="0 0 24 24"><path d="M3 19V5h7l3 3h8v11z" /></svg>Workspace
+        </h1>
+        <div class="row">
+          <svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM9 11h6m-6 4h6" /></svg>Notes.md
+        </div>
+        <div class="row active">
+          <svg viewBox="0 0 24 24">
+            <rect x="3" y="3" width="18" height="18" rx="4" />
+            <path d="m7 12 3 3 7-7" /></svg
+          >Checklist.md
+        </div>
+        <div class="row">
+          <svg viewBox="0 0 24 24">
+            <rect x="3" y="3" width="18" height="18" rx="4" />
+            <path d="m4 17 6-7 4 5 2-2 5 5" /></svg
+          >Designs
+        </div>
+      </section>
+      <section class="sheet chat">
+        <h1>Launch plan</h1>
+        <div class="bubble">What’s left to do?</div>
+        <div class="answer">Two tasks are still open.</div>
+        <div class="file">
+          <svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM9 11h6m-6 4h6" /></svg>Checklist.md
+        </div>
+      </section>
+    </main>
+  </body>
+</html>

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: a transient 404 on stream-open self-heals instead of failing the session.
 
 A reverse proxy in front of the server serves 404 for the stream route for the

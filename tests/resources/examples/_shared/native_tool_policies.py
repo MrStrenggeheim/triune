@@ -1,8 +1,9 @@
+# Modified for Triune.
 """Sample policy functions for testing PreToolUse/PostToolUse enforcement."""
 
 from __future__ import annotations
 
-from omnigent.policies.schema import PolicyEvent, PolicyResponse
+from triune.policies.schema import PolicyEvent, PolicyResponse
 
 _ALLOW: PolicyResponse = {"result": "ALLOW"}
 

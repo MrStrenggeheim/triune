@@ -1,3 +1,4 @@
+// Modified for Triune.
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { userEvent, within } from "storybook/test";
 import type { Comment } from "@/hooks/useComments";
@@ -81,7 +82,7 @@ const meta = {
   },
   decorators: [
     (Story) => (
-      <div className="flex h-[600px] w-[900px] justify-end overflow-hidden rounded-lg border bg-muted/20 [&>div]:!w-[360px]">
+      <div className="flex w-[min(360px,calc(100vw-3rem))] rounded-lg border bg-muted/20 md:h-[600px] [&>div]:!w-full">
         <Story />
       </div>
     ),
@@ -140,6 +141,7 @@ export const InlineEditing: Story = {
 };
 
 export const ReadOnlyAddressedTab: Story = {
+  name: "Read Only Sent Tab",
   args: {
     comments: [openComments[0]!],
     addressedComments,

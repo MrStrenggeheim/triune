@@ -5,7 +5,7 @@ import type { MessageCommunication } from "./messageCommunication";
 import type { TranscriptAnchor } from "./transcriptOrder";
 import type { ChatAttachmentContent } from "./chatAttachments";
 import type { NativePermissionDelivery } from "./nativePermissionDelivery";
-// Mirrors sdks/python-client/omnigent_client/_blocks.py.
+// Mirrors sdks/python-client/triune_client/_blocks.py.
 //
 // Hand-ported. When _blocks.py changes, update this file and the
 // matching reducer logic in blockStream.ts. See web/README.md

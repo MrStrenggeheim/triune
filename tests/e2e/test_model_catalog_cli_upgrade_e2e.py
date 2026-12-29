@@ -1,7 +1,8 @@
+# Modified for Triune.
 """E2E: a harness CLI upgrade must refresh the shared model catalog.
 
-Omnigent caches each native harness's model catalog on disk, keyed by a
-launch-config fingerprint (``omnigent/model_catalog_store.py``). The key
+Triune caches each native harness's model catalog on disk, keyed by a
+launch-config fingerprint (``triune/model_catalog_store.py``). The key
 covers the launch config only — not the binary that answered the probe — so
 upgrading the CLI keeps the same key, and every consumer (the pre-launch
 picker, launch resolution, the session gear) serves the PREVIOUS build's
@@ -9,7 +10,7 @@ model names until the 1h staleness TTL passes.
 
 The journey, per harness, exactly as a user hits it:
 
-1. Omnigent runs with the harness CLI at build A; the host boots and its
+1. Triune runs with the harness CLI at build A; the host boots and its
    boot probe fills the catalog — the picker shows build A's model names.
 2. The CLI auto-updates **in place** to build B (same path, new binary).
 3. The user reopens the app — the host restarts and serves the picker
@@ -200,9 +201,9 @@ def _write_fake_codex(path: Path, *, marker: str, legacy: bool = False) -> None:
 
 
 class _CatalogRig:
-    """A sandboxed ``omnigent server`` + restartable ``omnigent host``.
+    """A sandboxed ``triune server`` + restartable ``triune host``.
 
-    Isolated ``HOME`` / ``OMNIGENT_CONFIG_HOME`` / ``OMNIGENT_DATA_DIR`` and
+    Isolated ``HOME`` / ``TRIUNE_CONFIG_HOME`` / ``TRIUNE_DATA_DIR`` and
     a ``PATH`` whose only harness CLI is the fake under test, so the host's
     boot probe and the shared on-disk catalog see nothing but this rig.
     """
@@ -221,16 +222,16 @@ class _CatalogRig:
         env = {
             key: value
             for key, value in os.environ.items()
-            # An omnigent-managed test session leaks runner/host identity;
+            # A triune-managed test session leaks runner/host identity;
             # inherited, it would point the rig's daemons at the WRONG server.
-            if not key.startswith(("OMNIGENT", "CLAUDECODE", "RUNNER_SERVER_URL"))
+            if not key.startswith(("TRIUNE", "CLAUDECODE", "RUNNER_SERVER_URL"))
         }
         env.update(
             {
                 "HOME": str(self.root / "home"),
                 "PATH": f"{self.bin_dir}:/usr/bin:/bin",
-                "OMNIGENT_CONFIG_HOME": str(self.root / "config-home"),
-                "OMNIGENT_DATA_DIR": str(self.root / "data"),
+                "TRIUNE_CONFIG_HOME": str(self.root / "config-home"),
+                "TRIUNE_DATA_DIR": str(self.root / "data"),
                 "PYTHONPATH": os.pathsep.join(
                     [
                         str(_REPO_ROOT),
@@ -254,7 +255,7 @@ class _CatalogRig:
             [
                 sys.executable,
                 "-m",
-                "omnigent.cli",
+                "triune.cli",
                 "server",
                 "--host",
                 "127.0.0.1",
@@ -285,7 +286,7 @@ class _CatalogRig:
             [
                 sys.executable,
                 "-m",
-                "omnigent.host._daemon_entry",
+                "triune.host._daemon_entry",
                 "--server",
                 self.base_url,
             ],
@@ -399,7 +400,7 @@ def _booted_rig(root: Path, bin_dir: Path, extra_env: dict[str, str]) -> Iterato
 
     :param root: Sandbox directory (home, config, data, logs, db).
     :param bin_dir: Directory holding the fake harness CLI.
-    :param extra_env: Extra env for the daemons, e.g. ``OMNIGENT_CODEX_PATH``.
+    :param extra_env: Extra env for the daemons, e.g. ``TRIUNE_CODEX_PATH``.
     :yields: The booted rig.
     """
     rig = _CatalogRig(root, bin_dir, extra_env)
@@ -474,7 +475,7 @@ def test_codex_cli_upgrade_refreshes_model_catalog(tmp_path: Path, legacy: bool)
     codex = bin_dir / "codex"
     _write_fake_codex(codex, marker="OLD", legacy=legacy)
 
-    with _booted_rig(tmp_path / "rig", bin_dir, {"OMNIGENT_CODEX_PATH": str(codex)}) as rig:
+    with _booted_rig(tmp_path / "rig", bin_dir, {"TRIUNE_CODEX_PATH": str(codex)}) as rig:
         rig.start_host()
         before = rig.model_display_names("codex-native", timeout=_CATALOG_TIMEOUT_S)
 
@@ -510,7 +511,7 @@ def test_codex_custom_catalog_changes_refresh_host_picker(tmp_path: Path) -> Non
     (source / "config.toml").write_text(
         'model = "gateway-default"\nmodel_catalog_json = "models.json"\n'
     )
-    env = {"OMNIGENT_CODEX_PATH": str(codex), "CODEX_HOME": str(source)}
+    env = {"TRIUNE_CODEX_PATH": str(codex), "CODEX_HOME": str(source)}
 
     with _booted_rig(tmp_path / "rig", bin_dir, env) as rig:
         rig.start_host()

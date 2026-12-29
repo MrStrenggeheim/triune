@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Unit tests for session-title seeding from persisted items
 (``_title_content_from_item``), including Skill slash-command titling (#851).
 
@@ -13,13 +14,13 @@ import os
 
 import pytest
 
-from omnigent.entities.conversation import (
+from triune.entities.conversation import (
     MessageData,
     NewConversationItem,
     SlashCommandData,
     synthesize_conversation_title,
 )
-from omnigent.server.routes.sessions import _title_content_from_item
+from triune.server.routes.sessions import _title_content_from_item
 
 
 def _slash_command_item(name: str, arguments: str, *, kind: str = "skill") -> NewConversationItem:

@@ -1,0 +1,94 @@
+// Modified for Triune.
+import Combine
+import XCTest
+
+@testable import Triune
+
+@MainActor
+final class ServerSwitcherVisibilityTests: XCTestCase {
+  func testNativeMenuFollowsSurfaceVisibilityForEveryServerKind() {
+    for address in [
+      "https://workspace.cloud.databricks.com/triune?o=123",
+      "https://example.com",
+    ] {
+      let shell = makeShell(address)
+      let model = WebViewModel()
+      model.serverSwitcherHidden = true
+      XCTAssertFalse(shell.showsServerSwitcher(for: model), address)
+      model.serverSwitcherHidden = false
+      XCTAssertTrue(shell.showsServerSwitcher(for: model), address)
+    }
+  }
+
+  func testWatchdogRevealsTheWorkspaceSwitcherWhenThePageDoesNotRespond() async throws {
+    try XCTSkipIf(true, "TRIUNE-FULL-AUDIT-d01a590634b551")
+    let shell = makeShell("https://workspace.cloud.databricks.com/triune?o=123")
+    let model = WebViewModel()
+    let revealed = expectation(description: "watchdog reveals the native switcher")
+    let subscription = model.$serverSwitcherHidden.filter { !$0 }.first().sink { _ in
+      revealed.fulfill()
+    }
+    defer {
+      subscription.cancel()
+      model.cancelServerSwitcherWatchdog()
+    }
+
+    model.armServerSwitcherWatchdog()
+    XCTAssertFalse(shell.showsServerSwitcher(for: model))
+    await fulfillment(of: [revealed], timeout: 10)
+    XCTAssertTrue(shell.showsServerSwitcher(for: model))
+  }
+
+  func testCancelledWatchdogKeepsSelectionInTheSidebar() async throws {
+    try XCTSkipIf(true, "TRIUNE-FULL-AUDIT-1f9a1eba3743ed")
+    let shell = makeShell("https://workspace.cloud.databricks.com/triune?o=123")
+    let model = WebViewModel()
+    let revealed = expectation(description: "cancelled watchdog must not reveal the switcher")
+    revealed.isInverted = true
+    let subscription = model.$serverSwitcherHidden.filter { !$0 }.sink { _ in
+      revealed.fulfill()
+    }
+    defer {
+      subscription.cancel()
+      model.cancelServerSwitcherWatchdog()
+    }
+
+    model.armServerSwitcherWatchdog()
+    model.cancelServerSwitcherWatchdog()
+    // Wait past the production watchdog's six-second deadline.
+    await fulfillment(of: [revealed], timeout: 7)
+    XCTAssertFalse(shell.showsServerSwitcher(for: model))
+  }
+
+  private func makeShell(_ address: String) -> WebShellView {
+    WebShellView(
+      initialURL: URL(string: address)!, connectToNewServer: {}, switchToServer: { _ in },
+      loadFailed: { _, _ in }, loadSucceeded: {})
+  }
+}
+
+final class RecoveryPageTests: XCTestCase {
+  func testRecoveryPageAppliesOnlyToTheDestinationItWasRecordedFor() throws {
+    try XCTSkipIf(true, "TRIUNE-FULL-AUDIT-19a4fb41a961bd")
+    let server = URL(string: "https://triune.example.com")!
+    let page = RecoveryPage(
+      url: URL(string: "https://triune.example.com/c/old")!, initialURL: server)
+    XCTAssertEqual(page.url(for: server), URL(string: "https://triune.example.com/c/old"))
+    XCTAssertNil(page.url(for: URL(string: "https://triune.example.com/c/new")!))
+    XCTAssertNil(page.url(for: URL(string: "https://other.example.com")!))
+  }
+}
+
+final class RecoveryIntentTests: XCTestCase {
+  func testRecoveryAppliesOnlyToTheDestinationItWasStartedFor() throws {
+    try XCTSkipIf(true, "TRIUNE-FULL-AUDIT-7bfda905e36882")
+    let workspace = URL(string: "https://workspace.cloud.databricks.com/triune?o=1")!
+    let intent = RecoveryIntent(initialURL: workspace)
+    XCTAssertEqual(intent.intent(for: workspace), .recover)
+    XCTAssertEqual(intent.intent(for: URL(string: "https://triune.example.com")!), .connect)
+    XCTAssertEqual(
+      intent.intent(
+        for: URL(string: "https://workspace.cloud.databricks.com/triune/c/x?o=1")!),
+      .connect)
+  }
+}

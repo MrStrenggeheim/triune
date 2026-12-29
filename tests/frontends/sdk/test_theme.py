@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Terminal light/dark theme plumbing tests."""
 
 from __future__ import annotations
@@ -5,8 +6,8 @@ from __future__ import annotations
 import os
 
 import pytest
-from omnigent_ui_sdk.terminal import RichBlockFormatter, TerminalHost
-from omnigent_ui_sdk.terminal._theme import LIGHT_THEME, get_theme
+from triune_ui_sdk.terminal import RichBlockFormatter, TerminalHost
+from triune_ui_sdk.terminal._theme import LIGHT_THEME, get_theme
 
 
 @pytest.mark.skipif(

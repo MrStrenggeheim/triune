@@ -1,3 +1,4 @@
+# Modified for Triune.
 """
 Driver for the overflow-render regression test (test_overflow_render.py).
 
@@ -33,9 +34,9 @@ from __future__ import annotations
 
 import sys
 
-from omnigent_client import BlockContext, TextChunk, TextDone
-from omnigent_ui_sdk.terminal._formatter import RichBlockFormatter
-from omnigent_ui_sdk.terminal._host import TerminalHost
+from triune_client import BlockContext, TextChunk, TextDone
+from triune_ui_sdk.terminal._formatter import RichBlockFormatter
+from triune_ui_sdk.terminal._host import TerminalHost
 
 
 def _main() -> None:

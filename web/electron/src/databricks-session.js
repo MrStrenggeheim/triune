@@ -1,10 +1,11 @@
+// Modified for Triune.
 // Bridge a Databricks OAuth access token into a DBAUTH web-session cookie.
 //
 // Calls the login service's /auth/session/create (the OAuth→session bridge from
 // the Databricks One mobile design) with a bearer token; that endpoint mints an
 // SMv2 session and returns it as a 302 -> next_url with Set-Cookie: DBAUTH. We
 // let net.request FOLLOW that redirect so Electron commits the cookie into the
-// target window's session jar, then confirm it landed, so the /omnigent SPA
+// target window's session jar, then confirm it landed, so the /triune SPA
 // opens already authenticated. databricks-oauth.js supplies/refreshes the token;
 // main.js calls ensureDatabricksSession at the pre-load and session-expiry seams.
 
@@ -64,7 +65,7 @@ async function ensureDatabricksSession(
     interactive = true,
     useStoredCredentials = true,
     storedOrigin = origin,
-    nextPath = "/omnigent",
+    nextPath = "/triune",
     pickWorkspace,
     workspaceId,
     signal,
@@ -74,7 +75,7 @@ async function ensureDatabricksSession(
   if (!isDatabricksOAuthServerUrl(origin)) {
     throw new Error("Browser OAuth requires an HTTPS Databricks workspace/account URL");
   }
-  console.log("[omnigent] databricks session: prepare", {
+  console.log("[triune] databricks session: prepare", {
     origin,
     interactive,
     workspaceHint: workspaceId ?? null,
@@ -94,7 +95,7 @@ async function ensureDatabricksSession(
         if (storedOrigin !== origin) error.storedOrigin = storedOrigin;
         throw error;
       }
-      console.log("[omnigent] databricks session: stored credentials unusable", {
+      console.log("[triune] databricks session: stored credentials unusable", {
         origin: storedOrigin,
       });
     }
@@ -119,7 +120,7 @@ async function ensureDatabricksSession(
     );
     signal?.throwIfAborted();
     const account = parseAccountFromToken(tokens.access_token);
-    console.log("[omnigent] databricks session: token routing", {
+    console.log("[triune] databricks session: token routing", {
       issuerOrigin,
       accountScoped: Boolean(account),
     });
@@ -135,7 +136,7 @@ async function ensureDatabricksSession(
         signal,
       }).catch(notResumable);
       signal?.throwIfAborted();
-      console.log("[omnigent] databricks session: workspace lookup", {
+      console.log("[triune] databricks session: workspace lookup", {
         accountOrigin: account.accountOrigin,
         count: workspaces.length,
       });
@@ -149,11 +150,11 @@ async function ensureDatabricksSession(
         ? workspaces.find((w) => w.workspaceId === String(workspaceId))
         : undefined;
       if (picked) {
-        console.log(`[omnigent] databricks session: auto-selected workspace o=${workspaceId}`);
+        console.log(`[triune] databricks session: auto-selected workspace o=${workspaceId}`);
       } else {
         if (workspaceId) {
           console.warn(
-            `[omnigent] databricks session: o=${workspaceId} not in the account's workspaces; showing picker`,
+            `[triune] databricks session: o=${workspaceId} not in the account's workspaces; showing picker`,
           );
         }
         if (typeof pickWorkspace !== "function") {
@@ -170,7 +171,7 @@ async function ensureDatabricksSession(
         origin: account.accountOrigin,
         id: account.accountId,
       });
-      console.log(`[omnigent] databricks session: bridging to workspace ${bridgeOrigin}`);
+      console.log(`[triune] databricks session: bridging to workspace ${bridgeOrigin}`);
     } else {
       // Workspace-scoped: the token targets the issuer (the entered workspace).
       bridgeOrigin = issuerOrigin;
@@ -221,7 +222,7 @@ async function mintSessionCookie(
   };
   const before = await ses.cookies.get({ url: target.href, name: "DBAUTH" });
   signal?.throwIfAborted();
-  console.log("[omnigent] databricks session: bridge request", {
+  console.log("[triune] databricks session: bridge request", {
     origin,
     path: SESSION_CREATE_PATH,
     nextPath: target.pathname,
@@ -250,7 +251,7 @@ async function mintSessionCookie(
         clearTimeoutFn(timer);
         signal?.removeEventListener("abort", onAbort);
         if (error) {
-          console.warn("[omnigent] databricks session: bridge transport failed", { origin, phase });
+          console.warn("[triune] databricks session: bridge transport failed", { origin, phase });
           reject(error);
         } else resolve(code);
       };
@@ -277,7 +278,7 @@ async function mintSessionCookie(
           /* Reject malformed redirects below. */
         }
         const accepted = ++redirects === 1 && redirectUrl === target.href;
-        console.log("[omnigent] databricks session: bridge redirect", {
+        console.log("[triune] databricks session: bridge redirect", {
           origin,
           status: redirectStatus,
           method,
@@ -308,7 +309,7 @@ async function mintSessionCookie(
           status: response.statusCode,
           requestId,
         });
-        console.log("[omnigent] databricks session: bridge response", {
+        console.log("[triune] databricks session: bridge response", {
           origin,
           phase,
           status: response.statusCode,
@@ -360,7 +361,7 @@ async function mintSessionCookie(
       error.status = status;
       error.requestId = requestId;
       error.errorCode = errorCode;
-      console.warn("[omnigent] databricks session: bridge rejected", {
+      console.warn("[triune] databricks session: bridge rejected", {
         origin,
         phase,
         status,
@@ -376,7 +377,7 @@ async function mintSessionCookie(
         writtenCookies.some((c) => sameCookie(c, cookie)) ||
         !before.some((c) => sameCookie(c, cookie)),
     );
-    console.log("[omnigent] databricks session: cookie confirmation", {
+    console.log("[triune] databricks session: cookie confirmation", {
       origin,
       existingCookies: before.length,
       currentCookies: jar.length,
@@ -387,7 +388,7 @@ async function mintSessionCookie(
       throw new Error(`${SESSION_CREATE_PATH}: no new DBAUTH cookie stored`);
     }
     diagnostics.record("databricks_session", { origin, outcome: "signed_in" });
-    console.log(`[omnigent] databricks session: signed in to ${origin}`);
+    console.log(`[triune] databricks session: signed in to ${origin}`);
   } finally {
     ses.cookies.removeListener("changed", onCookieChanged);
   }

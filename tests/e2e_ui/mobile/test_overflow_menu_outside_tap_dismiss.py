@@ -1,3 +1,4 @@
+# Modified for Triune.
 """An outside tap must dismiss the mobile header overflow menu.
 
 On an iOS-like touch viewport, opening the floating top-right three-dot
@@ -82,7 +83,7 @@ def test_outside_tap_dismisses_overflow_menu(
     # Film the journey when the recording harness asks for it. The autouse
     # _record_video fixture only patches the async API, and this test drives
     # the sync API through its own context, so honor the env var directly.
-    record_dir = os.environ.get("OMNIGENT_E2E_RECORD_DIR")
+    record_dir = os.environ.get("TRIUNE_E2E_RECORD_DIR")
     if record_dir:
         ctx_kwargs["record_video_dir"] = record_dir
 

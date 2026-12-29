@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the installed-extension catalog and diagnostics routes."""
 
 from __future__ import annotations
@@ -10,8 +11,8 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-import omnigent.server.app as app_module
-from omnigent.extensions import (
+import triune.server.app as app_module
+from triune.extensions import (
     EXTENSION_API_VERSION,
     ExtensionEntrypoints,
     ExtensionManifest,
@@ -20,14 +21,14 @@ from omnigent.extensions import (
     PageContribution,
     PrimaryNavigationContribution,
 )
-from omnigent.runtime.agent_cache import AgentCache
-from omnigent.server.app import create_app
-from omnigent.server.auth import AuthProvider, UnifiedAuthProvider
-from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
-from omnigent.stores.artifact_store.local import LocalArtifactStore
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
-from omnigent.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
-from omnigent.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
+from triune.runtime.agent_cache import AgentCache
+from triune.server.app import create_app
+from triune.server.auth import AuthProvider, UnifiedAuthProvider
+from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
+from triune.stores.artifact_store.local import LocalArtifactStore
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
+from triune.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
 
 _ADMIN = "admin@extensions.test"
 _USER = "user@extensions.test"
@@ -38,9 +39,9 @@ def _manifest(extension_id: str = "acme.review") -> ExtensionManifest:
     return ExtensionManifest(
         id=extension_id,
         display_name="Acme Review",
-        distribution="omnigent-acme-review",
+        distribution="triune-acme-review",
         version="1.2.0",
-        requires_omnigent=">=0.1,<1",
+        requires_triune=">=0.1,<1",
         extension_api=EXTENSION_API_VERSION,
         entrypoints=ExtensionEntrypoints(
             browser="dist/extension.js",
@@ -140,7 +141,7 @@ async def test_catalog_serializes_only_public_v1_contributions(catalog_app: Fast
                 "object": "extension",
                 "id": "acme.review",
                 "display_name": "Acme Review",
-                "distribution": "omnigent-acme-review",
+                "distribution": "triune-acme-review",
                 "version": "1.2.0",
                 "extension_api": 1,
                 "status": "unavailable",
@@ -357,7 +358,7 @@ def test_development_bundle_overrides_are_explicit_and_loud(
         return {}, {}
 
     monkeypatch.setenv(
-        "OMNIGENT_EXTENSION_DEV_BUNDLES",
+        "TRIUNE_EXTENSION_DEV_BUNDLES",
         f'{{"acme.review": "{tmp_path}"}}',
     )
     monkeypatch.setattr(app_module, "build_asset_index", build_index)

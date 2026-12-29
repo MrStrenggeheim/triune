@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for SqlAlchemyFileStore."""
 
 from __future__ import annotations
@@ -6,7 +7,7 @@ import os
 
 import pytest
 
-from omnigent.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
+from triune.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
 
 # Files are always listed per session, so pagination/ordering tests
 # scope their fixtures to a single session id.

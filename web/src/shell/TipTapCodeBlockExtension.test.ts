@@ -1,3 +1,4 @@
+// Modified for Triune.
 /**
  * The rich-text editor swaps StarterKit's built-in codeBlock for
  * CodeBlockWithLanguage (adds a React node view: language picker + mermaid

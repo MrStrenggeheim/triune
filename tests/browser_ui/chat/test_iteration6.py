@@ -67,7 +67,7 @@ def appearance(page: Page, request: pytest.FixtureRequest) -> tuple[str, str, st
     page.add_init_script(
         f"""if (!sessionStorage.getItem('iteration6:appearance-seeded')) {{
           localStorage.setItem('web-theme', {json.dumps(theme)});
-          localStorage.setItem('omnigent:list-density', {json.dumps(density)});
+          localStorage.setItem('triune:list-density', {json.dumps(density)});
           sessionStorage.setItem('iteration6:appearance-seeded', 'true');
         }}"""
     )
@@ -264,7 +264,7 @@ def test_sidebar_rollup_uses_revealable_children_only_while_collapsed(
     first, second = workspace_journey.chats
     second.update_session(
         branch={"source_conversation_id": first.session_id, "reference_only": True},
-        labels={"omnigent.subchat.conversation_id": second.session_id},
+        labels={"triune.subchat.conversation_id": second.session_id},
         status="running",
         pending_elicitations_count=2,
         activity={
@@ -331,7 +331,7 @@ def test_sidebar_rollup_uses_revealable_children_only_while_collapsed(
         "sidebar_tree_working": False,
         "title": "Ordinary fork",
         "branch": {"source_conversation_id": first.session_id, "reference_only": True},
-        "labels": {"omnigent.subchat.sidebar_parent_id": first.session_id},
+        "labels": {"triune.subchat.sidebar_parent_id": first.session_id},
         "activity": {"own_status": "idle", "descendant_running": False},
     }
 
@@ -491,7 +491,7 @@ def _seed_agent_popup(journey: WorkspaceJourney, contract: BrowserContract) -> d
     first, second = journey.chats
     name = AGENT_NAME
     task = "Inspect narrow resource controls and preserve readable task summaries"
-    labels = {"omnigent.subagent.card_summary": task}
+    labels = {"triune.subagent.card_summary": task}
     second.update_session(title=name, labels=labels, parent_session_id=first.session_id)
     child = {
         "id": second.session_id,
@@ -821,7 +821,7 @@ def test_queue_plan_popup_and_synthetic_safe_top_follow_density(
         # Emulate the wrapper-owned inset in CSS, without claiming a native-shell run.
         page.locator(".unified-workbench").evaluate("""element => {
           element.dataset.iosNative = 'true';
-          element.style.setProperty('--omnigent-safe-top', '24px');
+          element.style.setProperty('--triune-safe-top', '24px');
         }""")
         assert box(app)["y"] == pytest.approx(24, abs=TOLERANCE)
         assert box(app)["height"] == pytest.approx(36, abs=TOLERANCE)

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Active-sandbox file tools must not reject the writable workspace.
 
 With an ACTIVE ``linux_bwrap`` sandbox that declares the workspace
@@ -26,9 +27,9 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
-from omnigent.inner.os_env import _handle_helper_request
-from omnigent.inner.sandbox import SandboxPolicy, _get_backend
+from triune.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
+from triune.inner.os_env import _handle_helper_request
+from triune.inner.sandbox import SandboxPolicy, _get_backend
 
 pytestmark = pytest.mark.skipif(
     sys.platform != "linux" or shutil.which("bwrap") is None,

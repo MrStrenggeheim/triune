@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
+# Modified for Triune.
 """
 Smoke test for the microsandbox sandbox provider.
 
 Drives the REAL
-:class:`~omnigent.onboarding.sandboxes.microsandbox.MicrosandboxSandboxLauncher`
+:class:`~triune.onboarding.sandboxes.microsandbox.MicrosandboxSandboxLauncher`
 against a live local microVM to validate the primitives the managed-host /
 CLI-bootstrap flows rely on: prepare -> provision -> run (incl. the non-zero
 exit path and stderr surfacing) -> put + read-back -> stream_exec (combined
@@ -15,12 +16,11 @@ bridge teardown) live in the unit suite; the interactive in-sandbox OAuth
 login is not driven here.
 
 By default it boots from ``python:alpine`` (small, has the python3 the
-port-forward bridge needs), so it needs NO pre-built omnigent host image - it
-validates the launcher's SDK wiring in isolation. Pass
-``--image ghcr.io/omnigent-ai/omnigent-host:latest`` to smoke the real host
-image too.
+port-forward bridge needs), so it needs NO pre-built triune host image - it
+validates the launcher's SDK wiring in isolation.
+Pass ``--image REF`` to test a host image you supply.
 
-    pip install 'omnigent[microsandbox]'
+    pip install 'triune[microsandbox]'
     python tests/e2e/integrations/deploy/microsandbox/microsandbox_smoke_test.py \
         [--image REF] [--keep]
 
@@ -41,13 +41,13 @@ from pathlib import Path
 import click
 
 try:
-    from omnigent.onboarding.sandboxes.microsandbox import (
+    from triune.onboarding.sandboxes.microsandbox import (
         MicrosandboxSandboxLauncher,
         _run,
     )
 except ImportError as exc:  # pragma: no cover - environment guard
     print(f"ERROR: cannot import the launcher ({exc}).", file=sys.stderr)
-    print("Run from the repo root with omnigent installed.", file=sys.stderr)
+    print("Run from the repo root with triune installed.", file=sys.stderr)
     raise SystemExit(2) from exc
 
 
@@ -96,8 +96,8 @@ def main() -> int:
         "--image",
         default="python:alpine",
         help="OCI image to boot (default: python:alpine - small and carries "
-        "the python3 the port-forward bridge needs; pass the omnigent host "
-        "image to smoke the real thing).",
+        "the python3 the port-forward bridge needs). Supply your own host image "
+        "reference to test it instead.",
     )
     parser.add_argument("--keep", action="store_true", help="don't terminate at the end")
     args = parser.parse_args()
@@ -184,7 +184,7 @@ def main() -> int:
 
         print("==> stop + resume in place")
         # The marker must live on the writable LAYER (not /tmp, a tmpfs that
-        # vanishes on stop) - $HOME persistence is what omnigent workspaces
+        # vanishes on stop) - $HOME persistence is what triune workspaces
         # rely on across resume.
         launcher.run(sandbox_id, "echo persisted > /root/oa-smoke-marker")
         _stop_sandbox(sandbox_id)

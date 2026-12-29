@@ -60,3 +60,48 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* Keep the category intact when the question has to truncate. */
+.activity-message-header:has(.question-page-prefix) [data-slot="badge"]:has(+ .question-preview) {
+  display: block;
+  flex-shrink: 0;
+  line-height: var(--activity-preview-line-height);
+  text-overflow: ellipsis;
+}
+
+/* Let the question and its answer use the space beneath the pager. */
+@container (max-width: 32rem) {
+  .activity-message-header:has(.question-page-prefix):has([data-slot="badge"] + .question-preview) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    row-gap: 0;
+
+    & > .activity-message-text {
+      display: contents;
+    }
+    & > .resource-actions {
+      grid-area: 1 / 3;
+    }
+    & > .activity-message-text > :first-child {
+      display: grid;
+      grid-area: 1 / 2 / 3 / -1;
+      grid-template-columns: fit-content(50%) minmax(0, 1fr);
+      grid-template-rows: subgrid;
+      row-gap: 0;
+
+      & > strong {
+        grid-column: 1 / -1;
+      }
+      & > strong + span {
+        display: none;
+      }
+      & > [data-slot="badge"] {
+        min-width: 0;
+        max-width: 100%;
+      }
+    }
+    & .resource-description {
+      grid-column: 2 / -1;
+    }
+  }
+}

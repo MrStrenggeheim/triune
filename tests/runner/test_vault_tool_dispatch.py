@@ -7,9 +7,9 @@ import time
 import httpx
 import pytest
 
-from omnigent.runner.identity import RUNNER_TUNNEL_TOKEN_HEADER
-from omnigent.runner.tool_dispatch import execute_tool
-from omnigent.spec.types import AgentSpec
+from triune.runner.identity import RUNNER_TUNNEL_TOKEN_HEADER
+from triune.runner.tool_dispatch import execute_tool
+from triune.spec.types import AgentSpec
 
 PROPOSAL = {
     "operation": {"kind": "https_get", "target": "https://example.com/profile"},

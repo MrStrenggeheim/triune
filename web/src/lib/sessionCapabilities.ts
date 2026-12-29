@@ -65,7 +65,7 @@ export function sessionActionRestrictions(
   // The embedded deployment derives this marker alongside its managed-fork ban,
   // regardless of provider. It is distinct from core `host_type: managed` launches.
   const unsupportedSource =
-    session?.labels?.["omnigent.host_type"] === "managed" || host?.sandbox_provider === "arclet";
+    session?.labels?.["triune.host_type"] === "managed" || host?.sandbox_provider === "arclet";
   return {
     forkDisabledReason: unsupportedSource ? SANDBOX_FORK_UNSUPPORTED : undefined,
     switchHostDisabledReason:
@@ -79,7 +79,7 @@ const PI_NATIVE_WRAPPER = "pi-native-ui";
 const DEVIN_NATIVE_WRAPPER = "devin-native-ui";
 
 // Reasoning-effort ladder per server ``EffortFamily`` (``/v1/harnesses`` →
-// ``capabilities.effort``). Mirrors ``omnigent/util/reasoning_effort.py``;
+// ``capabilities.effort``). Mirrors ``triune/util/reasoning_effort.py``;
 // ``codex-native`` is per-model and ``none`` has no ladder, so neither is here.
 // ``ultra`` is omitted from ``pi`` as it aliases to ``max``.
 const EFFORT_FAMILY_LEVELS: Readonly<Record<string, readonly string[]>> = {
@@ -124,7 +124,7 @@ export function supportsEffortControl(
     | undefined,
   effortFamily: string | null = null,
 ): boolean {
-  const wrapper = session?.labels?.["omnigent.wrapper"];
+  const wrapper = session?.labels?.["triune.wrapper"];
   if (
     wrapper === CLAUDE_NATIVE_WRAPPER ||
     wrapper === CODEX_NATIVE_WRAPPER ||

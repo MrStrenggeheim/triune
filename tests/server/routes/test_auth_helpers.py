@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the combined permission helper in ``_auth_helpers``.
 
 Focused on :func:`require_access_and_level`, which folds ``require_access``
@@ -12,9 +13,9 @@ from __future__ import annotations
 
 import pytest
 
-from omnigent.entities.agent import Agent
-from omnigent.errors import ErrorCode, OmnigentError
-from omnigent.server.auth import (
+from triune.entities.agent import Agent
+from triune.errors import ErrorCode, TriuneError
+from triune.server.auth import (
     LEVEL_EDIT,
     LEVEL_MANAGE,
     LEVEL_OWNER,
@@ -22,16 +23,16 @@ from omnigent.server.auth import (
     RESERVED_USER_PUBLIC,
     delegated_path_allowed,
 )
-from omnigent.server.routes import _auth_helpers
-from omnigent.server.routes._auth_helpers import (
+from triune.server.routes import _auth_helpers
+from triune.server.routes._auth_helpers import (
     can_mutate_session_agent,
     require_access_and_level,
     require_agent_owner,
 )
-from omnigent.stores.conversation_store.sqlalchemy_store import (
+from triune.stores.conversation_store.sqlalchemy_store import (
     SqlAlchemyConversationStore,
 )
-from omnigent.stores.permission_store.sqlalchemy_store import (
+from triune.stores.permission_store.sqlalchemy_store import (
     SqlAlchemyPermissionStore,
 )
 
@@ -111,7 +112,7 @@ async def test_no_access_raises_404_not_403(
     perm_store.ensure_user(BOB)
     perm_store.grant(ALICE, conv.id, LEVEL_OWNER)
 
-    with pytest.raises(OmnigentError) as exc:
+    with pytest.raises(TriuneError) as exc:
         await require_access_and_level(BOB, conv.id, LEVEL_READ, perm_store, conv_store)
 
     assert exc.value.code == ErrorCode.NOT_FOUND, f"no-access must be 404, got {exc.value.code}"
@@ -126,7 +127,7 @@ async def test_insufficient_level_raises_403(
     perm_store.ensure_user(BOB)
     perm_store.grant(BOB, conv.id, LEVEL_READ)
 
-    with pytest.raises(OmnigentError) as exc:
+    with pytest.raises(TriuneError) as exc:
         await require_access_and_level(BOB, conv.id, LEVEL_EDIT, perm_store, conv_store)
 
     assert exc.value.code == ErrorCode.FORBIDDEN, (
@@ -161,7 +162,7 @@ async def test_public_edit_elevates_displayed_level_without_granting_owner(
     perm_store: SqlAlchemyPermissionStore, conv_store: SqlAlchemyConversationStore
 ) -> None:
     """The displayed level agrees with authorization after capping a public grant."""
-    from omnigent.server.sharing_settings import PublicSharingMaxLevel, public_sharing_policy_scope
+    from triune.server.sharing_settings import PublicSharingMaxLevel, public_sharing_policy_scope
 
     conv = conv_store.create_conversation()
     perm_store.ensure_user(ALICE)
@@ -298,7 +299,7 @@ async def test_unauthenticated_with_store_raises_401(
     """An anonymous caller against an enabled store is rejected with 401."""
     conv = conv_store.create_conversation()
 
-    with pytest.raises(OmnigentError) as exc:
+    with pytest.raises(TriuneError) as exc:
         await require_access_and_level(None, conv.id, LEVEL_READ, perm_store, conv_store)
 
     assert exc.value.code == ErrorCode.UNAUTHORIZED
@@ -311,7 +312,7 @@ async def test_missing_conversation_raises_404(
     """A non-admin asking for a conversation that does not exist gets 404."""
     perm_store.ensure_user(ALICE)
 
-    with pytest.raises(OmnigentError) as exc:
+    with pytest.raises(TriuneError) as exc:
         await require_access_and_level(
             ALICE, "1d0b12236c77f69f5073a53583de1a3f", LEVEL_READ, perm_store, conv_store
         )
@@ -375,7 +376,7 @@ def test_agent_owner_rejects_non_creator(
     """A different user (e.g. a shared editor) is refused with 403."""
     monkeypatch.setattr(_auth_helpers, "local_single_user_enabled", lambda: False)
     perm_store.ensure_user(BOB)
-    with pytest.raises(OmnigentError) as exc:
+    with pytest.raises(TriuneError) as exc:
         require_agent_owner(BOB, _session_agent(created_by=ALICE), perm_store)
     assert exc.value.code == ErrorCode.FORBIDDEN
 
@@ -424,7 +425,7 @@ def test_agent_owner_legacy_null_is_admin_only(
 
     agent = _session_agent(created_by=None, session_id=conv.id)
     # Even the owning session's owner is refused for a NULL row.
-    with pytest.raises(OmnigentError) as exc:
+    with pytest.raises(TriuneError) as exc:
         require_agent_owner(ALICE, agent, perm_store)
     assert exc.value.code == ErrorCode.FORBIDDEN
 

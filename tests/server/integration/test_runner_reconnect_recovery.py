@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Reconnect recovery stays live when initialization or descendant work is slow."""
 
 from __future__ import annotations
@@ -17,12 +18,6 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from omnigent.db.utils import generate_agent_id
-from omnigent.entities import Agent, Conversation
-from omnigent.runtime import get_artifact_store
-from omnigent.server.bundles import bundle_location
-from omnigent.server.child_session_recovery import RECOVERY_STORE_CONCURRENCY
-from omnigent.server.routes import runner_tunnel, sessions
 from tests.budgets import budget
 from tests.server.helpers import build_agent_bundle
 from tests.server.integration.test_runner_tunnel_route import (
@@ -31,6 +26,12 @@ from tests.server.integration.test_runner_tunnel_route import (
     _connect_route,
     _send_hello,
 )
+from triune.db.utils import generate_agent_id
+from triune.entities import Agent, Conversation
+from triune.runtime import get_artifact_store
+from triune.server.bundles import bundle_location
+from triune.server.child_session_recovery import RECOVERY_STORE_CONCURRENCY
+from triune.server.routes import runner_tunnel, sessions
 
 pytestmark = pytest.mark.asyncio
 
@@ -68,8 +69,8 @@ def _create_session(app: FastAPI, agent_id: str, **kwargs: Any) -> Conversation:
     store.set_labels(
         conv.id,
         {
-            "omnigent.last_task_error_code": "runner_disconnected",
-            "omnigent.last_task_error_message": "Runner disconnected",
+            "triune.last_task_error_code": "runner_disconnected",
+            "triune.last_task_error_message": "Runner disconnected",
         },
     )
     sessions._session_status_cache[conv.id] = "failed"
@@ -178,7 +179,7 @@ async def test_multiple_slow_roots_recover_independently_with_descendants(
 async def test_large_mirror_tree_attaches_without_blocking_or_per_child_reads(
     app: FastAPI, agent: Agent, monkeypatch: pytest.MonkeyPatch, superseded: bool
 ) -> None:
-    import omnigent.server.app as server_app
+    import triune.server.app as server_app
 
     parent = _create_session(app, agent.id)
     store = app.state.runner_router._conversation_store
@@ -186,7 +187,7 @@ async def test_large_mirror_tree_attaches_without_blocking_or_per_child_reads(
     batch_size = server_app._RECONNECT_BINDING_BATCH_SIZE
     for _ in range(2 * batch_size + 1):
         child = _create_session(app, agent.id, kind="sub_agent", parent_conversation_id=parent.id)
-        store.set_labels(child.id, {"omnigent.wrapper": "claude-code-native-ui-subagent"})
+        store.set_labels(child.id, {"triune.wrapper": "claude-code-native-ui-subagent"})
         mirrors.append(child.id)
     loop_thread = threading.get_ident()
     real_get = store.get_conversation
@@ -292,7 +293,7 @@ async def test_failed_binding_batch_does_not_strand_later_roots(
 ) -> None:
     from sqlalchemy.exc import OperationalError
 
-    import omnigent.server.app as server_app
+    import triune.server.app as server_app
 
     monkeypatch.setattr(server_app, "_RECONNECT_BINDING_BATCH_SIZE", 1)
     failed, healthy = [_create_session(app, agent.id) for _ in range(2)]
@@ -343,7 +344,7 @@ async def test_reconnect_skips_root_rebound_before_initialization(
     phase: str,
     dependent_kind: str | None,
 ) -> None:
-    import omnigent.server.app as server_app
+    import triune.server.app as server_app
 
     moved, healthy = [_create_session(app, agent.id) for _ in range(2)]
     store = app.state.runner_router._conversation_store
@@ -353,7 +354,7 @@ async def test_reconnect_skips_root_rebound_before_initialization(
             app, agent.id, kind="sub_agent", parent_conversation_id=moved.id
         )
         if dependent_kind == "mirror":
-            store.set_labels(dependent.id, {"omnigent.wrapper": "codex-native-ui-subagent"})
+            store.set_labels(dependent.id, {"triune.wrapper": "codex-native-ui-subagent"})
     moved_ids = [moved.id, *([dependent.id] if dependent is not None else [])]
     relay_bindings: dict[str, str] = {}
     requested: list[str] = []
@@ -400,7 +401,7 @@ async def test_reconnect_skips_root_rebound_before_initialization(
             current = store.get_conversation(moved.id)
             assert current is not None
             assert current.runner_id == "destination-runner"
-            assert current.labels["omnigent.last_task_error_code"] == "runner_disconnected"
+            assert current.labels["triune.last_task_error_code"] == "runner_disconnected"
     finally:
         for sid in moved_ids:
             sessions._session_status_cache.pop(sid, None)
@@ -409,9 +410,9 @@ async def test_reconnect_skips_root_rebound_before_initialization(
 async def test_reconnecting_trees_share_store_budget_without_waiting_for_initialization(
     app: FastAPI, agent: Agent, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import omnigent.server.app as server_app
-    from omnigent.server import child_session_recovery, runner_session_init
-    from omnigent.server.routes._sessions import helpers, orchestration
+    import triune.server.app as server_app
+    from triune.server import child_session_recovery, runner_session_init
+    from triune.server.routes._sessions import helpers, orchestration
 
     roots = [_create_session(app, agent.id) for _ in range(12)]
     children = [
@@ -508,7 +509,7 @@ async def test_root_recovery_failure_is_quiet_only_after_tunnel_replacement(
     error_type: type[Exception],
 ) -> None:
     root = _create_session(app, agent.id)
-    caplog.set_level(logging.INFO, logger="omnigent.server.app")
+    caplog.set_level(logging.INFO, logger="triune.server.app")
 
     async def respond(_: httpx.Request) -> httpx.Response:
         if superseded:
@@ -521,12 +522,12 @@ async def test_root_recovery_failure_is_quiet_only_after_tunnel_replacement(
         errors = [
             record
             for record in caplog.records
-            if record.name == "omnigent.server.app" and record.levelno >= logging.ERROR
+            if record.name == "triune.server.app" and record.levelno >= logging.ERROR
         ]
         transport_warnings = [
             record
             for record in caplog.records
-            if record.name == "omnigent.server.app"
+            if record.name == "triune.server.app"
             and record.levelno == logging.WARNING
             and "Lost runner tunnel" in record.getMessage()
         ]

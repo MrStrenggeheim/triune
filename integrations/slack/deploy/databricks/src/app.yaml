@@ -1,4 +1,5 @@
+# Modified for Triune.
 command: ["uv", "run", "python", "app.py"]
 env:
-  - name: OMNIGENT_SLACK_SERVER_AUTH
+  - name: TRIUNE_SLACK_SERVER_AUTH
     value: databricks

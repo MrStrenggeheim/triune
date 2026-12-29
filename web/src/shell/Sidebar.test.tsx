@@ -137,7 +137,7 @@ vi.mock("@/hooks/useConversations", async () => {
         ? []
         : (override ??
           conversationsRef.current.filter(
-            (c) => (c.labels?.omni_project ?? null) === project && c.archived !== true,
+            (c) => (c.labels?.triune_project ?? null) === project && c.archived !== true,
           ));
       return {
         data:
@@ -491,7 +491,7 @@ describe("Sidebar session list", () => {
     mockConversations([
       conv("conv_opt", "Claude Code", {
         title: null,
-        labels: { "omnigent.wrapper": "claude-code-native-ui" },
+        labels: { "triune.wrapper": "claude-code-native-ui" },
       }),
     ]);
     renderSidebar();
@@ -549,7 +549,7 @@ describe("Sidebar session list", () => {
     projectsMock.push("Work");
     mockConversations([
       conv("pinned-session", "Claude Code"),
-      conv("filed-session", "Claude Code", { labels: { omni_project: "Work" } }),
+      conv("filed-session", "Claude Code", { labels: { triune_project: "Work" } }),
     ]);
     seedPins(["pinned-session"]);
     const original = useConvMock.getMockImplementation()!;
@@ -763,7 +763,7 @@ describe("Sidebar session list", () => {
   });
 
   it("leaves Shared when runtime policy makes it unavailable", () => {
-    localStorage.setItem("omnigent:session-filter", "shared");
+    localStorage.setItem("triune:session-filter", "shared");
     mockConversations([
       conv("conv_mine", "Claude Code"),
       conv("conv_shared", "Claude Code", { owner: "other@example.com" }),
@@ -789,7 +789,7 @@ describe("Sidebar session list", () => {
 
     expect(screen.getByText("conv_mine")).toBeInTheDocument();
     expect(screen.queryByText("conv_shared")).toBeNull();
-    expect(localStorage.getItem("omnigent:session-filter")).toBe("mine");
+    expect(localStorage.getItem("triune:session-filter")).toBe("mine");
     fireEvent.pointerDown(screen.getByTestId("session-filter"), {
       button: 0,
       ctrlKey: false,
@@ -804,7 +804,7 @@ describe("Sidebar session list", () => {
     // "Shared sessions" isn't in the menu on a loopback-only server, so honoring
     // a value stored against a multi-user one would scope the list to a slice
     // the viewer has no option to leave.
-    localStorage.setItem("omnigent:session-filter", "shared");
+    localStorage.setItem("triune:session-filter", "shared");
     isServerLocalMock.mockReturnValue(true);
     mockConversations([conv("conv_mine", "Claude Code")]);
     renderSidebar();
@@ -1573,7 +1573,7 @@ describe("Sidebar failed session indicator", () => {
         conv(id, "Codex", {
           status: state === "error" ? "failed" : state === "running" ? "running" : "idle",
           pending_elicitations_count: state === "awaiting" ? 1 : 0,
-          labels: pinned ? { omni_project: "Customer X" } : {},
+          labels: pinned ? { triune_project: "Customer X" } : {},
         }),
       ]);
       if (state === "starting") {
@@ -1651,7 +1651,7 @@ describe("Sidebar idle latest-message error", () => {
     mockConversations([
       conv("conv_idle_error", "Claude Code", {
         status: "idle",
-        labels: { omni_project: "Customer X" },
+        labels: { triune_project: "Customer X" },
       }),
     ]);
     renderSidebar();
@@ -1812,7 +1812,7 @@ describe("Sidebar tabs", () => {
     // stays in its folder on the Shared tab rather than the folder vanishing.
     projectsMock.push("Alpha");
     mockConversations([
-      conv("conv_mine", "Claude Code", { labels: { omni_project: "Alpha" } }),
+      conv("conv_mine", "Claude Code", { labels: { triune_project: "Alpha" } }),
       conv("conv_shared", "Claude Code", { owner: "other@example.com" }),
     ]);
     renderSidebar();
@@ -1832,18 +1832,18 @@ describe("Sidebar tabs", () => {
   it.skip("keeps a shared session in the flat list on a project-name collision", () => {
     // Filing is owner-only (UNLIKE pins), so `projectGroups` membership is
     // ownership-gated. A session shared with the viewer that carries its own
-    // owner's `omni_project` label colliding with one of the viewer's folder
+    // owner's `triune_project` label colliding with one of the viewer's folder
     // names must NOT be treated as filed — otherwise `filedIds` would swallow
     // it and it would vanish from the flat Sessions list. (The folder's own
     // expanded contents come from the owner-scoped `?project=` server fetch,
     // so this asserts the parent-level flat-list scoping the fix changed.)
     projectsMock.push("Alpha");
     mockConversations([
-      conv("conv_owned", "Claude Code", { labels: { omni_project: "Alpha" } }),
+      conv("conv_owned", "Claude Code", { labels: { triune_project: "Alpha" } }),
       // Shared (owner set) with the SAME project-name label — the collision.
       conv("conv_shared_alpha", "Claude Code", {
         owner: "other@example.com",
-        labels: { omni_project: "Alpha" },
+        labels: { triune_project: "Alpha" },
       }),
     ]);
     renderSidebar();
@@ -1972,7 +1972,7 @@ describe("Sidebar load-more vs collapsed Sessions", () => {
     // fire on mount (it only runs on "mine"/"shared" tabs). The default tab is
     // "mine" (DEFAULT_SESSION_FILTER), so force "all" via localStorage before
     // rendering. This isolates the test to sentinel-triggered pagination only.
-    localStorage.setItem("omnigent:session-filter", "all");
+    localStorage.setItem("triune:session-filter", "all");
 
     // Capture the IntersectionObserver callback so the test can simulate the
     // sentinel entering the scroll viewport.
@@ -2092,7 +2092,7 @@ describe("Sidebar project sections", () => {
     projectsMock.push("Customer X");
     mockConversations([
       conv("conv_unfiled", "Claude Code"),
-      conv("conv_filed", "Claude Code", { labels: { omni_project: "Customer X" } }),
+      conv("conv_filed", "Claude Code", { labels: { triune_project: "Customer X" } }),
     ]);
     renderSidebar();
 
@@ -2118,8 +2118,8 @@ describe("Sidebar project sections", () => {
     // until you scrolled). The folder fetches them itself via useProjectSessions.
     mockConversations([conv("conv_unfiled", "Claude Code")]);
     projectSessionsMock.current["Customer X"] = [
-      conv("conv_far_1", "Claude Code", { labels: { omni_project: "Customer X" } }),
-      conv("conv_far_2", "Claude Code", { labels: { omni_project: "Customer X" } }),
+      conv("conv_far_1", "Claude Code", { labels: { triune_project: "Customer X" } }),
+      conv("conv_far_2", "Claude Code", { labels: { triune_project: "Customer X" } }),
     ];
     renderSidebar();
 
@@ -2161,7 +2161,7 @@ describe("Sidebar project sections", () => {
   it.skip("closes the mobile overlay when New session is selected from the project menu", async () => {
     projectsMock.push("Customer X");
     mockConversations([
-      conv("conv_filed", "Claude Code", { labels: { omni_project: "Customer X" } }),
+      conv("conv_filed", "Claude Code", { labels: { triune_project: "Customer X" } }),
     ]);
     const onClose = vi.fn();
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -2185,7 +2185,7 @@ describe("Sidebar project sections", () => {
   it("starts a project folder collapsed with its rows hidden", () => {
     projectsMock.push("Customer X");
     mockConversations([
-      conv("conv_filed", "Claude Code", { labels: { omni_project: "Customer X" } }),
+      conv("conv_filed", "Claude Code", { labels: { triune_project: "Customer X" } }),
     ]);
     renderSidebar();
 
@@ -2201,7 +2201,7 @@ describe("Sidebar project sections", () => {
   it.skip("auto-expands the project folder holding the selected session", () => {
     projectsMock.push("Customer X");
     mockConversations([
-      conv("conv_filed", "Claude Code", { labels: { omni_project: "Customer X" } }),
+      conv("conv_filed", "Claude Code", { labels: { triune_project: "Customer X" } }),
     ]);
     // Render with the filed session active (a matched /c/:conversationId route
     // so useParams resolves), instead of the default renderSidebar() which
@@ -2233,8 +2233,8 @@ describe("Sidebar project sections", () => {
   it.skip("moves a pinned project session out into the global Pinned section", () => {
     projectsMock.push("Customer X");
     mockConversations([
-      conv("conv_plain", "Claude Code", { labels: { omni_project: "Customer X" } }),
-      conv("conv_pinned", "Claude Code", { labels: { omni_project: "Customer X" } }),
+      conv("conv_plain", "Claude Code", { labels: { triune_project: "Customer X" } }),
+      conv("conv_pinned", "Claude Code", { labels: { triune_project: "Customer X" } }),
     ]);
     // Pin one of the filed sessions via localStorage (client-side pins).
     seedPins(["conv_pinned"]);
@@ -2256,7 +2256,7 @@ describe("Sidebar project sections", () => {
   it.skip("does not render a project section when useProjects returns nothing", () => {
     // A session with a stale project label but no matching project entry stays
     // in Sessions — projects are driven by the project list, not the labels alone.
-    mockConversations([conv("conv_filed", "Claude Code", { labels: { omni_project: "Ghost" } })]);
+    mockConversations([conv("conv_filed", "Claude Code", { labels: { triune_project: "Ghost" } })]);
     renderSidebar();
 
     expect(screen.queryByText("Ghost")).toBeNull();
@@ -2268,8 +2268,8 @@ describe("Sidebar project sections", () => {
   it.skip("expands all project folders at once, then hides the now-redundant control", () => {
     projectsMock.push("Alpha", "Beta");
     mockConversations([
-      conv("conv_a", "Claude Code", { labels: { omni_project: "Alpha" } }),
-      conv("conv_b", "Claude Code", { labels: { omni_project: "Beta" } }),
+      conv("conv_a", "Claude Code", { labels: { triune_project: "Alpha" } }),
+      conv("conv_b", "Claude Code", { labels: { triune_project: "Beta" } }),
     ]);
     renderSidebar();
 
@@ -2298,8 +2298,8 @@ describe("Sidebar project sections", () => {
   it.skip("offers both Expand all and Collapse all while folders are in mixed states", () => {
     projectsMock.push("Alpha", "Beta");
     mockConversations([
-      conv("conv_a", "Claude Code", { labels: { omni_project: "Alpha" } }),
-      conv("conv_b", "Claude Code", { labels: { omni_project: "Beta" } }),
+      conv("conv_a", "Claude Code", { labels: { triune_project: "Alpha" } }),
+      conv("conv_b", "Claude Code", { labels: { triune_project: "Beta" } }),
     ]);
     renderSidebar();
 
@@ -2329,8 +2329,8 @@ describe("Sidebar project sections", () => {
   it.skip("collapses every folder regardless of how they were opened", () => {
     projectsMock.push("Alpha", "Beta");
     mockConversations([
-      conv("conv_a", "Claude Code", { labels: { omni_project: "Alpha" } }),
-      conv("conv_b", "Claude Code", { labels: { omni_project: "Beta" } }),
+      conv("conv_a", "Claude Code", { labels: { triune_project: "Alpha" } }),
+      conv("conv_b", "Claude Code", { labels: { triune_project: "Beta" } }),
     ]);
     renderSidebar();
 
@@ -2359,8 +2359,8 @@ describe("Sidebar project sections", () => {
     // expand-all / revert would be a no-op — the control must not show.
     projectsMock.push("Alpha", "Beta");
     mockConversations([
-      conv("conv_a", "Claude Code", { labels: { omni_project: "Alpha" } }),
-      conv("conv_b", "Claude Code", { labels: { omni_project: "Beta" } }),
+      conv("conv_a", "Claude Code", { labels: { triune_project: "Alpha" } }),
+      conv("conv_b", "Claude Code", { labels: { triune_project: "Beta" } }),
     ]);
     renderSidebar();
 
@@ -2386,7 +2386,7 @@ describe("Sidebar project sections", () => {
   it.skip("enters session-selection mode from the Projects header kebab", () => {
     projectsMock.push("Alpha");
     mockConversations([
-      conv("conv_a", "Claude Code", { labels: { omni_project: "Alpha" } }),
+      conv("conv_a", "Claude Code", { labels: { triune_project: "Alpha" } }),
       conv("conv_loose", "Claude Code"),
     ]);
     renderSidebar();
@@ -2404,7 +2404,7 @@ describe("Sidebar project sections", () => {
   it("deletes a project (and all its sessions) from the folder kebab after confirming", async () => {
     projectsMock.push("Customer X");
     mockConversations([
-      conv("conv_filed", "Claude Code", { labels: { omni_project: "Customer X" } }),
+      conv("conv_filed", "Claude Code", { labels: { triune_project: "Customer X" } }),
     ]);
     renderSidebar();
 
@@ -2428,7 +2428,7 @@ describe("Sidebar project sections", () => {
   it("offers a desktop New session shortcut while keeping the touch menu accessible", async () => {
     projectsMock.push("Customer X");
     mockConversations([
-      conv("conv_filed", "Claude Code", { labels: { omni_project: "Customer X" } }),
+      conv("conv_filed", "Claude Code", { labels: { triune_project: "Customer X" } }),
     ]);
     renderSidebar();
 
@@ -2445,7 +2445,7 @@ describe("Sidebar project sections", () => {
   it("puts project actions in the shared trailing controls outside the folder toggle", () => {
     projectsMock.push("Customer X");
     mockConversations([
-      conv("conv_filed", "Claude Code", { labels: { omni_project: "Customer X" } }),
+      conv("conv_filed", "Claude Code", { labels: { triune_project: "Customer X" } }),
     ]);
     renderSidebar();
 
@@ -2468,11 +2468,11 @@ describe("Sidebar collapsed project marker", () => {
     seedReadState([{ id: "conv_unread", viewer_last_seen: 199 }]);
     mockConversations([
       conv("conv_error", "Codex", {
-        labels: { omni_project: "Customer X" },
+        labels: { triune_project: "Customer X" },
         status: "failed",
       }),
       conv("conv_unread", "Codex", {
-        labels: { omni_project: "Customer X" },
+        labels: { triune_project: "Customer X" },
         status: "idle",
         updated_at: 200,
       }),
@@ -2507,12 +2507,12 @@ describe("Sidebar collapsed project marker", () => {
       ]);
       mockConversations([
         conv("conv_other", "Codex", {
-          labels: { omni_project: "Customer X" },
+          labels: { triune_project: "Customer X" },
           status,
           updated_at: 200,
         }),
         conv("conv_running", "Codex", {
-          labels: { omni_project: "Customer X" },
+          labels: { triune_project: "Customer X" },
           status: "running",
           updated_at: 200,
         }),
@@ -2538,7 +2538,7 @@ describe("Sidebar collapsed project marker", () => {
     projectsMock.push("Customer X");
     mockConversations([
       conv("conv_error", "Codex", {
-        labels: { omni_project: "Customer X" },
+        labels: { triune_project: "Customer X" },
         status: "failed",
       }),
     ]);
@@ -2557,15 +2557,15 @@ describe("Sidebar collapsed project marker", () => {
     projectsMock.push("Customer X");
     mockConversations([
       conv("conv_error", "Codex", {
-        labels: { omni_project: "Customer X" },
+        labels: { triune_project: "Customer X" },
         status: "failed",
       }),
       conv("conv_awaiting", "Codex", {
-        labels: { omni_project: "Customer X" },
+        labels: { triune_project: "Customer X" },
         pending_elicitations_count: 2,
       }),
       conv("conv_running", "Codex", {
-        labels: { omni_project: "Customer X" },
+        labels: { triune_project: "Customer X" },
         status: "running",
       }),
     ]);
@@ -2580,7 +2580,7 @@ describe("Sidebar collapsed project marker", () => {
     projectsMock.push("Customer X");
     mockConversations([
       conv("conv_awaiting", "Claude Code", {
-        labels: { omni_project: "Customer X" },
+        labels: { triune_project: "Customer X" },
         pending_elicitations_count: 1,
       }),
     ]);
@@ -2595,7 +2595,7 @@ describe("Sidebar collapsed project marker", () => {
     projectsMock.push("Customer X");
     mockConversations([
       conv("conv_awaiting", "Claude Code", {
-        labels: { omni_project: "Customer X" },
+        labels: { triune_project: "Customer X" },
         pending_elicitations_count: 1,
       }),
     ]);
@@ -2614,7 +2614,7 @@ describe("Sidebar collapsed project marker", () => {
   it.skip("shows no header marker when no filed row has one", () => {
     projectsMock.push("Customer X");
     mockConversations([
-      conv("conv_plain", "Claude Code", { labels: { omni_project: "Customer X" } }),
+      conv("conv_plain", "Claude Code", { labels: { triune_project: "Customer X" } }),
     ]);
     renderSidebar();
 
@@ -2626,7 +2626,7 @@ describe("Sidebar collapsed project marker", () => {
     projectsMock.push("Customer X");
     mockConversations([
       conv("conv_running", "Claude Code", {
-        labels: { omni_project: "Customer X" },
+        labels: { triune_project: "Customer X" },
         status: "running",
       }),
     ]);
@@ -2650,7 +2650,7 @@ describe("Sidebar collapsed project marker", () => {
     projectsMock.push("Customer X");
     mockConversations([
       conv("conv_awaiting", "Claude Code", {
-        labels: { omni_project: "Customer X" },
+        labels: { triune_project: "Customer X" },
         pending_elicitations_count: 1,
       }),
     ]);
@@ -2681,7 +2681,7 @@ describe("Sidebar default section collapse", () => {
   it.skip("honors a persisted collapse of the Sessions list across remount", () => {
     // "Chats" is the persisted collapse key (kept stable across the label
     // rename); the header it collapses now reads "Sessions".
-    localStorage.setItem("omnigent:collapsed-sidebar-sections", JSON.stringify(["Chats"]));
+    localStorage.setItem("triune:collapsed-sidebar-sections", JSON.stringify(["Chats"]));
     mockConversations([conv("conv_recent", "Claude Code")]);
     renderSidebar();
 
@@ -2697,7 +2697,7 @@ describe("Sidebar default section collapse", () => {
 // the just-pinned chat can't silently hide inside the collapsed group.
 describe("Sidebar auto-expand Pinned on pin", () => {
   it("expands a collapsed Pinned section when a session is newly pinned", () => {
-    localStorage.setItem("omnigent:collapsed-sidebar-sections", JSON.stringify(["Pinned"]));
+    localStorage.setItem("triune:collapsed-sidebar-sections", JSON.stringify(["Pinned"]));
     // Start with one already-pinned session (so the Pinned section renders) and
     // one unpinned session to pin.
     seedPins(["conv_pinned"]);
@@ -2734,7 +2734,7 @@ describe("Sidebar auto-expand Pinned on pin", () => {
     // The Pinned section auto-expands so the freshly-pinned session is visible,
     // and the expansion is persisted (dropped from the collapsed list).
     expect(screen.getByRole("button", { name: /Pinned/ })).toHaveAttribute("aria-expanded", "true");
-    expect(JSON.parse(localStorage.getItem("omnigent:collapsed-sidebar-sections")!)).not.toContain(
+    expect(JSON.parse(localStorage.getItem("triune:collapsed-sidebar-sections")!)).not.toContain(
       "Pinned",
     );
   });
@@ -2783,7 +2783,7 @@ describe("Sidebar move-to-project action", () => {
     // last-session check, no confirmation dialog.
     projectsMock.push("Sprint 42");
     mockConversations([
-      conv("conv_filed", "Claude Code", { labels: { omni_project: "Sprint 42" } }),
+      conv("conv_filed", "Claude Code", { labels: { triune_project: "Sprint 42" } }),
     ]);
     renderSidebar();
 
@@ -3001,7 +3001,7 @@ describe("Sidebar view options", () => {
   const groupSection = (title: string) => screen.getByText(title).closest("section")!;
 
   it("restores Status grouping from a saved selection and offers it in the menu", () => {
-    localStorage.setItem("omnigent:sidebar-view", JSON.stringify({ grouping: "status" }));
+    localStorage.setItem("triune:sidebar-view", JSON.stringify({ grouping: "status" }));
     projectsMock.push("Customer X");
     mockConversations([
       conv("conv_running", "Codex", { status: "running" }),
@@ -3026,7 +3026,7 @@ describe("Sidebar view options", () => {
     "groups by harness across agents, projects and sharing with %s ordering",
     (ordering) => {
       localStorage.setItem(
-        "omnigent:sidebar-view",
+        "triune:sidebar-view",
         JSON.stringify({ grouping: "harness", ordering }),
       );
       projectsMock.push("Customer X");
@@ -3036,7 +3036,7 @@ describe("Sidebar view options", () => {
           harness: "codex-native",
           created_at: 1,
           updated_at: 300,
-          labels: { omni_project: "Customer X" },
+          labels: { triune_project: "Customer X" },
         }),
         conv("conv_shared_sdk", "shared_reviewer", {
           harness: "codex",
@@ -3050,7 +3050,7 @@ describe("Sidebar view options", () => {
           updated_at: 200,
         }),
         conv("conv_wrapper", "custom_name", {
-          labels: { "omnigent.wrapper": "claude-code-native-ui" },
+          labels: { "triune.wrapper": "claude-code-native-ui" },
         }),
         conv("conv_claude_sdk", "custom_claude", { harness: "claude-sdk" }),
         conv("conv_raw", "custom_acp", { harness: "acp:private" }),
@@ -3091,7 +3091,7 @@ describe("Sidebar view options", () => {
   );
 
   it.each(["empty", "loading", "error"])("keeps Working visible while %s", (state) => {
-    localStorage.setItem("omnigent:sidebar-view", JSON.stringify({ grouping: "status" }));
+    localStorage.setItem("triune:sidebar-view", JSON.stringify({ grouping: "status" }));
     mockConversations([]);
     const original = useConvMock.getMockImplementation()!;
     useConvMock.mockImplementation(
@@ -3126,7 +3126,7 @@ describe("Sidebar view options", () => {
   ])("holds startup for grouping while row status stays live: %j", (startup) => {
     vi.useFakeTimers();
     try {
-      localStorage.setItem("omnigent:sidebar-view", JSON.stringify({ grouping: "status" }));
+      localStorage.setItem("triune:sidebar-view", JSON.stringify({ grouping: "status" }));
       mockConversations([conv("conv_new", "Codex", { status: "idle" })]);
       renderGroupingSidebar();
       expect(groupHeaders()).toEqual(["Working", "Done"]);
@@ -3148,7 +3148,7 @@ describe("Sidebar view options", () => {
   });
 
   it("updates read and draft groups live while preserving the hover hold", () => {
-    localStorage.setItem("omnigent:sidebar-view", JSON.stringify({ grouping: "status" }));
+    localStorage.setItem("triune:sidebar-view", JSON.stringify({ grouping: "status" }));
     seedReadState([{ id: "conv_idle", viewer_last_seen: 100 }]);
     mockConversations([conv("conv_idle", "Codex", { status: "idle", updated_at: 200 })]);
     renderGroupingSidebar();
@@ -3164,7 +3164,7 @@ describe("Sidebar view options", () => {
   });
 
   it.each(["status", "updated"])("folds shared sessions into %s groups", (grouping) => {
-    localStorage.setItem("omnigent:sidebar-view", JSON.stringify({ grouping }));
+    localStorage.setItem("triune:sidebar-view", JSON.stringify({ grouping }));
     mockConversations([
       conv("conv_mine", "Claude Code", { status: "running", updated_at: Date.now() / 1000 }),
       conv("conv_shared", "Claude Code", {
@@ -3191,7 +3191,7 @@ describe("Sidebar view options", () => {
   it.skip.each(["updated", "harness"])(
     "keeps the filter reachable when %s has nothing to group",
     (grouping) => {
-      localStorage.setItem("omnigent:sidebar-view", JSON.stringify({ grouping }));
+      localStorage.setItem("triune:sidebar-view", JSON.stringify({ grouping }));
       mockConversations([]);
       renderGroupingSidebar();
 
@@ -3203,7 +3203,7 @@ describe("Sidebar view options", () => {
 
   // TRIUNE-FULL-AUDIT-5a3f67d9370cd4
   it.skip("keeps Load more while any group is expanded", () => {
-    localStorage.setItem("omnigent:sidebar-view", JSON.stringify({ grouping: "updated" }));
+    localStorage.setItem("triune:sidebar-view", JSON.stringify({ grouping: "updated" }));
     const rows = [
       conv("conv_running", "Codex", { status: "running", updated_at: Date.now() / 1000 }),
       conv("conv_done", "Codex", { status: "idle", updated_at: 0 }),
@@ -3238,7 +3238,7 @@ describe("Sidebar view options", () => {
   it.skip("leaves selection when the grouping changes", () => {
     projectsMock.push("Customer X");
     mockConversations([
-      conv("conv_filed", "Claude Code", { labels: { omni_project: "Customer X" } }),
+      conv("conv_filed", "Claude Code", { labels: { triune_project: "Customer X" } }),
     ]);
     renderGroupingSidebar();
     fireEvent.click(screen.getByRole("button", { name: /^Customer X/ }));
@@ -3258,7 +3258,7 @@ describe("Sidebar view options", () => {
   ])(
     "groups by %s day independently of %s ordering, including project sessions",
     (grouping, ordering) => {
-      localStorage.setItem("omnigent:sidebar-view", JSON.stringify({ grouping, ordering }));
+      localStorage.setItem("triune:sidebar-view", JSON.stringify({ grouping, ordering }));
       projectsMock.push("Customer X");
       const now = new Date();
       const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() / 1000;
@@ -3271,7 +3271,7 @@ describe("Sidebar view options", () => {
         conv("conv_filed", "Codex", {
           created_at: 0,
           updated_at: 0,
-          labels: { omni_project: "Customer X" },
+          labels: { triune_project: "Customer X" },
         }),
       ]);
       renderGroupingSidebar();
@@ -3302,9 +3302,9 @@ describe("Sidebar view options", () => {
     "prefixes the first available %s group and preserves collapse keys",
     (grouping) => {
       const prefix = grouping === "created" ? "Created" : "Updated";
-      localStorage.setItem("omnigent:sidebar-view", JSON.stringify({ grouping }));
+      localStorage.setItem("triune:sidebar-view", JSON.stringify({ grouping }));
       localStorage.setItem(
-        "omnigent:collapsed-sidebar-sections",
+        "triune:collapsed-sidebar-sections",
         JSON.stringify([`${prefix} earlier`]),
       );
       const now = new Date();
@@ -3341,7 +3341,7 @@ describe("Sidebar view options", () => {
     expect(screen.getByTestId("sidebar-conversation-list")).not.toContainElement(created);
     fireEvent.mouseOver(created);
     fireEvent.click(created);
-    expect(JSON.parse(localStorage.getItem("omnigent:sidebar-view")!).ordering).toBe("created");
+    expect(JSON.parse(localStorage.getItem("triune:sidebar-view")!).ordering).toBe("created");
     const links = within(groupSection("Sessions")).getAllByRole("link", { name: /^conv_/ });
     expect(links.map((link) => link.textContent)).toEqual([
       "conv_done_new",
@@ -3370,7 +3370,7 @@ describe("Sidebar view options", () => {
     "uses Created for saved %s grouping and project folders",
     (grouping) => {
       localStorage.setItem(
-        "omnigent:sidebar-view",
+        "triune:sidebar-view",
         JSON.stringify({ ordering: "created", grouping }),
       );
       projectsMock.push("Customer X");
@@ -3380,12 +3380,12 @@ describe("Sidebar view options", () => {
         conv("conv_project_old", "Codex", {
           created_at: 3,
           updated_at: 400,
-          labels: { omni_project: "Customer X" },
+          labels: { triune_project: "Customer X" },
         }),
         conv("conv_project_new", "Codex", {
           created_at: 4,
           updated_at: 300,
-          labels: { omni_project: "Customer X" },
+          labels: { triune_project: "Customer X" },
         }),
       ]);
       renderGroupingSidebar();
@@ -3438,7 +3438,7 @@ describe("Sidebar view options", () => {
     const bare = screen.getByText("conv_no_branch").closest("li")!;
     expect(within(bare).getByTestId("session-row-meta")).toHaveTextContent(/^Local machine$/);
     expect(within(bare).getByText("Local machine")).toHaveClass("sr-only");
-    expect(JSON.parse(localStorage.getItem("omnigent:sidebar-view")!).show).toEqual([
+    expect(JSON.parse(localStorage.getItem("triune:sidebar-view")!).show).toEqual([
       "updated",
       "environment",
       "branch",
@@ -3495,7 +3495,7 @@ describe("Sidebar view options", () => {
     { status: "ok", worktrees: [] },
     { status: "ok", worktrees: [{ path: "/repo", branch: "HEAD", detached: true }] },
   ])("omits unresolved or detached workspace branches: %j", (data) => {
-    localStorage.setItem("omnigent:sidebar-view", JSON.stringify({ show: ["branch"] }));
+    localStorage.setItem("triune:sidebar-view", JSON.stringify({ show: ["branch"] }));
     useSessionWorktreesMock.mockReturnValue({ data });
     mockConversations([conv("conv_workspace", "Codex", { host_id: "host", workspace: "/repo" })]);
     renderGroupingSidebar();
@@ -3504,7 +3504,7 @@ describe("Sidebar view options", () => {
 
   // TRIUNE-FULL-AUDIT-4db737b4caee16
   it.skip("keeps the device name accessible on the environment icon", () => {
-    localStorage.setItem("omnigent:sidebar-view", JSON.stringify({ show: ["environment"] }));
+    localStorage.setItem("triune:sidebar-view", JSON.stringify({ show: ["environment"] }));
     // A loopback server with one online host: that host is this machine.
     isServerLocalMock.mockReturnValue(true);
     useHostsMock.mockReturnValue({
@@ -3525,7 +3525,7 @@ describe("Sidebar view options", () => {
     mockConversations([
       conv("conv_sandbox", "Codex", {
         status: "idle",
-        labels: { "omnigent.sandbox.repo.0": "https://github.com/omnigent-ai/omnigent#main" },
+        labels: { "triune.sandbox.repo.0": "https://github.com/MrStrenggeheim/triune#main" },
       }),
       conv("conv_local", "Codex", { status: "idle" }),
     ]);
@@ -3535,7 +3535,7 @@ describe("Sidebar view options", () => {
     fireEvent.click(screen.getByTestId("session-show-repo"));
 
     const sandbox = screen.getByText("conv_sandbox").closest("li")!;
-    expect(within(sandbox).getByTestId("session-row-meta")).toHaveTextContent(/^omnigent$/);
+    expect(within(sandbox).getByTestId("session-row-meta")).toHaveTextContent(/^triune$/);
     // A session with no repo label omits the row entirely.
     const local = screen.getByText("conv_local").closest("li")!;
     expect(within(local).queryByTestId("session-row-meta")).toBeNull();
@@ -3563,7 +3563,7 @@ describe("sidebar_grouping_ui release flag", () => {
     "ignores saved %s grouping while the flag is off",
     async (grouping) => {
       localStorage.setItem(
-        "omnigent:sidebar-view",
+        "triune:sidebar-view",
         JSON.stringify({
           grouping,
           ordering: "created",
@@ -3683,7 +3683,7 @@ describe("sidebar_grouping_ui release flag", () => {
   it.skip("selects project, Shared and Sessions rows together from the Projects header", () => {
     projectsMock.push("Alpha");
     mockConversations([
-      conv("conv_filed", "Claude Code", { labels: { omni_project: "Alpha" } }),
+      conv("conv_filed", "Claude Code", { labels: { triune_project: "Alpha" } }),
       conv("conv_mine", "Claude Code"),
       conv("conv_shared", "Claude Code", { owner: "other@example.com" }),
     ]);
@@ -3796,10 +3796,10 @@ describe("sidebar_grouping_ui release flag", () => {
   it.skip("keeps a shared session with a colliding project label in the Shared list", () => {
     projectsMock.push("Alpha");
     mockConversations([
-      conv("conv_owned", "Claude Code", { labels: { omni_project: "Alpha" } }),
+      conv("conv_owned", "Claude Code", { labels: { triune_project: "Alpha" } }),
       conv("conv_shared_alpha", "Claude Code", {
         owner: "other@example.com",
-        labels: { omni_project: "Alpha" },
+        labels: { triune_project: "Alpha" },
       }),
     ]);
     renderGroupingSidebar();
@@ -3816,7 +3816,7 @@ it.skip.each(["default", "updated", "shared"])(
   "keeps import status on the first list heading in the %s view",
   (view) => {
     localStorage.setItem(
-      "omnigent:sidebar-view",
+      "triune:sidebar-view",
       JSON.stringify({ grouping: view === "updated" ? "updated" : "default" }),
     );
     mockConversations([

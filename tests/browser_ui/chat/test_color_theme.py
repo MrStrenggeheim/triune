@@ -26,12 +26,12 @@ def _data_theme(page: Page) -> str | None:
 
 def _stored_palette(page: Page) -> str | None:
     """The persisted palette preference (raw JSON), or None when unset (default)."""
-    return page.evaluate("() => window.localStorage.getItem('omnigent:ui-theme-palette')")
+    return page.evaluate("() => window.localStorage.getItem('triune:ui-theme-palette')")
 
 
 def _stored_custom_theme(page: Page) -> dict[str, object] | None:
     """The persisted custom-theme configuration, decoded from localStorage."""
-    raw = page.evaluate("() => window.localStorage.getItem('omnigent:custom-theme')")
+    raw = page.evaluate("() => window.localStorage.getItem('triune:custom-theme')")
     return json.loads(raw) if raw else None
 
 
@@ -273,8 +273,8 @@ def test_color_palette_select_stays_inside_native_chrome(
     trigger.evaluate(
         """(element, top) => {
           const root = document.documentElement.style;
-          root.setProperty('--omnigent-safe-top', '44px');
-          root.setProperty('--omnigent-inset-bottom', '44px');
+          root.setProperty('--triune-safe-top', '44px');
+          root.setProperty('--triune-inset-bottom', '44px');
           Object.assign(element.style, {
             position: 'fixed', top: `${top}px`, left: '70px', width: '200px',
           });
@@ -791,8 +791,8 @@ def test_custom_theme_inbox_and_selection_surfaces(
     theme = {"basePalette": "violet", "accent": "#68518b", "tint": "#68518b", "contrast": 50}
     theme["darkBackground" if mode == "dark" else "background"] = background
     page.add_init_script(f"""
-        localStorage.setItem('omnigent:ui-theme-palette', '"custom"');
-        localStorage.setItem('omnigent:custom-theme', JSON.stringify({json.dumps(theme)}));
+        localStorage.setItem('triune:ui-theme-palette', '"custom"');
+        localStorage.setItem('triune:custom-theme', JSON.stringify({json.dumps(theme)}));
     """)
     chat.contract.json(f"/v1/sessions/{chat.session_id}/comments", [])
     chat.contract.json(
@@ -979,8 +979,8 @@ def test_legacy_custom_theme_colors_survive_reload(
     page.emulate_media(color_scheme="light")
     _open_appearance(page, chat_session_contract.base_url)
     page.evaluate("""() => {
-        localStorage.setItem('omnigent:ui-theme-palette', '"custom"');
-        localStorage.setItem('omnigent:custom-theme', JSON.stringify({
+        localStorage.setItem('triune:ui-theme-palette', '"custom"');
+        localStorage.setItem('triune:custom-theme', JSON.stringify({
             basePalette: 'github', accent: '#235cad', darkAccent: '#58a6ff',
             tint: '#d68539', darkTint: '#30796a', contrast: 62, translucentSidebar: true,
         }));
@@ -1101,7 +1101,7 @@ def test_selected_text_and_native_controls_follow_the_app_accent(
         ]
     )
     _open_appearance(page, base_url)
-    _pick_palette(page, "Omnigent")
+    _pick_palette(page, "Triune")
     for mode in ["Light", "Dark"]:
         _open_appearance(page, base_url)
         _theme_radiogroup(page).get_by_role("radio", name=mode).click()

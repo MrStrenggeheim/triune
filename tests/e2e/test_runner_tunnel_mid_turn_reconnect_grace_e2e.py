@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: tunnel reconnections preserve in-flight work on the same or a new replica.
 
 Real server and runner processes communicate through the production WebSocket
@@ -36,7 +37,6 @@ from pathlib import Path
 import httpx
 import pytest
 
-from omnigent.runner.identity import token_bound_runner_id
 from tests._helpers.compat import apply_runner_env, apply_server_env
 from tests.e2e.conftest import (
     _REPO_ROOT,
@@ -47,6 +47,7 @@ from tests.e2e.conftest import (
     release_mock_gate,
     reset_mock_llm,
 )
+from triune.runner.identity import token_bound_runner_id
 
 # Exercise a substantial outage within the 90-second runner liveness lease.
 _BLACKOUT_S = 45.0
@@ -128,7 +129,7 @@ def fail_query(connection, cursor, statement, parameters, context, executemany):
     if faulted(connection, statement):
         raise BackendUnavailable()
 
-from omnigent.runner.transports.ws_tunnel.registry import TunnelRegistry
+from triune.runner.transports.ws_tunnel.registry import TunnelRegistry
 
 registries = []
 original_init = TunnelRegistry.__init__
@@ -141,8 +142,8 @@ TunnelRegistry.__init__ = recording_init
 
 def watch_retire_requests():
     while True:
-        # The CLI's logging setup stops ``omnigent`` from propagating to root.
-        for logger in (logging.getLogger(), logging.getLogger("omnigent")):
+        # The CLI's logging setup stops ``triune`` from propagating to root.
+        for logger in (logging.getLogger(), logging.getLogger("triune")):
             if event_sink not in logger.handlers:
                 logger.addHandler(event_sink)
         if retire_file.exists():
@@ -154,7 +155,7 @@ def watch_retire_requests():
 
 threading.Thread(target=watch_retire_requests, daemon=True).start()
 
-from omnigent.cli import main
+from triune.cli import main
 
 main()
 """
@@ -168,12 +169,12 @@ pytestmark = [pytest.mark.timeout(420, method="signal")]
 
 
 def _ambient_free_environ() -> dict[str, str]:
-    """Return an environment without an outer Omnigent session identity."""
+    """Return an environment without an outer Triune session identity."""
     env = {
         key: value
         for key, value in os.environ.items()
-        if not key.startswith(("OMNIGENT_RUNNER_", "OMNIGENT_HOST_"))
-        and key not in ("RUNNER_SERVER_URL", "OMNIGENT_REMOTE_AUTH_TOKEN")
+        if not key.startswith(("TRIUNE_RUNNER_", "TRIUNE_HOST_"))
+        and key not in ("RUNNER_SERVER_URL", "TRIUNE_REMOTE_AUTH_TOKEN")
     }
     env["NO_PROXY"] = "127.0.0.1,localhost"
     env["no_proxy"] = env["NO_PROXY"]
@@ -366,15 +367,15 @@ class _ReconnectStack:
             **_ambient_free_environ(),
             "OPENAI_API_KEY": "mock-key",
             "OPENAI_BASE_URL": self._mock_base,
-            "OMNIGENT_RUNNER_TUNNEL_TOKEN": self._binding_token,
-            "OMNIGENT_PROCESS_LOG_FILE": str(process_log or self.process_log),
+            "TRIUNE_RUNNER_TUNNEL_TOKEN": self._binding_token,
+            "TRIUNE_PROCESS_LOG_FILE": str(process_log or self.process_log),
         }
         apply_server_env(env, _REPO_ROOT)
         return env
 
     def start(self) -> None:
         """Start the server, proxy, and runner, then wait for registration."""
-        entrypoint = ["-m", "omnigent.cli"]
+        entrypoint = ["-m", "triune.cli"]
         if self.store_fault is not None and self._retire_request is not None:
             entrypoint = [
                 "-c",
@@ -408,23 +409,21 @@ class _ReconnectStack:
         _poll_until(
             self._server_healthy,
             timeout=_HEALTH_TIMEOUT_S,
-            what="the real Omnigent server to become healthy",
+            what="the real Triune server to become healthy",
         )
         self.proxy = _TunnelIngressProxy("127.0.0.1", self._port)
         proxy_url = f"http://127.0.0.1:{self.proxy.port}"
         runner_env = apply_runner_env(
             {
-                **{
-                    k: v for k, v in self._server_env().items() if k != "OMNIGENT_PROCESS_LOG_FILE"
-                },
-                "OMNIGENT_RUNNER_ID": self.runner_id,
-                "OMNIGENT_RUNNER_TUNNEL_BINDING_TOKEN": self._binding_token,
-                "OMNIGENT_RUNNER_PARENT_PID": str(os.getpid()),
+                **{k: v for k, v in self._server_env().items() if k != "TRIUNE_PROCESS_LOG_FILE"},
+                "TRIUNE_RUNNER_ID": self.runner_id,
+                "TRIUNE_RUNNER_TUNNEL_BINDING_TOKEN": self._binding_token,
+                "TRIUNE_RUNNER_PARENT_PID": str(os.getpid()),
                 "RUNNER_SERVER_URL": proxy_url,
             }
         )
         self._runner_proc = subprocess.Popen(
-            [sys.executable, "-m", "omnigent.runner._entry"],
+            [sys.executable, "-m", "triune.runner._entry"],
             env=runner_env,
             stdout=self._runner_handle,
             stderr=subprocess.STDOUT,
@@ -506,7 +505,7 @@ class _Replica:
             [
                 sys.executable,
                 "-m",
-                "omnigent.cli",
+                "triune.cli",
                 "server",
                 "--host",
                 "127.0.0.1",
@@ -526,7 +525,7 @@ class _Replica:
         _poll_until(
             self._healthy,
             timeout=_HEALTH_TIMEOUT_S,
-            what="the second Omnigent replica to become healthy",
+            what="the second Triune replica to become healthy",
         )
 
     def _healthy(self) -> bool:
@@ -726,7 +725,7 @@ def test_reconnect_to_another_replica_does_not_fail_the_turn(
     B's shared heartbeat must prevent A from failing the turn, and B must
     deliver both the original answer and a follow-up turn.
     """
-    from omnigent.server.routes.sessions import RUNNER_DISCONNECT_GRACE_S
+    from triune.server.routes.sessions import RUNNER_DISCONNECT_GRACE_S
 
     stack = reconnect_stack
     proxy = stack.proxy
@@ -884,7 +883,7 @@ def test_server_retired_tunnel_handoff_does_not_fail_the_turn_when_store_reads_f
     check cannot see B's heartbeat. A still knows it closed the tunnel itself,
     so its disconnect decision must be a handoff, not ``failed_mid_turn``.
     """
-    from omnigent.server.routes.sessions import RUNNER_DISCONNECT_GRACE_S
+    from triune.server.routes.sessions import RUNNER_DISCONNECT_GRACE_S
 
     stack = reconnect_stack
     proxy = stack.proxy

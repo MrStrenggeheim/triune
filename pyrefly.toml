@@ -1,6 +1,7 @@
+# Modified for Triune.
 project-includes = [
-    "omnigent/**/*.py",
-    "omnigent/**/*.pyi",
+    "triune/**/*.py",
+    "triune/**/*.pyi",
     "sdks/python-client/**/*.py",
 ]
 
@@ -48,7 +49,6 @@ ignore-missing-imports = [
     "modal.*",
     "numpy",
     "numpy.*",
-    "omnigent.onboarding.internal_beta",
     "openshell",
     "openshell.*",
 ]

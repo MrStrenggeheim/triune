@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Primary runner coverage for sub-agent dispatch constraints."""
 
 from __future__ import annotations
@@ -11,10 +12,10 @@ from typing import Any
 import httpx
 import pytest
 
-from omnigent.runner import subagent_work
-from omnigent.runner.tool_dispatch import execute_tool
-from omnigent.spec import AgentSpec
-from omnigent.spec.types import ExecutorSpec, ToolsConfig
+from triune.runner import subagent_work
+from triune.runner.tool_dispatch import execute_tool
+from triune.spec import AgentSpec
+from triune.spec.types import ExecutorSpec, ToolsConfig
 
 _PARENT_SESSION = "conv_parent_constraints"
 _CHILD_SESSION = "conv_child_constraints"
@@ -46,7 +47,7 @@ def _parent_spec(
 def _disable_harness_cli_probe(monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep tests at dispatch constraints rather than host CLI availability."""
     monkeypatch.setattr(
-        "omnigent.onboarding.harness_install.missing_harness_cli",
+        "triune.onboarding.harness_install.missing_harness_cli",
         lambda _harness: None,
     )
 
@@ -174,7 +175,7 @@ async def test_cost_budget_is_normalized_and_attached_to_child_policy(
         {
             "name": "__subagent_cost_budget",
             "type": "python",
-            "handler": "omnigent.policies.builtins.cost.subagent_cost_budget",
+            "handler": "triune.policies.builtins.cost.subagent_cost_budget",
             "factory_params": expected_factory_params,
             "enabled": True,
         }

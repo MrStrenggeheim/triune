@@ -56,7 +56,7 @@ def test_explorer_reuses_preview_tabs_and_keeps_explicit_opens_and_drafts(
         f"/v1/sessions/{seeded_session.session_id}/runtime-notices", {"data": []}
     )
     page.add_init_script("""
-        localStorage.setItem('omnigent:file-view-preferences',
+        localStorage.setItem('triune:file-view-preferences',
             JSON.stringify({diffActive: false, previewableViewMode: 'editor'}));
     """)
     page.set_viewport_size({"width": 1540, "height": 900})

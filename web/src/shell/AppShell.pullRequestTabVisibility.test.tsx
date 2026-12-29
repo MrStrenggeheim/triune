@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { SidebarDataProvider } from "@/hooks/useSidebarData";
 // The workspace rail's Pull Requests tab is shown whenever the workspace/Files gate is
 // open. Non-git workspaces (not_a_git_repo) show an empty state inside the panel

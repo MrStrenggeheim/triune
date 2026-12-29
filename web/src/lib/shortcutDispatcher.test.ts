@@ -217,8 +217,8 @@ describe("native command generation", () => {
       },
     };
     const shell = window as unknown as Record<string, unknown>;
-    const previous = shell.omnigentDesktop;
-    shell.omnigentDesktop = bridge;
+    const previous = shell.triuneDesktop;
+    shell.triuneDesktop = bridge;
     const run = vi.fn();
     const dispose = registerShortcutHandlers(
       { "close-view": run },
@@ -278,7 +278,7 @@ describe("native command generation", () => {
       expect(snapshots.at(-1)!.bindings.some((row) => row.command === "close-view")).toBe(false);
     } finally {
       dispose();
-      shell.omnigentDesktop = previous;
+      shell.triuneDesktop = previous;
     }
   });
 });

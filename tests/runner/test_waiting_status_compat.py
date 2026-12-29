@@ -1,3 +1,4 @@
+# Modified for Triune.
 """
 Unit tests for the runner's session.status "waiting" gate.
 
@@ -11,7 +12,7 @@ import os
 
 import pytest
 
-from omnigent.runner.app import _version_supports_waiting_status
+from triune.runner.app import _version_supports_waiting_status
 
 
 @pytest.mark.parametrize(

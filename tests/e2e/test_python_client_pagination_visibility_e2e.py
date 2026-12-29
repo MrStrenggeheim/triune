@@ -1,3 +1,4 @@
+# Modified for Triune.
 """SDK session listings must expose pagination and reject stalled cursor walks.
 
 Item and child-session tests use a real local server with seeded data and no
@@ -15,7 +16,7 @@ from typing import Any
 
 import httpx
 import pytest
-from omnigent_client._sessions import SessionsNamespace
+from triune_client._sessions import SessionsNamespace
 
 
 def _import_session_with_items(http_client: httpx.Client, item_count: int) -> str:

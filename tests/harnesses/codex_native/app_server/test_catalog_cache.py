@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Catalog cache tests for Codex app server."""
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from omnigent.harnesses.codex_native.app_server import (
+from triune.harnesses.codex_native.app_server import (
     NativeCodexLaunch,
 )
 
@@ -24,9 +25,9 @@ async def test_codex_launch_catalog_reads_the_store_then_probes_once(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The launch catalog is store-first; a miss probes once and persists."""
-    from omnigent.harnesses.codex_native import app_server as codex_native_app_server
+    from triune.harnesses.codex_native import app_server as codex_native_app_server
 
-    monkeypatch.setenv("OMNIGENT_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_DATA_DIR", str(tmp_path))
     monkeypatch.setattr(
         codex_native_app_server,
         "resolve_native_codex_launch",
@@ -57,9 +58,9 @@ async def test_codex_launch_catalog_reads_the_store_then_probes_once(
 @pytest.fixture
 def _catalog_launch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> NativeCodexLaunch:
     """An isolated catalog shape whose supplied provider must not be re-resolved."""
-    from omnigent.harnesses.codex_native import app_server as codex_native_app_server
+    from triune.harnesses.codex_native import app_server as codex_native_app_server
 
-    monkeypatch.setenv("OMNIGENT_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_DATA_DIR", str(tmp_path))
     monkeypatch.setattr(codex_native_app_server, "_find_codex_cli", lambda: sys.executable)
 
     def _unexpected_resolution(*, model: object, spec: object = None) -> NativeCodexLaunch:
@@ -81,8 +82,8 @@ async def test_codex_reprobed_launch_catalog_refreshes_stale_rows_and_persists(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """An awaited refresh returns the new answer, never the stale cached rows."""
-    from omnigent.harnesses.codex_native import app_server as codex_native_app_server
-    from omnigent.models import model_catalog_store
+    from triune.harnesses.codex_native import app_server as codex_native_app_server
+    from triune.models import model_catalog_store
 
     fingerprint = codex_native_app_server.codex_catalog_fingerprint(_catalog_launch)
     stale = [{"id": "gpt-5.5", "isDefault": True}]
@@ -119,8 +120,8 @@ async def test_codex_reprobed_launch_catalog_joins_existing_probe(
     cancel_waiter: bool,
 ) -> None:
     """Concurrent decisions share the already-running miss or background probe."""
-    from omnigent.harnesses.codex_native import app_server as codex_native_app_server
-    from omnigent.models import model_catalog_store
+    from triune.harnesses.codex_native import app_server as codex_native_app_server
+    from triune.models import model_catalog_store
 
     fingerprint = codex_native_app_server.codex_catalog_fingerprint(_catalog_launch)
     stale = [{"id": "gpt-5.5", "isDefault": True}]
@@ -191,8 +192,8 @@ async def test_codex_reprobed_launch_catalog_cancels_timed_out_probe_and_preserv
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """The probe deadline cancels stalled work, not just its shared-task waiter."""
-    from omnigent.harnesses.codex_native import app_server as codex_native_app_server
-    from omnigent.models import model_catalog_store
+    from triune.harnesses.codex_native import app_server as codex_native_app_server
+    from triune.models import model_catalog_store
 
     # Traceback rendering must not consume the probe cancellation deadline.
     logger = logging.Logger(codex_native_app_server._logger.name)  # noqa: LOG001 — isolated test logger
@@ -259,8 +260,8 @@ async def test_codex_reprobed_launch_catalog_preserves_prior_cache_on_no_rows(
     refresh of a previously useful answer treats empty as a failed re-probe
     so stale rows keep serving (the pick-reset paths depend on this).
     """
-    from omnigent.harnesses.codex_native import app_server as codex_native_app_server
-    from omnigent.models import model_catalog_store
+    from triune.harnesses.codex_native import app_server as codex_native_app_server
+    from triune.models import model_catalog_store
 
     fingerprint = codex_native_app_server.codex_catalog_fingerprint(_catalog_launch)
     stale = [{"id": "gpt-5.5", "isDefault": True}]
@@ -300,8 +301,8 @@ async def test_codex_launch_catalog_caches_a_successful_empty_discovery(
     reports an (honest) empty catalog and later reads serve the cache
     instead of repeating the probe.
     """
-    from omnigent.harnesses.codex_native import app_server as codex_native_app_server
-    from omnigent.models import model_catalog_store
+    from triune.harnesses.codex_native import app_server as codex_native_app_server
+    from triune.models import model_catalog_store
 
     fingerprint = codex_native_app_server.codex_catalog_fingerprint(_catalog_launch)
     calls: list[int] = []
@@ -336,8 +337,8 @@ async def test_codex_empty_catalog_refresh_confirms_and_advances_the_cache(
     confirmation into a failure would pin the stale timestamp and re-probe
     on every read forever.
     """
-    from omnigent.harnesses.codex_native import app_server as codex_native_app_server
-    from omnigent.models import model_catalog_store
+    from triune.harnesses.codex_native import app_server as codex_native_app_server
+    from triune.models import model_catalog_store
 
     fingerprint = codex_native_app_server.codex_catalog_fingerprint(_catalog_launch)
     model_catalog_store.write_catalog("codex-native", fingerprint, [])
@@ -371,7 +372,7 @@ def test_mark_launch_default_preserves_a_hidden_configured_default() -> None:
     never selected. With no Sol row, an unpinned launch falls back to Codex's
     own first default.
     """
-    from omnigent.harnesses.codex_native.app_server import mark_launch_default
+    from triune.harnesses.codex_native.app_server import mark_launch_default
 
     rows = [{"id": "gpt-5.5", "isDefault": True}, {"id": "gpt-5.4"}]
     hidden = mark_launch_default(rows, "gpt-5.5-secret")
@@ -385,9 +386,9 @@ def test_mark_launch_default_preserves_a_hidden_configured_default() -> None:
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0cee42b7824906"
 )
-def test_mark_launch_default_prefers_omnigent_default_over_codex_default() -> None:
+def test_mark_launch_default_prefers_triune_default_over_codex_default() -> None:
     """An unpinned catalog prefers Sol over Codex's current catalog default."""
-    from omnigent.harnesses.codex_native.app_server import mark_launch_default
+    from triune.harnesses.codex_native.app_server import mark_launch_default
 
     rows = [
         {"id": "gpt-6-astra", "isDefault": True},
@@ -412,7 +413,7 @@ async def test_codex_launch_catalog_unresolvable_launch_returns_none(
     monkeypatch: pytest.MonkeyPatch, reprobe: bool
 ) -> None:
     """A broken provider configuration cannot crash catalog reads or refreshes."""
-    from omnigent.harnesses.codex_native import app_server as codex_native_app_server
+    from triune.harnesses.codex_native import app_server as codex_native_app_server
 
     def _boom(*, model: object, spec: object = None) -> NativeCodexLaunch:
         raise RuntimeError("broken provider config")
@@ -436,10 +437,10 @@ async def test_codex_launch_catalog_is_stale_reads_the_default_shape(
     """
     Stale only when the default shape's stored entry is past the TTL.
     """
-    from omnigent.harnesses.codex_native import app_server as codex_native_app_server
-    from omnigent.models import model_catalog_store
+    from triune.harnesses.codex_native import app_server as codex_native_app_server
+    from triune.models import model_catalog_store
 
-    monkeypatch.setenv("OMNIGENT_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_DATA_DIR", str(tmp_path))
     monkeypatch.setattr(
         codex_native_app_server,
         "resolve_native_codex_launch",
@@ -470,7 +471,7 @@ async def test_codex_launch_catalog_is_stale_unresolvable_launch_is_not_stale(
     """
     A broken provider config means no catalog to distrust — never a crash.
     """
-    from omnigent.harnesses.codex_native import app_server as codex_native_app_server
+    from triune.harnesses.codex_native import app_server as codex_native_app_server
 
     def _boom(*, model: object, spec: object = None) -> object:
         raise RuntimeError("broken provider config")
@@ -484,7 +485,7 @@ async def test_codex_launch_catalog_is_stale_unresolvable_launch_is_not_stale(
 
 def _default_codex_launch() -> Any:
     """A bare ``model=None`` launch shape for fingerprinting."""
-    from omnigent.harnesses.codex_native import app_server as codex_native_app_server
+    from triune.harnesses.codex_native import app_server as codex_native_app_server
 
     return codex_native_app_server.NativeCodexLaunch(config_overrides=[], model=None, profile=None)
 
@@ -501,13 +502,13 @@ def test_codex_catalog_fingerprint_changes_when_the_cli_is_upgraded(
     the binary in the key, an in-place upgrade keeps serving the old names
     until the entry ages out.
     """
-    from omnigent.harnesses.codex_native import app_server as codex_native_app_server
+    from triune.harnesses.codex_native import app_server as codex_native_app_server
 
     codex = tmp_path / "codex"
     codex.write_text("old build")
     codex.chmod(0o755)
     # Resolve through the same override ladder the probe launches with.
-    monkeypatch.setenv("OMNIGENT_CODEX_PATH", str(codex))
+    monkeypatch.setenv("TRIUNE_CODEX_PATH", str(codex))
     launch = _default_codex_launch()
 
     before = codex_native_app_server.codex_catalog_fingerprint(launch)
@@ -523,7 +524,7 @@ def test_codex_catalog_fingerprint_changes_when_the_cli_is_upgraded(
 )
 def test_codex_catalog_fingerprint_is_stable_for_one_binary(tmp_path: Path) -> None:
     """An unchanged binary keeps its catalog, so no probe is repaid."""
-    from omnigent.harnesses.codex_native import app_server as codex_native_app_server
+    from triune.harnesses.codex_native import app_server as codex_native_app_server
 
     codex = tmp_path / "codex"
     codex.write_text("build")
@@ -539,7 +540,7 @@ def test_codex_catalog_fingerprint_is_stable_for_one_binary(tmp_path: Path) -> N
 )
 def test_codex_catalog_fingerprint_survives_a_missing_binary(tmp_path: Path) -> None:
     """A binary the resolver cannot find still yields a usable key."""
-    from omnigent.harnesses.codex_native import app_server as codex_native_app_server
+    from triune.harnesses.codex_native import app_server as codex_native_app_server
 
     fingerprint = codex_native_app_server.codex_catalog_fingerprint(
         _default_codex_launch(), codex_path=str(tmp_path / "absent")
@@ -555,10 +556,10 @@ def test_fresh_codex_launch_catalog_rejects_stale_rows(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Only a fresh gateway-aware snapshot may replace the migration probe."""
-    from omnigent.harnesses.codex_native import app_server as codex_native_app_server
-    from omnigent.models import model_catalog_store
+    from triune.harnesses.codex_native import app_server as codex_native_app_server
+    from triune.models import model_catalog_store
 
-    monkeypatch.setenv("OMNIGENT_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("TRIUNE_DATA_DIR", str(tmp_path / "data"))
     codex = tmp_path / "codex"
     codex.write_text("build", encoding="utf-8")
     launch = _default_codex_launch()

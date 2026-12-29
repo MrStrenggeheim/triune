@@ -1,7 +1,8 @@
 # Fork Discoverability Design
+<!-- Modified for Triune. -->
 
-> Historical upstream Omnigent design discussion; names, commands and release assumptions are retained as context.
-> For current Triune setup and compatibility, see the [fork guide](../../custom-fork.md).
+> Historical [upstream proposal](../../../NOTICE) with examples adapted to Triune names.
+> For current Triune setup and cutover instructions, see the [fork guide](../../custom-fork.md).
 
 ## Goal
 

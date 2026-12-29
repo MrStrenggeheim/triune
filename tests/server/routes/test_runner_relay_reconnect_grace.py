@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Recovered streams get a fresh grace period for their next disconnect."""
 
 from __future__ import annotations
@@ -9,10 +10,10 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from omnigent.runtime import session_stream
-from omnigent.server.routes._sessions import orchestration
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 from tests.server.helpers import start_session_stream_collector
+from triune.runtime import session_stream
+from triune.server.routes._sessions import orchestration
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 
 
 class _RelayClock:
@@ -166,7 +167,7 @@ async def test_persistent_natural_eof_exhausts_disconnect_grace(
         assert orchestration._session_status_cache[session_id] == "failed"
         persisted = store.get_conversation(session_id)
         assert persisted is not None
-        assert persisted.labels["omnigent.last_task_error_code"] == "runner_disconnected"
+        assert persisted.labels["triune.last_task_error_code"] == "runner_disconnected"
     finally:
         orchestration._session_status_cache.pop(session_id, None)
         orchestration._session_active_response_cache.pop(session_id, None)
@@ -255,7 +256,7 @@ async def test_short_recovered_streams_do_not_share_a_disconnect_deadline(
         assert orchestration._session_status_cache[session_id] == "idle"
         persisted = store.get_conversation(session_id)
         assert persisted is not None
-        assert not persisted.labels.get("omnigent.last_task_error_code")
+        assert not persisted.labels.get("triune.last_task_error_code")
     finally:
         orchestration._session_status_cache.pop(session_id, None)
         orchestration._session_active_response_cache.pop(session_id, None)
@@ -335,7 +336,7 @@ async def test_an_unrecovered_stream_still_exhausts_its_grace(
         assert orchestration._session_status_cache[session_id] == "failed"
         persisted = store.get_conversation(session_id)
         assert persisted is not None
-        assert persisted.labels["omnigent.last_task_error_code"] == "runner_disconnected"
+        assert persisted.labels["triune.last_task_error_code"] == "runner_disconnected"
     finally:
         orchestration._session_status_cache.pop(session_id, None)
         orchestration._session_active_response_cache.pop(session_id, None)

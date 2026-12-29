@@ -1,9 +1,10 @@
+// Modified for Triune.
 /**
  * Routing-free analytics emit primitives.
  *
  * Split out from `lib/analytics.ts` so modules that only need to *emit* an event
  * (e.g. `lib/routing.tsx`'s Link) can import these without pulling in
- * `useOmnigentPageView`, which imports `useLocation` from `lib/routing` — that
+ * `useTriunePageView`, which imports `useLocation` from `lib/routing` — that
  * would form a routing↔analytics import cycle. The page-view hook stays in
  * `lib/analytics.ts`; both are re-exported there so existing call sites are
  * unchanged.
@@ -13,11 +14,11 @@
 
 import { useMemo } from "react";
 import {
-  getOmnigentAnalytics,
-  type OmnigentAnalyticsEvent,
-  type OmnigentComponentKind,
-  type OmnigentInteractionKind,
-  type OmnigentInteractionStatus,
+  getTriuneAnalytics,
+  type TriuneAnalyticsEvent,
+  type TriuneComponentKind,
+  type TriuneInteractionKind,
+  type TriuneInteractionStatus,
 } from "@/lib/host";
 import { randomUUID } from "@/lib/randomUUID";
 
@@ -25,11 +26,11 @@ import { randomUUID } from "@/lib/randomUUID";
  * Emit one analytics event to the host sink. No-op when no host is configured.
  * Safe to call from anywhere (event handlers, effects) — it is not a hook.
  */
-export function emitOmnigentAnalytics(event: OmnigentAnalyticsEvent): void {
+export function emitTriuneAnalytics(event: TriuneAnalyticsEvent): void {
   // Wrappers emit before the caller's handler runs, so a throwing sink must not
   // suppress the user's action.
   try {
-    getOmnigentAnalytics()?.(event);
+    getTriuneAnalytics()?.(event);
   } catch {
     // ignore
   }
@@ -38,10 +39,10 @@ export function emitOmnigentAnalytics(event: OmnigentAnalyticsEvent): void {
 export interface InteractionPhaseArgs {
   /** Correlates the `start` and `complete` of one interaction. */
   interactionId: string;
-  interactionKind: OmnigentInteractionKind;
+  interactionKind: TriuneInteractionKind;
   phase: "start" | "complete";
   /** Set on `complete`. */
-  status?: OmnigentInteractionStatus;
+  status?: TriuneInteractionStatus;
   /** Optional bounded, non-PII label (e.g. a tool name). Never user content. */
   name?: string;
   /** Elapsed time, set on `complete` when known. */
@@ -55,7 +56,7 @@ export interface InteractionPhaseArgs {
  * report outcomes. No-op when no host sink is configured.
  */
 export function emitInteractionPhase(args: InteractionPhaseArgs): void {
-  emitOmnigentAnalytics({ type: "interaction_phase", ...args });
+  emitTriuneAnalytics({ type: "interaction_phase", ...args });
 }
 
 // A random correlation id for a timed interaction that has no natural subject id
@@ -75,7 +76,7 @@ export interface TimedInteraction {
    * settle emits, so a double-settle (e.g. a catch after a partial success)
    * can never double-count.
    */
-  complete: (status?: OmnigentInteractionStatus | null) => void;
+  complete: (status?: TriuneInteractionStatus | null) => void;
   /** Shorthand for `complete("failure")`. */
   fail: () => void;
 }
@@ -96,7 +97,7 @@ export interface TimedInteraction {
  * phases; never user content.
  */
 export function startTimedInteraction(
-  interactionKind: OmnigentInteractionKind,
+  interactionKind: TriuneInteractionKind,
   interactionId: string = newInteractionId(),
   name?: string,
 ): TimedInteraction {
@@ -104,7 +105,7 @@ export function startTimedInteraction(
   let settled = false;
   const label = name ? { name } : {};
   emitInteractionPhase({ interactionId, interactionKind, phase: "start", ...label });
-  const complete = (status: OmnigentInteractionStatus | null = "success"): void => {
+  const complete = (status: TriuneInteractionStatus | null = "success"): void => {
     if (settled) return;
     settled = true;
     emitInteractionPhase({
@@ -130,11 +131,11 @@ export interface TrackValueChangeOptions {
   valueHasNoPii?: boolean;
 }
 
-export interface OmnigentAnalytics {
-  trackClick: (componentId: string, componentKind?: OmnigentComponentKind) => void;
+export interface TriuneAnalytics {
+  trackClick: (componentId: string, componentKind?: TriuneComponentKind) => void;
   trackValueChange: (
     componentId: string,
-    componentKind?: OmnigentComponentKind,
+    componentKind?: TriuneComponentKind,
     value?: string | number | boolean,
     options?: TrackValueChangeOptions,
   ) => void;
@@ -147,13 +148,13 @@ export interface OmnigentAnalytics {
  * referentially stable for the lifetime of the component (the sink is read
  * lazily inside each call), so it's safe in effect/callback deps.
  */
-export function useOmnigentAnalytics(): OmnigentAnalytics {
-  return useMemo<OmnigentAnalytics>(
+export function useTriuneAnalytics(): TriuneAnalytics {
+  return useMemo<TriuneAnalytics>(
     () => ({
       trackClick: (componentId, componentKind) =>
-        emitOmnigentAnalytics({ type: "click", componentId, componentKind }),
+        emitTriuneAnalytics({ type: "click", componentId, componentKind }),
       trackValueChange: (componentId, componentKind, value, options) =>
-        emitOmnigentAnalytics({
+        emitTriuneAnalytics({
           type: "value_change",
           componentId,
           componentKind,

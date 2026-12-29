@@ -144,7 +144,7 @@ export function AddAcpHarness({
     command: command.trim(),
     ...(model.trim() && { model: model.trim() }),
     ...(env.length > 0 && { env_passthrough: env }),
-    ...(!mcp && { omnigent_mcp: false }),
+    ...(!mcp && { triune_mcp: false }),
   };
   return (
     <>
@@ -244,7 +244,7 @@ export function AddAcpHarness({
           <details className="min-w-0">
             <summary className="cursor-pointer">Older CLI or manual configuration</summary>
             <p className="my-2 text-muted-foreground">
-              Add this block to <code>~/.omnigent/config.yaml</code>. If <code>acp.agents</code>{" "}
+              Add this block to <code>~/.triune/config.yaml</code>. If <code>acp.agents</code>{" "}
               already exists, append only the last line to its list.
             </p>
             <SetupCommandRow
@@ -304,7 +304,7 @@ export function AcpHarnessSettings({
         <>
           <p>
             On {hostName}, edit the matching <code>acp.agents</code> entry in{" "}
-            <code>~/.omnigent/config.yaml</code>. The host runs its command directly over stdio when
+            <code>~/.triune/config.yaml</code>. The host runs its command directly over stdio when
             you start a chat. Update and sign in through the agent’s own CLI.
           </p>
           <p className="text-muted-foreground">

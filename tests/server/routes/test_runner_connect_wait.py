@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for ``_wait_for_runner_client``.
 
 A runner that the daemon reports dead (``host.runner_exited`` →
@@ -21,11 +22,11 @@ from typing import Any
 
 import pytest
 
-from omnigent.server.host_registry import RunnerExitReports
-from omnigent.server.routes import sessions as sessions_facade
-from omnigent.server.routes._sessions import helpers
-from omnigent.server.routes.sessions import _wait_for_runner_client
 from tests.budgets import budget
+from triune.server.host_registry import RunnerExitReports
+from triune.server.routes import sessions as sessions_facade
+from triune.server.routes._sessions import helpers
+from triune.server.routes.sessions import _wait_for_runner_client
 
 pytestmark = pytest.mark.asyncio
 
@@ -221,7 +222,7 @@ async def test_wait_for_runner_client_retries_a_lookup_that_misses_after_connect
     client, so the turn proceeds. Dropping the retry returns ``None`` here and
     the caller reports a healthy runner as failed to start.
     """
-    caplog.set_level(logging.INFO, logger="omnigent.server.routes.sessions")
+    caplog.set_level(logging.INFO, logger="triune.server.routes.sessions")
     lookup = _ScriptedLookup(misses=1)
     monkeypatch.setattr(sessions_facade, "_get_runner_client", lookup)
 
@@ -244,7 +245,7 @@ async def test_wait_for_runner_client_first_lookup_hit_needs_no_retry(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """The common case resolves on the first lookup without pausing."""
-    caplog.set_level(logging.INFO, logger="omnigent.server.routes.sessions")
+    caplog.set_level(logging.INFO, logger="triune.server.routes.sessions")
     lookup = _ScriptedLookup(misses=0)
     monkeypatch.setattr(sessions_facade, "_get_runner_client", lookup)
 
@@ -270,7 +271,7 @@ async def test_wait_for_runner_client_gives_up_after_bounded_lookups(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """A connected runner that never resolves is retried a fixed number of times."""
-    caplog.set_level(logging.INFO, logger="omnigent.server.routes.sessions")
+    caplog.set_level(logging.INFO, logger="triune.server.routes.sessions")
     lookup = _ScriptedLookup(misses=10**6)
     monkeypatch.setattr(sessions_facade, "_get_runner_client", lookup)
 
@@ -407,7 +408,7 @@ async def test_wait_for_runner_client_never_connected_makes_no_lookup(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """A runner that never connects fails at the existing deadline, unresolved."""
-    caplog.set_level(logging.INFO, logger="omnigent.server.routes.sessions")
+    caplog.set_level(logging.INFO, logger="triune.server.routes.sessions")
     lookup = _ScriptedLookup(misses=0)
     monkeypatch.setattr(sessions_facade, "_get_runner_client", lookup)
 
@@ -444,14 +445,14 @@ async def test_wait_for_runner_client_never_connected_makes_no_lookup(
     ],
 )
 async def test_explicit_sign_in_wait_is_bounded_and_owned(monkeypatch, outcome) -> None:
-    from omnigent.errors import OmnigentError
-    from omnigent.server.routes._sessions import orchestration
+    from triune.errors import TriuneError
+    from triune.server.routes._sessions import orchestration
 
     # Only the orchestration deadline uses this clock; asyncio keeps its real clock.
     clock = _VirtualTime()
     monkeypatch.setattr(orchestration, "time", SimpleNamespace(monotonic=clock.monotonic))
     monkeypatch.setattr(orchestration, "_HOST_RUNNER_STARTUP_POLL_S", 0)
-    monkeypatch.setattr("omnigent.runner.identity.RUNNER_SIGN_IN_PENDING_WAIT_S", 150.0)
+    monkeypatch.setattr("triune.runner.identity.RUNNER_SIGN_IN_PENDING_WAIT_S", 150.0)
     ordinary_expired = asyncio.Event()
     pending_wait_started = asyncio.Event()
     status_poll_started = asyncio.Event()
@@ -542,12 +543,12 @@ async def test_explicit_sign_in_wait_is_bounded_and_owned(monkeypatch, outcome) 
                     orchestration._intentional_stop_sessions, "session-owned", "runner-owned"
                 )
                 next_status.put_nowait("sign_in_pending")
-                with pytest.raises(OmnigentError, match="was stopped"):
+                with pytest.raises(TriuneError, match="was stopped"):
                     await task
             elif outcome == "rebound":
                 current.runner_id = "runner-replacement"
                 next_status.put_nowait("sign_in_pending")
-                with pytest.raises(OmnigentError, match="binding changed"):
+                with pytest.raises(TriuneError, match="binding changed"):
                     await task
             elif outcome == "cancelled":
                 task.cancel()

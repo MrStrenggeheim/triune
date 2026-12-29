@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { FileContentReaderContext, type FileContentReader } from "./FileContentReader";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { Editor } from "@tiptap/core";

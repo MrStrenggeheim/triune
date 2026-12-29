@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the web UI build prerequisites in ``setup.py``."""
 
 from __future__ import annotations
@@ -22,7 +23,7 @@ def _load_setup_module() -> ModuleType:
     can exercise the module's helpers in isolation.
     """
     path = Path(__file__).resolve().parents[1] / "setup.py"
-    spec = importlib.util.spec_from_file_location("_omnigent_setup_under_test", path)
+    spec = importlib.util.spec_from_file_location("_triune_setup_under_test", path)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     setuptools = ModuleType("setuptools")
@@ -59,8 +60,8 @@ def _run_node_version_check(module: ModuleType, version_output: str) -> str:
 def test_frontend_staging_replaces_obsolete_assets(tmp_path: Path, include_bundle: bool) -> None:
     module = _load_setup_module()
     checkout = tmp_path / "checkout"
-    source = checkout / "omnigent/server/static/web-ui"
-    staged = tmp_path / "build/lib/omnigent/server/static/web-ui"
+    source = checkout / "triune/server/static/web-ui"
+    staged = tmp_path / "build/lib/triune/server/static/web-ui"
     staged.mkdir(parents=True)
     (staged / "old-hash.js").write_text("obsolete")
     neighbor = staged.parent / "api_only_landing.html"
@@ -90,7 +91,7 @@ def test_frontend_staging_replaces_obsolete_assets(tmp_path: Path, include_bundl
 )
 def test_frontend_staging_preserves_in_place_resources(tmp_path: Path) -> None:
     module = _load_setup_module()
-    source = tmp_path / "omnigent/server/static/web-ui"
+    source = tmp_path / "triune/server/static/web-ui"
     source.mkdir(parents=True)
     entry = source / "index.html"
     entry.write_text("retained")
@@ -126,7 +127,7 @@ def test_older_node_fails(version: str) -> None:
     assert "Node.js 22.13.0 or newer is required" in message
     assert version.strip().lstrip("v") in message
     assert "https://nodejs.org/en/download" in message
-    assert "OMNIGENT_SKIP_WEB_UI=true" in message
+    assert "TRIUNE_SKIP_WEB_UI=true" in message
 
 
 def test_unparseable_version_fails() -> None:
@@ -137,7 +138,7 @@ def test_unparseable_version_fails() -> None:
     assert "could not parse Node.js version not-a-version" in message
     assert "Node.js 22.13.0 or newer is required" in message
     assert "https://nodejs.org/en/download" in message
-    assert "OMNIGENT_SKIP_WEB_UI=true" in message
+    assert "TRIUNE_SKIP_WEB_UI=true" in message
 
 
 def test_node_missing_fails() -> None:
@@ -149,7 +150,7 @@ def test_node_missing_fails() -> None:
     assert "Node.js not found on PATH" in message
     assert "Node.js 22.13.0 or newer is required" in message
     assert "https://nodejs.org/en/download" in message
-    assert "OMNIGENT_SKIP_WEB_UI=true" in message
+    assert "TRIUNE_SKIP_WEB_UI=true" in message
 
 
 def test_node_version_probe_failure_fails() -> None:
@@ -168,7 +169,7 @@ def test_node_version_probe_failure_fails() -> None:
     assert "could not determine the Node.js version" in message
     assert "Node.js 22.13.0 or newer is required" in message
     assert "https://nodejs.org/en/download" in message
-    assert "OMNIGENT_SKIP_WEB_UI=true" in message
+    assert "TRIUNE_SKIP_WEB_UI=true" in message
 
 
 @pytest.mark.skipif(
@@ -176,7 +177,7 @@ def test_node_version_probe_failure_fails() -> None:
 )
 def test_skip_web_ui_bypasses_node_gate(monkeypatch: pytest.MonkeyPatch) -> None:
     module = _load_setup_module()
-    monkeypatch.setenv("OMNIGENT_SKIP_WEB_UI", "true")
+    monkeypatch.setenv("TRIUNE_SKIP_WEB_UI", "true")
     require_node = mock.Mock()
     with mock.patch.object(module, "_require_supported_node", require_node):
         module._GenerateBuildInfo._build_web_ui(object())
@@ -188,8 +189,8 @@ def test_skip_web_ui_bypasses_node_gate(monkeypatch: pytest.MonkeyPatch) -> None
 )
 def test_newer_node_build_failure_is_actionable(monkeypatch: pytest.MonkeyPatch) -> None:
     module = _load_setup_module()
-    monkeypatch.delenv("OMNIGENT_SKIP_WEB_UI", raising=False)
-    monkeypatch.setenv("OMNIGENT_BUILD_WEB_UI", "1")
+    monkeypatch.delenv("TRIUNE_SKIP_WEB_UI", raising=False)
+    monkeypatch.setenv("TRIUNE_BUILD_WEB_UI", "1")
     failure = module.subprocess.CalledProcessError(
         1,
         ["pnpm", "install"],
@@ -206,7 +207,7 @@ def test_newer_node_build_failure_is_actionable(monkeypatch: pytest.MonkeyPatch)
     assert "web UI build failed on Node.js 25.2.1" in message
     assert "ERR_PNPM_UNSUPPORTED_ENGINE" in message
     assert "upgrade to Node.js 22.13.0 or newer" in message
-    assert "OMNIGENT_SKIP_WEB_UI=true" in message
+    assert "TRIUNE_SKIP_WEB_UI=true" in message
     assert excinfo.value.__cause__ is failure
 
 
@@ -218,12 +219,12 @@ def test_real_node_floor_matches_pinned_pnpm() -> None:
     toolchain check that cannot pass from mocked ``node --version`` output.
     """
     node_paths = {
-        "22.12.0": os.environ.get("OMNIGENT_TEST_NODE_22_12"),
-        "22.13.0": os.environ.get("OMNIGENT_TEST_NODE_22_13"),
+        "22.12.0": os.environ.get("TRIUNE_TEST_NODE_22_12"),
+        "22.13.0": os.environ.get("TRIUNE_TEST_NODE_22_13"),
     }
     if not any(node_paths.values()):
         pytest.skip(
-            "set OMNIGENT_TEST_NODE_22_12 and OMNIGENT_TEST_NODE_22_13 "
+            "set TRIUNE_TEST_NODE_22_12 and TRIUNE_TEST_NODE_22_13 "
             "to run the real toolchain boundary check"
         )
     assert all(node_paths.values()), "both real Node boundary binaries are required"

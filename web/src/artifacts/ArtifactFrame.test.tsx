@@ -163,7 +163,7 @@ it("binds state and size messages to the actual frame/channel and restores state
   });
   await waitFor(() =>
     expect(
-      Object.keys(localStorage).some((key) => key.startsWith("omnigent:artifact-state:1:")),
+      Object.keys(localStorage).some((key) => key.startsWith("triune:artifact-state:1:")),
     ).toBe(true),
   );
   const documentBefore = frame.srcdoc;
@@ -198,7 +198,7 @@ it("shows escaped HTML through the shared highlighter and copies complete source
   expect(wrap).toHaveAttribute("aria-pressed", "true");
   fireEvent.click(wrap);
   expect(wrap).toHaveAttribute("aria-pressed", "false");
-  expect(localStorage.getItem("omnigent:wrap:chat")).toBe("false");
+  expect(localStorage.getItem("triune:wrap:chat")).toBe("false");
 });
 
 it("routes Open in tab through its consumer and uses the same opaque sandbox in a separate window", async () => {

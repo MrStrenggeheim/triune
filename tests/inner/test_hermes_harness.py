@@ -1,3 +1,4 @@
+# Modified for Triune.
 """
 Tests for the ``harness: hermes`` wrap shape.
 
@@ -17,8 +18,8 @@ import os
 
 import pytest
 
-from omnigent.inner import hermes_harness
-from omnigent.runtime.harnesses import _HARNESS_MODULES
+from triune.inner import hermes_harness
+from triune.runtime.harnesses import _HARNESS_MODULES
 
 
 @pytest.mark.skipif(
@@ -30,7 +31,7 @@ def test_harness_module_registered_in_module_registry() -> None:
     Without this entry, the runner subprocess can't find the wrap
     when AP-side tries to spawn it for a ``harness: hermes`` spec.
     """
-    assert _HARNESS_MODULES.get("hermes") == "omnigent.inner.hermes_harness"
+    assert _HARNESS_MODULES.get("hermes") == "triune.inner.hermes_harness"
 
 
 @pytest.mark.skipif(
@@ -72,7 +73,7 @@ def test_executor_factory_reads_env_vars(
     monkeypatch.setenv("HARNESS_HERMES_MODEL", "test-model-id")
     monkeypatch.setenv("HARNESS_HERMES_CWD", "/tmp/test-cwd")
     monkeypatch.setenv("HARNESS_HERMES_PATH", "/custom/path/hermes")
-    monkeypatch.delenv("OMNIGENT_HERMES_PATH", raising=False)
+    monkeypatch.delenv("TRIUNE_HERMES_PATH", raising=False)
 
     executor = hermes_harness._build_hermes_executor()
 
@@ -91,7 +92,7 @@ def test_executor_factory_defaults_when_env_unset(
     monkeypatch.delenv("HARNESS_HERMES_MODEL", raising=False)
     monkeypatch.delenv("HARNESS_HERMES_CWD", raising=False)
     monkeypatch.delenv("HARNESS_HERMES_PATH", raising=False)
-    monkeypatch.delenv("OMNIGENT_HERMES_PATH", raising=False)
+    monkeypatch.delenv("TRIUNE_HERMES_PATH", raising=False)
 
     executor = hermes_harness._build_hermes_executor()
 

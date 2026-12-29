@@ -1,6 +1,6 @@
 # Modified for Triune.
 """
-Tests for :func:`omnigent.runtime.tool_output.cap_tool_output` — the canonical
+Tests for :func:`triune.runtime.tool_output.cap_tool_output` — the canonical
 size cap applied to every ``function_call_output`` producer's ``output`` field.
 Each assertion is chosen so the corresponding production breakage turns it red.
 """
@@ -12,10 +12,10 @@ import os
 
 import pytest
 
-from omnigent.runtime.mcp_tool_result import encode_mcp_image_result
-from omnigent.runtime.tool_output import MAX_TOOL_OUTPUT_BYTES, cap_tool_output
-from omnigent.runtime.tool_result_replay import tool_result_content_blocks
 from tests._image_fixtures import _TINY_PNG_BASE64
+from triune.runtime.mcp_tool_result import encode_mcp_image_result
+from triune.runtime.tool_output import MAX_TOOL_OUTPUT_BYTES, cap_tool_output
+from triune.runtime.tool_result_replay import tool_result_content_blocks
 
 _TRUNCATION_MARKER = "[output truncated by triune:"
 

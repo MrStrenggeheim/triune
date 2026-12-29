@@ -1,3 +1,4 @@
+# Modified for Triune.
 """A re-posted external item with a ``source_id`` must persist exactly once.
 
 The native transcript forwarders deliver at-least-once: a timed-out POST's
@@ -16,8 +17,8 @@ from typing import Any
 import httpx
 import pytest
 
-from omnigent.runtime import pending_inputs
 from tests.server.helpers import create_test_agent
+from triune.runtime import pending_inputs
 
 pytestmark = pytest.mark.asyncio
 
@@ -89,7 +90,7 @@ async def test_distinct_source_ids_persist_separately(
 async def test_agy_reader_restart_preserves_messages_and_tool_pairs(
     client: httpx.AsyncClient,
 ) -> None:
-    from omnigent.harnesses.antigravity_native.reader import _emit_step
+    from triune.harnesses.antigravity_native.reader import _emit_step
 
     session_id = await _create_session(client, "agy-reader-restart")
     fixtures = Path(__file__).parents[2] / "fixtures" / "antigravity" / "steps"
@@ -231,8 +232,8 @@ async def test_bad_source_id_is_rejected(client: httpx.AsyncClient) -> None:
 def test_client_cannot_smuggle_a_stable_id() -> None:
     """``stable_id`` is internal-only: a client key inside event data is
     dropped by the item builder, never bound onto the entity."""
-    from omnigent.server.routes._sessions.helpers import _build_new_item
-    from omnigent.server.schemas import SessionEventInput
+    from triune.server.routes._sessions.helpers import _build_new_item
+    from triune.server.schemas import SessionEventInput
 
     body = SessionEventInput(
         type="message",

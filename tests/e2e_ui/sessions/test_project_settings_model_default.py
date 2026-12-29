@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Browser e2e: project config default model for Claude Code / Codex.
 
 A project's stored ``config`` (edited via the "Project settings" dialog,
@@ -267,7 +268,7 @@ def test_project_effort_default_seeds_new_session(
         host.wait_online(client, timeout=120, poll_interval=0.5)
         created_id: str | None = None
         page: Page = request.getfixturevalue("page")
-        reviewed_key = json.dumps(f"omnigent:imports-reviewed:{host.host_id}")
+        reviewed_key = json.dumps(f"triune:imports-reviewed:{host.host_id}")
         page.add_init_script(f"localStorage.setItem({reviewed_key}, 'true')")
         try:
             page.goto(f"{live_server}/")

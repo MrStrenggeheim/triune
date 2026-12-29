@@ -21,13 +21,14 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.harnesses.claude_native.main import (
+from tests.runner.helpers import NullServerClient
+from triune.harnesses.claude_native.main import (
     ClaudeNativeUcodeConfig,
     build_native_claude_terminal_env,
 )
-from omnigent.runner.app import _build_claude_native_base_args, _claude_terminal_env_unset
-from omnigent.runner.identity import RUNNER_AUTH_SECRET_ENV_VARS
-from omnigent.runner.native.orchestration import (
+from triune.runner.app import _build_claude_native_base_args, _claude_terminal_env_unset
+from triune.runner.identity import RUNNER_AUTH_SECRET_ENV_VARS
+from triune.runner.native.orchestration import (
     _ROUTED_SPAWN_ALLOWED_TOOLS,
     _claude_launch_metadata_from_envelope,
     _claude_launch_permission_mode,
@@ -35,8 +36,7 @@ from omnigent.runner.native.orchestration import (
     _load_legacy_claude_launch_metadata,
     _routed_spawn_launch_args,
 )
-from omnigent.runner.subagent_routing import AUTO_HARNESS_LABEL_KEY
-from tests.runner.helpers import NullServerClient
+from triune.runner.subagent_routing import AUTO_HARNESS_LABEL_KEY
 
 
 @pytest.mark.parametrize(
@@ -312,7 +312,7 @@ async def test_claude_legacy_prompt_consumed(
     """Only a stored prompt already recorded as a user turn is omitted."""
     import httpx
 
-    from omnigent.runner.native.orchestration import _claude_legacy_prompt_consumed
+    from triune.runner.native.orchestration import _claude_legacy_prompt_consumed
 
     requested_cursors: list[str | None] = []
 
@@ -359,7 +359,7 @@ async def test_claude_prompt_in_history_stops_on_a_stalled_cursor(
     """A page that claims more items without a new cursor makes history unknown."""
     import httpx
 
-    from omnigent.runner.native.orchestration import _claude_prompt_in_history
+    from triune.runner.native.orchestration import _claude_prompt_in_history
 
     requested_cursors: list[str | None] = []
 
@@ -477,8 +477,8 @@ def test_routed_launch_model_reaches_the_terminal_env_as_the_custom_slot() -> No
     slot, which is the only spelling ``/model`` accepts for an id no family
     alias points at (``opus`` here resolves to the newer generation).
     """
-    from omnigent.harnesses.claude_native.main import claude_config_with_launch_model_pinned
-    from omnigent.models.claude_model_vocabulary import claude_model_command_arg
+    from triune.harnesses.claude_native.main import claude_config_with_launch_model_pinned
+    from triune.models.claude_model_vocabulary import claude_model_command_arg
 
     config = ClaudeNativeUcodeConfig(
         env={
@@ -578,7 +578,7 @@ def bridge_dir(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     Yield a bridge dir the claude-native bridge accepts.
 
     ``augment_claude_args`` validates the bridge dir against the real
-    ``$TMPDIR/omnigent-<uid>/claude-native`` root, so a raw ``tmp_path`` is
+    ``$TMPDIR/triune-<uid>/claude-native`` root, so a raw ``tmp_path`` is
     rejected. Point the bridge root and its trusted parent at the test's temp
     dir the way ``tests/harnesses/claude_native/test_claude_native_bridge.py`` does.
 
@@ -586,14 +586,14 @@ def bridge_dir(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     :param tmp_path: Per-test temp directory.
     :returns: Bridge dir under the patched bridge root.
     """
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
-    monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr("triune.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path)
     return tmp_path
 
 
 def _augmented(bridge_dir: Path, *, auto_harness: bool) -> list[str]:
     """Run the runner's own claude-native argv composition for one session shape."""
-    from omnigent.harnesses.claude_native.bridge import augment_claude_args
+    from triune.harnesses.claude_native.bridge import augment_claude_args
 
     note, allowed = _routed_spawn_launch_args(auto_harness)
     return augment_claude_args(
@@ -611,22 +611,22 @@ def test_auto_harness_launch_names_the_routed_spawn_tool_and_preapproves_it(
     """An auto-harness Claude launch carries the note AND the tool allowlist.
 
     Both halves of the live failure: the model reported
-    ``mcp__omnigent__sys_session_create`` as nonexistent (no note, and the
+    ``mcp__triune__sys_session_create`` as nonexistent (no note, and the
     schema is deferred behind tool search), and Claude Code's don't-ask mode
-    denied the Omnigent MCP call outright (no ``--allowedTools``).
+    denied the Triune MCP call outright (no ``--allowedTools``).
     """
     args = _augmented(bridge_dir, auto_harness=True)
 
     note = args[args.index("--append-system-prompt") + 1]
-    assert "mcp__omnigent__sys_session_create" in note
-    assert "mcp__omnigent__sys_agent_list" in note
+    assert "mcp__triune__sys_session_create" in note
+    assert "mcp__triune__sys_agent_list" in note
     # Bare spellings would send the model looking for a tool Claude does not
     # advertise, which is the bug.
     assert "`sys_session_create`" not in note
     allowed = args[args.index("--allowedTools") + 1].split(",")
-    assert "mcp__omnigent__sys_session_create" in allowed
-    assert "mcp__omnigent__sys_agent_list" in allowed
-    assert "mcp__omnigent__sys_session_send" in allowed
+    assert "mcp__triune__sys_session_create" in allowed
+    assert "mcp__triune__sys_agent_list" in allowed
+    assert "mcp__triune__sys_session_send" in allowed
     assert set(_ROUTED_SPAWN_ALLOWED_TOOLS) <= set(allowed)
 
 
@@ -635,8 +635,8 @@ def test_auto_harness_launch_names_the_routed_spawn_tool_and_preapproves_it(
 )
 def test_pinned_harness_launch_argv_is_unchanged(bridge_dir: Path) -> None:
     """Pinned launches get the static contract without routed-spawn instructions or tools."""
-    from omnigent.harnesses.claude_native.bridge import augment_claude_args
-    from omnigent.runtime.ui_contract import native_ui_contract
+    from triune.harnesses.claude_native.bridge import augment_claude_args
+    from triune.runtime.ui_contract import native_ui_contract
 
     baseline = augment_claude_args(
         ("--model", "databricks-claude-sonnet-5"),
@@ -691,7 +691,7 @@ async def test_claude_launch_metadata_log_includes_permission_mode(
 ) -> None:
     import logging
 
-    from omnigent.runner.session_init_protocol import (
+    from triune.runner.session_init_protocol import (
         SESSION_INIT_PROTOCOL_VERSION,
         RunnerSessionInitEnvelope,
     )
@@ -708,7 +708,7 @@ async def test_claude_launch_metadata_log_includes_permission_mode(
         },
     )
 
-    with caplog.at_level(logging.INFO, logger="omnigent.runner.app"):
+    with caplog.at_level(logging.INFO, logger="triune.runner.app"):
         await _load_claude_launch_metadata(
             server_client=None,  # type: ignore[arg-type]
             session_id="conv_auto",
@@ -729,7 +729,7 @@ async def test_claude_launch_metadata_log_excludes_unknown_permission_mode(
 ) -> None:
     import logging
 
-    from omnigent.runner.session_init_protocol import (
+    from triune.runner.session_init_protocol import (
         SESSION_INIT_PROTOCOL_VERSION,
         RunnerSessionInitEnvelope,
     )
@@ -747,7 +747,7 @@ async def test_claude_launch_metadata_log_excludes_unknown_permission_mode(
         },
     )
 
-    with caplog.at_level(logging.INFO, logger="omnigent.runner.app"):
+    with caplog.at_level(logging.INFO, logger="triune.runner.app"):
         await _load_claude_launch_metadata(
             server_client=None,  # type: ignore[arg-type]
             session_id="conv_unknown",
@@ -780,7 +780,7 @@ async def test_legacy_claude_launch_metadata_log_includes_permission_mode(
             json={"terminal_launch_args": ["--permission-mode=plan"]},
         )
 
-    with caplog.at_level(logging.INFO, logger="omnigent.runner.app"):
+    with caplog.at_level(logging.INFO, logger="triune.runner.app"):
         async with httpx.AsyncClient(
             transport=httpx.MockTransport(handler), base_url="http://runner"
         ) as client:
@@ -816,7 +816,7 @@ def test_envelope_metadata_reads_the_auto_harness_flag(
     harness_override: str | None,
     expected: bool,
 ) -> None:
-    from omnigent.runner.session_init_protocol import (
+    from triune.runner.session_init_protocol import (
         SESSION_INIT_PROTOCOL_VERSION,
         RunnerSessionInitEnvelope,
     )
@@ -893,16 +893,16 @@ async def test_runner_launch_error_is_logged_before_cancellable_diagnostic_drain
 
     import httpx
 
-    from omnigent.harnesses.claude_native import diagnostics
-    from omnigent.runner.native import orchestration
-    from omnigent.runner.resource_registry import SessionResourceRegistry
+    from triune.harnesses.claude_native import diagnostics
+    from triune.runner.native import orchestration
+    from triune.runner.resource_registry import SessionResourceRegistry
 
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge.ensure_claude_workspace_trusted",
+        "triune.harnesses.claude_native.bridge.ensure_claude_workspace_trusted",
         lambda *_args, **_kwargs: None,
     )
-    monkeypatch.setattr("omnigent.inference_config.load_runtime_inference_config", dict)
-    monkeypatch.setattr("omnigent.config.load_effective_config", dict)
+    monkeypatch.setattr("triune.inference_config.load_runtime_inference_config", dict)
+    monkeypatch.setattr("triune.config.load_effective_config", dict)
     monkeypatch.setattr(orchestration, "resolve_cli_binary", lambda _: None)
     # Keep application traceback renderers out of this synchronization test.
     logger = logging.getLogger(f"{__name__}.launch_failure")
@@ -1049,8 +1049,8 @@ def test_claude_terminal_launch_env_matches_pane_environment(
     :param expected_home: Expected ``HOME`` in the launch env.
     :param expected_config_dir: Expected ``CLAUDE_CONFIG_DIR``, or ``None`` when unset.
     """
-    from omnigent.inner.datamodel import TerminalEnvSpec
-    from omnigent.runner.native import orchestration
+    from triune.inner.datamodel import TerminalEnvSpec
+    from triune.runner.native import orchestration
 
     monkeypatch.setenv("HOME", "/home/runner")
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", "/runner/claude")
@@ -1077,8 +1077,8 @@ def test_claude_terminal_launch_env_expands_the_pane_locale_default(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """``env -S`` sees the UTF-8 locale the pane adds when the runner sets none."""
-    from omnigent.inner.datamodel import TerminalEnvSpec
-    from omnigent.runner.native import orchestration
+    from triune.inner.datamodel import TerminalEnvSpec
+    from triune.runner.native import orchestration
 
     monkeypatch.delenv("LANG", raising=False)
     monkeypatch.delenv("LC_ALL", raising=False)
@@ -1101,9 +1101,9 @@ def test_claude_trust_seeding_never_expands_runner_auth_secrets(
 
     :param secret_name: A runner-auth secret variable name.
     """
-    from omnigent.harnesses.claude_native.bridge import ensure_claude_workspace_trusted
-    from omnigent.inner.datamodel import TerminalEnvSpec
-    from omnigent.runner.native import orchestration
+    from triune.harnesses.claude_native.bridge import ensure_claude_workspace_trusted
+    from triune.inner.datamodel import TerminalEnvSpec
+    from triune.runner.native import orchestration
 
     token = "dummy-binding-token"
     workspace = tmp_path / "workspace"
@@ -1137,8 +1137,8 @@ def test_claude_terminal_launch_cwd_uses_terminal_os_env_resolution(tmp_path: Pa
     An explicit ``os_env`` cwd wins, and ``inherit`` takes the parent os_env's
     cwd, both resolved through symlinks like the launched pane's cwd.
     """
-    from omnigent.inner.datamodel import OSEnvSpec, TerminalEnvSpec
-    from omnigent.runner.native import orchestration
+    from triune.inner.datamodel import OSEnvSpec, TerminalEnvSpec
+    from triune.runner.native import orchestration
 
     workspace = tmp_path / "workspace"
     workspace.mkdir()
@@ -1157,8 +1157,8 @@ def test_claude_terminal_launch_cwd_uses_terminal_os_env_resolution(tmp_path: Pa
 )
 def test_claude_terminal_launch_cwd_applies_env_chdir(tmp_path: Path) -> None:
     """An ``env --chdir`` wrapper moves the seeded cwd to Claude's real cwd."""
-    from omnigent.inner.datamodel import OSEnvSpec, TerminalEnvSpec
-    from omnigent.runner.native import orchestration
+    from triune.inner.datamodel import OSEnvSpec, TerminalEnvSpec
+    from triune.runner.native import orchestration
 
     workspace = tmp_path / "workspace"
     (workspace / "sub").mkdir(parents=True)
@@ -1178,9 +1178,9 @@ def test_claude_terminal_launch_cwd_rejects_an_unsearchable_env_chdir_target(
     tmp_path: Path,
 ) -> None:
     """``env -C`` cannot enter a directory without search permission, so seeding stops."""
-    from omnigent.errors import ErrorCode, OmnigentError
-    from omnigent.inner.datamodel import OSEnvSpec, TerminalEnvSpec
-    from omnigent.runner.native import orchestration
+    from triune.errors import ErrorCode, TriuneError
+    from triune.inner.datamodel import OSEnvSpec, TerminalEnvSpec
+    from triune.runner.native import orchestration
 
     locked = tmp_path / "locked"
     locked.mkdir()
@@ -1191,7 +1191,7 @@ def test_claude_terminal_launch_cwd_rejects_an_unsearchable_env_chdir_target(
         os_env=OSEnvSpec(type="caller_process", cwd=str(tmp_path)),
     )
     try:
-        with pytest.raises(OmnigentError) as excinfo:
+        with pytest.raises(TriuneError) as excinfo:
             orchestration._claude_terminal_launch_cwd(spec, None)
     finally:
         locked.chmod(0o700)
@@ -1233,8 +1233,8 @@ def test_claude_terminal_launch_env_keeps_pre_wrapper_env_for_unparsed_env_forms
 
     :param args: Wrapper args the parser cannot model.
     """
-    from omnigent.inner.datamodel import TerminalEnvSpec
-    from omnigent.runner.native import orchestration
+    from triune.inner.datamodel import TerminalEnvSpec
+    from triune.runner.native import orchestration
 
     runner_config = tmp_path / "runner-claude"
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
@@ -1267,9 +1267,9 @@ def test_unparsed_env_wrapper_seeds_the_runner_config_not_a_literal_path(
     The unexpanded ``$HOME`` text must not become a literal directory in the
     workspace.
     """
-    from omnigent.harnesses.claude_native.bridge import ensure_claude_workspace_trusted
-    from omnigent.inner.datamodel import TerminalEnvSpec
-    from omnigent.runner.native import orchestration
+    from triune.harnesses.claude_native.bridge import ensure_claude_workspace_trusted
+    from triune.inner.datamodel import TerminalEnvSpec
+    from triune.runner.native import orchestration
 
     runner_config = tmp_path / "runner-claude"
     workspace = tmp_path / "workspace"
@@ -1293,7 +1293,7 @@ def _claude_auto_create_session_init(session_id: str, workspace: Path):
     :param workspace: Session workspace, e.g. the ``bridge_dir`` fixture.
     :returns: A :class:`RunnerSessionInitEnvelope` rooted at *workspace*.
     """
-    from omnigent.runner.session_init_protocol import (
+    from triune.runner.session_init_protocol import (
         SESSION_INIT_PROTOCOL_VERSION,
         RunnerSessionInitEnvelope,
         RunnerSessionInitSnapshot,
@@ -1326,11 +1326,11 @@ async def _auto_create_claude_terminal_for_test(
     """
     from unittest.mock import AsyncMock, Mock
 
-    from omnigent.harnesses.claude_native import diagnostics
-    from omnigent.runner.native import orchestration
+    from triune.harnesses.claude_native import diagnostics
+    from triune.runner.native import orchestration
 
-    monkeypatch.setattr("omnigent.inference_config.load_runtime_inference_config", dict)
-    monkeypatch.setattr("omnigent.config.load_effective_config", dict)
+    monkeypatch.setattr("triune.inference_config.load_runtime_inference_config", dict)
+    monkeypatch.setattr("triune.config.load_effective_config", dict)
     monkeypatch.setattr(orchestration, "resolve_cli_binary", lambda _: None)
     monkeypatch.setattr(diagnostics, "ClaudeDebugLogFollower", lambda _: Mock())
     await orchestration._auto_create_claude_terminal(
@@ -1359,7 +1359,7 @@ async def test_auto_create_claude_terminal_seeds_trust_with_launch_env(
     """
     from unittest.mock import Mock
 
-    from omnigent.runner.resource_registry import SessionResourceRegistry
+    from triune.runner.resource_registry import SessionResourceRegistry
 
     seeded: list[tuple[Path, dict[str, str] | None]] = []
     registry = Mock(spec=SessionResourceRegistry)
@@ -1371,13 +1371,13 @@ async def test_auto_create_claude_terminal_seeds_trust_with_launch_env(
 
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", "/runner/claude")
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge.ensure_claude_workspace_trusted", record_seed
+        "triune.harnesses.claude_native.bridge.ensure_claude_workspace_trusted", record_seed
     )
     monkeypatch.setattr(
-        "omnigent.harness_startup_config.resolve_harness_command", lambda *_a, **_k: "env"
+        "triune.harness_startup_config.resolve_harness_command", lambda *_a, **_k: "env"
     )
     monkeypatch.setattr(
-        "omnigent.harness_startup_config.resolve_harness_args",
+        "triune.harness_startup_config.resolve_harness_args",
         lambda _harness, cli_args, cfg=None: [
             "CLAUDE_CONFIG_DIR=/launch/claude",
             "claude",
@@ -1425,8 +1425,8 @@ async def test_auto_create_claude_terminal_cleans_routers_when_trust_seeding_fai
     """
     from unittest.mock import Mock
 
-    from omnigent.runner.native import orchestration
-    from omnigent.runner.resource_registry import SessionResourceRegistry
+    from triune.runner.native import orchestration
+    from triune.runner.resource_registry import SessionResourceRegistry
 
     subagent_router = object() if subagent_started else None
     turn_router = object() if turn_started else None
@@ -1452,7 +1452,7 @@ async def test_auto_create_claude_terminal_cleans_routers_when_trust_seeding_fai
     monkeypatch.setattr(orchestration, "_shutdown_session_router_async", record_subagent_shutdown)
     monkeypatch.setattr(orchestration, "_shutdown_session_turn_router_async", record_turn_shutdown)
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge.ensure_claude_workspace_trusted", failing_seed
+        "triune.harnesses.claude_native.bridge.ensure_claude_workspace_trusted", failing_seed
     )
     registry = Mock(spec=SessionResourceRegistry)
 
@@ -1501,8 +1501,8 @@ async def test_auto_create_claude_terminal_seed_cleanup_attempts_both_shutdowns(
     """
     from unittest.mock import Mock
 
-    from omnigent.runner.native import orchestration
-    from omnigent.runner.resource_registry import SessionResourceRegistry
+    from triune.runner.native import orchestration
+    from triune.runner.resource_registry import SessionResourceRegistry
 
     subagent_router = object()
     turn_router = object()
@@ -1529,7 +1529,7 @@ async def test_auto_create_claude_terminal_seed_cleanup_attempts_both_shutdowns(
     monkeypatch.setattr(orchestration, "_shutdown_session_router_async", failing_subagent_shutdown)
     monkeypatch.setattr(orchestration, "_shutdown_session_turn_router_async", record_turn_shutdown)
     monkeypatch.setattr(
-        "omnigent.harnesses.claude_native.bridge.ensure_claude_workspace_trusted", failing_seed
+        "triune.harnesses.claude_native.bridge.ensure_claude_workspace_trusted", failing_seed
     )
     registry = Mock(spec=SessionResourceRegistry)
 
@@ -1570,7 +1570,7 @@ async def test_auto_create_claude_terminal_seeds_env_chdir_with_relative_config_
     import json
     from unittest.mock import Mock
 
-    from omnigent.runner.resource_registry import SessionResourceRegistry
+    from triune.runner.resource_registry import SessionResourceRegistry
 
     workspace = tmp_path / "workspace"
     (workspace / "sub").mkdir(parents=True)
@@ -1580,10 +1580,10 @@ async def test_auto_create_claude_terminal_seeds_env_chdir_with_relative_config_
     monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
     monkeypatch.delenv("CLAUDE_CODE_CUSTOM_OAUTH_URL", raising=False)
     monkeypatch.setattr(
-        "omnigent.harness_startup_config.resolve_harness_command", lambda *_a, **_k: "env"
+        "triune.harness_startup_config.resolve_harness_command", lambda *_a, **_k: "env"
     )
     monkeypatch.setattr(
-        "omnigent.harness_startup_config.resolve_harness_args",
+        "triune.harness_startup_config.resolve_harness_args",
         lambda _harness, cli_args, cfg=None: [
             "-C",
             "sub",
@@ -1630,8 +1630,8 @@ async def test_auto_create_claude_terminal_rejects_missing_env_chdir_target(
     """
     from unittest.mock import Mock
 
-    from omnigent.errors import ErrorCode, OmnigentError
-    from omnigent.runner.resource_registry import SessionResourceRegistry
+    from triune.errors import ErrorCode, TriuneError
+    from triune.runner.resource_registry import SessionResourceRegistry
 
     workspace = tmp_path / "workspace"
     workspace.mkdir()
@@ -1640,10 +1640,10 @@ async def test_auto_create_claude_terminal_rejects_missing_env_chdir_target(
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
     monkeypatch.setattr(
-        "omnigent.harness_startup_config.resolve_harness_command", lambda *_a, **_k: "env"
+        "triune.harness_startup_config.resolve_harness_command", lambda *_a, **_k: "env"
     )
     monkeypatch.setattr(
-        "omnigent.harness_startup_config.resolve_harness_args",
+        "triune.harness_startup_config.resolve_harness_args",
         lambda _harness, cli_args, cfg=None: [
             *chdir_args,
             f"CLAUDE_CONFIG_DIR={config_dir}",
@@ -1653,7 +1653,7 @@ async def test_auto_create_claude_terminal_rejects_missing_env_chdir_target(
     )
     registry = Mock(spec=SessionResourceRegistry)
 
-    with pytest.raises(OmnigentError) as excinfo:
+    with pytest.raises(TriuneError) as excinfo:
         await _auto_create_claude_terminal_for_test(
             monkeypatch, session_id="conv_missing_chdir", workspace=workspace, registry=registry
         )

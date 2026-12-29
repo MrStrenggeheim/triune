@@ -35,29 +35,6 @@ import pytest
 import pytest_asyncio
 from fastapi import FastAPI
 
-from omnigent.entities.conversation import (
-    Conversation,
-    MessageData,
-    NewConversationItem,
-)
-from omnigent.host.frames import HostHelloFrame
-from omnigent.runtime import set_runner_router
-from omnigent.runtime.agent_cache import AgentCache
-from omnigent.server.app import create_app
-from omnigent.server.auth import RESERVED_USER_LOCAL
-from omnigent.server.routes._sessions.common import (
-    _CLAUDE_NATIVE_WRAPPER_LABEL_KEY,
-    _CODEX_NATIVE_WRAPPER_LABEL_VALUE,
-)
-from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
-from omnigent.stores.artifact_store.local import LocalArtifactStore
-from omnigent.stores.comment_store.sqlalchemy_store import SqlAlchemyCommentStore
-from omnigent.stores.conversation_store.sqlalchemy_store import (
-    SqlAlchemyConversationStore,
-)
-from omnigent.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
-from omnigent.stores.host_store import HostStore
-from omnigent.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
 from tests.budgets import budget
 from tests.server.conftest import ControllableMockClient
 from tests.server.helpers import build_agent_bundle, create_test_agent
@@ -67,6 +44,29 @@ from tests.server.integration.test_sessions_tunnel_three_layer import (
 from tests.server.integration.test_sessions_tunnel_three_layer import (
     _send_hello_and_wait as _send_runner_hello_and_wait,
 )
+from triune.entities.conversation import (
+    Conversation,
+    MessageData,
+    NewConversationItem,
+)
+from triune.host.frames import HostHelloFrame
+from triune.runtime import set_runner_router
+from triune.runtime.agent_cache import AgentCache
+from triune.server.app import create_app
+from triune.server.auth import RESERVED_USER_LOCAL
+from triune.server.routes._sessions.common import (
+    _CLAUDE_NATIVE_WRAPPER_LABEL_KEY,
+    _CODEX_NATIVE_WRAPPER_LABEL_VALUE,
+)
+from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
+from triune.stores.artifact_store.local import LocalArtifactStore
+from triune.stores.comment_store.sqlalchemy_store import SqlAlchemyCommentStore
+from triune.stores.conversation_store.sqlalchemy_store import (
+    SqlAlchemyConversationStore,
+)
+from triune.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
+from triune.stores.host_store import HostStore
+from triune.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
 
 pytestmark = pytest.mark.asyncio
 
@@ -396,7 +396,7 @@ def replica_lag_app(
     Auth must be on for the owning-session check in
     ``validate_session_agent`` to run at all.
     """
-    from omnigent.server.auth import UnifiedAuthProvider
+    from triune.server.auth import UnifiedAuthProvider
 
     artifact_store = LocalArtifactStore(str(tmp_path / "artifacts"))
     return create_app(
@@ -421,8 +421,8 @@ async def replica_lag_client(
     tmp_path: Path,
 ) -> AsyncIterator[httpx.AsyncClient]:
     """:returns: HTTP client wired to the auth-enabled, lagging-read app."""
-    from omnigent.runtime import set_harness_process_manager
-    from omnigent.runtime.harnesses.process_manager import HarnessProcessManager
+    from triune.runtime import set_harness_process_manager
+    from triune.runtime.harnesses.process_manager import HarnessProcessManager
 
     pm = HarnessProcessManager(tmp_parent=tmp_path / "harness_pm")
     await pm.start()
@@ -670,9 +670,9 @@ async def two_replica_stack(
     artifact_store = LocalArtifactStore(str(tmp_path / "artifacts"))
 
     def _replica(name: str) -> FastAPI:
-        from omnigent.server.auth import UnifiedAuthProvider
-        from omnigent.server.managed_hosts import parse_sandbox_config
-        from omnigent.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
+        from triune.server.auth import UnifiedAuthProvider
+        from triune.server.managed_hosts import parse_sandbox_config
+        from triune.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
 
         mode = getattr(request, "param", None)
         authenticated = mode in ("authenticated", "managed")
@@ -756,7 +756,7 @@ async def test_codex_subagent_child_routes_like_its_parent_across_replicas(
     conv_store = stack.conv_store
 
     # A codex-native parent bound to a host and its runner — the row a
-    # ``omnigent codex`` session on a devbox produces.
+    # ``triune codex`` session on a devbox produces.
     agent = await create_test_agent(stack.tunnel_client, name="codex-native-parent")
     parent_id = agent["_session_id"]
     conv_store.set_host_id(parent_id, _ROUTING_HOST_ID, workspace=str(tmp_path / "ws"))
@@ -836,7 +836,7 @@ async def test_codex_subagent_child_routes_like_its_parent_across_replicas(
 
         # Bound the body so a wrongly accepted, heartbeat-only stream fails
         # immediately instead of keeping the test connected forever.
-        from omnigent.server.routes.sessions import routes_events
+        from triune.server.routes.sessions import routes_events
 
         async def finite_stream(*args: Any, **kwargs: Any) -> AsyncIterator[str]:
             yield "data: [DONE]\n\n"

@@ -1,3 +1,4 @@
+# Modified for Triune.
 spec_version: 1
 name: subagent-tool-limit
 description: >
@@ -10,7 +11,7 @@ description: >
 # executor.model and an executor.auth api-key block are stamped per-test so
 # the openai-agents harness hits the mock LLM server.
 executor:
-  type: omnigent
+  type: triune
   model: mock-parent-model
   config:
     harness: openai-agents
@@ -30,7 +31,7 @@ guardrails:
     parent_tool_limit:
       type: function
       function:
-        path: omnigent.policies.builtins.safety.max_tool_calls_per_session
+        path: triune.policies.builtins.safety.max_tool_calls_per_session
         arguments:
           limit: 10
 

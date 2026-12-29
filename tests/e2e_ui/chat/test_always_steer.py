@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: Settings → General "Always steer" dispatches busy follow-ups now."""
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ from urllib.parse import urlparse
 import httpx
 from playwright.sync_api import Locator, Page, Request, expect
 
-_STORAGE_KEY = "omnigent:always-steer"
+_STORAGE_KEY = "triune:always-steer"
 _COMPOSER_LABEL = "Message the agent"
 _INITIAL_DIRECT = "always-steer initial direct turn"
 _DIRECT_FOLLOWUP = "always-steer direct busy follow-up"

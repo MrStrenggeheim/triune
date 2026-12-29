@@ -81,7 +81,7 @@ vi.mock("@/hooks/useConversations", async () => {
         ? []
         : (override ??
           conversationsRef.current.filter(
-            (c) => (c.labels?.omni_project ?? null) === project && c.archived !== true,
+            (c) => (c.labels?.triune_project ?? null) === project && c.archived !== true,
           ));
       return {
         data: enabled
@@ -174,8 +174,8 @@ describe("Sidebar shift-click selection", () => {
     // Set up project "Alpha" with 2 sessions, plus 3 unfiled chat sessions
     projectsMock.push("Alpha");
     const sessions = [
-      conv("p1", { labels: { omni_project: "Alpha" } }),
-      conv("p2", { labels: { omni_project: "Alpha" } }),
+      conv("p1", { labels: { triune_project: "Alpha" } }),
+      conv("p2", { labels: { triune_project: "Alpha" } }),
       conv("c1"),
       conv("c2"),
       conv("c3"),
@@ -183,7 +183,7 @@ describe("Sidebar shift-click selection", () => {
     mockConversations(sessions);
 
     // Expand the Alpha project so its sessions are visible
-    localStorage.setItem("omnigent:expanded-project-sections", JSON.stringify(["Alpha"]));
+    localStorage.setItem("triune:expanded-project-sections", JSON.stringify(["Alpha"]));
 
     renderSidebar();
 
@@ -210,16 +210,16 @@ describe("Sidebar shift-click selection", () => {
     // Project "Alpha" has 3 sessions; the flat list has 2 unfiled chats.
     projectsMock.push("Alpha");
     const sessions = [
-      conv("p1", { labels: { omni_project: "Alpha" } }),
-      conv("p2", { labels: { omni_project: "Alpha" } }),
-      conv("p3", { labels: { omni_project: "Alpha" } }),
+      conv("p1", { labels: { triune_project: "Alpha" } }),
+      conv("p2", { labels: { triune_project: "Alpha" } }),
+      conv("p3", { labels: { triune_project: "Alpha" } }),
       conv("c1"),
       conv("c2"),
     ];
     mockConversations(sessions);
     // Selection mode preserves the current expansion; seed Alpha expanded so
     // its sessions are visible (the kebab no longer auto-expands folders).
-    localStorage.setItem("omnigent:expanded-project-sections", JSON.stringify(["Alpha"]));
+    localStorage.setItem("triune:expanded-project-sections", JSON.stringify(["Alpha"]));
     renderSidebar();
 
     // Enter selection mode via the Projects header kebab → project scope.
@@ -252,16 +252,16 @@ describe("Sidebar shift-click selection", () => {
     projectsMock.push("Alpha");
     // Global window: only p1, p2 (p3 is beyond it).
     mockConversations([
-      conv("p1", { labels: { omni_project: "Alpha" } }),
-      conv("p2", { labels: { omni_project: "Alpha" } }),
+      conv("p1", { labels: { triune_project: "Alpha" } }),
+      conv("p2", { labels: { triune_project: "Alpha" } }),
     ]);
     // The folder's OWN query returns p1, p2, p3 — p3 is out-of-window.
     projectSessionsMock.current["Alpha"] = [
-      conv("p1", { labels: { omni_project: "Alpha" } }),
-      conv("p2", { labels: { omni_project: "Alpha" } }),
-      conv("p3", { labels: { omni_project: "Alpha" } }),
+      conv("p1", { labels: { triune_project: "Alpha" } }),
+      conv("p2", { labels: { triune_project: "Alpha" } }),
+      conv("p3", { labels: { triune_project: "Alpha" } }),
     ];
-    localStorage.setItem("omnigent:expanded-project-sections", JSON.stringify(["Alpha"]));
+    localStorage.setItem("triune:expanded-project-sections", JSON.stringify(["Alpha"]));
     renderSidebar();
 
     fireEvent.pointerDown(screen.getByRole("button", { name: "Project list actions" }), {

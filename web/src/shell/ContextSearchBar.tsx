@@ -55,7 +55,7 @@ export function ContextSearchBar({ contained = false }: { contained?: boolean })
       tabIndex={0}
       style={
         !contained && (isIOSShell() || isAndroidShell())
-          ? { transform: "translateY(max(0px, calc(var(--omnigent-safe-top, 0px) - 0.5rem)))" }
+          ? { transform: "translateY(max(0px, calc(var(--triune-safe-top, 0px) - 0.5rem)))" }
           : undefined
       }
     >

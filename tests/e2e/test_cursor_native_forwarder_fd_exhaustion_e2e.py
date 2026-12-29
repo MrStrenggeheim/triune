@@ -1,8 +1,9 @@
+# Modified for Triune.
 """End-to-end regression: cursor-native transcript polling under fd exhaustion.
 
 The bug
 -------
-``forward_cursor_store_to_session`` (omnigent/harnesses/cursor_native/forwarder.py)
+``forward_cursor_store_to_session`` (triune/harnesses/cursor_native/forwarder.py)
 polls the cursor chat store every ~0.7s, and every poll re-checks chat
 ownership via ``_chat_claimed_by_other``, whose ``root.iterdir()`` opens a
 directory handle. When the process's file-descriptor table is exhausted
@@ -96,7 +97,7 @@ def _build_minimal_agent_bundle() -> bytes:
             "spec_version": 1,
             "name": "cursor-fwd-emfile-test",
             "executor": {
-                "type": "omnigent",
+                "type": "triune",
                 "config": {"harness": "openai-agents"},
             },
             "llm": {
@@ -191,14 +192,14 @@ async def _wait_for_mirrored_texts(
 
 
 # ---------------------------------------------------------------------------
-# Fixture: minimal Omnigent server subprocess (same pattern as
+# Fixture: minimal Triune server subprocess (same pattern as
 # tests/e2e/test_claude_native_forwarder_retry_dedup_e2e.py)
 # ---------------------------------------------------------------------------
 
 
 @pytest.fixture(scope="module")
 def emfile_server() -> Iterator[str]:
-    """Start a minimal Omnigent server subprocess; yield its base URL."""
+    """Start a minimal Triune server subprocess; yield its base URL."""
     port = find_free_port()
     base_url = f"http://127.0.0.1:{port}"
     tmp_root = Path(tempfile.mkdtemp(prefix="cursor-fwd-emfile-e2e-"))
@@ -210,19 +211,19 @@ def emfile_server() -> Iterator[str]:
     env = os.environ.copy()
     env["OPENAI_API_KEY"] = "stub-not-used"
     # Pin single-user header auth: the test drives headerless requests, and an
-    # ambient developer/CI shell exporting OMNIGENT_AUTH_ENABLED (or OIDC vars)
+    # ambient developer/CI shell exporting TRIUNE_AUTH_ENABLED (or OIDC vars)
     # would boot the server in login mode and 401 every call.
-    env["OMNIGENT_AUTH_PROVIDER"] = "header"
-    env["OMNIGENT_LOCAL_SINGLE_USER"] = "1"
+    env["TRIUNE_AUTH_PROVIDER"] = "header"
+    env["TRIUNE_LOCAL_SINGLE_USER"] = "1"
     for var in list(env):
         if (
-            var.startswith(("DATABRICKS_", "OMNIGENT_OIDC_"))
+            var.startswith(("DATABRICKS_", "TRIUNE_OIDC_"))
             or var.endswith("_SECRET")
             or var
             in (
                 "ANTHROPIC_API_KEY",
-                "OMNIGENT_AUTH_ENABLED",
-                "OMNIGENT_RUNNER_TUNNEL_TOKEN",
+                "TRIUNE_AUTH_ENABLED",
+                "TRIUNE_RUNNER_TUNNEL_TOKEN",
             )
         ):
             env.pop(var, None)
@@ -236,7 +237,7 @@ def emfile_server() -> Iterator[str]:
         [
             sys.executable,
             "-m",
-            "omnigent.cli",
+            "triune.cli",
             "server",
             "--port",
             str(port),
@@ -266,7 +267,7 @@ def emfile_server() -> Iterator[str]:
             log_handle.close()
             log_text = log_path.read_text(errors="replace")
             raise RuntimeError(
-                f"Omnigent server failed to start within 30 s. Log tail:\n{log_text[-2000:]}"
+                f"Triune server failed to start within 30 s. Log tail:\n{log_text[-2000:]}"
             )
         yield base_url
     finally:
@@ -311,10 +312,10 @@ async def test_fd_exhaustion_polls_do_not_emit_error_signature_and_mirror_recove
     window crashes at ``_chat_claimed_by_other``'s ``iterdir`` and logs the
     exact signature tracked by the ticket.
     """
-    from omnigent.harnesses.cursor_native import forwarder as fwd
+    from triune.harnesses.cursor_native import forwarder as fwd
 
     capture = _RecordCapture()
-    fwd_logger = logging.getLogger("omnigent.harnesses.cursor_native.forwarder")
+    fwd_logger = logging.getLogger("triune.harnesses.cursor_native.forwarder")
     fwd_logger.addHandler(capture)
 
     # A cursor-format chat store, laid out exactly as the TUI writes it:

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Claude's /compact completes on Tab and follows normal message queueing."""
 
 import re
@@ -20,7 +21,7 @@ def test_tab_completes_compact_until_explicit_submit(
     if harness == "claude-native":
         payload["labels"] = {
             **payload.get("labels", {}),
-            "omnigent.wrapper": "claude-code-native-ui",
+            "triune.wrapper": "claude-code-native-ui",
         }
     if busy:
         payload["status"] = "running"

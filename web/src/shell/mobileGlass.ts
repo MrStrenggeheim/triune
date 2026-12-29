@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Shared translucent treatment for mobile header menus.
 //
 // Menu popovers need an opaque-enough surface over scrolling content. All

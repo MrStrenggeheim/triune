@@ -1,3 +1,4 @@
+# Modified for Triune.
 """
 Integration test: ``LEVEL_READ`` callers get policy verdicts without session mutation.
 
@@ -20,15 +21,15 @@ from typing import Any
 import httpx
 import pytest
 
-from omnigent.runtime import get_caps
-from omnigent.runtime.caps import RuntimeCaps
-from omnigent.server.auth import LEVEL_EDIT, LEVEL_READ
-from omnigent.spec.types import FunctionPolicySpec, FunctionRef, Phase
-from omnigent.stores.conversation_store.sqlalchemy_store import (
+from tests.server.helpers import create_test_agent
+from triune.runtime import get_caps
+from triune.runtime.caps import RuntimeCaps
+from triune.server.auth import LEVEL_EDIT, LEVEL_READ
+from triune.spec.types import FunctionPolicySpec, FunctionRef, Phase
+from triune.stores.conversation_store.sqlalchemy_store import (
     SqlAlchemyConversationStore,
 )
-from omnigent.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
-from tests.server.helpers import create_test_agent
+from triune.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
 
 pytestmark = pytest.mark.asyncio
 
@@ -187,7 +188,7 @@ async def test_read_only_caller_gets_verdict_but_no_label_mutation(
         default_policies=[labeling_policy],
     )
     monkeypatch.setattr(
-        "omnigent.server.routes.sessions.get_caps",
+        "triune.server.routes.sessions.get_caps",
         lambda: patched_caps,
     )
 
@@ -241,7 +242,7 @@ async def test_edit_caller_persists_labels_as_before(
         default_policies=[labeling_policy],
     )
     monkeypatch.setattr(
-        "omnigent.server.routes.sessions.get_caps",
+        "triune.server.routes.sessions.get_caps",
         lambda: patched_caps,
     )
 
@@ -291,7 +292,7 @@ async def test_request_phase_ask_parks_server_side_and_collapses_to_allow(
         return True  # human approved
 
     monkeypatch.setattr(
-        "omnigent.server.routes.sessions._hold_native_ask_gate",
+        "triune.server.routes.sessions._hold_native_ask_gate",
         _fake_hold,
     )
     ask_policy = FunctionPolicySpec(
@@ -301,7 +302,7 @@ async def test_request_phase_ask_parks_server_side_and_collapses_to_allow(
     )
     original_caps = get_caps()
     monkeypatch.setattr(
-        "omnigent.server.routes.sessions.get_caps",
+        "triune.server.routes.sessions.get_caps",
         lambda: RuntimeCaps(
             execution_timeout=original_caps.execution_timeout,
             default_policies=[ask_policy],
@@ -340,7 +341,7 @@ async def test_request_phase_ask_decline_collapses_to_deny(
         return False  # declined / timeout
 
     monkeypatch.setattr(
-        "omnigent.server.routes.sessions._hold_native_ask_gate",
+        "triune.server.routes.sessions._hold_native_ask_gate",
         _fake_hold,
     )
     ask_policy = FunctionPolicySpec(
@@ -350,7 +351,7 @@ async def test_request_phase_ask_decline_collapses_to_deny(
     )
     original_caps = get_caps()
     monkeypatch.setattr(
-        "omnigent.server.routes.sessions.get_caps",
+        "triune.server.routes.sessions.get_caps",
         lambda: RuntimeCaps(
             execution_timeout=original_caps.execution_timeout,
             default_policies=[ask_policy],
@@ -385,7 +386,7 @@ async def test_request_phase_skips_gate_when_web_prompt_pending(
     the human). If the dedup regressed, the ASK policy below would enter the
     gate instead of returning a clean ALLOW.
     """
-    from omnigent.runtime import pending_inputs
+    from triune.runtime import pending_inputs
 
     # If the dedup is bypassed and the gate runs, this records the failure.
     gate_ran = {"called": False}
@@ -395,7 +396,7 @@ async def test_request_phase_skips_gate_when_web_prompt_pending(
         return True
 
     monkeypatch.setattr(
-        "omnigent.server.routes.sessions._hold_native_ask_gate",
+        "triune.server.routes.sessions._hold_native_ask_gate",
         _fail_hold,
     )
     ask_policy = FunctionPolicySpec(
@@ -405,7 +406,7 @@ async def test_request_phase_skips_gate_when_web_prompt_pending(
     )
     original_caps = get_caps()
     monkeypatch.setattr(
-        "omnigent.server.routes.sessions.get_caps",
+        "triune.server.routes.sessions.get_caps",
         lambda: RuntimeCaps(
             execution_timeout=original_caps.execution_timeout,
             default_policies=[ask_policy],
@@ -447,7 +448,7 @@ async def test_request_phase_gate_runs_when_the_only_queued_web_prompt_was_inter
     still be evaluated. If the interrupted entry counted, the ASK policy below
     would be skipped and the prompt let through.
     """
-    from omnigent.runtime import pending_inputs
+    from triune.runtime import pending_inputs
 
     held: dict[str, Any] = {}
 
@@ -456,7 +457,7 @@ async def test_request_phase_gate_runs_when_the_only_queued_web_prompt_was_inter
         return False  # declined
 
     monkeypatch.setattr(
-        "omnigent.server.routes.sessions._hold_native_ask_gate",
+        "triune.server.routes.sessions._hold_native_ask_gate",
         _hold_and_decline,
     )
     ask_policy = FunctionPolicySpec(
@@ -466,7 +467,7 @@ async def test_request_phase_gate_runs_when_the_only_queued_web_prompt_was_inter
     )
     original_caps = get_caps()
     monkeypatch.setattr(
-        "omnigent.server.routes.sessions.get_caps",
+        "triune.server.routes.sessions.get_caps",
         lambda: RuntimeCaps(
             execution_timeout=original_caps.execution_timeout,
             default_policies=[ask_policy],

@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Tests for downloadWorkspaceFile's two transports under a configured base path.
 //
 //   - Standalone browser: a direct anchor click, so the URL must carry the
@@ -7,7 +8,7 @@
 //
 // The seams (`@/lib/host`, `@/lib/identity`, `@/lib/nativeBridge`, the workspace
 // path helpers, the chat store) are mocked; `withBasePath` is the real thing,
-// reading `window.__OMNIGENT_BASE_PATH__`.
+// reading `window.__TRIUNE_BASE_PATH__`.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -46,12 +47,12 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
-  delete window.__OMNIGENT_BASE_PATH__;
+  delete window.__TRIUNE_BASE_PATH__;
 });
 
 describe("downloadWorkspaceFile base-path handling", () => {
   it("prefixes the standalone download anchor with the configured base path", async () => {
-    window.__OMNIGENT_BASE_PATH__ = "/proxy/6767";
+    window.__TRIUNE_BASE_PATH__ = "/proxy/6767";
     isDatabricksWorkspace.mockReturnValue(false);
     const appendSpy = vi.spyOn(document.body, "append").mockImplementation(() => {});
 
@@ -64,7 +65,7 @@ describe("downloadWorkspaceFile base-path handling", () => {
   });
 
   it("passes the raw url to authenticatedFetch on the managed branch (no double prefix)", async () => {
-    window.__OMNIGENT_BASE_PATH__ = "/proxy/6767";
+    window.__TRIUNE_BASE_PATH__ = "/proxy/6767";
     isDatabricksWorkspace.mockReturnValue(true);
     authenticatedFetch.mockResolvedValue({ ok: true, blob: async () => new Blob(["x"]) });
     vi.stubGlobal("URL", { createObjectURL: () => "blob:x", revokeObjectURL: () => {} });

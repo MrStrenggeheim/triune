@@ -319,7 +319,7 @@ def test_paged_subchats_and_shallow_hierarchy_guides(
                 "id": f"child-{index}",
                 "title": f"Child {index}",
                 "has_sidebar_children": index == 0,
-                "labels": {"omnigent.subchat.conversation_id": f"child-{index}"},
+                "labels": {"triune.subchat.conversation_id": f"child-{index}"},
                 "branch": {
                     "source_conversation_id": parent,
                     "reference_only": True,

@@ -14,14 +14,14 @@ import os
 import httpx
 import pytest
 
-from omnigent.runner.tool_dispatch import (
+from triune.runner.tool_dispatch import (
     _ungranted_tool_reason,
     build_native_relay_tool_schemas,
     execute_tool,
 )
-from omnigent.runtime.claude_questions import CLAUDE_QUESTION_EVENT, CLAUDE_QUESTION_TOOL
-from omnigent.spec.types import AgentSpec, ToolGroupsConfig
-from omnigent.tools.manager import ToolManager
+from triune.runtime.claude_questions import CLAUDE_QUESTION_EVENT, CLAUDE_QUESTION_TOOL
+from triune.spec.types import AgentSpec, ToolGroupsConfig
+from triune.tools.manager import ToolManager
 
 _ALL_OFF = ToolGroupsConfig(
     browser=False,
@@ -66,7 +66,7 @@ def test_native_relay_carries_every_group_by_default() -> None:
 
 @pytest.mark.parametrize("harness", ["claude-native", "codex-native"])
 def test_vault_relay_exposes_only_the_owner_request(harness: str) -> None:
-    from omnigent.runtime.prompt import native_connector_instructions
+    from triune.runtime.prompt import native_connector_instructions
 
     spec = _spec(ToolGroupsConfig())
     schemas = build_native_relay_tool_schemas(spec, effective_harness=harness)

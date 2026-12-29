@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Accent changes reach real chat surfaces without reintroducing response cards."""
 
 from __future__ import annotations
@@ -72,8 +73,8 @@ def test_chat_uses_selected_accent_and_flat_surfaces(
         "translucentSidebar": False,
     }
     page.add_init_script(
-        f"""localStorage.setItem('omnigent:ui-theme-palette', JSON.stringify('custom'));
-        localStorage.setItem('omnigent:custom-theme', JSON.stringify({json.dumps(config)}));"""
+        f"""localStorage.setItem('triune:ui-theme-palette', JSON.stringify('custom'));
+        localStorage.setItem('triune:custom-theme', JSON.stringify({json.dumps(config)}));"""
     )
     page.goto(f"{base}/c/{session_id}")
     assistant = page.locator('[data-testid="message-bubble"][data-role="assistant"]').first
@@ -131,9 +132,9 @@ def test_chat_uses_selected_accent_and_flat_surfaces(
     # Changing the accent preserves semantic status colors and changes decorative color.
     page.evaluate(
         """() => {
-          const config=JSON.parse(localStorage.getItem('omnigent:custom-theme'));
+          const config=JSON.parse(localStorage.getItem('triune:custom-theme'));
           config.accent='#7c3aed'; config.darkAccent='#c4a0ff';
-          localStorage.setItem('omnigent:custom-theme',JSON.stringify(config));
+          localStorage.setItem('triune:custom-theme',JSON.stringify(config));
         }"""
     )
     page.reload()

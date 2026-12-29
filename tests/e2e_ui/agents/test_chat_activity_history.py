@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Recorded native-command projection through the real Activity panel."""
 
 from __future__ import annotations

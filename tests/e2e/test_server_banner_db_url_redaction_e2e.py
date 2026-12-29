@@ -1,6 +1,7 @@
+# Modified for Triune.
 """E2E: the server startup banner must not print database credentials.
 
-An operator who points ``omnigent server`` at a remote database passes a
+An operator who points ``triune server`` at a remote database passes a
 credential-bearing SQLAlchemy URL (``...://user:PASSWORD@host/db``) via
 ``--database-uri`` / ``DATABASE_URL``. The startup banner echoes that URL to
 stdout, which in a container deployment lands verbatim in ``docker logs`` and
@@ -8,7 +9,7 @@ every log aggregator downstream — so the database password must be masked
 there.
 
 This test drives the REAL user journey: it spawns the actual
-``omnigent server`` CLI subprocess with a password-bearing database URI,
+``triune server`` CLI subprocess with a password-bearing database URI,
 captures its stdout (exactly what ``docker logs`` would show), and asserts
 the password does not appear in it.
 
@@ -45,7 +46,7 @@ from tests.e2e.helpers import HEALTH_TIMEOUT_S, POLL_INTERVAL_S
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
-# A cold `omnigent server` imports the whole stack before it prints the
+# A cold `triune server` imports the whole stack before it prints the
 # banner; reuse the suite-wide boot budget.
 _BANNER_TIMEOUT_S = HEALTH_TIMEOUT_S * 2
 
@@ -56,7 +57,7 @@ _DB_PASSWORD = "s3cretpw-hunter2"
 # Ambient config/credential vars would leak the harness's own setup into the
 # server under test or break HOME isolation; clearing whole prefixes keeps the
 # subprocess hermetic even for vars this file doesn't know about.
-_ENV_PREFIXES_TO_CLEAR = ("DATABRICKS_", "ANTHROPIC_", "OPENAI_", "OMNIGENT_")
+_ENV_PREFIXES_TO_CLEAR = ("DATABRICKS_", "ANTHROPIC_", "OPENAI_", "TRIUNE_")
 
 _TXN_KEYWORDS = {"BEGIN", "COMMIT", "ROLLBACK", "SAVEPOINT", "RELEASE"}
 
@@ -147,10 +148,10 @@ def _write_alembic_d1_shim(shim_dir: Path) -> None:
 
 
 def _server_env(home: Path, shim_dir: Path, d1_port: int) -> dict[str, str]:
-    """Build the isolated environment for the ``omnigent server`` subprocess.
+    """Build the isolated environment for the ``triune server`` subprocess.
 
     :param home: Isolated ``$HOME`` so the pidfile / logs never touch the
-        real ``~/.omnigent``.
+        real ``~/.triune``.
     :param shim_dir: Directory containing the Alembic dialect shim.
     :param d1_port: Loopback port of the in-process D1 emulator.
     :returns: The environment mapping for :class:`subprocess.Popen`.
@@ -174,7 +175,7 @@ def _server_env(home: Path, shim_dir: Path, d1_port: int) -> dict[str, str]:
 def test_server_startup_banner_does_not_print_db_password(tmp_path: Path) -> None:
     """The startup banner must mask the database password, not echo it.
 
-    Journey: an operator starts ``omnigent server`` against a remote database
+    Journey: an operator starts ``triune server`` against a remote database
     whose URL carries ``user:password@host`` credentials, then reads the
     first lines of the process log (``docker logs`` in a container deploy).
     The ``database:`` banner line must not contain the password.
@@ -183,7 +184,7 @@ def test_server_startup_banner_does_not_print_db_password(tmp_path: Path) -> Non
     # schema check is a fast no-op (running full migrations through the REST
     # emulator is slow and irrelevant to the banner under test).
     backing_db = tmp_path / "d1.db"
-    from omnigent.db.utils import get_or_create_engine
+    from triune.db.utils import get_or_create_engine
 
     get_or_create_engine(f"sqlite:///{backing_db}")
 
@@ -197,7 +198,7 @@ def test_server_startup_banner_does_not_print_db_password(tmp_path: Path) -> Non
     home = tmp_path / "home"
     home.mkdir()
 
-    db_uri = f"cloudflare_d1://omnigent:{_DB_PASSWORD}@omnigentdb"
+    db_uri = f"cloudflare_d1://triune:{_DB_PASSWORD}@triunedb"
     server_port = find_free_port()
     log_path = tmp_path / "server-stdout.log"
 
@@ -208,7 +209,7 @@ def test_server_startup_banner_does_not_print_db_password(tmp_path: Path) -> Non
                 [
                     sys.executable,
                     "-m",
-                    "omnigent.cli",
+                    "triune.cli",
                     "server",
                     "--host",
                     "127.0.0.1",
@@ -235,13 +236,13 @@ def test_server_startup_banner_does_not_print_db_password(tmp_path: Path) -> Non
                     break
                 if proc.poll() is not None:
                     pytest.fail(
-                        "omnigent server exited before printing its startup banner:\n"
+                        "triune server exited before printing its startup banner:\n"
                         + output[-4000:]
                     )
                 time.sleep(POLL_INTERVAL_S)
             else:
                 pytest.fail(
-                    "omnigent server did not print its startup banner within "
+                    "triune server did not print its startup banner within "
                     f"{_BANNER_TIMEOUT_S:.0f}s:\n" + log_path.read_text(errors="replace")[-4000:]
                 )
 

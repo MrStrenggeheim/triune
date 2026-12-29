@@ -1,4 +1,5 @@
 # Login and host authentication
+<!-- Modified for Triune. -->
 
 Users sign the CLI in to a Triune server with `triune login`, and register
 their machine as a host with `triune host` so sessions can run on it. The
@@ -121,10 +122,10 @@ This entry point has no CLI login step.
 
 Preconditions: the verification instance runs a header-mode server with no
 sign-in and no host daemon, so most of this feature cannot be driven there.
-Never run these commands against the real `~/.omnigent` or `~/.databrickscfg`.
+Never run these commands against the real `~/.triune` or `~/.databrickscfg`.
 
 - **Isolated CLI loop:** use [cli-setup-verify](../.claude/skills/cli-setup-verify/SKILL.md),
-  which drives the real `omnigent` binary in a PTY with a throwaway config and
+  which drives the real `triune` binary in a PTY with a throwaway config and
   data directory, for sign-in prompts and host commands.
 - **`cli-browser-ticket-consent`:** run
   `tests/e2e_ui/auth/test_oidc_login_flow.py::test_oidc_cli_ticket_completes_through_browser`
@@ -242,7 +243,7 @@ Never run these commands against the real `~/.omnigent` or `~/.databrickscfg`.
   in the simulator per `web/ios/README.md` ("OIDC sign-in", Manual verification)
   against an OIDC server whose manifest lists the app's redirect. The
   verification instance is header mode, so it can't show this. Component tests:
-  `web/ios/OmnigentTests/OidcWebSessionTests.swift`, `OidcCredentialsTests.swift`,
+  `web/ios/TriuneTests/OidcWebSessionTests.swift`, `OidcCredentialsTests.swift`,
   and `ServerManifestTests.swift`; server flow:
   `tests/server/integration/test_oidc_native_login.py`.
 - **`android-oidc-browser-sign-in` (Android app, own environment):** drive the
@@ -250,7 +251,7 @@ Never run these commands against the real `~/.omnigent` or `~/.databrickscfg`.
   verification) against an OIDC server whose manifest lists the app's redirect.
   The verification instance is header mode, so it can't show this. Component
   tests: `OidcSessionControllerTest.kt`, `OidcCredentialsTest.kt`, and
-  `ServerManifestTest.kt` in `web/android/app/src/test/java/ai/omnigent/android/`;
+  `ServerManifestTest.kt` in `web/android/app/src/test/java/io/github/mrstrenggeheim/triune/android/`;
   server flow: `tests/server/integration/test_oidc_native_login.py`.
 - **Desktop sign-out (Server menu and sidebar picker):** connect the desktop to an
   OIDC server or a Databricks workspace, choose **Server → Sign Out of Server**,
@@ -295,10 +296,10 @@ Never run these commands against the real `~/.omnigent` or `~/.databrickscfg`.
   the same host command. A successful browser sign-in must also return to the
   Databricks CLI's localhost callback on the machine running the command;
   signing in on another machine does not complete that callback.
-- The iOS app also needs the server to list `ai.omnigent.ios:/oauth/callback`
+- The iOS app also needs the server to list `io.github.mrstrenggeheim.triune.ios:/oauth/callback`
   in its manifest; an OIDC server without it keeps the ticket sign-in in Safari.
 - The Android app also needs the server to list
-  `ai.omnigent.android:/oauth/callback` in its manifest; an OIDC server without
+  `io.github.mrstrenggeheim.triune.android:/oauth/callback` in its manifest; an OIDC server without
   it keeps the ticket sign-in in the browser. Browsers without Auth Tab hand the
   redirect to the app through a Custom Tab intent instead, so check both when a
   sign-in never returns to the app.

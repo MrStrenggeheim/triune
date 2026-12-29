@@ -6,7 +6,7 @@ import os
 
 import pytest
 
-from omnigent.harnesses.qwen_native import main
+from triune.harnesses.qwen_native import main
 
 
 @pytest.mark.skipif(

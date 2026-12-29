@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Integration tests for S3ArtifactStore against a mocked S3/R2 backend.
 
 The mock is `moto` (the standard S3-compatible mock library) rather than a
@@ -10,9 +11,9 @@ import pytest
 from botocore.exceptions import ClientError
 from moto import mock_aws
 
-from omnigent.stores.artifact_store.s3 import S3ArtifactStore, _make_client
+from triune.stores.artifact_store.s3 import S3ArtifactStore, _make_client
 
-_BUCKET = "omnigent-test-artifacts"
+_BUCKET = "triune-test-artifacts"
 
 
 @pytest.fixture()

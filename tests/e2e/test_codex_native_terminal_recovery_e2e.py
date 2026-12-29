@@ -1,6 +1,7 @@
+# Modified for Triune.
 """Real Codex/tmux recovery against an isolated local model endpoint.
 
-Use empty CODEX_HOME and OMNIGENT_CONFIG_HOME.
+Use empty CODEX_HOME and TRIUNE_CONFIG_HOME.
 """
 
 from __future__ import annotations
@@ -20,18 +21,18 @@ import httpx
 import pytest
 import yaml
 
-from omnigent._wrapper_labels import (
+from tests._helpers.operator_agents import post_operator_session
+from tests._helpers.session import bundle_files, send_user_text
+from tests.e2e.conftest import configure_mock_llm, release_mock_gate
+from tests.e2e.test_host_codex_native_e2e import _poll_for_assistant_marker
+from triune._wrapper_labels import (
     CODEX_NATIVE_WRAPPER_VALUE,
     UI_MODE_LABEL_KEY,
     UI_MODE_TERMINAL_VALUE,
     WRAPPER_LABEL_KEY,
 )
-from omnigent.harnesses.codex_native.bridge import bridge_dir_for_bridge_id, read_bridge_state
-from omnigent.harnesses.codex_native.main import _materialize_codex_agent_spec
-from tests._helpers.operator_agents import post_operator_session
-from tests._helpers.session import bundle_files, send_user_text
-from tests.e2e.conftest import configure_mock_llm, release_mock_gate
-from tests.e2e.test_host_codex_native_e2e import _poll_for_assistant_marker
+from triune.harnesses.codex_native.bridge import bridge_dir_for_bridge_id, read_bridge_state
+from triune.harnesses.codex_native.main import _materialize_codex_agent_spec
 
 _SYSTEM_CODEX_CONFIG = Path("/etc/codex/managed_config.toml")
 pytestmark = [
@@ -250,7 +251,7 @@ def test_codex_terminal_recovery_preserves_inflight_turn(
             )
         (tmp_path / "recovery-evidence.json").write_text(json.dumps(evidence, indent=2))
     finally:
-        log_dir = Path(os.environ["OMNIGENT_DATA_DIR"]) / "logs"
+        log_dir = Path(os.environ["TRIUNE_DATA_DIR"]) / "logs"
         if log_dir.exists():
             shutil.copytree(log_dir, tmp_path / "logs", dirs_exist_ok=True)
         transcript = http_client.get(f"/v1/sessions/{session_id}/items", params={"limit": 100})

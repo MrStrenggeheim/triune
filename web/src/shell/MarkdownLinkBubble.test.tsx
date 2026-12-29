@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Tests for MarkdownLinkBubble — the Open popup shown while the editor caret
 // rests in a link. A real headless TipTap editor drives the selection; jsdom
 // has no layout, so Range rects are stubbed to give coordsAtPos a position.

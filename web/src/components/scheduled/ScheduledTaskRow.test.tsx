@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Tests for ScheduledTaskRow: the server-sourced next-run text and the ⋯ menu
 // actions (Run now / Pause-Resume / Edit / Delete) dispatching their callbacks.
 //

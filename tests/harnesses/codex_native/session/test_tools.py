@@ -14,13 +14,13 @@ from typing import Any
 import httpx
 import pytest
 
-from omnigent.harnesses.codex_native import forwarder as codex_native_forwarder
 from tests.harnesses.codex_native.session._support import (
     _capture_handler,
     _forwarder_context,
     _recording_forwarder_client,
     _write_forwarder_bridge,
 )
+from triune.harnesses.codex_native import forwarder as codex_native_forwarder
 
 
 @pytest.mark.asyncio
@@ -35,7 +35,7 @@ from tests.harnesses.codex_native.session._support import (
             "Completed.\nReturned 0 content blocks.\nPrivate payload omitted.",
         ),
         (
-            "omnigent",
+            "triune",
             "sys_session_get_history",
             "completed",
             {"isError": True},
@@ -92,7 +92,7 @@ async def test_mcp_tool_start_completion_and_replay(
             "Returned 1 memory match.",
         ),
         (
-            "omnigent",
+            "triune",
             "sys_session_get_history",
             {"conversation_id": "private", "tail_items": 10, "content_max_chars": True},
             {"content": [{"text": '{"items":[{"text":"private"}]}'}]},
@@ -220,7 +220,7 @@ def test_plan_todos_from_update_skips_malformed_and_empty() -> None:
 
 def test_forwarder_posts_completed_codex_plan_item() -> None:
     """
-    Completed Codex ``plan`` thread items are mirrored into Omnigent history.
+    Completed Codex ``plan`` thread items are mirrored into Triune history.
 
     This covers resume/replay and final transcript state, where the
     plan arrives as a completed thread item rather than a live
@@ -271,7 +271,7 @@ async def _replay_completed_item(
     Drive one Codex ``item/completed`` notification through the forwarder.
 
     :param item: Codex item payload, e.g. a ``commandExecution`` item.
-    :param handler: MockTransport handler capturing the Omnigent posts.
+    :param handler: MockTransport handler capturing the Triune posts.
     :returns: None.
     """
     async with httpx.AsyncClient(
@@ -298,7 +298,7 @@ def test_forwarder_posts_codex_command_execution_tool_call() -> None:
 
     Native Codex sessions run Codex's own shell tool, so the single
     ``item/completed`` (which carries both the command and its
-    aggregated output) must be mirrored as the Omnigent ``function_call`` /
+    aggregated output) must be mirrored as the Triune ``function_call`` /
     ``function_call_output`` pair the web UI renders. The item shape
     here matches a real app-server capture.
     """

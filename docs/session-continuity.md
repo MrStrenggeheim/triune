@@ -6,7 +6,7 @@ Only an identified send or continuation requests execution.
 
 ## Client contract
 
-Use the [server reconnect contract](../omnigent/server/API.md#reconnect-contract) and existing navigation, composer, retry and branch controls.
+Use the [server reconnect contract](../triune/server/API.md#reconnect-contract) and existing navigation, composer, retry and branch controls.
 Keep authorization, committed history, runner selection and delivery decisions on the server.
 
 | Operation | Client responsibility |
@@ -49,7 +49,7 @@ An unresolved claim still needs evidence of the original outcome.
 ## Queued follow-ups
 
 The web client uses the server queue only when `GET /v1/info` explicitly returns `durable_message_queue: true`.
-[ServerInfoResponse](../omnigent/server/app.py) publishes this capability when the durable dispatcher is present.
+[ServerInfoResponse](../triune/server/app.py) publishes this capability when the durable dispatcher is present.
 The [composer](../web/src/store/chatStore.ts) submits each eligible busy-chat follow-up to the session's `/queued-messages` endpoint.
 The server stores the message under its original author and destination and keeps dispatching eligible messages after every browser closes.
 An older server without the capability still needs a running client to submit follow-ups through `/events`.

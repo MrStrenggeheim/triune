@@ -16,7 +16,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Comment } from "@/hooks/useComments";
 import { useCanEdit } from "@/hooks/usePermissions";
 import { useIsEmbedded } from "@/lib/embedded";
-import { getOmnigentHtmlPreviewFrame } from "@/lib/host";
+import { getTriuneHtmlPreviewFrame } from "@/lib/host";
 import { randomUUID } from "@/lib/randomUUID";
 import { type ActiveSelection, HTML_PREVIEW_SANDBOX } from "./codeViewerHelpers";
 import {
@@ -91,7 +91,7 @@ export function HtmlCommentViewer({
 }: HtmlCommentViewerProps) {
   const canEdit = useCanEdit(conversationId);
   const isEmbedded = useIsEmbedded();
-  const HtmlPreviewFrame = getOmnigentHtmlPreviewFrame();
+  const HtmlPreviewFrame = getTriuneHtmlPreviewFrame();
   // Only the default srcdoc frame inherits the host CSP. Isolated host frames
   // use the inline bridge to avoid cross-origin requests back to the host.
   const loadBridgeExternally = isEmbedded && !HtmlPreviewFrame;

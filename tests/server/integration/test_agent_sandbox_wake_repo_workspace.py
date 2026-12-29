@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Regression: waking ``agent_sandbox`` must rebuild recorded repo workspaces.
 
 User journey:
@@ -19,7 +20,7 @@ message POST spawns for a dormant resumable host) against the production
 ``create_app`` and host tunnel; only the sandbox itself is faked. The fake
 models the agent-sandbox provider faithfully — resume wipes the ephemeral HOME,
 ``start_host`` recreates only what it is told to — and mirrors the real host's
-workspace check in ``omnigent/host/connect.py`` (refuse with
+workspace check in ``triune/host/connect.py`` (refuse with
 ``workspace_missing`` when the workspace dir is absent). Whether each repo is
 reconstructed on wake therefore depends entirely on what the real wake path
 passes into ``start_host``; the fake presupposes nothing.
@@ -40,8 +41,14 @@ from asgiref.testing import ApplicationCommunicator
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
-from omnigent.entities import Conversation
-from omnigent.host.frames import (
+from tests.server.helpers import (
+    FakeSandboxLauncher,
+    HostStartInvocation,
+    create_test_agent,
+)
+from tests.server.helpers import websocket_scope as _websocket_scope
+from triune.entities import Conversation
+from triune.host.frames import (
     WORKSPACE_MISSING_ERROR_CODE,
     HostHelloFrame,
     HostLaunchRunnerFrame,
@@ -49,31 +56,25 @@ from omnigent.host.frames import (
     decode_host_frame,
     encode_host_frame,
 )
-from omnigent.onboarding.sandboxes.types import SandboxCapabilities
-from omnigent.runner.identity import token_bound_runner_id
-from omnigent.runtime.agent_cache import AgentCache
-from omnigent.server.app import create_app
-from omnigent.server.host_registry import HostRegistry
-from omnigent.server.managed_hosts import (
+from triune.onboarding.sandboxes.types import SandboxCapabilities
+from triune.runner.identity import token_bound_runner_id
+from triune.runtime.agent_cache import AgentCache
+from triune.server.app import create_app
+from triune.server.host_registry import HostRegistry
+from triune.server.managed_hosts import (
     ManagedSandboxConfig,
     ManagedSandboxDeployment,
     RepoWorkspace,
 )
-from omnigent.server.routes import sessions as sessions_module
-from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
-from omnigent.stores.artifact_store.local import LocalArtifactStore
-from omnigent.stores.comment_store.sqlalchemy_store import SqlAlchemyCommentStore
-from omnigent.stores.conversation_store.sqlalchemy_store import (
+from triune.server.routes import sessions as sessions_module
+from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
+from triune.stores.artifact_store.local import LocalArtifactStore
+from triune.stores.comment_store.sqlalchemy_store import SqlAlchemyCommentStore
+from triune.stores.conversation_store.sqlalchemy_store import (
     SqlAlchemyConversationStore,
 )
-from omnigent.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
-from omnigent.stores.host_store import HostStore
-from tests.server.helpers import (
-    FakeSandboxLauncher,
-    HostStartInvocation,
-    create_test_agent,
-)
-from tests.server.helpers import websocket_scope as _websocket_scope
+from triune.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
+from triune.stores.host_store import HostStore
 
 pytestmark = pytest.mark.asyncio
 
@@ -186,7 +187,7 @@ async def _serve_agent_sandbox_host(
 
     Connects to the app's REAL host tunnel with only the launch token, sends
     hello, then answers the first launch frame the way the real host in
-    ``omnigent/host/connect.py`` does: ``launched`` when the requested workspace
+    ``triune/host/connect.py`` does: ``launched`` when the requested workspace
     directory exists in the sandbox, else refuse with ``workspace_missing``.
     The answered result is recorded on ``fake.launch_results``.
 
@@ -194,7 +195,7 @@ async def _serve_agent_sandbox_host(
         so the ASGI task (and the online host row) stay alive.
     """
     scope = _websocket_scope(f"/v1/hosts/{host_id}/tunnel")
-    scope["headers"] = [(b"x-omnigent-host-token", token.encode("ascii"))]
+    scope["headers"] = [(b"x-triune-host-token", token.encode("ascii"))]
     comm = ApplicationCommunicator(app, scope)
     await comm.send_input({"type": "websocket.connect"})
     accepted = await comm.receive_output(timeout=5.0)
@@ -293,11 +294,11 @@ async def test_agent_sandbox_wake_reconstructs_repo_workspaces(
     """
     # A healthy fake host registers well under a second; shrink the online-poll
     # budget so a wake/registration regression fails in seconds.
-    monkeypatch.setattr("omnigent.server.managed_hosts.MANAGED_HOST_ONLINE_TIMEOUT_S", 10)
+    monkeypatch.setattr("triune.server.managed_hosts.MANAGED_HOST_ONLINE_TIMEOUT_S", 10)
     # Keep the runner-connect wait short (it is stubbed to succeed below, so this
     # only bounds any residual waiting).
     monkeypatch.setattr(
-        "omnigent.server.routes.sessions._HOST_RELAUNCH_RUNNER_CONNECT_TIMEOUT_S", 0.2
+        "triune.server.routes.sessions._HOST_RELAUNCH_RUNNER_CONNECT_TIMEOUT_S", 0.2
     )
 
     artifact_store = LocalArtifactStore(str(tmp_path / "artifacts"))

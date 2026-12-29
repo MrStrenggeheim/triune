@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Integration test for the detect_thrashing context policy.
 
 Exercises the detect_thrashing policy through the
@@ -19,14 +20,14 @@ from typing import Any
 import httpx
 import pytest
 
-from omnigent.runtime import get_caps
-from omnigent.spec.types import FunctionPolicySpec, FunctionRef, Phase, PhaseSelector
 from tests.server.helpers import create_session_for_agent as _create_session
 from tests.server.helpers import create_test_agent
+from triune.runtime import get_caps
+from triune.spec.types import FunctionPolicySpec, FunctionRef, Phase, PhaseSelector
 
 pytestmark = pytest.mark.asyncio
 
-_DETECT_THRASHING = "omnigent.policies.builtins.context.detect_thrashing"
+_DETECT_THRASHING = "triune.policies.builtins.context.detect_thrashing"
 
 
 def _install_thrashing_policy(
@@ -64,7 +65,7 @@ def _install_thrashing_policy(
         default_policies=[policy],
     )
     monkeypatch.setattr(
-        "omnigent.server.routes.sessions.get_caps",
+        "triune.server.routes.sessions.get_caps",
         lambda: patched_caps,
     )
 

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the server's resource-addressed terminal-attach WS route.
 
 The route at
@@ -27,26 +28,26 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from omnigent.entities import Conversation, SessionPermission
-from omnigent.inner.terminal import TerminalInstance
-from omnigent.runtime import (
+from tests.runner.helpers import make_test_terminal_instance
+from triune.entities import Conversation, SessionPermission
+from triune.inner.terminal import TerminalInstance
+from triune.runtime import (
     _globals,
     set_runner_client,
     set_runner_router,
     set_runner_ws_factory,
 )
-from omnigent.server._runner_ws_tunnel import WrongReplicaWSError
-from omnigent.server.auth import (
+from triune.server._runner_ws_tunnel import WrongReplicaWSError
+from triune.server.auth import (
     LEVEL_EDIT,
     LEVEL_OWNER,
     LEVEL_READ,
     RESERVED_USER_PUBLIC,
     UnifiedAuthProvider,
 )
-from omnigent.server.routes.terminal_attach import create_terminal_attach_router
-from omnigent.terminals import TerminalRegistry
-from omnigent.terminals.ws_common import WS_CLOSE_WRONG_REPLICA
-from tests.runner.helpers import make_test_terminal_instance
+from triune.server.routes.terminal_attach import create_terminal_attach_router
+from triune.terminals import TerminalRegistry
+from triune.terminals.ws_common import WS_CLOSE_WRONG_REPLICA
 
 
 class _StubPermissionStore:
@@ -153,7 +154,7 @@ def server_registry(tmp_path: Path) -> Iterator[TerminalRegistry]:
     Install a fresh :class:`TerminalRegistry` as the server's
     runtime singleton for the duration of the test.
 
-    The route reads via :func:`omnigent.runtime.get_terminal_registry`,
+    The route reads via :func:`triune.runtime.get_terminal_registry`,
     which dereferences the module-level singleton. Tests install
     their own registry and restore the prior value at teardown so
     they're isolated from each other and from any leftover state
@@ -699,7 +700,7 @@ async def test_attach_terminal_local_fallback_uses_control_mode(
         calls.append((socket_path, tmux_target, read_only))
 
     monkeypatch.setattr(
-        "omnigent.server.routes.terminal_attach.bridge_tmux_control_to_websocket",
+        "triune.server.routes.terminal_attach.bridge_tmux_control_to_websocket",
         fake_control,
     )
 

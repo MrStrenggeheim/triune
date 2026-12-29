@@ -1,3 +1,4 @@
+# Modified for Triune.
 """UI journey: a Claude Task sub-agent's Agents-rail row must carry a
 human-readable name, not the raw sub-agent hash id.
 
@@ -40,7 +41,7 @@ from tests.e2e_ui.conftest import open_right_rail
 
 # Realistic Claude-side identifiers, shaped like the values the claude-native
 # forwarder reads from ``agent-<id>.meta.json`` (see
-# ``omnigent/harnesses/claude_native/forwarder.py``).
+# ``triune/harnesses/claude_native/forwarder.py``).
 _SUBAGENT_ID = "a5c7effac5a9a35ab"
 _AGENT_TYPE = "Explore"
 _DESCRIPTION = "Investigate web UI session data flow"
@@ -100,8 +101,8 @@ def test_claude_task_subagent_row_is_named_not_hash(
         f"{base_url}/v1/sessions/{parent_id}/child_sessions", timeout=10.0
     ).json()["data"]
     (child,) = [c for c in children if c["id"] == child_id]
-    assert child["labels"]["omnigent.wrapper"] == "claude-code-native-ui-subagent"
-    assert child["labels"]["omnigent.claude_native.description"] == _DESCRIPTION
+    assert child["labels"]["triune.wrapper"] == "claude-code-native-ui-subagent"
+    assert child["labels"]["triune.claude_native.description"] == _DESCRIPTION
 
     # The user journey: open the parent session, expand the Workspace rail,
     # and switch to the Agents tab where the sub-agent tree renders.

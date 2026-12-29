@@ -1,3 +1,4 @@
+# Modified for Triune.
 """
 Integration tests for the ``sys_agent_start`` policy gate in the runner.
 
@@ -22,15 +23,15 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from omnigent.runner import create_runner_app
-from omnigent.spec.types import (
+from tests.runner.helpers import NullServerClient
+from triune.runner import create_runner_app
+from triune.spec.types import (
     AgentSpec,
     ExecutorSpec,
     FunctionPolicySpec,
     FunctionRef,
     GuardrailsSpec,
 )
-from tests.runner.helpers import NullServerClient
 
 # ── Stubs ────────────────────────────────────────────────────────────────
 
@@ -140,7 +141,7 @@ def _spec_with_enforce_sandbox(
     :returns: An ``AgentSpec`` with guardrails containing the
         ``enforce_sandbox`` policy.
     """
-    from omnigent.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
+    from triune.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
 
     factory_args: dict[str, Any] = {
         "sandbox_type": sandbox_type,
@@ -166,7 +167,7 @@ def _spec_with_enforce_sandbox(
                     name="force_bwrap",
                     on=None,
                     function=FunctionRef(
-                        path="omnigent.policies.builtins.safety.enforce_sandbox",
+                        path="triune.policies.builtins.safety.enforce_sandbox",
                         arguments=factory_args,
                     ),
                 ),
@@ -264,7 +265,7 @@ async def test_enforce_sandbox_no_policy_leaves_spec_unchanged() -> None:
     Control test: ensures the gate is a no-op when no policy applies.
     If this fails, the gate is mutating specs unconditionally.
     """
-    from omnigent.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
+    from triune.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
 
     spec = AgentSpec(
         spec_version=1,
@@ -373,7 +374,7 @@ async def test_create_session_seeds_model_override_into_spawn_env() -> None:
     ``tests/runtime/harnesses/test_process_manager.py::
     test_get_client_seeds_model_and_reuses_without_respawn``.
     """
-    from omnigent.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
+    from triune.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
 
     spec = AgentSpec(
         spec_version=1,
@@ -433,7 +434,7 @@ def _session_init_body(
     takes the modern envelope path (no snapshot GET) and reads the override
     straight from the envelope snapshot.
     """
-    from omnigent.runner.session_init_protocol import (
+    from triune.runner.session_init_protocol import (
         SESSION_INIT_PAYLOAD_KEY,
         SESSION_INIT_PROTOCOL_VERSION,
         RunnerSessionInitEnvelope,
@@ -472,7 +473,7 @@ async def test_create_session_seeds_model_override_from_envelope() -> None:
     initial spawn — never falling back to a server GET. The server client
     here would raise on any GET, proving the value came from the envelope.
     """
-    from omnigent.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
+    from triune.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
 
     class _NoSnapshotGetServerClient(NullServerClient):
         """Fails a session-snapshot GET so a stray fallback read is caught.
@@ -549,7 +550,7 @@ async def test_reinit_after_model_switch_seeds_fresh_override() -> None:
     legacy fallback reads it fresh each init, so switching the server-side
     override between two inits must change the seeded spawn env.
     """
-    from omnigent.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
+    from triune.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
 
     spec = AgentSpec(
         spec_version=1,

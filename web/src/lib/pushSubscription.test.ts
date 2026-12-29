@@ -39,13 +39,13 @@ Object.defineProperty(navigator, "serviceWorker", {
 
 afterEach(() => {
   localStorage.clear();
-  delete window.__OMNIGENT_BASE_PATH__;
+  delete window.__TRIUNE_BASE_PATH__;
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
 it("prepares the worker under the app prefix and enrolls only on the explicit action", async () => {
-  window.__OMNIGENT_BASE_PATH__ = "/triune";
+  window.__TRIUNE_BASE_PATH__ = "/triune";
   const { register, worker } = installPush();
   const prepared = await preparePushEnrollment();
   expect(register).toHaveBeenCalledWith("/triune/completion-service-worker.js", {

@@ -1,6 +1,7 @@
+# Modified for Triune.
 """E2E: the "Open links in the in-app browser" setting on the desktop shell.
 
-Plain Chromium stands in for Electron via a minimal ``window.omnigentDesktop``
+Plain Chromium stands in for Electron via a minimal ``window.triuneDesktop``
 stub (as in ``test_browser_tab.py``) that records ``browserOpenOrNavigate``.
 """
 
@@ -28,7 +29,7 @@ _NOOP_SUBSCRIPTIONS = ", ".join(
 )
 _SHELL_STUB = f"""
 window.__calls = [];
-window.omnigentDesktop = {{
+window.triuneDesktop = {{
   kind: "electron",
   setBadgeCount() {{}},
   notify: () => Promise.resolve(false),

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: Web exposes and returns Codex MCP persistence choices.
 
 A synthetic native-Codex hook parks the same MCP approval request the Codex
@@ -44,9 +45,9 @@ def test_codex_mcp_session_approval_round_trip(
         "params": {
             "threadId": "thread_e2e",
             "turnId": "turn_e2e",
-            "serverName": "omnigent",
+            "serverName": "triune",
             "mode": "form",
-            "message": 'Allow the omnigent MCP server to run tool "sys_read_inbox"?',
+            "message": 'Allow the triune MCP server to run tool "sys_read_inbox"?',
             "requestedSchema": {"type": "object", "properties": {}},
             "_meta": {
                 "codex_approval_kind": "mcp_tool_call",

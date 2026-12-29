@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: a delete between page fetches must not silently truncate enumeration.
 
 ``_apply_cursor`` resolves an ``after`` cursor's sort key with a scalar
@@ -29,14 +30,14 @@ from typing import Any
 import httpx
 import pytest
 
-from omnigent.runtime.policies.builder import (
+from tests.server.helpers import create_test_agent
+from triune.runtime.policies.builder import (
     _SUBTREE_USAGE_PAGE_SIZE,
     load_session_usage,
 )
-from omnigent.stores.conversation_store.sqlalchemy_store import (
+from triune.stores.conversation_store.sqlalchemy_store import (
     SqlAlchemyConversationStore,
 )
-from tests.server.helpers import create_test_agent
 
 _PAGE_LIMIT = 2
 

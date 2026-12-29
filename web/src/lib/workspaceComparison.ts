@@ -1,3 +1,4 @@
+// Modified for Triune.
 import {
   readResourceViewState,
   writeResourceViewState,
@@ -72,7 +73,7 @@ export function workspaceComparisonKey(identity: WorkspaceComparisonIdentity): s
     : undefined;
 }
 
-const STORAGE_KEY = "omnigent:workspace-comparisons:v1";
+const STORAGE_KEY = "triune:workspace-comparisons:v1";
 const MAX_SELECTIONS = 100;
 function readSelections(): Map<string, WorkspaceComparison> {
   try {
@@ -202,7 +203,7 @@ export function isRevisionComparison(value: WorkspaceComparison) {
   return value.source === "since" || value.source === "range" || value.source === "commit";
 }
 
-const FILE_SCOPES_STORAGE_KEY = "omnigent:file-comparison-scopes:v1";
+const FILE_SCOPES_STORAGE_KEY = "triune:file-comparison-scopes:v1";
 function readFileScopes(): Map<string, WorkspaceComparisonView> {
   try {
     const stored: unknown = JSON.parse(localStorage.getItem(FILE_SCOPES_STORAGE_KEY) ?? "[]");

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Block meaningful UI regressions without mistaking runner noise for one."""
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from dev.benchmarks.omnigent import schema
+from dev.benchmarks.triune import schema
 from dev.benchmarks.ui import run as ui_run
 from dev.benchmarks.ui.run import (
     assess_reports,

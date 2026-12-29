@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the managed-path sandbox keepalive.
 
 Covers the resolution chain (runner -> session -> host -> provider), the
@@ -13,8 +14,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from omnigent.onboarding.sandboxes.base import SandboxCapabilityError
-from omnigent.server import managed_host_keepalive
+from triune.onboarding.sandboxes.base import SandboxCapabilityError
+from triune.server import managed_host_keepalive
 
 
 class _Launcher:
@@ -146,7 +147,7 @@ def test_worker_runs_inside_the_callers_workspace_scope(
     """
     from concurrent.futures import ThreadPoolExecutor
 
-    from omnigent.db.db_models import current_workspace_id, workspace_scope
+    from triune.db.db_models import current_workspace_id, workspace_scope
 
     seen: list[int] = []
 
@@ -243,18 +244,18 @@ def test_keepalive_interval_is_provider_scoped(monkeypatch: pytest.MonkeyPatch) 
     cheap default so lowering agent_sandbox's cadence does not multiply their
     write load. An explicit env override wins for both.
     """
-    from omnigent.onboarding.sandboxes.base import resolve_managed_keepalive_interval_s
+    from triune.onboarding.sandboxes.base import resolve_managed_keepalive_interval_s
 
-    monkeypatch.delenv("OMNIGENT_MANAGED_KEEPALIVE_INTERVAL_S", raising=False)
+    monkeypatch.delenv("TRIUNE_MANAGED_KEEPALIVE_INTERVAL_S", raising=False)
     assert resolve_managed_keepalive_interval_s("agent_sandbox") == 60.0
     assert resolve_managed_keepalive_interval_s("modal") == 600.0
     assert resolve_managed_keepalive_interval_s() == 600.0
-    monkeypatch.setenv("OMNIGENT_MANAGED_KEEPALIVE_INTERVAL_S", "15")
+    monkeypatch.setenv("TRIUNE_MANAGED_KEEPALIVE_INTERVAL_S", "15")
     assert resolve_managed_keepalive_interval_s("agent_sandbox") == 15.0
     assert resolve_managed_keepalive_interval_s("modal") == 15.0
     # A finite-but-huge override is clamped to the max, not passed through where
     # it would overflow the window-floor math (ceil(2 * interval)).
-    monkeypatch.setenv("OMNIGENT_MANAGED_KEEPALIVE_INTERVAL_S", "1e308")
+    monkeypatch.setenv("TRIUNE_MANAGED_KEEPALIVE_INTERVAL_S", "1e308")
     assert resolve_managed_keepalive_interval_s("agent_sandbox") == 3600.0
 
 
@@ -271,7 +272,7 @@ def test_successful_keepalive_logs_at_info_on_the_server_logger(
         launcher=launcher,
         host=SimpleNamespace(user_id="alice", sandbox_id="sbx1", sandbox_provider="agent_sandbox"),
     )
-    with caplog.at_level(logging.INFO, logger="omnigent.server.managed_host_keepalive"):
+    with caplog.at_level(logging.INFO, logger="triune.server.managed_host_keepalive"):
         managed_host_keepalive._keep_alive_for_runner("r1")
     assert any("kept managed sandbox sbx1 alive" in r.getMessage() for r in caplog.records)
 
@@ -290,7 +291,7 @@ def test_soft_failed_keepalive_suppresses_the_success_info(
         launcher=launcher,
         host=SimpleNamespace(user_id="alice", sandbox_id="sbx1", sandbox_provider="agent_sandbox"),
     )
-    with caplog.at_level(logging.INFO, logger="omnigent.server.managed_host_keepalive"):
+    with caplog.at_level(logging.INFO, logger="triune.server.managed_host_keepalive"):
         managed_host_keepalive._keep_alive_for_runner("r1")
     assert launcher.calls == ["sbx1"]  # attempted
     assert not any("kept managed sandbox" in r.getMessage() for r in caplog.records)
@@ -303,7 +304,7 @@ def test_keepalive_interval_caches_the_runners_provider(monkeypatch: pytest.Monk
     _keep_alive_for_runner resolves the provider, the runner's own cadence is
     cached and returned.
     """
-    monkeypatch.delenv("OMNIGENT_MANAGED_KEEPALIVE_INTERVAL_S", raising=False)
+    monkeypatch.delenv("TRIUNE_MANAGED_KEEPALIVE_INTERVAL_S", raising=False)
     monkeypatch.setattr(managed_host_keepalive, "_runner_interval_s", {})
     # unknown runner -> fast agent_sandbox default, so a short window is safe
     assert managed_host_keepalive.keepalive_interval_s("r1") == 60.0

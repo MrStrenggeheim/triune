@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Regression: background session titles must use the persisted seed.
 
 The background title coordinator's compare-and-swap guard
@@ -6,8 +7,8 @@ conversation store persisted for the first turn. Deriving the guard
 independently from the raw prompt diverges from the persisted seed for
 multi-block first-turn content: a native session that attaches a file sends
 the user's typed text plus a standalone ``"[Attached: <path>]"``
-``input_text`` block (see ``omnigent/inner/*_native_executor.py`` /
-``omnigent/inner/native_attachments.py``), and
+``input_text`` block (see ``triune/inner/*_native_executor.py`` /
+``triune/inner/native_attachments.py``), and
 ``synthesize_conversation_title`` drops a line that is *exactly* an
 attachment marker, so:
 
@@ -38,15 +39,15 @@ import uuid
 
 import pytest
 
-from omnigent.entities.conversation import MessageData, NewConversationItem
-from omnigent.server.background_session_titles import (
+from triune.entities.conversation import MessageData, NewConversationItem
+from triune.server.background_session_titles import (
     BackgroundSessionTitleCoordinator,
     BackgroundTitleRequest,
     prepare_background_session_title,
 )
-from omnigent.server.routes._sessions.helpers import _seed_missing_title_from_user_message
-from omnigent.server.schemas import SessionEventInput
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.server.routes._sessions.helpers import _seed_missing_title_from_user_message
+from triune.server.schemas import SessionEventInput
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 
 pytestmark = pytest.mark.asyncio
 
@@ -54,7 +55,7 @@ pytestmark = pytest.mark.asyncio
 # attached: the user's typed text followed by a standalone "[Attached: <path>]"
 # marker block injected by the native executor.
 _USER_TEXT = "review this build failure"
-_ATTACHMENT_MARKER = "[Attached: /tmp/omnigent-bridge/build.log]"
+_ATTACHMENT_MARKER = "[Attached: /tmp/triune-bridge/build.log]"
 _FIRST_TURN_CONTENT: list[dict[str, str]] = [
     {"type": "input_text", "text": _USER_TEXT},
     {"type": "input_text", "text": _ATTACHMENT_MARKER},
@@ -136,7 +137,7 @@ async def test_background_title_uses_persisted_seed_for_attachment_first_turn(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9744b0598329c5"
 )
 async def test_durable_subchat_names_first_new_human_question(db_uri: str, semantic: bool) -> None:
-    from omnigent.entities.subchat import SUBCHAT_HISTORY_LABEL, SUBCHAT_POLICY_LABEL
+    from triune.entities.subchat import SUBCHAT_HISTORY_LABEL, SUBCHAT_POLICY_LABEL
 
     store = SqlAlchemyConversationStore(db_uri)
     source = store.create_conversation(kind="default", title="Parent", agent_id=uuid.uuid4().hex)
@@ -217,7 +218,7 @@ async def test_durable_subchat_names_first_new_human_question(db_uri: str, seman
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d76d3fd55732cd"
 )
 async def test_subchat_first_question_seed_preserves_manual_rename(db_uri: str) -> None:
-    from omnigent.entities.subchat import SUBCHAT_POLICY_LABEL
+    from triune.entities.subchat import SUBCHAT_POLICY_LABEL
 
     store = SqlAlchemyConversationStore(db_uri)
     source = store.create_conversation(kind="default", agent_id=uuid.uuid4().hex)

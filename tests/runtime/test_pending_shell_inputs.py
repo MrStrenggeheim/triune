@@ -1,10 +1,11 @@
+# Modified for Triune.
 """A shell mirror settles its own web input without inferring lost prompts."""
 
 from collections.abc import Iterator
 
 import pytest
 
-from omnigent.runtime import pending_inputs
+from triune.runtime import pending_inputs
 
 
 @pytest.fixture(autouse=True)

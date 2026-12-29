@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the shared custom-lint suppression helper (``dev/lint/_framework.py``)."""
 
 from __future__ import annotations

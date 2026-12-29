@@ -1,3 +1,4 @@
+// Modified for Triune.
 /**
  * User identity discovery and request header injection.
  *
@@ -18,7 +19,7 @@
 import { stripBasePath, withBasePath } from "./basePath";
 import { getCachedServerInfo } from "./capabilities";
 import {
-  getOmnigentHostConfig,
+  getTriuneHostConfig,
   hostFetch,
   isDatabricksWorkspace,
   isHostRoutingEnabled,
@@ -43,7 +44,7 @@ let currentUserId: string | null = null;
 // host's control tunnel and its runners' tunnels register on the same replica,
 // keyed by host_id, so a request scoped to a host (or a session running on one)
 // must carry that host_id to reach the replica holding the tunnel.
-const SLICE_KEY_HEADER = "X-Databricks-Omnigent-Slice-Key";
+const SLICE_KEY_HEADER = "X-Triune-Slice-Key";
 
 // The request is valid but reached a replica without its host tunnel.
 // Unlike runner_unavailable, wrong_replica can recover by re-addressing.
@@ -182,7 +183,7 @@ export function resolveSessionHost(
   options: SessionHostResolveOptions = {},
 ): Promise<void> | null {
   const canResolve =
-    getOmnigentHostConfig().fetcher != null ||
+    getTriuneHostConfig().fetcher != null ||
     (isDatabricksWorkspace()
       ? options.force === true
       : isHostRoutingEnabled() ||
@@ -701,7 +702,7 @@ export async function authenticatedFetch(
     // When embedded, the host owns auth (e.g. cookie/session via
     // workspaceFetch) and a 401 should surface to the caller, not
     // trigger web's standalone OIDC redirect.
-    !getOmnigentHostConfig().fetcher &&
+    !getTriuneHostConfig().fetcher &&
     res.status === 401 &&
     !input.toString().includes("/v1/me") &&
     !input.toString().includes("/auth/") &&

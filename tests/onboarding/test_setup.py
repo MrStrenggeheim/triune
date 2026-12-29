@@ -1,10 +1,10 @@
-"""Tests for :mod:`omnigent.onboarding.setup`.
+# Modified for Triune.
+"""Tests for :mod:`triune.onboarding.setup`.
 
-Cover the onboarding helpers used by ``omnigent setup``: env-var hygiene
+Cover the onboarding helpers used by ``triune setup``: env-var hygiene
 (``detect_conflicting_env_vars``), profile-host discovery
-(``_existing_profile_hosts``), CLI lookup (``find_databricks_cli``), the
-``maybe_run_onboarding`` skip guards, and profile-name derivation in
-``login_databricks_workspace``.
+(``_existing_profile_hosts``), CLI lookup (``find_databricks_cli``), and
+single-workspace sign-in (``login_databricks_workspace``).
 """
 
 from __future__ import annotations
@@ -17,16 +17,14 @@ from typing import Any
 import pytest
 from click import ClickException
 
-from omnigent.onboarding import setup as setup_mod
-from omnigent.onboarding.setup import (
+from triune.onboarding import setup as setup_mod
+from triune.onboarding.setup import (
     _CONFLICTING_ENV_VARS,
-    SKIP_ENV_VAR,
     ProfileSpec,
     _existing_profile_hosts,
     detect_conflicting_env_vars,
     find_databricks_cli,
     login_databricks_workspace,
-    maybe_run_onboarding,
 )
 
 # ── env-var hygiene ────────────────────────────────────
@@ -128,33 +126,6 @@ def test_find_databricks_cli(monkeypatch: pytest.MonkeyPatch) -> None:
     """Trivial delegation to ``shutil.which`` — guard against regression."""
     monkeypatch.setattr(setup_mod.shutil, "which", lambda name: f"/fake/{name}")
     assert find_databricks_cli() == "/fake/databricks"
-
-
-# ── maybe_run_onboarding skip paths ────────────────────
-
-
-def test_maybe_run_skips_when_skip_env_set(monkeypatch: pytest.MonkeyPatch) -> None:
-    """``OMNIGENT_SKIP_ONBOARD=1`` short-circuits before any side effects."""
-    monkeypatch.setenv(SKIP_ENV_VAR, "1")
-    monkeypatch.setattr(setup_mod.sys.stdin, "isatty", lambda: True)
-
-    def _explode() -> dict[str, str]:
-        raise AssertionError("CLI was consulted despite skip env var")
-
-    monkeypatch.setattr(setup_mod, "_existing_profile_hosts", _explode)
-    maybe_run_onboarding()  # must not raise
-
-
-def test_maybe_run_skips_when_no_tty(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Piped stdin → skip (can't safely launch interactive OAuth in CI)."""
-    monkeypatch.delenv(SKIP_ENV_VAR, raising=False)
-    monkeypatch.setattr(setup_mod.sys.stdin, "isatty", lambda: False)
-
-    def _explode() -> dict[str, str]:
-        raise AssertionError("CLI was consulted despite non-TTY stdin")
-
-    monkeypatch.setattr(setup_mod, "_existing_profile_hosts", _explode)
-    maybe_run_onboarding()
 
 
 # ── login_databricks_workspace ─────────────────────────

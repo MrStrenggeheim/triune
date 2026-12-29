@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Flag hardcoded LLM model ids outside tests and owned fallbacks.
 
 Unavoidable static aliases are accepted only inside complete
@@ -51,7 +52,7 @@ SKIP_PARTS = {
     "node_modules",
     "tests",
 }
-OWNED_FALLBACK_PATH = Path("omnigent/models/model_fallbacks.py")
+OWNED_FALLBACK_PATH = Path("triune/models/model_fallbacks.py")
 FALLBACK_METADATA_FIELDS = frozenset({"owner", "provenance", "discovery_gap"})
 
 
@@ -253,7 +254,7 @@ def main() -> int:
         )
     sys.stdout.write(
         "\nAvoid adding hardcoded model names outside tests. Unavoidable static aliases "
-        "belong in complete StaticModelFallback records in omnigent/model_fallbacks.py.\n"
+        "belong in complete StaticModelFallback records in triune/model_fallbacks.py.\n"
     )
     return 1
 

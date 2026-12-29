@@ -1,4 +1,5 @@
 # MCP registry and gateway API
+<!-- Modified for Triune. -->
 
 This is the implemented prototype contract for client authors and design partners.
 It is not yet a stable plugin SDK. See the [architecture](MCP_REGISTRY_GATEWAY.md)
@@ -7,14 +8,14 @@ for component ownership, identity and request diagrams, and the
 
 The **registry** describes approved services. The **gateway** executes selected
 tools with server-held credentials and existing session policies. Both run in
-the Omnigent server. Local machines, remote hosts and sandboxes use the same API.
+the Triune server. Local machines, remote hosts and sandboxes use the same API.
 
 ## Authentication and boundaries
 
 All paths below include `/v1`; prepend any deployment base path. Browser requests
-use the existing Omnigent login session. Runners use their existing server
+use the existing Triune login session. Runners use their existing server
 authentication and session binding. An upstream provider token is not an
-Omnigent API credential.
+Triune API credential.
 
 Catalog/account operations use the authenticated user. Session operations apply
 the existing session permissions. Gateway calls use the authenticated caller
@@ -143,7 +144,7 @@ The list defaults to empty, has a maximum of 40 entries and adds to authored
 tools. Unknown/disallowed IDs fail with 403 before persistence. Invalid IDs fail
 validation (422 for JSON, 400 for multipart); custom-server name collisions return
 409. Selections are stored atomically with the session and its launch overrides in
-existing session labels (`omnigent.mcp_service.<id>`); no agent copy or schema
+existing session labels (`triune.mcp_service.<id>`); no agent copy or schema
 migration is required. `1` enables a service, `0` removes an authored default,
 and an absent key leaves authored configuration unchanged. Use the MCP APIs to
 change these reserved labels. Selection does not grant OAuth access. Existing
@@ -156,7 +157,7 @@ at load time; selections never make installed/user/uploaded agents trusted.
 Same-agent forks inherit selections; switching agents drops them.
 
 A capable runner requests `GET /v1/sessions/{session}/agent/contents` with
-`X-Omnigent-MCP-Selection: 1`. The response returns the ordinary bundle plus a
+`X-Triune-MCP-Selection: 1`. The response returns the ordinary bundle plus a
 JSON map of selection labels in the same header. The runner applies it after
 loading the bundle, including when the bundle version and cached directory are
 unchanged. Ordinary downloads receive the original bytes without this header.
@@ -204,13 +205,13 @@ null keeps the existing refresh token.
 ## Gateway requests and policy context
 
 `POST /v1/mcp/{service_id}` is the per-service JSON-RPC endpoint. Use
-`Content-Type: application/json`, normal Omnigent authentication, and the required
-`X-Omnigent-Session-Id` header. This header supplies policy context, not authority:
+`Content-Type: application/json`, normal Triune authentication, and the required
+`X-Triune-Session-Id` header. This header supplies policy context, not authority:
 the adapter validates session edit access, an active session, the selected service,
 service entitlements and tool allowlists for the authenticated caller. Both this
 endpoint and the legacy session MCP route use that caller's upstream account.
 For policy attribution, a runner additionally presents its existing
-`X-Omnigent-Runner-Tunnel-Token`, bound to the session's runner ID or trusted by
+`X-Triune-Runner-Tunnel-Token`, bound to the session's runner ID or trusted by
 the operator's tunnel-token allowlist. Only this proof selects the server-recorded
 turn actor; a caller-supplied actor field or unbound token cannot change identity.
 It does not switch credential owners. Pending approvals bind both policy actor
@@ -221,7 +222,7 @@ written when an event is forwarded; queued messages from different editors can
 overtake attribution. Exact per-turn identity needs a turn-scoped protocol and is
 not implemented. Per-editor upstream credential delegation is also not implemented.
 
-The URL and execution backend are independent of sessions. The **Omnigent policy
+The URL and execution backend are independent of sessions. The **Triune policy
 adapter still requires a session**; calls without one return 422. This prototype
 does not expose a sessionless execution path with weaker policy enforcement.
 Delegated runner credentials can access `/v1/mcp`; this does not grant access to
@@ -239,7 +240,7 @@ Example request, with authentication supplied by the existing client:
 ```http
 POST /v1/mcp/tracker
 Content-Type: application/json
-X-Omnigent-Session-Id: <session-id>
+X-Triune-Session-Id: <session-id>
 
 {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"read_ticket","arguments":{"ticket_id":"TEST-123"}}}
 ```
@@ -251,7 +252,7 @@ X-Omnigent-Session-Id: <session-id>
 `ProxyMcpManager` reads the selected registry references from the session's loaded
 agent spec, discovers each service, and exposes `service__tool` to the harness.
 It removes that namespace for the per-service wire request. Native Claude still
-adds its relay prefix: `mcp__omnigent__service__tool`. Separate native service names
+adds its relay prefix: `mcp__triune__service__tool`. Separate native service names
 could use this same gateway; naming is independent of credential ownership.
 
 `McpPolicyAdapter` wraps the backend with the existing `TOOL_CALL` and `TOOL_RESULT`
@@ -292,15 +293,15 @@ failed upstream call. See the architecture doc for credential-safe diagnostics.
 | External Streamable HTTP MCP gateway | Configure its URL as an approved `McpService` with a supported auth mode and tool allowlist. | Agree which token the gateway accepts and which downstream services it owns. |
 | External registry | Operator exports approved entries to registry YAML, or embedding code constructs `McpRegistryConfig` at startup. | Automated import, ID mapping, synchronization and revocation are not built in. File changes require restart. |
 | Existing hosted catalog and gateway | Keep the deployment's existing UI, selection metadata and routing. OSS registry support is opt-in. | Validate downstream patch/build compatibility. Existing connection labels are not automatically OSS IDs. |
-| Proprietary gateway | Inject `McpGatewayBackend`; the Omnigent policy adapter stays in front. | Implement and test the partner-specific client and identity contract. |
+| Proprietary gateway | Inject `McpGatewayBackend`; the Triune policy adapter stays in front. | Implement and test the partner-specific client and identity contract. |
 | Delegated enterprise identity | Existing provider resolvers remain available. | Audience-specific/on-behalf-of token exchange is not implemented. |
 
 ```mermaid
 flowchart LR
   H[Local / remote / sandbox harness]
-  subgraph server[Omnigent server]
+  subgraph server[Triune server]
     R[Approved registry snapshot]
-    G[Omnigent MCP policy adapter]
+    G[Triune MCP policy adapter]
     C[Credential for the external gateway]
     R --> G
     B --> C
@@ -313,23 +314,23 @@ flowchart LR
   X --> M2[Upstream MCP B]
 ```
 
-The external gateway URL represents a normal approved upstream to Omnigent. That gateway
+The external gateway URL represents a normal approved upstream to Triune. That gateway
 owns its downstream routing and credentials. Session context terminates at the
-Omnigent adapter; the external gateway does not have to understand Omnigent
-sessions. Omnigent still applies its session policies. A login token is not forwarded automatically, and `resource` configuration
+Triune adapter; the external gateway does not have to understand Triune
+sessions. Triune still applies its session policies. A login token is not forwarded automatically, and `resource` configuration
 does not implement an on-behalf-of exchange.
 
 ### Existing Python integration points
 
 | Interface / class | Role and status |
 | --- | --- |
-| [`McpService`, `OAuthConfig`, `McpRegistryConfig`](../omnigent/server/mcp_registry.py) | Validated configuration models, suitable for constructing an approved snapshot. |
-| [`McpRegistry(config, store)`](../omnigent/server/mcp_registry.py) | Concrete approved catalog and credential resolver, injected with `create_app(mcp_registry=...)`. No live catalog provider protocol yet. |
-| [`McpGatewayBackend`, `RegistryMcpBackend`](../omnigent/server/mcp_gateway.py) | Importable execution protocol and default HTTP backend; inject with `create_app(mcp_gateway_backend=...)`. |
-| [`McpPolicyAdapter`](../omnigent/server/mcp_policy_adapter.py) | Resolves trusted session context and applies existing policies around either backend. |
-| [`ConnectionHooks`, `create_connection_router`](../omnigent/server/routes/connections_base.py) | Existing provider protocol and shared OAuth route factory. `McpOAuthHooks` implements the MCP flow. |
-| [`AuthProvider`](../omnigent/server/auth.py) | Existing identity abstraction; inject with `create_app(auth_provider=...)`. |
-| [`CredentialStore`](../omnigent/stores/credential_store/sqlalchemy_store.py) | Existing encrypted grant persistence. The resolver owns refresh/exchange, the store owns persistence. |
+| [`McpService`, `OAuthConfig`, `McpRegistryConfig`](../triune/server/mcp_registry.py) | Validated configuration models, suitable for constructing an approved snapshot. |
+| [`McpRegistry(config, store)`](../triune/server/mcp_registry.py) | Concrete approved catalog and credential resolver, injected with `create_app(mcp_registry=...)`. No live catalog provider protocol yet. |
+| [`McpGatewayBackend`, `RegistryMcpBackend`](../triune/server/mcp_gateway.py) | Importable execution protocol and default HTTP backend; inject with `create_app(mcp_gateway_backend=...)`. |
+| [`McpPolicyAdapter`](../triune/server/mcp_policy_adapter.py) | Resolves trusted session context and applies existing policies around either backend. |
+| [`ConnectionHooks`, `create_connection_router`](../triune/server/routes/connections_base.py) | Existing provider protocol and shared OAuth route factory. `McpOAuthHooks` implements the MCP flow. |
+| [`AuthProvider`](../triune/server/auth.py) | Existing identity abstraction; inject with `create_app(auth_provider=...)`. |
+| [`CredentialStore`](../triune/stores/credential_store/sqlalchemy_store.py) | Existing encrypted grant persistence. The resolver owns refresh/exchange, the store owns persistence. |
 
 ### Execution extension point
 
@@ -362,7 +363,7 @@ feedback, not a versioned stable SDK.
 
 For a future live registry, the proposed boundary remains a **catalog provider**
 (`list_services`, `get_service` for a trusted user/workspace). That interface is
-not implemented. Session authorization and policy checks stay in Omnigent.
+not implemented. Session authorization and policy checks stay in Triune.
 
 Useful feedback: who owns service IDs and entitlements, how revocations propagate,
 which issuer/audience/scopes the gateway accepts, whether calls need end-user

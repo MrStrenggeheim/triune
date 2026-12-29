@@ -16,8 +16,10 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from httpx import ASGITransport, AsyncClient
 
-from omnigent.errors import ErrorCode, OmnigentError
-from omnigent.host.frames import (
+from tests.budgets import budget
+from tests.server.helpers import websocket_scope as _websocket_scope
+from triune.errors import ErrorCode, TriuneError
+from triune.host.frames import (
     HARNESS_NOT_CONFIGURED_ERROR_CODE,
     WORKSPACE_MISSING_ERROR_CODE,
     HostConnectionErrorFrame,
@@ -26,19 +28,17 @@ from omnigent.host.frames import (
     decode_host_frame,
     encode_host_frame,
 )
-from omnigent.server.auth import LEVEL_OWNER
-from omnigent.server.host_registry import HostRegistry
-from omnigent.server.routes._host_launch import HostLaunchTarget, resolve_host_launch
-from omnigent.server.routes.host_tunnel import create_host_tunnel_router
-from omnigent.server.routes.hosts import create_hosts_router
-from omnigent.server.routes.skills import create_skills_router
-from omnigent.stores.conversation_store.sqlalchemy_store import (
+from triune.server.auth import LEVEL_OWNER
+from triune.server.host_registry import HostRegistry
+from triune.server.routes._host_launch import HostLaunchTarget, resolve_host_launch
+from triune.server.routes.host_tunnel import create_host_tunnel_router
+from triune.server.routes.hosts import create_hosts_router
+from triune.server.routes.skills import create_skills_router
+from triune.stores.conversation_store.sqlalchemy_store import (
     SqlAlchemyConversationStore,
 )
-from omnigent.stores.host_store import HostStore
-from omnigent.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
-from tests.budgets import budget
-from tests.server.helpers import websocket_scope as _websocket_scope
+from triune.stores.host_store import HostStore
+from triune.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
 
 pytestmark = pytest.mark.asyncio
 
@@ -113,10 +113,10 @@ def _build_host_api_app(
         prefix="/v1",
     )
 
-    @app.exception_handler(OmnigentError)
-    async def _handle_omnigent_error(
+    @app.exception_handler(TriuneError)
+    async def _handle_triune_error(
         request: Request,
-        exc: OmnigentError,
+        exc: TriuneError,
     ) -> JSONResponse:
         """Convert application errors to structured JSON responses."""
         return JSONResponse(
@@ -504,8 +504,8 @@ async def test_gateway_inference_reconverges_after_a_server_restart(
     host reconnects and re-reports "claude is off-gateway", selection drops back
     to the built-in judge — permanently, with nothing to migrate or backfill.
     """
-    from omnigent.server.routes._sessions.common import set_server_host_registry
-    from omnigent.server.routing_backend import RoutingBackends, gateway_backs_all, select_router
+    from triune.server.routes._sessions.common import set_server_host_registry
+    from triune.server.routing_backend import RoutingBackends, gateway_backs_all, select_router
 
     external = object()
     local = object()
@@ -682,7 +682,7 @@ async def test_launch_runner_happy_path(
         assert conn is not None
         # Drain until we find the launch frame (skip pings).
 
-        from omnigent.host.frames import HostLaunchRunnerFrame, decode_host_frame
+        from triune.host.frames import HostLaunchRunnerFrame, decode_host_frame
 
         for _ in range(20):
             output = await comm.receive_output(timeout=budget(_LAUNCH_FRAME_TIMEOUT_S))
@@ -742,10 +742,10 @@ async def test_launch_runner_happy_path(
     [
         (
             HARNESS_NOT_CONFIGURED_ERROR_CODE,
-            "harness 'codex' is not configured — run `omnigent setup`",
+            "harness 'codex' is not configured — run `triune setup`",
             412,
             HARNESS_NOT_CONFIGURED_ERROR_CODE,
-            "omnigent setup",
+            "triune setup",
         ),
         (
             WORKSPACE_MISSING_ERROR_CODE,
@@ -780,16 +780,16 @@ async def test_launch_runner_categorical_failure_returns_specific_status(
     missing workspace, the message must be rebuilt from the authorized
     request path rather than reflecting arbitrary host output.
     """
-    from omnigent.errors import OmnigentError
+    from triune.errors import TriuneError
 
     app, registry, _hs, conv_store = host_api_app
 
     # The bare test app has no exception handlers; register the same
-    # OmnigentError → JSON handler create_app installs (app.py), so the
+    # TriuneError → JSON handler create_app installs (app.py), so the
     # route's raise surfaces exactly as it would in production wiring.
-    @app.exception_handler(OmnigentError)
-    async def _handle(request: object, exc: OmnigentError) -> JSONResponse:
-        """Convert OmnigentError to the production JSON error shape.
+    @app.exception_handler(TriuneError)
+    async def _handle(request: object, exc: TriuneError) -> JSONResponse:
+        """Convert TriuneError to the production JSON error shape.
 
         :param request: The incoming request (unused).
         :param exc: The application error raised by the route.
@@ -806,7 +806,7 @@ async def test_launch_runner_categorical_failure_returns_specific_status(
 
     async def _refuse_launch() -> None:
         """Reply ``failed`` with the parameterized structured code."""
-        from omnigent.host.frames import HostLaunchRunnerFrame, decode_host_frame
+        from triune.host.frames import HostLaunchRunnerFrame, decode_host_frame
 
         for _ in range(20):
             output = await comm.receive_output(timeout=budget(_LAUNCH_FRAME_TIMEOUT_S))
@@ -853,7 +853,7 @@ async def test_launch_runner_categorical_failure_returns_specific_status(
         assert "forged workspace failure" not in body["error"]["message"]
 
     # _rollback_failed_launch ran: the session is fully unbound so a
-    # retry after `omnigent setup` starts clean.
+    # retry after `triune setup` starts clean.
     updated = conv_store.get_conversation(conv.id)
     assert updated is not None
     assert updated.runner_id is None, "failed launch must unbind runner_id"
@@ -984,7 +984,7 @@ def multi_user_app(
         # local_single_user=False: this fixture models a deployed
         # multi-user server, so host_id re-own must be refused (the
         # behavior under test). Override the suite-wide single-user
-        # default from tests/conftest.py (OMNIGENT_LOCAL_SINGLE_USER=1),
+        # default from tests/conftest.py (TRIUNE_LOCAL_SINGLE_USER=1),
         # which create_host_tunnel_router would otherwise read from env.
         create_host_tunnel_router(
             registry, host_store, auth_provider=auth, local_single_user=False
@@ -1026,8 +1026,8 @@ async def test_host_management_requires_personal_host_ownership(
     managed_id = uuid4().hex
     store.reserve_sandbox_host(host_id=managed_id, name="sandbox", user_id=owner, provider="modal")
 
-    @app.exception_handler(OmnigentError)
-    async def handle_error(request: Request, exc: OmnigentError) -> JSONResponse:
+    @app.exception_handler(TriuneError)
+    async def handle_error(request: Request, exc: TriuneError) -> JSONResponse:
         return JSONResponse(status_code=exc.http_status, content={"detail": exc.message})
 
     payload = {"name": "New name"} if method == "PATCH" else None
@@ -1126,12 +1126,12 @@ async def test_host_skills_requires_owner(
 ) -> None:
     from fastapi.responses import JSONResponse
 
-    from omnigent.errors import OmnigentError
+    from triune.errors import TriuneError
 
     app, registry, host_store, _cs = multi_user_app
 
-    @app.exception_handler(OmnigentError)
-    async def handle_error(request: Request, exc: OmnigentError) -> JSONResponse:
+    @app.exception_handler(TriuneError)
+    async def handle_error(request: Request, exc: TriuneError) -> JSONResponse:
         return JSONResponse(status_code=exc.http_status, content={"detail": exc.message})
 
     host_id = "294391bc835cde1130ef2a02dcd2b7b3"
@@ -1164,7 +1164,7 @@ async def test_launch_runner_403_wrong_owner(
     host_store.upsert_on_connect(
         "a20f57f124c33161e2e17a8998af5b1f", "alice-laptop", "alice@test.com"
     )
-    from omnigent.host.frames import HostHelloFrame
+    from triune.host.frames import HostHelloFrame
 
     registry.register(
         "a20f57f124c33161e2e17a8998af5b1f",
@@ -1210,10 +1210,10 @@ async def test_launch_runner_validates_workspace_boundary(
     is covered by the session-create + e2e suites; here we assert the
     endpoint wires it in and maps failures to 400 before binding.
     """
-    from omnigent.runtime.agent_cache import AgentCache
-    from omnigent.server.routes import _workspace_validation
-    from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
-    from omnigent.stores.artifact_store.local import LocalArtifactStore
+    from triune.runtime.agent_cache import AgentCache
+    from triune.server.routes import _workspace_validation
+    from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
+    from triune.stores.artifact_store.local import LocalArtifactStore
 
     registry = HostRegistry()
     host_store = HostStore(db_uri)
@@ -1447,7 +1447,7 @@ async def test_resolve_host_launch_enforces_host_and_session_ownership(
     # Host known but offline (in the store, no live connection) → 409.
     host_store.upsert_on_connect("3d9665477127e41f42de3f4109418173", "alice-old", "alice@test.com")
     host_store.set_offline("3d9665477127e41f42de3f4109418173")
-    with pytest.raises(OmnigentError) as exc:
+    with pytest.raises(TriuneError) as exc:
         resolve_host_launch(
             user_id="alice@test.com",
             host_id="3d9665477127e41f42de3f4109418173",
@@ -1560,9 +1560,9 @@ async def test_runner_exited_report_surfaces_in_runner_status(
     here means crashed runners regress to the blind 60s timeout with
     "check the logs directory".
     """
-    from omnigent.host.frames import HostRunnerExitedFrame
-    from omnigent.server.host_registry import RunnerExitReports
-    from omnigent.server.routes.runner_tunnel import create_runner_tunnel_router
+    from triune.host.frames import HostRunnerExitedFrame
+    from triune.server.host_registry import RunnerExitReports
+    from triune.server.routes.runner_tunnel import create_runner_tunnel_router
 
     registry = HostRegistry()
     host_store = HostStore(db_uri)
@@ -1572,7 +1572,7 @@ async def test_runner_exited_report_surfaces_in_runner_status(
         create_host_tunnel_router(registry, host_store, runner_exit_reports=reports),
         prefix="/v1",
     )
-    from omnigent.runner.transports.ws_tunnel.registry import TunnelRegistry
+    from triune.runner.transports.ws_tunnel.registry import TunnelRegistry
 
     app.include_router(
         create_runner_tunnel_router(TunnelRegistry(), runner_exit_reports=reports),
@@ -1583,7 +1583,7 @@ async def test_runner_exited_report_surfaces_in_runner_status(
         "runner process exited with code 1 (log on host: ~/x.log)\n"
         "--- runner log tail ---\nModuleNotFoundError: No module named 'claude_agent_sdk'"
     )
-    caplog.set_level("WARNING", logger="omnigent.server.routes.host_tunnel")
+    caplog.set_level("WARNING", logger="triune.server.routes.host_tunnel")
     _comm = await _connect_host(app, registry)
     await _comm.send_input(
         {
@@ -1637,7 +1637,7 @@ async def test_runner_exited_invokes_callback_with_runner_and_error(
     sessions stay stuck "starting" with no error — the exact desktop
     bug this fixes.
     """
-    from omnigent.host.frames import HostRunnerExitedFrame
+    from triune.host.frames import HostRunnerExitedFrame
 
     registry = HostRegistry()
     host_store = HostStore(db_uri)
@@ -1647,7 +1647,7 @@ async def test_runner_exited_invokes_callback_with_runner_and_error(
         received.append((host_id, runner_id, error))
 
     app = FastAPI()
-    caplog.set_level("WARNING", logger="omnigent.server.routes.host_tunnel")
+    caplog.set_level("WARNING", logger="triune.server.routes.host_tunnel")
     app.include_router(
         create_host_tunnel_router(registry, host_store, on_runner_exited=_record),
         prefix="/v1",

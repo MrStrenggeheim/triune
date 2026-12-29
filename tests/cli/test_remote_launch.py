@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Choosing the host a remote-server session's runner launches on."""
 
 from __future__ import annotations
@@ -8,10 +9,10 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
-from omnigent_client import LaunchHost, OmnigentError, SessionsNamespace
+from triune_client import LaunchHost, SessionsNamespace, TriuneError
 
-import omnigent.host.identity as identity
-from omnigent.remote_launch import (
+import triune.host.identity as identity
+from triune.remote_launch import (
     LaunchHostError,
     LocalHostCannotLaunchError,
     RemoteLaunchHostError,
@@ -173,7 +174,7 @@ async def test_host_listing_failure_reports_route_and_http_status(status_code: i
     assert "GET /v1/hosts" in message
     assert f"HTTP {status_code}" in message
     assert "host --server" not in message
-    assert isinstance(excinfo.value.__cause__, OmnigentError)
+    assert isinstance(excinfo.value.__cause__, TriuneError)
 
 
 @pytest.mark.skipif(
@@ -183,7 +184,7 @@ def test_host_listing_failure_without_http_status_remains_an_error() -> None:
     """An unclassified SDK error is not evidence of an empty host list."""
 
     async def broken(**_kwargs: object) -> list[LaunchHost]:
-        raise OmnigentError("lookup failed")
+        raise TriuneError("lookup failed")
 
     sessions = SimpleNamespace(list_launch_hosts=broken)
     with pytest.raises(LaunchHostError, match="GET /v1/hosts failed"):

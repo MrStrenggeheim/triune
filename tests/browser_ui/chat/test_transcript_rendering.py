@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Real-browser coverage for transcript rendering that depends on layout or chunks."""
 
 from __future__ import annotations

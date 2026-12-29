@@ -1,7 +1,7 @@
-"""Modified for Triune: setuptools build with retained internal package paths.
+"""Modified for Triune: build the Triune package and bundled resources.
 
-Generates ``omnigent/_build_info.py`` at wheel build time so the
-CLI's update-check (``omnigent/update_check.py``) can tell the user
+Generates ``triune/_build_info.py`` at wheel build time so the
+CLI's update-check (``triune/update_check.py``) can tell the user
 when their installed build is stale without having to consult
 ``git`` or hit a remote endpoint at startup.
 
@@ -52,8 +52,8 @@ class _GenerateBuildInfo(build_py):
         import shutil
 
         root = Path(__file__).resolve().parent
-        source = root / "omnigent" / "server" / "static" / "web-ui"
-        destination = Path(self.build_lib) / "omnigent" / "server" / "static" / "web-ui"
+        source = root / "triune" / "server" / "static" / "web-ui"
+        destination = Path(self.build_lib) / "triune" / "server" / "static" / "web-ui"
         if destination.resolve() == source.resolve():
             return
         if destination.is_symlink() or destination.is_file():
@@ -72,26 +72,26 @@ class _GenerateBuildInfo(build_py):
         src = root / "scripts" / "uninstall_oss.sh"
         if not src.is_file():
             return
-        dest = Path(self.build_lib) / "omnigent" / "resources" / "scripts" / src.name
+        dest = Path(self.build_lib) / "triune" / "resources" / "scripts" / src.name
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, dest)
 
     def _bundle_examples(self) -> None:
         """Copy bundled example agents into the wheel as real directories.
 
-        ``omnigent/resources/examples/{polly,debby}`` may exist as symlinks
+        ``triune/resources/examples/{polly,debby}`` may exist as symlinks
         into the top-level ``examples/`` tree (or not at all) depending on
         the checkout, and setuptools' ``package-data`` never materializes
         symlinks into the built wheel — a directory symlink is not walked.
         A plain ``pip install`` / ``uv tool install`` would then ship a
-        package whose ``omnigent.resources.examples`` has no ``polly`` /
-        ``debby`` subdir, and bare ``omnigent`` (first-run default → polly)
+        package whose ``triune.resources.examples`` has no ``polly`` /
+        ``debby`` subdir, and bare ``triune`` (first-run default → polly)
         dies with "Agent path not found".
 
         Fix: after ``build_py`` has populated ``build_lib``, copy the real
         example trees from the top-level ``examples/`` dir (present in every
         checkout) into
-        ``build_lib/omnigent/resources/examples/<name>`` so every wheel is
+        ``build_lib/triune/resources/examples/<name>`` so every wheel is
         self-contained. This honors the contract documented in cli.py's
         ``_bundled_polly_path``: a symlink in a checkout, a real directory in
         an installed wheel. Editable installs (``uv sync``) resolve the
@@ -100,7 +100,7 @@ class _GenerateBuildInfo(build_py):
         import shutil
 
         root = Path(__file__).resolve().parent
-        dest_root = Path(self.build_lib) / "omnigent" / "resources" / "examples"
+        dest_root = Path(self.build_lib) / "triune" / "resources" / "examples"
         for name in ("debby", "polly"):
             src = root / "examples" / name
             if not src.is_dir():
@@ -114,10 +114,10 @@ class _GenerateBuildInfo(build_py):
             shutil.copytree(src, dst)
 
     def _build_web_ui(self) -> None:
-        """Build the web SPA into ``omnigent/server/static/web-ui/``.
+        """Build the web SPA into ``triune/server/static/web-ui/``.
 
         The server mounts that directory at ``/`` when present
-        (``omnigent/server/app.py``); when absent it serves an
+        (``triune/server/app.py``); when absent it serves an
         API-only JSON landing page and the web UI is unreachable.
         The bundle is Vite build output, not tracked in git, so a
         plain ``pip install .`` / ``uv tool install`` from a checkout
@@ -137,20 +137,20 @@ class _GenerateBuildInfo(build_py):
         backend-only dev loop or breaking node-less CI:
 
         - Skip if ``web/`` is absent (sdists that don't vendor it).
-        - Skip if ``OMNIGENT_SKIP_WEB_UI=true``. The hardened CI
+        - Skip if ``TRIUNE_SKIP_WEB_UI=true``. The hardened CI
           runners ship pnpm but have no fast registry mirror
           configured for the lint/test shards, so ``pnpm install``
           crawls against the public registry and hits the 600s
           timeout — 10 wasted minutes per ``uv sync`` for a bundle
           those jobs never serve. They set this env var to opt out.
         - Skip if the bundle already exists, UNLESS
-          ``OMNIGENT_BUILD_WEB_UI=1`` forces a rebuild. This keeps
+          ``TRIUNE_BUILD_WEB_UI=1`` forces a rebuild. This keeps
           repeat ``uv sync`` fast for backend devs (build once, reuse)
           while letting release builds force a fresh bundle.
         - Otherwise the build MUST succeed: a Node.js older than 22.13
           (or absent), a missing pnpm, or a failing ``pnpm install`` /
           ``pnpm --filter web run build`` aborts the install with an
-          actionable error. Omnigent needs Node 22 LTS + pnpm at
+          actionable error. Triune needs Node 22 LTS + pnpm at
           runtime anyway (the Claude / Codex / Pi harness CLIs are
           npm packages, and the web UI is a pnpm workspace), so a
           node-less machine would get a broken install either way —
@@ -173,15 +173,15 @@ class _GenerateBuildInfo(build_py):
 
         root = Path(__file__).resolve().parent
         web_src = root / "web"
-        bundle = root / "omnigent" / "server" / "static" / "web-ui" / "index.html"
+        bundle = root / "triune" / "server" / "static" / "web-ui" / "index.html"
 
         if not (web_src / "package.json").is_file():
             return
         # CI opt-out: exact "true" only — this is set by our own
         # workflows, not user-facing config.
-        if os.environ.get("OMNIGENT_SKIP_WEB_UI") == "true":
+        if os.environ.get("TRIUNE_SKIP_WEB_UI") == "true":
             return
-        force_raw = os.environ.get("OMNIGENT_BUILD_WEB_UI")
+        force_raw = os.environ.get("TRIUNE_BUILD_WEB_UI")
         force = force_raw is not None and force_raw.strip().lower() in (
             "1",
             "true",
@@ -208,14 +208,14 @@ class _GenerateBuildInfo(build_py):
         if pnpm_cmd is None:
             raise SystemExit(
                 "triune build: pnpm not found on PATH, so the web UI "
-                "cannot be built. Omnigent requires Node.js 22 LTS or "
+                "cannot be built. Triune requires Node.js 22 LTS or "
                 "newer with pnpm (the web UI is a pnpm workspace; the "
                 "Claude / Codex / Pi harness CLIs are npm packages). "
                 "Install Node from https://nodejs.org/en/download and "
                 "enable pnpm with `corepack enable` (or `npm install -g "
                 "pnpm`), then rerun the install. To deliberately install "
                 "without the web UI (API-only server), set "
-                "OMNIGENT_SKIP_WEB_UI=true."
+                "TRIUNE_SKIP_WEB_UI=true."
             )
         # A ``pnpm`` on PATH is often a corepack shim, which asks "Do you
         # want to continue? [Y/n]" before fetching the pinned pnpm. That
@@ -253,21 +253,21 @@ class _GenerateBuildInfo(build_py):
                 f"upgrade to Node.js {_MINIMUM_NODE_VERSION_TEXT} or newer and "
                 "retry. To deliberately install "
                 "without the web UI (API-only server), set "
-                "OMNIGENT_SKIP_WEB_UI=true."
+                "TRIUNE_SKIP_WEB_UI=true."
             ) from exc
 
     def _write_build_info(self) -> None:
-        """Write ``omnigent/_build_info.py`` into the source tree.
+        """Write ``triune/_build_info.py`` into the source tree.
 
         Writing to the source tree (rather than directly into the
         build dir) means editable installs (``pip install -e .``,
         ``uv sync``) also get the file — they're a single
         ``build_py`` invocation against an in-place package — and
-        any later non-build code path that does ``from omnigent
+        any later non-build code path that does ``from triune
         import _build_info`` works without re-running the build.
         """
-        # Keep generated names and types aligned with omnigent/_build_info.pyi.
-        target = Path(__file__).resolve().parent / "omnigent" / "_build_info.py"
+        # Keep generated names and types aligned with triune/_build_info.pyi.
+        target = Path(__file__).resolve().parent / "triune" / "_build_info.py"
         commit = _git_sha()
         # Use repr() for the SHA so quoting is always correct, even
         # for an empty fallback. The format is deliberately minimal
@@ -278,7 +278,7 @@ class _GenerateBuildInfo(build_py):
             "This module is created by ``setup.py`` immediately before\n"
             "``build_py`` packages the wheel, and is gitignored so it\n"
             "is recreated on every build. Consumers should import it\n"
-            "defensively (``try: from omnigent import _build_info``)\n"
+            "defensively (``try: from triune import _build_info``)\n"
             "because source checkouts that have never been built will\n"
             "not have it on disk.\n"
             '"""\n'
@@ -306,7 +306,7 @@ def _require_supported_node() -> str:
             "triune build: Node.js not found on PATH, so the web UI "
             f"cannot be built. Node.js {_MINIMUM_NODE_VERSION_TEXT} or newer "
             "is required. Install it from https://nodejs.org/en/download and "
-            "retry, or run with OMNIGENT_SKIP_WEB_UI=true to skip the web UI "
+            "retry, or run with TRIUNE_SKIP_WEB_UI=true to skip the web UI "
             "build."
         )
     try:
@@ -323,7 +323,7 @@ def _require_supported_node() -> str:
             f"(`node --version` failed: {exc}). Node.js "
             f"{_MINIMUM_NODE_VERSION_TEXT} or newer is required. Install it "
             "from https://nodejs.org/en/download and retry, or run with "
-            "OMNIGENT_SKIP_WEB_UI=true to skip the web UI build."
+            "TRIUNE_SKIP_WEB_UI=true to skip the web UI build."
         ) from exc
     # ``node --version`` prints ``v22.14.0``.
     version_str = result.stdout.strip().lstrip("v")
@@ -337,14 +337,14 @@ def _require_supported_node() -> str:
             f"{version_str or 'unknown'}. Node.js "
             f"{_MINIMUM_NODE_VERSION_TEXT} or newer is required. Install it "
             "from https://nodejs.org/en/download and retry, or run with "
-            "OMNIGENT_SKIP_WEB_UI=true to skip the web UI build."
+            "TRIUNE_SKIP_WEB_UI=true to skip the web UI build."
         ) from None
     if version_parts < _MINIMUM_NODE_VERSION:
         raise SystemExit(
             f"triune build: Node.js {_MINIMUM_NODE_VERSION_TEXT} or newer "
             f"is required but found Node.js {version_str}. Upgrade from "
             "https://nodejs.org/en/download and retry, or run with "
-            "OMNIGENT_SKIP_WEB_UI=true to skip the web UI build."
+            "TRIUNE_SKIP_WEB_UI=true to skip the web UI build."
         )
     return version_str
 
@@ -373,12 +373,12 @@ def _git_sha() -> str:
     SHA as "no commit info available" and silently falls back to
     timestamp-only nag logic.
 
-    ``OMNIGENT_BUILD_COMMIT`` takes precedence, for builds from a source
+    ``TRIUNE_BUILD_COMMIT`` takes precedence, for builds from a source
     archive that has no ``.git/`` directory.
 
     :returns: 40-character full hex SHA, or ``""`` on any failure.
     """
-    if commit := os.environ.get("OMNIGENT_BUILD_COMMIT", "").strip():
+    if commit := os.environ.get("TRIUNE_BUILD_COMMIT", "").strip():
         return commit
     try:
         result = subprocess.run(

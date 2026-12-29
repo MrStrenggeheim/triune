@@ -1,9 +1,7 @@
+# Modified for Triune.
 """Shared Markdown-section parsing for the PR-template tooling.
 
-`validate.py` (the merge gate) and the release-time changelog harvester
-(`.github/scripts/changelog/generate.py`) both need to pull a named `##`
-section out of a PR body. Keeping that logic in one place means the gate and
-the harvester can never drift on what counts as the "## Changelog" section.
+The merge gate uses these helpers to read named sections of a PR body.
 """
 
 from __future__ import annotations

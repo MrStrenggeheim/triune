@@ -1,3 +1,4 @@
+# Modified for Triune.
 """CUJ 5 — the auto harness: routing picks the family, and a spawn crosses it.
 
 The web UI's top-level "Smart Routing" harness row, driven over the API. This
@@ -14,7 +15,7 @@ place the redirect can be exercised end to end:
    Routing stamped on the row.
 3. Send a message whose sub-task the ``both`` recipe places on the **counterpart**
    family. The spawn is denied with an instruction naming
-   ``mcp__omnigent__sys_session_create`` — the tool a routed spawn actually
+   ``mcp__triune__sys_session_create`` — the tool a routed spawn actually
    holds — and the ``native_subagent`` decision records the cross-family arm.
 
 **Nothing is awaited past the spawn.** The child conversation row is checked in
@@ -29,7 +30,6 @@ from pathlib import Path
 import httpx
 import pytest
 
-from omnigent.runner.subagent_routing import AUTO_HARNESS_LABEL_KEY
 from tests.e2e.routing._helpers import (
     arm_in,
     claude_bridge_dir,
@@ -54,6 +54,7 @@ from tests.e2e.routing.conftest import (
     trusted_workspace,
     unique_trivial_prompt,
 )
+from triune.runner.subagent_routing import AUTO_HARNESS_LABEL_KEY
 
 # The suite's default per-test cap is 300s, which this CUJ's own waits can
 # legitimately exceed end to end (launch, a real turn, the spawn, the pane). The
@@ -63,7 +64,7 @@ pytestmark = [pytest.mark.smart_routing, pytest.mark.timeout(900)]
 
 #: The routed spawn's deny reason must name the tool the session actually holds,
 #: in the spelling claude-native advertises it under.
-_REDIRECT_TOOL = "mcp__omnigent__sys_session_create"
+_REDIRECT_TOOL = "mcp__triune__sys_session_create"
 
 _SPAWN_TIMEOUT_S = 300.0
 _PANE_TIMEOUT_S = 300.0

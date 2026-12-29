@@ -1,3 +1,4 @@
+# Modified for Triune.
 # Only git-ignored paths, so local builds match the scanner's fresh clone and leave out secrets and host installs.
 # .git stays for history: don't share an image built from a checkout whose .git/config holds credentials.
 
@@ -17,16 +18,16 @@ dist
 **/*.py[cod]
 **/*.egg-info
 .pytest_cache
-omnigent/_build_info.py
-omnigent/server/static/web-ui
+triune/_build_info.py
+triune/server/static/web-ui
 web/storybook-static
-dev/omnidev/target
+dev/triunedev/target
 
 # Local databases, sessions and run output
 **/*.db
 **/*.db-wal
 **/*.db-shm
-.omnigent
+.triune
 .sessions
 .codex
 .codex-tmp

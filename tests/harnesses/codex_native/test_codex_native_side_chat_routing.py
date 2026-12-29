@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Unit tests for Codex ``/side`` follow-up routing.
 
 Covers the two pure-ish seams that carry a user's follow-up turn into the side
@@ -14,9 +15,9 @@ from typing import Any
 
 import pytest
 
-from omnigent.errors import OmnigentError
-from omnigent.native.child_controls import NATIVE_CHILD_HEADER
-from omnigent.server.schemas import SessionEventInput
+from triune.errors import TriuneError
+from triune.native.child_controls import NATIVE_CHILD_HEADER
+from triune.server.schemas import SessionEventInput
 
 _JsonObject = dict[str, Any]
 
@@ -25,7 +26,7 @@ _JsonObject = dict[str, Any]
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f7086700b2dd9d"
 )
 def test_side_chat_text_from_content_joins_text_blocks() -> None:
-    from omnigent.runner.app import _side_chat_text_from_content
+    from triune.runner.app import _side_chat_text_from_content
 
     assert _side_chat_text_from_content([{"type": "input_text", "text": "and why?"}]) == "and why?"
     assert (
@@ -65,8 +66,8 @@ class _FakeRunnerClient:
 
 @pytest.mark.asyncio
 async def test_forward_side_chat_turn_uses_the_mapped_child_on_the_parent_runner() -> None:
-    from omnigent.server.routes._sessions import orchestration as orch
-    from omnigent.server.routes._sessions.common import _CODEX_NATIVE_SUBAGENT_THREAD_ID_LABEL_KEY
+    from triune.server.routes._sessions import orchestration as orch
+    from triune.server.routes._sessions.common import _CODEX_NATIVE_SUBAGENT_THREAD_ID_LABEL_KEY
 
     conv = SimpleNamespace(
         id="conv_child",
@@ -76,7 +77,7 @@ async def test_forward_side_chat_turn_uses_the_mapped_child_on_the_parent_runner
         sub_agent_name="Side chat",
         live_status="idle",
         labels={
-            "omnigent.wrapper": "codex-native-ui-subagent",
+            "triune.wrapper": "codex-native-ui-subagent",
             _CODEX_NATIVE_SUBAGENT_THREAD_ID_LABEL_KEY: "thread_side",
         },
     )
@@ -103,13 +104,13 @@ async def test_forward_side_chat_turn_uses_the_mapped_child_on_the_parent_runner
 
 @pytest.mark.asyncio
 async def test_forward_side_chat_turn_refuses_a_child_without_a_parent() -> None:
-    from omnigent.server.routes._sessions import orchestration as orch
+    from triune.server.routes._sessions import orchestration as orch
 
     body = SessionEventInput(type="message", data={"content": []})
     client = _FakeRunnerClient()
     conv = SimpleNamespace(parent_conversation_id=None)
 
-    with pytest.raises(OmnigentError, match="native_child_mapping_missing"):
+    with pytest.raises(TriuneError, match="native_child_mapping_missing"):
         await orch._forward_codex_side_chat_turn(conv, body, client)
 
     assert client.posts == []
@@ -138,8 +139,8 @@ async def test_forward_side_chat_turn_refuses_a_child_without_a_parent() -> None
 async def test_forward_side_chat_turn_translates_runner_errors(
     status: int, payload: _JsonObject, code: str, text: str
 ) -> None:
-    from omnigent.server.routes._sessions import orchestration as orch
-    from omnigent.server.routes._sessions.common import _CODEX_NATIVE_SUBAGENT_THREAD_ID_LABEL_KEY
+    from triune.server.routes._sessions import orchestration as orch
+    from triune.server.routes._sessions.common import _CODEX_NATIVE_SUBAGENT_THREAD_ID_LABEL_KEY
 
     conv = SimpleNamespace(
         id="conv_child",
@@ -149,7 +150,7 @@ async def test_forward_side_chat_turn_translates_runner_errors(
         sub_agent_name="Side chat",
         live_status="idle",
         labels={
-            "omnigent.wrapper": "codex-native-ui-subagent",
+            "triune.wrapper": "codex-native-ui-subagent",
             _CODEX_NATIVE_SUBAGENT_THREAD_ID_LABEL_KEY: "thread_side",
         },
     )
@@ -158,7 +159,7 @@ async def test_forward_side_chat_turn_translates_runner_errors(
     )
     client = _FakeRunnerClient(_FakeResp(status, payload))
 
-    with pytest.raises(OmnigentError) as excinfo:
+    with pytest.raises(TriuneError) as excinfo:
         await orch._forward_codex_side_chat_turn(conv, body, client)
 
     assert excinfo.value.code == code

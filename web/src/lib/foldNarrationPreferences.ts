@@ -1,11 +1,12 @@
+// Modified for Triune.
 // Per-device opt-in to fold a settled turn's earlier assistant messages into
 // its "Worked" row. Off by default: the last message is only a heuristic for
 // the final answer.
 
 import { useSyncExternalStore } from "react";
 
-export const FOLD_ASSISTANT_NARRATION_STORAGE_KEY = "omnigent:fold-assistant-narration";
-const CHANGE_EVENT = "omnigent:fold-assistant-narration-change";
+export const FOLD_ASSISTANT_NARRATION_STORAGE_KEY = "triune:fold-assistant-narration";
+const CHANGE_EVENT = "triune:fold-assistant-narration-change";
 
 export const DEFAULT_FOLD_ASSISTANT_NARRATION = false;
 

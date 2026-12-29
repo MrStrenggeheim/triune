@@ -1,3 +1,4 @@
+// Modified for Triune.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -19,6 +20,12 @@ test("npm harness defaults match the committed CI dependency pins", async () => 
     const spec = manifest[harness];
     assert.equal(ciDependencies[spec.package], spec.version);
     const lock = JSON.parse(await readFile(spec.lockPath, "utf8"));
+    const pkg = JSON.parse(await readFile(path.join(path.dirname(spec.lockPath), "package.json"), "utf8"));
+    assert.equal(pkg.name, `triune-harness-${harness}`);
+    assert.equal(pkg.private, true);
+    assert.equal(lock.name, pkg.name);
+    assert.equal(lock.packages[""].name, pkg.name);
+    assert.deepEqual(lock.packages[""].dependencies, pkg.dependencies);
     assert.equal(lock.packages[""].dependencies[spec.package], spec.version);
     for (const [packagePath, lockedPackage] of Object.entries(lock.packages)) {
       if (!packagePath || lockedPackage.link) continue;
@@ -39,8 +46,8 @@ test("resolver uses isolated versioned cache and install paths", async () => {
   });
 
   assert.equal(resolved.cacheKey, "harness-cli-v1-npm-codex-Linux-X64-0.140.0-alpha.1-unlocked");
-  assert.equal(resolved.cachePath, "/runner/temp/omnigent-harness-cache/codex/0.140.0-alpha.1/Linux-X64");
-  assert.equal(resolved.installPath, "/runner/temp/omnigent-harness-clis/codex/0.140.0-alpha.1");
+  assert.equal(resolved.cachePath, "/runner/temp/triune-harness-cache/codex/0.140.0-alpha.1/Linux-X64");
+  assert.equal(resolved.installPath, "/runner/temp/triune-harness-clis/codex/0.140.0-alpha.1");
 });
 
 test("resolver keys default npm caches by committed lock digest", async () => {

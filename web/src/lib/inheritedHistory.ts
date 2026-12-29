@@ -2,8 +2,8 @@
 import type { AnyBlock } from "./blocks";
 import type { ConversationBranch } from "./conversationBranches";
 
-export const SUBCHAT_HISTORY_LABEL = "omnigent.subchat.inherited_last_item_id";
-export const QUOTE_SUBCHAT_HISTORY_LABEL = "omnigent.subchat.quote_source_item_id";
+export const SUBCHAT_HISTORY_LABEL = "triune.subchat.inherited_last_item_id";
+export const QUOTE_SUBCHAT_HISTORY_LABEL = "triune.subchat.quote_source_item_id";
 
 /** Copied labels must not silently change an explicit fork's history preference. */
 export function shouldHideSubchatHistory(
@@ -13,10 +13,10 @@ export function shouldHideSubchatHistory(
   return Boolean(
     ((branch?.inherited_last_item_id &&
       labels?.[SUBCHAT_HISTORY_LABEL] === branch.inherited_last_item_id) ||
-      (labels?.["omnigent.side_chat"] === "1" &&
+      (labels?.["triune.side_chat"] === "1" &&
         branch?.source_conversation_id &&
         branch.source_conversation_id ===
-          (labels["omnigent.side_chat.source_id"] ?? labels["omnigent.fork.source_id"])) ||
+          (labels["triune.side_chat.source_id"] ?? labels["triune.fork.source_id"])) ||
       (branch?.source_item_id &&
         labels?.[QUOTE_SUBCHAT_HISTORY_LABEL] === branch.source_item_id)) &&
     hasInheritedHistory(branch),

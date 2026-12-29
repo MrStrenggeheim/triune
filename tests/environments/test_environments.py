@@ -1,9 +1,10 @@
+# Modified for Triune.
 """
 Tests for the environments wrapper package.
 
-The wrapper is pure re-exports of ``omnigent.inner.os_env`` and
+The wrapper is pure re-exports of ``triune.inner.os_env`` and
 the ``OSEnvSpec`` / ``OSEnvSandboxSpec`` dataclasses from
-``omnigent.inner.datamodel``. Tests only verify two properties:
+``triune.inner.datamodel``. Tests only verify two properties:
 every name in ``__all__`` resolves on the wrapper module, and the
 re-exported objects are identity-equal to their inner counterparts.
 Behavioral coverage of ``OSEnvironment`` and the helper subprocess
@@ -13,14 +14,14 @@ directly.
 
 from __future__ import annotations
 
-import omnigent.inner.datamodel as inner_dm
-import omnigent.inner.os_env as inner_os_env
-from omnigent import environments
+import triune.inner.datamodel as inner_dm
+import triune.inner.os_env as inner_os_env
+from triune import environments
 
 
 def test_environments_all_symbols_importable() -> None:
     """
-    Every name in ``omnigent.environments.__all__`` resolves on the
+    Every name in ``triune.environments.__all__`` resolves on the
     wrapper module.
 
     Catches accidental drift between the ``__all__`` list and the actual
@@ -28,13 +29,13 @@ def test_environments_all_symbols_importable() -> None:
     surface at the first downstream import.
     """
     for name in environments.__all__:
-        assert hasattr(environments, name), f"omnigent.environments missing re-export {name!r}"
+        assert hasattr(environments, name), f"triune.environments missing re-export {name!r}"
 
 
 def test_environments_reexports_inner_os_env_objects() -> None:
     """
     The OS-environment classes and factories re-export the same Python
-    objects as ``omnigent.inner.os_env``.
+    objects as ``triune.inner.os_env``.
 
     Identity (``is``) — not equality — because anything else means a
     parallel definition has been introduced. Subclass/isinstance checks
@@ -50,7 +51,7 @@ def test_environments_reexports_inner_os_env_objects() -> None:
 def test_environments_reexports_inner_datamodel_specs() -> None:
     """
     ``OSEnvSpec`` and ``OSEnvSandboxSpec`` re-export the same dataclasses
-    as ``omnigent.inner.datamodel``.
+    as ``triune.inner.datamodel``.
 
     Identity matters because these are dataclasses consumers instantiate
     directly (``OSEnvSpec(type="caller_process", ...)``) — a parallel copy

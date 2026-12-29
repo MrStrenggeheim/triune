@@ -1,3 +1,4 @@
+// Modified for Triune.
 /**
  * Shared geometry + types for the right "Workspace" rail tabs. Its own module
  * so `WorkspacePanel` and the mobile FAB (`ChatHeader`) share one source of

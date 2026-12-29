@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { afterEach, describe, expect, it } from "vitest";
 import {
   normalizeWorkspacePanelDefault,
@@ -8,7 +9,7 @@ import {
   writeWorkspacePanelDefault,
 } from "./workspacePanelPreferences";
 
-const STORAGE_KEY = "omnigent:default-workspace-panel";
+const STORAGE_KEY = "triune:default-workspace-panel";
 
 afterEach(() => {
   localStorage.clear();

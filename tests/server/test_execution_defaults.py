@@ -8,12 +8,12 @@ from typing import Any
 
 import pytest
 
-from omnigent.errors import OmnigentError
-from omnigent.harnesses.codex_native.app_server import _codex_resume_permission_params
-from omnigent.server import execution_defaults
-from omnigent.server.schemas import SessionCreateRequest
-from omnigent.stores.conversation_store import CODEX_NATIVE_BYPASS_SANDBOX_LABEL_KEY
-from omnigent.stores.harness_identity_store import Identity, Profile, _Record
+from triune.errors import TriuneError
+from triune.harnesses.codex_native.app_server import _codex_resume_permission_params
+from triune.server import execution_defaults
+from triune.server.schemas import SessionCreateRequest
+from triune.stores.conversation_store import CODEX_NATIVE_BYPASS_SANDBOX_LABEL_KEY
+from triune.stores.harness_identity_store import Identity, Profile, _Record
 
 AGENT = "a" * 32
 HOST = "b" * 32
@@ -83,7 +83,7 @@ async def test_general_choices_stay_with_their_harness() -> None:
 
 
 async def test_picking_another_harness_cannot_reuse_the_agents_settings() -> None:
-    with pytest.raises(OmnigentError, match="Choose model for claude-native"):
+    with pytest.raises(TriuneError, match="Choose model for claude-native"):
         await _create(personal={"model": "gpt"}, harness_override="claude-native")
     body = await _create(
         personal={"model": "gpt"}, harness_override="claude-native", model_override="opus"
@@ -107,7 +107,7 @@ async def test_explicit_bypass_is_not_narrowed_by_a_saved_mode() -> None:
     ],
 )
 async def test_unusable_account_stops_the_chat(fields: dict[str, Any], error: str) -> None:
-    with pytest.raises(OmnigentError, match=error):
+    with pytest.raises(TriuneError, match=error):
         await _create(personal={"account": ACCOUNT}, **fields)
 
 
@@ -156,7 +156,7 @@ async def test_imported_history_keeps_its_recorded_settings() -> None:
 
 
 async def test_sandbox_chat_cannot_use_a_personal_account() -> None:
-    with pytest.raises(OmnigentError, match="managed sandbox has no personal account"):
+    with pytest.raises(TriuneError, match="managed sandbox has no personal account"):
         await _create(personal={"account": ACCOUNT}, host_type="managed")
     body = await _create(
         personal={"account": ACCOUNT}, host_type="managed", harness_account_id=None

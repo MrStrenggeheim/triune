@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: a stale ambient ``DATABRICKS_BEARER`` must not poison codex gateway auth.
 
 Reproduces the poisoned-auth journey: the codex harness's generated
@@ -35,10 +36,10 @@ from typing import Any
 
 import pytest
 
-from omnigent.inner.codex_executor import CodexExecutor
-from omnigent.inner.executor import ExecutorError, TurnComplete
-from omnigent.spec.types import RetryPolicy
 from tests.e2e._harness_probes import cli_unavailable_reason
+from triune.inner.codex_executor import CodexExecutor
+from triune.inner.executor import ExecutorError, TurnComplete
+from triune.spec.types import RetryPolicy
 
 STALE_BEARER = "stale-shell-bearer-token"
 FRESH_TOKEN = "fresh-profile-token"

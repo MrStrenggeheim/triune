@@ -1,3 +1,4 @@
+# Modified for Triune.
 """End-to-end test for tunneled WebSocket attach over the runner tunnel.
 
 Wires up: server-side ``_TunneledWSConn`` factory + tunnel registry +
@@ -20,7 +21,7 @@ import pytest
 from fastapi import FastAPI, WebSocket
 from websockets.exceptions import ConnectionClosed
 
-from omnigent.runner.transports.ws_tunnel.frames import (
+from triune.runner.transports.ws_tunnel.frames import (
     HelloFrame,
     WSCloseFrame,
     WSFrame,
@@ -28,13 +29,13 @@ from omnigent.runner.transports.ws_tunnel.frames import (
     decode_frame,
     encode_frame,
 )
-from omnigent.runner.transports.ws_tunnel.registry import TunnelRegistry
-from omnigent.runner.transports.ws_tunnel.serve import (
+from triune.runner.transports.ws_tunnel.registry import TunnelRegistry
+from triune.runner.transports.ws_tunnel.serve import (
     _cancel_ws_channels,
     _handle_tunnel_frame,
     _RunnerWSChannel,
 )
-from omnigent.server._runner_ws_tunnel import (
+from triune.server._runner_ws_tunnel import (
     DirectAttachEndpoint,
     _TunneledWSConn,
     make_direct_attach_resolver,

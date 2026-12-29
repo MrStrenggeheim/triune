@@ -11,8 +11,8 @@ from typing import Any
 import httpx
 import pytest
 
-from omnigent.harnesses.codex_native import child_runs
-from omnigent.harnesses.codex_native import forwarder as fwd
+from triune.harnesses.codex_native import child_runs
+from triune.harnesses.codex_native import forwarder as fwd
 
 # ``thread/read`` answers as codex-cli 0.177.4 gives them for a killed and a live app-server.
 _NOT_LOADED = {"type": "notLoaded"}
@@ -48,7 +48,7 @@ def _child(thread: str, *, busy: bool, error: str | None = None) -> dict[str, An
     return {
         "id": f"session-{thread}",
         "busy": busy,
-        "labels": {"omnigent.codex_native.subagent_thread_id": thread},
+        "labels": {"triune.codex_native.subagent_thread_id": thread},
         "last_task_error": {"code": error, "message": "…"} if error else None,
     }
 
@@ -113,7 +113,7 @@ async def test_new_app_server_settles_children_of_the_former_one(
 async def test_settled_children_and_other_harnesses_are_left_alone(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    other = {**_child("x", busy=True), "labels": {"omnigent.claude_native.subagent_id": "x"}}
+    other = {**_child("x", busy=True), "labels": {"triune.claude_native.subagent_id": "x"}}
     server = _Server([_child("a", busy=False), _child("b", busy=False, error="limit"), other])
     threads = {name: _thread("interrupted") for name in ("a", "b", "x")}
     await _watch(server, _Codex(threads), monkeypatch)

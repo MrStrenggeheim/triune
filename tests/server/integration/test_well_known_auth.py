@@ -1,3 +1,4 @@
+# Modified for Triune.
 """The manifest's ``auth`` block on a real ``create_app`` per sign-in mode.
 
 ``auth.mode == "oidc"`` promises the native loopback sign-in, so the
@@ -13,17 +14,17 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from omnigent.runtime.agent_cache import AgentCache
-from omnigent.server.accounts_config import AccountsConfig
-from omnigent.server.accounts_store import SqlAlchemyAccountStore
-from omnigent.server.app import create_app
-from omnigent.server.auth import AuthProvider, UnifiedAuthProvider
-from omnigent.server.oidc import OIDCConfig
-from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
-from omnigent.stores.artifact_store.local import LocalArtifactStore
-from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
-from omnigent.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
-from omnigent.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
+from triune.runtime.agent_cache import AgentCache
+from triune.server.accounts_config import AccountsConfig
+from triune.server.accounts_store import SqlAlchemyAccountStore
+from triune.server.app import create_app
+from triune.server.auth import AuthProvider, UnifiedAuthProvider
+from triune.server.oidc import OIDCConfig
+from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
+from triune.stores.artifact_store.local import LocalArtifactStore
+from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from triune.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
+from triune.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
 
 pytestmark = pytest.mark.asyncio
 
@@ -70,7 +71,7 @@ def _app(
 @pytest.mark.parametrize(
     ("redirect_uri", "cookie"),
     [
-        ("https://omni.example/auth/callback", "__Host-ap_session"),
+        ("https://triune.example/auth/callback", "__Host-ap_session"),
         ("http://localhost:8000/auth/callback", "ap_session"),
     ],
 )
@@ -84,7 +85,7 @@ async def test_oidc_manifest_names_mode_and_cookie(
     )
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        manifest = await client.get("/.well-known/omnigent.json", headers={"Cookie": ""})
+        manifest = await client.get("/.well-known/triune.json", headers={"Cookie": ""})
         exchange = await client.post("/auth/native-token", data={})
 
     assert manifest.status_code == 200
@@ -92,8 +93,8 @@ async def test_oidc_manifest_names_mode_and_cookie(
         "mode": "oidc",
         "session_cookie": cookie,
         "native_redirect_uris": [
-            "ai.omnigent.android:/oauth/callback",
-            "ai.omnigent.ios:/oauth/callback",
+            "io.github.mrstrenggeheim.triune.android:/oauth/callback",
+            "io.github.mrstrenggeheim.triune.ios:/oauth/callback",
         ],
     }
     # The promised endpoint is mounted (a bad request, not a 404).
@@ -110,7 +111,7 @@ async def test_non_oidc_manifest_lists_no_native_redirects(
         accounts_config = AccountsConfig(
             cookie_secret=bytes.fromhex("cc" * 32),
             session_ttl_hours=8,
-            base_url="https://omni.example",
+            base_url="https://triune.example",
             init_admin_password=None,
             invite_ttl_seconds=3600,
             magic_ttl_seconds=300,
@@ -125,7 +126,7 @@ async def test_non_oidc_manifest_lists_no_native_redirects(
         app = _app(db_uri, tmp_path, UnifiedAuthProvider(source="header", local_single_user=False))
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        manifest = await client.get("/.well-known/omnigent.json", headers={"Cookie": ""})
+        manifest = await client.get("/.well-known/triune.json", headers={"Cookie": ""})
 
     assert manifest.status_code == 200
     auth = manifest.json()["auth"]

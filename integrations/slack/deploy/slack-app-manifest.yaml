@@ -1,26 +1,27 @@
-# Slack app manifest for the Omnigent bot.
+# Modified for Triune.
+# Slack app manifest for the Triune bot.
 #
 # Create the app from this rather than clicking through the settings:
 # api.slack.com/apps -> Create New App -> From an app manifest -> pick the
 # workspace -> paste this file. It configures Socket Mode, interactivity, every
-# scope and event the bot needs, and the /omnigent command.
+# scope and event the bot needs, and the /triune command.
 #
 # Two things a manifest cannot do, so do them after creating the app:
 #   1. Basic Information -> App-Level Tokens -> Generate, with scope
-#      connections:write. That token (xapp-...) is OMNIGENT_SLACK_APP_TOKEN.
+#      connections:write. That token (xapp-...) is TRIUNE_SLACK_APP_TOKEN.
 #   2. Install to Workspace, then copy the Bot User OAuth Token (xoxb-...)
-#      into OMNIGENT_SLACK_BOT_TOKEN.
+#      into TRIUNE_SLACK_BOT_TOKEN.
 #
 # Keep this in step with the scope table in ../README.md.
 
 display_information:
-  name: Omnigent
-  description: Run Omnigent agent sessions from Slack threads and DMs.
+  name: Triune
+  description: Run Triune agent sessions from Slack threads and DMs.
   background_color: "#1f2933"
 
 features:
   bot_user:
-    display_name: Omnigent
+    display_name: Triune
     always_online: false
   app_home:
     # The messages tab is what lets a user DM the bot at all, and it defaults
@@ -33,11 +34,11 @@ features:
     # The bot publishes no Home view.
     home_tab_enabled: false
   slash_commands:
-    - command: /omnigent
+    - command: /triune
       # Socket Mode delivers the payload over the websocket and ignores this
       # URL, but the field is required, so it points somewhere unroutable.
       url: https://example.invalid/slack/commands
-      description: Configure Omnigent, or sign out
+      description: Configure Triune, or sign out
       usage_hint: "config | logout"
       should_escape: false
 
@@ -53,7 +54,7 @@ oauth_config:
       # DMs are a first-class entry point and fire no app_mention, so without
       # this the bot cannot answer in a DM at all.
       - im:history
-      # Register and receive /omnigent.
+      # Register and receive /triune.
       - commands
       # Read the workspace name (team.info) to label the delegated-login
       # request, so an operator can tell which workspace obtained a grant.
@@ -64,7 +65,7 @@ oauth_config:
       - channels:history
       - groups:history
       - mpim:history
-      # Databricks web-auth mode ONLY (OMNIGENT_SLACK_SERVER_AUTH=databricks),
+      # Databricks web-auth mode ONLY (TRIUNE_SLACK_SERVER_AUTH=databricks),
       # where the user's email is signed into the enrollment link and matched
       # against the OAuth-authenticated one. Omit for accounts/oidc servers.
       # - users:read

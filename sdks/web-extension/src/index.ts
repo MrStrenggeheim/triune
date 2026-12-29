@@ -1,3 +1,4 @@
+// Modified for Triune.
 import {
   EXTENSION_RPC_SOURCE,
   EXTENSION_RPC_VERSION,
@@ -111,7 +112,7 @@ interface PendingRequest {
 }
 
 declare global {
-  var __OMNIGENT_EXTENSION__: ExtensionIdentity | undefined;
+  var __TRIUNE_EXTENSION__: ExtensionIdentity | undefined;
 }
 
 function matchesIdentity(
@@ -128,8 +129,8 @@ function matchesIdentity(
 }
 
 export function defineExtension(lifecycle: ExtensionLifecycle): void {
-  const identity = globalThis.__OMNIGENT_EXTENSION__;
-  if (!identity) throw new Error("Omnigent extension bootstrap is missing");
+  const identity = globalThis.__TRIUNE_EXTENSION__;
+  if (!identity) throw new Error("Triune extension bootstrap is missing");
   let active = false;
   let port: MessagePort | null = null;
   let requestSequence = 0;

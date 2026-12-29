@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Guard: importing the OSS Docker entrypoint has no side effects.
 
 The Docker image runs ``python /app/entrypoint.py`` (see
@@ -20,18 +21,18 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from omnigent.stores.artifact_store.local import LocalArtifactStore
-from omnigent.stores.artifact_store.s3 import S3ArtifactStore
+from triune.stores.artifact_store.local import LocalArtifactStore
+from triune.stores.artifact_store.s3 import S3ArtifactStore
 
 _ENTRYPOINT_MODULE = "deploy.docker.entrypoint"
 _BOOT_MODULES = (
     "fastapi",
-    "omnigent.db.utils",
-    "omnigent.runtime",
-    "omnigent.server.app",
-    "omnigent.server.server_config",
-    "omnigent.stores.agent_store.sqlalchemy_store",
-    "omnigent.stores.artifact_store.local",
+    "triune.db.utils",
+    "triune.runtime",
+    "triune.server.app",
+    "triune.server.server_config",
+    "triune.stores.agent_store.sqlalchemy_store",
+    "triune.stores.artifact_store.local",
     "uvicorn",
 )
 
@@ -97,7 +98,7 @@ def test_run_migrations_uses_central_schema_initializer(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from deploy.docker.entrypoint import run_migrations
-    from omnigent.db import utils
+    from triune.db import utils
 
     engine = MagicMock()
     create_engine = MagicMock(return_value=engine)
@@ -105,9 +106,9 @@ def test_run_migrations_uses_central_schema_initializer(
     monkeypatch.setattr(utils, "_create_engine", create_engine)
     monkeypatch.setattr(utils, "_initialize_or_verify_schema", initialize)
 
-    run_migrations("cockroachdb://root@db/omnigent")
+    run_migrations("cockroachdb://root@db/triune")
 
-    normalized = "cockroachdb+psycopg://root@db/omnigent"
+    normalized = "cockroachdb+psycopg://root@db/triune"
     create_engine.assert_called_once_with(normalized)
     initialize.assert_called_once_with(engine, normalized)
     engine.dispose.assert_called_once_with()
@@ -120,7 +121,7 @@ def test_run_migrations_preserves_sqlite_startup(tmp_path: Path) -> None:
     from sqlalchemy import create_engine
 
     from deploy.docker.entrypoint import run_migrations
-    from omnigent.db.utils import _get_current_db_revision, _get_head_db_revision
+    from triune.db.utils import _get_current_db_revision, _get_head_db_revision
 
     database_url = f"sqlite:///{tmp_path / 'entrypoint.db'}"
     run_migrations(database_url)
@@ -133,7 +134,7 @@ def test_run_migrations_preserves_sqlite_startup(tmp_path: Path) -> None:
 
 
 # ── artifact-store resolution + selection ────────────────────────────────
-# OMNIGENT_ARTIFACT_URI=s3://… selects the remote S3ArtifactStore (durable on an
+# TRIUNE_ARTIFACT_URI=s3://… selects the remote S3ArtifactStore (durable on an
 # ephemeral/multi-replica deploy); anything else falls back to local. The URI is
 # validated up front (must be s3://), mirroring how DATABASE_URL picks the DB.
 
@@ -144,14 +145,14 @@ def _entrypoint_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     auth disabled so it doesn't mint accounts secrets, and no ambient
     artifact-store URI (each test sets it as needed)."""
     # Point config at an empty file so the resolver doesn't read the developer's
-    # ambient ~/.omnigent/config.yaml (keeps the test hermetic; CI has none).
+    # ambient ~/.triune/config.yaml (keeps the test hermetic; CI has none).
     config_file = tmp_path / "config.yaml"
     config_file.write_text("{}\n")
-    monkeypatch.setenv("OMNIGENT_CONFIG", str(config_file))
-    monkeypatch.setenv("DATABASE_URL", "postgresql://u:p@localhost:5432/omnigent")
+    monkeypatch.setenv("TRIUNE_CONFIG", str(config_file))
+    monkeypatch.setenv("DATABASE_URL", "postgresql://u:p@localhost:5432/triune")
     monkeypatch.setenv("ARTIFACT_DIR", str(tmp_path / "artifacts"))
-    monkeypatch.setenv("OMNIGENT_AUTH_ENABLED", "0")
-    monkeypatch.delenv("OMNIGENT_ARTIFACT_URI", raising=False)
+    monkeypatch.setenv("TRIUNE_AUTH_ENABLED", "0")
+    monkeypatch.delenv("TRIUNE_ARTIFACT_URI", raising=False)
 
 
 @pytest.mark.skipif(
@@ -162,7 +163,7 @@ def test_resolve_config_captures_s3_artifact_uri(
 ) -> None:
     from deploy.docker.entrypoint import _resolve_config
 
-    monkeypatch.setenv("OMNIGENT_ARTIFACT_URI", "s3://my-bucket/artifacts")
+    monkeypatch.setenv("TRIUNE_ARTIFACT_URI", "s3://my-bucket/artifacts")
     assert _resolve_config().artifact_store_uri == "s3://my-bucket/artifacts"
 
 
@@ -183,7 +184,7 @@ def test_resolve_config_rejects_non_s3_artifact_uri(
 ) -> None:
     from deploy.docker.entrypoint import _resolve_config
 
-    monkeypatch.setenv("OMNIGENT_ARTIFACT_URI", "gs://my-bucket")
+    monkeypatch.setenv("TRIUNE_ARTIFACT_URI", "gs://my-bucket")
     with pytest.raises(RuntimeError, match="s3://"):
         _resolve_config()
 
@@ -205,7 +206,7 @@ def test_select_artifact_store(
 
     resolved = _ResolvedConfig(
         cfg={},
-        database_url="postgresql://u:p@localhost/omnigent",
+        database_url="postgresql://u:p@localhost/triune",
         artifact_dir=tmp_path,
         artifact_store_uri=artifact_store_uri,
         host="0.0.0.0",
@@ -245,7 +246,7 @@ def test_build_routing_carries_the_configured_settings() -> None:
 )
 def test_build_routing_defaults_without_a_routing_block() -> None:
     from deploy.docker.entrypoint import _build_routing
-    from omnigent.server.smart_routing import RoutingSettings
+    from triune.server.smart_routing import RoutingSettings
 
     client, settings = _build_routing({}, None)
     assert client is None

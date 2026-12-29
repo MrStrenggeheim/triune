@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Stop/Archive a real native parent while its native sub-agent is working.
 
 The server, host daemon, host-launched runner, native CLIs, MCP dispatch and
@@ -29,12 +30,12 @@ import pytest
 import yaml
 
 from dev.repro_env.runtime import write_model_config
-from omnigent.onboarding.ambient import CLAUDE_CODE_MANAGED_SETTINGS_PATHS
-from omnigent.runner.identity import OMNIGENT_INTERNAL_WS_ORIGIN
-from omnigent.server.routes.sessions import RUNNER_DISCONNECT_GRACE_S
 from tests._helpers.server_runner import server_runner
 from tests._helpers.session import bundle_files, post_session_bundle
 from tests.e2e.conftest import get_mock_requests, set_fallback_mock_llm
+from triune.onboarding.ambient import CLAUDE_CODE_MANAGED_SETTINGS_PATHS
+from triune.runner.identity import TRIUNE_INTERNAL_WS_ORIGIN
+from triune.server.routes.sessions import RUNNER_DISCONNECT_GRACE_S
 
 _REPO = Path(__file__).resolve().parents[2]
 _MODELS = {"claude": "claude-sonnet-4-20250514", "codex": "gpt-4o"}
@@ -186,25 +187,25 @@ def test_native_parent_teardown_preserves_child_outcome(
         launcher = bin_dir / "codex"
         launcher.write_text(
             f'#!/bin/sh\nexec {shlex.quote(codex)} "$@" '
-            "-c mcp_servers.omnigent.startup_timeout_sec=60\n"
+            "-c mcp_servers.triune.startup_timeout_sec=60\n"
         )
         launcher.chmod(0o755)
         base_env["PATH"] = f"{bin_dir}{os.pathsep}{base_env['PATH']}"
     env = {
-        "OMNIGENT_CONFIG_HOME": str(config),
+        "TRIUNE_CONFIG_HOME": str(config),
         "CLAUDE_CONFIG_DIR": str(tmp_path / "claude-config"),
         "CODEX_HOME": str(tmp_path / "codex-config"),
-        "OMNIGENT_CODEX_NATIVE_STATE_DIR": str(tmp_path / "codex-state"),
+        "TRIUNE_CODEX_NATIVE_STATE_DIR": str(tmp_path / "codex-state"),
         "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
-        "OMNIGENT_SKIP_ONBOARD": "1",
-        "OMNIGENT_NO_UPDATE_CHECK": "1",
-        "OMNIGENT_SKIP_WEB_UI": "true",
+        "TRIUNE_SKIP_ONBOARD": "1",
+        "TRIUNE_NO_UPDATE_CHECK": "1",
+        "TRIUNE_SKIP_WEB_UI": "true",
     }
     dispatch_prompt = "PARENT_TEARDOWN_PROBE: delegate the research to the worker."
     child_prompt = "CHILD_TEARDOWN_PROBE: research the requested topic."
     # Child turns can precede MCP discovery; built-in tools still exclude title requests.
     tool_guard = "Bash" if harness == "claude" else "exec_command"
-    dispatch_guard = "mcp__omnigent__sys_session_send" if harness == "claude" else "mcp__omnigent"
+    dispatch_guard = "mcp__triune__sys_session_send" if harness == "claude" else "mcp__triune"
     httpx.post(
         f"{mock_url}/mock/configure",
         trust_env=False,
@@ -217,10 +218,10 @@ def test_native_parent_teardown_preserves_child_outcome(
                     "tool_calls": [
                         {
                             "call_id": "dispatch_worker",
-                            "name": "mcp__omnigent__sys_session_send"
+                            "name": "mcp__triune__sys_session_send"
                             if harness == "claude"
                             else "sys_session_send",
-                            **({"namespace": "mcp__omnigent"} if harness == "codex" else {}),
+                            **({"namespace": "mcp__triune"} if harness == "codex" else {}),
                             "arguments": json.dumps(
                                 {"agent": "worker", "title": "research", "args": child_prompt}
                             ),
@@ -245,7 +246,7 @@ def test_native_parent_teardown_preserves_child_outcome(
                 tmp_path,
                 server_cwd=_REPO,
                 base_env=base_env,
-                server_env={**env, "OMNIGENT_RUNNER_TUNNEL_TOKEN": None},
+                server_env={**env, "TRIUNE_RUNNER_TUNNEL_TOKEN": None},
                 workspace=workspace,
                 poll_interval=0.2,
             )
@@ -258,8 +259,8 @@ def test_native_parent_teardown_preserves_child_outcome(
                 trust_env=False,
                 timeout=60,
                 headers={
-                    "Origin": OMNIGENT_INTERNAL_WS_ORIGIN,
-                    "x-omnigent-background-session-titles": "off",
+                    "Origin": TRIUNE_INTERNAL_WS_ORIGIN,
+                    "x-triune-background-session-titles": "off",
                 },
             )
         )

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: the composer action row collapses its text to icons on a phone.
 
 On a phone-sized viewport (iOS web), the composer's action row cannot fit the
@@ -150,7 +151,7 @@ def _patch_session_as_databricks_claude_native(page: Page, session_id: str) -> N
         payload = response.json()
         payload["labels"] = {
             **payload.get("labels", {}),
-            "omnigent.wrapper": "claude-code-native-ui",
+            "triune.wrapper": "claude-code-native-ui",
         }
         payload["harness"] = "claude"
         payload["llm_model"] = _MODEL_ID
@@ -182,7 +183,7 @@ def _patch_session_as_databricks_codex_native(page: Page, session_id: str) -> No
         payload = response.json()
         payload["labels"] = {
             **payload.get("labels", {}),
-            "omnigent.wrapper": "codex-native-ui",
+            "triune.wrapper": "codex-native-ui",
         }
         payload["harness"] = "codex-native"
         payload["llm_model"] = _CODEX_MODEL_ID

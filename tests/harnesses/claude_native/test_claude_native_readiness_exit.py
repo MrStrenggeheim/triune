@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Readiness waits notice exited processes even with a full startup budget."""
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.harnesses.claude_native import bridge
+from triune.harnesses.claude_native import bridge
 
 
 class _Clock:

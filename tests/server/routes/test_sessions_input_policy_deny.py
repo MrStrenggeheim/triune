@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Route regression tests for INPUT policy DENY persistence."""
 
 from __future__ import annotations
@@ -11,19 +12,19 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
-from omnigent.errors import OmnigentError
-from omnigent.policies.types import PolicyAction, PolicyResult
-from omnigent.server.routes.sessions import create_sessions_router
-from omnigent.spec import AgentSpec
-from omnigent.spec.types import GuardrailsSpec
-from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
-from omnigent.stores.conversation_store.sqlalchemy_store import (
+from triune.errors import TriuneError
+from triune.policies.types import PolicyAction, PolicyResult
+from triune.server.routes.sessions import create_sessions_router
+from triune.spec import AgentSpec
+from triune.spec.types import GuardrailsSpec
+from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
+from triune.stores.conversation_store.sqlalchemy_store import (
     SqlAlchemyConversationStore,
 )
 
-_CACHE_PATCH = "omnigent.server.routes.sessions.get_agent_cache"
-_ENGINE_PATCH = "omnigent.server.routes.sessions.build_policy_engine"
-_STREAM_PATCH = "omnigent.server.routes.sessions.session_stream"
+_CACHE_PATCH = "triune.server.routes.sessions.get_agent_cache"
+_ENGINE_PATCH = "triune.server.routes.sessions.build_policy_engine"
+_STREAM_PATCH = "triune.server.routes.sessions.session_stream"
 
 
 @pytest.fixture
@@ -43,8 +44,8 @@ def route_client(db_uri: str) -> Iterator[tuple[TestClient, str]]:
 
     app = FastAPI()
 
-    @app.exception_handler(OmnigentError)
-    async def _handle_omnigent_error(request: Request, exc: OmnigentError) -> JSONResponse:
+    @app.exception_handler(TriuneError)
+    async def _handle_triune_error(request: Request, exc: TriuneError) -> JSONResponse:
         del request
         return JSONResponse(
             status_code=exc.http_status,

@@ -1,9 +1,10 @@
-"""Launch-crash e2e test: malformed proxy env must not crash ``omnigent run``.
+# Modified for Triune.
+"""Launch-crash e2e test: malformed proxy env must not crash ``triune run``.
 
 Journey: a user's shell carries a proxy-bypass environment value with an
 IPv6-style entry that httpx cannot parse as ``host:port`` (e.g.
 ``NO_PROXY=fe80::/10`` — a link-local CIDR without brackets, a common macOS
-proxy-bypass entry). They launch ``omnigent run <agent> -p hi``. The CLI's
+proxy-bypass entry). They launch ``triune run <agent> -p hi``. The CLI's
 accounts first-run probe calls ``httpx.get(f"{base_url}/v1/info", ...)`` with
 httpx's default ``trust_env=True``; building that client parses the proxy
 environment and raises ``httpx.InvalidURL: Invalid port: ':'``. Because
@@ -46,8 +47,8 @@ _RUN_TIMEOUT_S = 120
 
 # Ambient state that must not leak into the launch: real credentials and any
 # real proxy configuration (the test injects its own poison value). All
-# ``OMNIGENT_*`` variables are cleared by prefix below — auth-mode switches
-# (OMNIGENT_AUTH_*/OIDC/ACCOUNTS/LOCAL_SINGLE_USER), state dirs, and
+# ``TRIUNE_*`` variables are cleared by prefix below — auth-mode switches
+# (TRIUNE_AUTH_*/OIDC/ACCOUNTS/LOCAL_SINGLE_USER), state dirs, and
 # runner/host identity leaked by a server-spawned runner all change launch
 # behavior, so an explicit list here would rot.
 _ENV_TO_CLEAR = (
@@ -66,7 +67,7 @@ _ENV_TO_CLEAR = (
     "all_proxy",
     "no_proxy",
 )
-_ENV_PREFIXES_TO_CLEAR = ("OMNIGENT_",)
+_ENV_PREFIXES_TO_CLEAR = ("TRIUNE_",)
 
 # An IPv6-style proxy-bypass entry httpx's URL parser rejects: splitting on
 # the last ``:`` yields port ``':'`` and ``httpx.InvalidURL`` at Client
@@ -99,7 +100,7 @@ _POST_PROBE_MARKERS = (
 def isolated_home(tmp_path: Path) -> Path:
     """An empty ``$HOME`` so the launch sees a fresh, credential-less machine."""
     home = tmp_path / "server" / "server-home"
-    (home / ".omnigent").mkdir(parents=True)
+    (home / ".triune").mkdir(parents=True)
     return home
 
 
@@ -122,20 +123,20 @@ def _launch_env(home: Path) -> dict[str, str]:
     """Subprocess env: isolated HOME/state plus the poison proxy value.
 
     :param home: The staged isolated home directory.
-    :returns: Environment for the ``omnigent run`` subprocess.
+    :returns: Environment for the ``triune run`` subprocess.
     """
     env = os.environ.copy()
-    harness_tmp_parent = env.get("OMNIGENT_HARNESS_TMP_PARENT")
+    harness_tmp_parent = env.get("TRIUNE_HARNESS_TMP_PARENT")
     for key in _ENV_TO_CLEAR:
         env.pop(key, None)
     for key in [k for k in env if k.startswith(_ENV_PREFIXES_TO_CLEAR)]:
         env.pop(key, None)
     if harness_tmp_parent is not None:
-        env["OMNIGENT_HARNESS_TMP_PARENT"] = harness_tmp_parent
+        env["TRIUNE_HARNESS_TMP_PARENT"] = harness_tmp_parent
     env["HOME"] = str(home)
-    env["OMNIGENT_DATA_DIR"] = str(home / ".omnigent")
-    env["OMNIGENT_AUTH_PROVIDER"] = "header"
-    env["OMNIGENT_LOCAL_SINGLE_USER"] = "1"
+    env["TRIUNE_DATA_DIR"] = str(home / ".triune")
+    env["TRIUNE_AUTH_PROVIDER"] = "header"
+    env["TRIUNE_LOCAL_SINGLE_USER"] = "1"
     env["NO_PROXY"] = _POISON_NO_PROXY
     env["no_proxy"] = _POISON_NO_PROXY
     env["TERM"] = "dumb"
@@ -156,8 +157,8 @@ def server_url(tmp_path: Path, isolated_home: Path) -> Iterator[str]:
     # Register it so plain `run` retains the local accounts-probe path.
     bootstrap = (
         "import sys\n"
-        "from omnigent.host.local_server import register_local_server\n"
-        "from omnigent.cli import main\n"
+        "from triune.host.local_server import register_local_server\n"
+        "from triune.cli import main\n"
         "register_local_server(int(sys.argv[sys.argv.index('--port') + 1]))\n"
         "main()\n"
     )
@@ -175,7 +176,7 @@ def test_run_with_invalid_proxy_env_does_not_crash(
 ) -> None:
     """A malformed proxy env value must not crash the launch with InvalidURL.
 
-    Journey: shell env carries ``NO_PROXY=fe80::/10`` -> ``omnigent run
+    Journey: shell env carries ``NO_PROXY=fe80::/10`` -> ``triune run
     <agent> -p hi`` -> before the fix, the launch dies on the crash-handler
     screen with ``httpx.InvalidURL: Invalid port: ':'`` raised from the
     accounts first-run ``/v1/info`` probe. After the fix the probe tolerates
@@ -189,7 +190,7 @@ def test_run_with_invalid_proxy_env_does_not_crash(
         [
             sys.executable,
             "-m",
-            "omnigent.cli",
+            "triune.cli",
             "run",
             str(agent_yaml),
             "-p",
@@ -218,7 +219,7 @@ def test_run_with_invalid_proxy_env_does_not_crash(
             [
                 sys.executable,
                 "-m",
-                "omnigent.cli",
+                "triune.cli",
                 "host",
                 "stop",
                 "--server",
@@ -237,7 +238,7 @@ def test_run_with_invalid_proxy_env_does_not_crash(
     # unguarded trust_env httpx client still crashes the CLI.
     hit = [marker for marker in _CRASH_MARKERS if marker in output]
     assert not hit, (
-        "omnigent run crashed on a malformed proxy environment value "
+        "triune run crashed on a malformed proxy environment value "
         f"(NO_PROXY={_POISON_NO_PROXY!r}): found crash markers {hit} in the "
         f"launch output (timed_out={timed_out}).\n--- CLI output ---\n{output}"
     )
@@ -247,7 +248,7 @@ def test_run_with_invalid_proxy_env_does_not_crash(
     # would pass the no-crash check without ever exercising the fixed code.
     reached = [marker for marker in _POST_PROBE_MARKERS if marker in output]
     assert reached, (
-        "omnigent run never got past the accounts first-run probe (the crash "
+        "triune run never got past the accounts first-run probe (the crash "
         f"site) — none of {_POST_PROBE_MARKERS} appeared in the launch output "
         f"(timed_out={timed_out}).\n--- CLI output ---\n{output}"
     )

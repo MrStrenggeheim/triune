@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Unsaved-editor navigation through a collapsed desktop workspace."""
 
 from __future__ import annotations

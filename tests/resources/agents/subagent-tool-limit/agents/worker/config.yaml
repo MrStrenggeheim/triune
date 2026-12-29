@@ -1,3 +1,4 @@
+# Modified for Triune.
 spec_version: 1
 name: worker
 description: >
@@ -6,7 +7,7 @@ description: >
   loads it from the unpacked bundle.
 
 executor:
-  type: omnigent
+  type: triune
   model: mock-child-model
   config:
     harness: openai-agents
@@ -22,7 +23,7 @@ guardrails:
     child_tool_limit:
       type: function
       function:
-        path: omnigent.policies.builtins.safety.max_tool_calls_per_session
+        path: triune.policies.builtins.safety.max_tool_calls_per_session
         arguments:
           limit: 3
 

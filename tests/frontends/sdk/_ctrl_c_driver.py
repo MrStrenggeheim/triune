@@ -1,3 +1,4 @@
+# Modified for Triune.
 """
 Minimal TerminalHost driver for the two-press Ctrl+C exit test
 (:mod:`tests.frontends.sdk.test_ctrl_c`).
@@ -19,7 +20,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from omnigent_ui_sdk import TerminalHost
+from triune_ui_sdk import TerminalHost
 
 # Printed to stdout after the host cleanly exits via the
 # two-press Ctrl+C sequence. Unusual enough that pexpect won't

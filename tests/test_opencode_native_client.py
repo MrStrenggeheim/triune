@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the OpenCode HTTP + SSE client against a fake server."""
 
 from __future__ import annotations
@@ -8,7 +9,7 @@ from collections.abc import Callable
 import httpx
 import pytest
 
-from omnigent.harnesses.opencode_native.client import (
+from triune.harnesses.opencode_native.client import (
     OpenCodeClient,
     OpenCodeClientError,
     OpenCodeEvent,

@@ -1,3 +1,4 @@
+// Modified for Triune.
 import type { CSSProperties } from "react";
 
 // Terminal colors in each scheme, shared by the xterm pane and the chat's

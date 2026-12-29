@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Caption validation and a real encode/decode check of timing and placement."""
 
 import errno

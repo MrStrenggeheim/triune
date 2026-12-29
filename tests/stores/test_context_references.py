@@ -7,20 +7,20 @@ import os
 import pytest
 from fastapi import HTTPException
 
-from omnigent.entities import (
+from triune.entities import (
     FunctionCallData,
     FunctionCallOutputData,
     MessageData,
     NewConversationItem,
 )
-from omnigent.errors import OmnigentError
-from omnigent.server.auth import LEVEL_EDIT, LEVEL_OWNER, LEVEL_READ
-from omnigent.server.routes.sessions.context_references import (
+from triune.errors import TriuneError
+from triune.server.auth import LEVEL_EDIT, LEVEL_OWNER, LEVEL_READ
+from triune.server.routes.sessions.context_references import (
     CaptureReference,
     capture_items,
     validate_context_references,
 )
-from omnigent.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
+from triune.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
 
 
 def message(text, *, role="user", response="turn", interrupted=False):
@@ -170,11 +170,11 @@ async def test_reference_send_checks_revoked_source_and_destination(conversation
 
     await check()
     permissions.revoke("alice", source.id)
-    with pytest.raises(OmnigentError):
+    with pytest.raises(TriuneError):
         await check()
     permissions.grant("alice", source.id, LEVEL_READ)
     permissions.grant("alice", destination.id, LEVEL_READ)
-    with pytest.raises(OmnigentError):
+    with pytest.raises(TriuneError):
         await check()
 
 
@@ -205,7 +205,7 @@ async def test_reference_routes_include_authorized_children_and_disclose_exact_c
     import httpx
     from fastapi import APIRouter, FastAPI
 
-    from omnigent.server.routes.sessions.context_references import (
+    from triune.server.routes.sessions.context_references import (
         register_context_reference_routes,
     )
 
@@ -252,7 +252,7 @@ async def test_reference_routes_include_authorized_children_and_disclose_exact_c
         assert "not attached bytes" in snapshot["representation"]
         assert len(snapshot["snapshot_id"]) == 64
         permissions.grant("alice", parent.id, LEVEL_READ)
-        with pytest.raises(OmnigentError):
+        with pytest.raises(TriuneError):
             await client.post(
                 f"/v1/sessions/{child.id}/context-reference",
                 json={"scope": "whole", "destination_id": parent.id},

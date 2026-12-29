@@ -1,3 +1,4 @@
+# Modified for Triune.
 name: CI
 
 # Unit-test pytest matrix on every non-draft PR and on push to main. Tests are
@@ -38,7 +39,7 @@ permissions:
 
 env:
   # No web SPA build during `uv sync`; this job never serves the bundle.
-  OMNIGENT_SKIP_WEB_UI: "true"
+  TRIUNE_SKIP_WEB_UI: "true"
   UV_INDEX_URL: https://pypi.org/simple
   PIP_INDEX_URL: https://pypi.org/simple
 
@@ -65,7 +66,7 @@ jobs:
       backend: ${{ steps.scope.outputs.backend }}
       database: ${{ steps.scope.outputs.database }}
       python_matrix: ${{ steps.scope.outputs.python_matrix }}
-      omnidev: ${{ steps.scope.outputs.omnidev }}
+      triunedev: ${{ steps.scope.outputs.triunedev }}
       sidecar: ${{ steps.scope.outputs.sidecar }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -112,13 +113,13 @@ jobs:
       # pinned CLI only in the lanes that run them.
       - name: Install Codex CLI
         if: matrix.group == 'misc'
-        uses: omnigent-ai/omnigent/.github/actions/setup-harness-cli@ae21cbfdc82bc8e97a7443aa07df2772ec127453
+        uses: ./.github/actions/setup-harness-cli
         with:
           harness: codex
 
       - name: Install Pi CLI
         if: matrix.group == 'inner-rest'
-        uses: omnigent-ai/omnigent/.github/actions/setup-harness-cli@ae21cbfdc82bc8e97a7443aa07df2772ec127453
+        uses: ./.github/actions/setup-harness-cli
         with:
           harness: pi
 
@@ -154,7 +155,7 @@ jobs:
           from openshell._proto import openshell_pb2, openshell_pb2_grpc
           from kubernetes import client, config
           from kubernetes.stream import stream
-          from omnigent.onboarding.sandboxes import kubernetes, openshell
+          from triune.onboarding.sandboxes import kubernetes, openshell
 
           openshell._ensure_sdk()
           kubernetes._ensure_sdk()
@@ -165,18 +166,18 @@ jobs:
         env:
           PYTHONFAULTHANDLER: "1"
           PYTEST_PROGRESS_LOG_DIR: artifacts/progress
-          OMNIGENT_TOKEN_USAGE_JSON: artifacts/tokens-${{ matrix.group }}.json
+          TRIUNE_TOKEN_USAGE_JSON: artifacts/tokens-${{ matrix.group }}.json
           # Outside the repo: coverage.py's transient `.coverage.*` files
           # under the ro-bound cwd raced the sandbox's dotfile masker. Staged
           # back into artifacts/ below for the coverage-report job.
-          COVERAGE_FILE: ${{ runner.temp }}/omnigent-coverage/.coverage.${{ matrix.group }}
+          COVERAGE_FILE: ${{ runner.temp }}/triune-coverage/.coverage.${{ matrix.group }}
           # sysmon: the default C-trace coverage backend pushed the heaviest
           # shard past its timeout; only line coverage is collected.
           COVERAGE_CORE: sysmon
           # Multiplies the tests' hang-guard waits (tests.budgets.budget).
           # A shared runner under -n 4+ can stall an event loop past a 1s
           # budget; local runs keep the unscaled default and fail fast.
-          OMNIGENT_TEST_TIMEOUT_SCALE: "4"
+          TRIUNE_TEST_TIMEOUT_SCALE: "4"
         run: |
           mkdir -p artifacts artifacts/progress "$(dirname "$COVERAGE_FILE")"
           # matrix.paths is unquoted on purpose: it word-splits into pytest args.
@@ -188,14 +189,14 @@ jobs:
               --dist=${{ matrix.dist || 'loadfile' }} \
               --timeout=300 \
               --junitxml=artifacts/pytest-${{ matrix.group }}.xml \
-              --cov=omnigent --cov-report= \
+              --cov=triune --cov-report= \
               -v --tb=long --showlocals --log-level=INFO -r a
 
       - name: Stage coverage data for upload
         if: always()
         shell: bash
         run: |
-          cov_file="${{ runner.temp }}/omnigent-coverage/.coverage.${{ matrix.group }}"
+          cov_file="${{ runner.temp }}/triune-coverage/.coverage.${{ matrix.group }}"
           if [[ -f "$cov_file" ]]; then
             cp "$cov_file" "artifacts/.coverage.${{ matrix.group }}"
           else
@@ -223,8 +224,8 @@ jobs:
       postgres:
         image: postgres:16
         env:
-          POSTGRES_PASSWORD: omnigent
-          POSTGRES_DB: omnigent_root
+          POSTGRES_PASSWORD: triune
+          POSTGRES_DB: triune_root
         ports:
           - 5432:5432
         options: >-
@@ -244,7 +245,7 @@ jobs:
         run: uv sync --locked --extra all --group test --extra databricks
       - name: Run store + DB tests against PostgreSQL
         env:
-          OMNIGENT_TEST_DB_URI: postgresql+psycopg://postgres:omnigent@localhost:5432/omnigent_root
+          TRIUNE_TEST_DB_URI: postgresql+psycopg://postgres:triune@localhost:5432/triune_root
         run: |
           uv run pytest tests/stores tests/db \
             -m "not databricks" \
@@ -295,7 +296,7 @@ jobs:
         run: uv sync --locked --extra all --extra cockroachdb --group test
       - name: Run store + DB tests against CockroachDB
         env:
-          OMNIGENT_TEST_DB_URI: cockroachdb+psycopg://root@localhost:${{ matrix.crdb_port }}/defaultdb?sslmode=disable
+          TRIUNE_TEST_DB_URI: cockroachdb+psycopg://root@localhost:${{ matrix.crdb_port }}/defaultdb?sslmode=disable
         run: |
           uv run pytest tests/stores tests/db \
             -m "not databricks" \
@@ -320,12 +321,12 @@ jobs:
       mysql:
         image: mysql:8.0
         env:
-          MYSQL_ROOT_PASSWORD: omnigent
-          MYSQL_DATABASE: omnigent_root
+          MYSQL_ROOT_PASSWORD: triune
+          MYSQL_DATABASE: triune_root
         ports:
           - 3306:3306
         options: >-
-          --health-cmd "mysqladmin ping -h 127.0.0.1 -u root -pomnigent"
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -u root -ptriune"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
@@ -343,7 +344,7 @@ jobs:
         run: uv sync --locked --extra all --group test --extra databricks && uv pip install mysqlclient
       - name: Run store + DB tests against MySQL
         env:
-          OMNIGENT_TEST_DB_URI: mysql+mysqldb://root:omnigent@127.0.0.1:3306/omnigent_root
+          TRIUNE_TEST_DB_URI: mysql+mysqldb://root:triune@127.0.0.1:3306/triune_root
         run: |
           uv run pytest tests/stores tests/db \
             -m "not databricks" \
@@ -358,10 +359,10 @@ jobs:
           path: artifacts/
           retention-days: 14
 
-  omnidev:
-    name: Rust tests (omnidev)
+  triunedev:
+    name: Rust tests (triunedev)
     needs: scope
-    if: ${{ !github.event.pull_request.draft && needs.scope.outputs.omnidev == 'true' }}
+    if: ${{ !github.event.pull_request.draft && needs.scope.outputs.triunedev == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -375,10 +376,10 @@ jobs:
         with:
           path: |
             ~/.cargo/registry
-            dev/omnidev/target
-          key: omnidev-${{ runner.os }}-${{ steps.rustc.outputs.version }}-${{ hashFiles('dev/omnidev/**', '!dev/omnidev/target/**') }}
-      - name: Test omnidev
-        run: cargo test --locked --manifest-path dev/omnidev/Cargo.toml
+            dev/triunedev/target
+          key: triunedev-${{ runner.os }}-${{ steps.rustc.outputs.version }}-${{ hashFiles('dev/triunedev/**', '!dev/triunedev/target/**') }}
+      - name: Test triunedev
+        run: cargo test --locked --manifest-path dev/triunedev/Cargo.toml
 
   codex-parity:
     name: Pytest (codex-parity)
@@ -425,7 +426,7 @@ jobs:
           cache: ""
 
       - name: Install codex CLI
-        uses: omnigent-ai/omnigent/.github/actions/setup-harness-cli@ae21cbfdc82bc8e97a7443aa07df2772ec127453
+        uses: ./.github/actions/setup-harness-cli
         with:
           harness: codex
 
@@ -478,7 +479,7 @@ jobs:
   result:
     name: CI result
     if: always()
-    needs: [scope, pytest, stores-postgres, stores-cockroachdb, stores-mysql, omnidev, codex-parity]
+    needs: [scope, pytest, stores-postgres, stores-cockroachdb, stores-mysql, triunedev, codex-parity]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

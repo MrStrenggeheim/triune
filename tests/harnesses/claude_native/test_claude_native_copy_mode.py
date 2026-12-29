@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Exercise injection into a real tmux pane the reader left scrolled back in copy mode."""
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.harnesses.claude_native import bridge
+from triune.harnesses.claude_native import bridge
 
 pytestmark = [
     pytest.mark.skipif(shutil.which("tmux") is None, reason="tmux is required"),

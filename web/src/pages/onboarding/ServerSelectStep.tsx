@@ -1,7 +1,7 @@
 // Modified for Triune.
 import { TooltipButton } from "@/components/ui/tooltip";
 // Onboarding step 3: join an existing server or add a new one. Lists
-// recent/managed servers from the omnigentSetup bridge as selectable cards
+// recent/managed servers from the triuneSetup bridge as selectable cards
 // (each with a three-dot menu: view info / delete), plus a URL input to add
 // one. Join connects to the chosen/entered server.
 
@@ -62,11 +62,11 @@ function isLocal(url: string): boolean {
   return LOCAL_HOST_RE.test(url);
 }
 
-// The CLI's local-server port (omnigent/host/local_server.py _DEFAULT_LOCAL_PORT).
+// The CLI's local-server port (triune/host/local_server.py _DEFAULT_LOCAL_PORT).
 const LOCAL_SERVER_PORT = "6767";
 
 /** The CLI-managed local install (plain-HTTP loopback root on its port), which
- *  "Start Omnigent" boots. Any other loopback URL is an exact destination. */
+ *  "Start Triune" boots. Any other loopback URL is an exact destination. */
 export function isLocalInstall(url: string): boolean {
   if (!isLocal(url)) return false;
   const u = new URL(url);
@@ -85,7 +85,7 @@ function serverTitle(url: string, managedName?: string | null, ownName?: string 
 /** Use the shell's URL rules for typed URLs on both onboarding screens. */
 export function normalizeServerUrl(raw: string): string | null {
   try {
-    return globalThis.omnigentUrl.normalizeUrl(raw);
+    return globalThis.triuneUrl.normalizeUrl(raw);
   } catch {
     return null;
   }
@@ -153,7 +153,7 @@ export function ServerSelectStep({
   managedServerNames?: Record<string, string>;
   /** Names servers gave themselves, origin → name. */
   serverNames?: Record<string, string>;
-  /** CLI status for local setup; remote servers always offer "Open Omnigent". */
+  /** CLI status for local setup; remote servers always offer "Open Triune". */
   installed?: boolean;
   /** Reports whether the URL-input ("add") view is showing, so the parent can
    *  swap the panel band (hero icons) for it. */
@@ -512,6 +512,7 @@ export function ServerSelectStep({
             </Button>
             <Button
               disabled={selected === null || connection !== null}
+              aria-busy={connection !== null || undefined}
               loading={connection !== null && connection.phase !== "authenticating"}
               onClick={join}
               size="lg"

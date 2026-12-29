@@ -11,13 +11,13 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.db.db_models import current_workspace_id, workspace_scope
-from omnigent.native.shell_resources import shell_output_preview, shell_resource_path
-from omnigent.server.schemas import BackgroundTaskInfo
-from omnigent.server.shell_resources import SessionShellResources, registered_shell_resource
-from omnigent.stores.artifact_store.local import LocalArtifactStore
-from omnigent.terminals.history import MAX_OUTPUT_BYTES, ActivityEntry
 from tests._helpers.polling import poll_until_async
+from triune.db.db_models import current_workspace_id, workspace_scope
+from triune.native.shell_resources import shell_output_preview, shell_resource_path
+from triune.server.schemas import BackgroundTaskInfo
+from triune.server.shell_resources import SessionShellResources, registered_shell_resource
+from triune.stores.artifact_store.local import LocalArtifactStore
+from triune.terminals.history import MAX_OUTPUT_BYTES, ActivityEntry
 
 
 async def test_snapshot_restart_keeps_ended_shells_and_distinguishes_same_named_resources(

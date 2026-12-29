@@ -1,4 +1,5 @@
 # Remote agent launch
+<!-- Modified for Triune. -->
 
 Users run a registered agent with `triune run --server <url>`, choose from
 the server and their own registrations, and send a prompt interactively or
@@ -38,7 +39,7 @@ one on this machine's connected host.
 
 ## Driving it with the repro environment
 
-Preconditions: read [Verify Triune](skills/verify-omnigent/SKILL.md). The tests
+Preconditions: read [Verify Triune](skills/verify-triune/SKILL.md). The tests
 below use their own isolated services or mocked transport; do not start the
 default verification environment for them. Its prestarted runner would mask
 the host-launch case. Use this checkout's frozen dependencies, a local mock

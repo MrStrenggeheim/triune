@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Full rendering pipeline tests: block → formatter → host → stdout.
 
 Tests the actual production path: real block dataclasses →
@@ -13,7 +14,7 @@ import re
 import sys
 
 import pytest
-from omnigent_client._blocks import (
+from triune_client._blocks import (
     BlockContext,
     ErrorBlock,
     ReasoningBlock,
@@ -25,13 +26,13 @@ from omnigent_client._blocks import (
     ToolExecution,
     ToolGroup,
 )
-from omnigent_ui_sdk.terminal._formatter import (
+from triune_ui_sdk.terminal._formatter import (
     RichBlockFormatter,
     StreamingText,
     StreamLive,
     StreamReplace,
 )
-from omnigent_ui_sdk.terminal._host import TerminalHost
+from triune_ui_sdk.terminal._host import TerminalHost
 
 # ── Helpers ─────────────────────────────────────────────────────
 
@@ -444,7 +445,7 @@ def test_pipeline_streaming_text_linkifies_urls_on_word_wrap(
     """
     host = TerminalHost(model_name="test")
     # Force a narrow terminal so the text wraps.
-    monkeypatch.setattr("omnigent_ui_sdk.terminal._host._term_width", lambda: 40)
+    monkeypatch.setattr("triune_ui_sdk.terminal._host._term_width", lambda: 40)
     # Build text longer than 40 cols with a URL near the start.
     text = "See https://example.com " + "x" * 60
     host.output(StreamingText(text=text))

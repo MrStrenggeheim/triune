@@ -1,3 +1,4 @@
+# Modified for Triune.
 from __future__ import annotations
 
 from dataclasses import replace
@@ -5,14 +6,14 @@ from types import MappingProxyType
 
 from click.testing import CliRunner
 
-from omnigent.cli import cli
-from omnigent.extensions import (
+from triune.cli import cli
+from triune.extensions import (
     EXTENSION_API_VERSION,
     ExtensionEntrypoints,
     ExtensionManifest,
     ExtensionPluginState,
 )
-from omnigent.extensions.assets import ResolvedBundle
+from triune.extensions.assets import ResolvedBundle
 
 
 def _manifest() -> ExtensionManifest:
@@ -21,14 +22,14 @@ def _manifest() -> ExtensionManifest:
         display_name="Review",
         distribution="acme-review",
         version="1.0.0",
-        requires_omnigent=">=0.1,<1",
+        requires_triune=">=0.1,<1",
         extension_api=EXTENSION_API_VERSION,
     )
 
 
 def test_extensions_list(monkeypatch) -> None:
     monkeypatch.setattr(
-        "omnigent.extensions.plugin_state",
+        "triune.extensions.plugin_state",
         lambda: ExtensionPluginState(manifests=(_manifest(),)),
     )
 
@@ -49,9 +50,9 @@ def test_extensions_doctor_reports_resolved_bundle(monkeypatch) -> None:
         digest="a" * 64,
         assets=MappingProxyType({}),
     )
-    monkeypatch.setattr("omnigent.extensions.plugin_state", lambda: state)
+    monkeypatch.setattr("triune.extensions.plugin_state", lambda: state)
     monkeypatch.setattr(
-        "omnigent.extensions.assets.resolve_bundle",
+        "triune.extensions.assets.resolve_bundle",
         lambda _manifest, **_kwargs: bundle,
     )
 
@@ -70,11 +71,11 @@ def test_extensions_doctor_honors_development_override(monkeypatch, tmp_path) ->
     (package_root / "dist").mkdir(parents=True)
     (package_root / "dist" / "extension.js").write_text("hello", encoding="utf-8")
     monkeypatch.setattr(
-        "omnigent.extensions.plugin_state",
+        "triune.extensions.plugin_state",
         lambda: ExtensionPluginState(manifests=(manifest,)),
     )
     monkeypatch.setenv(
-        "OMNIGENT_EXTENSION_DEV_BUNDLES",
+        "TRIUNE_EXTENSION_DEV_BUNDLES",
         f'{{"{manifest.id}": "{package_root}"}}',
     )
 
@@ -90,10 +91,10 @@ def test_extensions_doctor_reports_invalid_development_override(monkeypatch) -> 
         entrypoints=ExtensionEntrypoints(browser="dist/extension.js"),
     )
     monkeypatch.setattr(
-        "omnigent.extensions.plugin_state",
+        "triune.extensions.plugin_state",
         lambda: ExtensionPluginState(manifests=(manifest,)),
     )
-    monkeypatch.setenv("OMNIGENT_EXTENSION_DEV_BUNDLES", "not-json")
+    monkeypatch.setenv("TRIUNE_EXTENSION_DEV_BUNDLES", "not-json")
 
     result = CliRunner().invoke(cli, ["extensions", "doctor", manifest.id])
 
@@ -103,7 +104,7 @@ def test_extensions_doctor_reports_invalid_development_override(monkeypatch) -> 
 
 def test_extensions_doctor_rejects_unknown_extension(monkeypatch) -> None:
     monkeypatch.setattr(
-        "omnigent.extensions.plugin_state",
+        "triune.extensions.plugin_state",
         lambda: ExtensionPluginState(manifests=()),
     )
 
@@ -115,7 +116,7 @@ def test_extensions_doctor_rejects_unknown_extension(monkeypatch) -> None:
 
 def test_extensions_doctor_surfaces_load_error_for_rejected_extension(monkeypatch) -> None:
     monkeypatch.setattr(
-        "omnigent.extensions.plugin_state",
+        "triune.extensions.plugin_state",
         lambda: ExtensionPluginState(
             manifests=(),
             load_errors={"acme-review:review": "manifest version does not match distribution"},

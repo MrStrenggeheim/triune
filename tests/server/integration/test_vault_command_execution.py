@@ -8,14 +8,14 @@ import json
 import httpx
 import pytest
 
-from omnigent.runner.tool_dispatch import execute_tool
-from omnigent.server.vault_commands import executor
-from omnigent.server.vault_commands.models import CommandRequest
-from omnigent.spec.types import AgentSpec
 from tests.server.integration.test_vault_command_routes import RUNNER
 from tests.server.integration.test_vault_command_routes import env as env
 from tests.server.test_vault_commands import _TOKEN, _URL
 from tests.server.test_vault_commands import isolated_commands as isolated_commands
+from triune.runner.tool_dispatch import execute_tool
+from triune.server.vault_commands import executor
+from triune.server.vault_commands.models import CommandRequest
+from triune.spec.types import AgentSpec
 
 
 @pytest.mark.asyncio

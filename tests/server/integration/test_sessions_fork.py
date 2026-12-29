@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Integration tests for ``POST /v1/sessions/{source_id}/fork``.
 
 Exercises the fork endpoint through the real route → store → DBOS
@@ -20,26 +21,26 @@ from typing import Any
 import httpx
 import pytest
 
-from omnigent.db.utils import generate_file_id
-from omnigent.entities.conversation import (
+from tests.server.helpers import create_test_agent
+from tests.server.integration.test_sessions_endpoints import (
+    _create_session,
+    _wait_for_idle,
+)
+from triune.db.utils import generate_file_id
+from triune.entities.conversation import (
     FunctionCallOutputData,
     MessageData,
     NativeToolData,
     NewConversationItem,
     ResourceEventData,
 )
-from omnigent.server.queue_attachments import private_queue_metadata
-from omnigent.stores.artifact_store.local import LocalArtifactStore
-from omnigent.stores.conversation_store import PENDING_INPUT_RESPONSE_ID
-from omnigent.stores.conversation_store.sqlalchemy_store import (
+from triune.server.queue_attachments import private_queue_metadata
+from triune.stores.artifact_store.local import LocalArtifactStore
+from triune.stores.conversation_store import PENDING_INPUT_RESPONSE_ID
+from triune.stores.conversation_store.sqlalchemy_store import (
     SqlAlchemyConversationStore,
 )
-from omnigent.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
-from tests.server.helpers import create_test_agent
-from tests.server.integration.test_sessions_endpoints import (
-    _create_session,
-    _wait_for_idle,
-)
+from triune.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
 
 pytestmark = pytest.mark.asyncio
 
@@ -197,7 +198,7 @@ async def test_fork_preserves_labels(
     """
     Forking inherits the source session's labels.
     """
-    from omnigent.server.session_orchestration import PEER_STOP_LABEL
+    from triune.server.session_orchestration import PEER_STOP_LABEL
 
     agent = await create_test_agent(client)
     session = await _create_session(
@@ -223,9 +224,7 @@ async def test_fork_preserves_labels(
     # Labels should be inherited from source — fork_conversation
     # copies labels in its transaction.
     assert {
-        key: value
-        for key, value in fork["labels"].items()
-        if not key.startswith("omnigent.branch.")
+        key: value for key, value in fork["labels"].items() if not key.startswith("triune.branch.")
     } == {"env": "prod", "team": "ml"}, (
         f"Fork labels should match source labels, "
         f"got {fork['labels']!r}. If empty, fork_conversation is "
@@ -243,7 +242,7 @@ async def test_fork_coding_session_stamps_fork_source_label(
     The source binds a ``workspace`` (no host needed — only ``git``
     requires one). The fork deliberately drops the workspace, so the
     clone is unbound; ``fork_conversation`` records provenance via the
-    ``omnigent.fork.source_id`` label (value = source id). That label
+    ``triune.fork.source_id`` label (value = source id). That label
     is what later makes the online dot report the clone offline and the
     UI open the directory picker. Without it, typing into the clone
     silently drops the message against a runner that can't start.
@@ -268,9 +267,9 @@ async def test_fork_coding_session_stamps_fork_source_label(
     # original host/dir/branch. A missing key means fork_conversation
     # didn't detect source.workspace; a wrong value means it stamped the
     # wrong source.
-    assert fork["labels"].get("omnigent.fork.source_id") == source["id"], (
+    assert fork["labels"].get("triune.fork.source_id") == source["id"], (
         f"Expected fork-source label = {source['id']!r}, got "
-        f"{fork['labels'].get('omnigent.fork.source_id')!r}."
+        f"{fork['labels'].get('triune.fork.source_id')!r}."
     )
     # The workspace itself must NOT be carried over — the clone rebinds
     # its own. If this is set, the clone would look bound and skip the
@@ -299,8 +298,8 @@ async def test_fork_recovers_runner_bound_native_session_without_workspace(
         agent["id"],
         title="Legacy clear replacement",
         labels={
-            "omnigent.ui": "terminal",
-            "omnigent.wrapper": "claude-code-native-ui",
+            "triune.ui": "terminal",
+            "triune.wrapper": "claude-code-native-ui",
         },
     )
     store = SqlAlchemyConversationStore(db_uri)
@@ -310,7 +309,7 @@ async def test_fork_recovers_runner_bound_native_session_without_workspace(
     assert resp.status_code == 201
     fork = resp.json()
 
-    assert fork["labels"].get("omnigent.fork.source_id") == source["id"]
+    assert fork["labels"].get("triune.fork.source_id") == source["id"]
     assert fork.get("workspace") is None
 
 
@@ -324,7 +323,7 @@ async def test_fork_chat_session_has_no_fork_source_label(
 
     CUJ 2: a session that never bound a directory has a self-contained
     transcript. Its fork must stay in-process-resumable, so the online
-    dot keeps reading it reachable — i.e. the ``omnigent.fork.source_id``
+    dot keeps reading it reachable — i.e. the ``triune.fork.source_id``
     label must be absent. Stamping it here would wrongly force the clone
     offline and pop a directory picker the session doesn't need.
     """
@@ -339,7 +338,7 @@ async def test_fork_chat_session_has_no_fork_source_label(
 
     # Absent key — presence would route a chat-only clone into the
     # coding-resume path it doesn't belong in.
-    assert "omnigent.fork.source_id" not in fork["labels"], (
+    assert "triune.fork.source_id" not in fork["labels"], (
         f"Chat-only fork must not carry the fork-source label, got labels {fork['labels']!r}."
     )
 
@@ -577,7 +576,7 @@ async def test_fork_copies_only_published_files_referenced_by_retained_items(
                     item={
                         "type": "image_generation_call",
                         "status": "completed",
-                        "omnigent_attachments": [{"file_id": file_ids["native"]}],
+                        "triune_attachments": [{"file_id": file_ids["native"]}],
                     }
                 ),
             ),
@@ -644,7 +643,7 @@ async def test_fork_copies_only_published_files_referenced_by_retained_items(
         item.data for item in inherited if item.response_id == "kept"
     ]
     assert message_data.content[0]["file_id"] == copied["message.txt"]
-    assert native.item["omnigent_attachments"][0]["file_id"] == copied["native.txt"]
+    assert native.item["triune_attachments"][0]["file_id"] == copied["native.txt"]
     assert json.loads(function.output) == {
         "file_id": copied["function.txt"],
         "url": f"{fork_files_url}/{copied['function.txt']}/content",

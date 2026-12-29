@@ -18,8 +18,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from omnigent.inner.claude_sdk_executor import _to_anthropic_content_blocks
-from omnigent.inner.executor import (
+from triune.inner.claude_sdk_executor import _to_anthropic_content_blocks
+from triune.inner.executor import (
     ExecutorConfig,
     ExecutorError,
     TextChunk,
@@ -98,7 +98,7 @@ def _run(coro):
 
 class TestPromptExtraction(unittest.TestCase):
     def _make_executor(self):
-        from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
+        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
         return ClaudeSDKExecutor()
 
@@ -140,9 +140,7 @@ class TestPromptExtraction(unittest.TestCase):
             {"role": "user", "content": "pending"},
             {"role": "user", "content": "notice", "metadata": {"framework": True}},
         ]
-        with patch(
-            "omnigent.inner.claude_sdk_executor.budget_messages", return_value=prior
-        ) as fit:
+        with patch("triune.inner.claude_sdk_executor.budget_messages", return_value=prior) as fit:
             prompt = executor._build_prompt(messages, resume_session=False)
         fit.assert_called_once_with(prior, context_window=None)
         self.assertTrue(prompt.endswith("pending\n\nnotice"))
@@ -450,7 +448,7 @@ class TestPromptExtraction(unittest.TestCase):
         # ``{"type": "image", "source": {"type": "base64", ...}}`` — raw base64
         # with no ``data:`` URI prefix. Redaction must catch this shape too, or a
         # replayed image tool result flattens hundreds of KB into prompt text.
-        from omnigent.inner.claude_sdk_executor import _render_prior_content_blocks
+        from triune.inner.claude_sdk_executor import _render_prior_content_blocks
 
         image_payload = base64.b64encode(b"synthetic png bytes").decode("ascii")
         content = [
@@ -483,11 +481,11 @@ class TestConstructor(unittest.TestCase):
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-1e44021c496353"
     )
     def test_default_values(self):
-        from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
-        from omnigent.spec.types import RetryPolicy
+        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
+        from triune.spec.types import RetryPolicy
 
         with patch.dict("os.environ"):
-            os.environ.pop("OMNIGENT_CLAUDE_CODE_ENTRYPOINT", None)
+            os.environ.pop("TRIUNE_CLAUDE_CODE_ENTRYPOINT", None)
             executor = ClaudeSDKExecutor()
         self.assertFalse(executor._os_env)
         self.assertIsNone(executor._os_env_spec)
@@ -511,8 +509,8 @@ class TestConstructor(unittest.TestCase):
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-bb9b627a03c547"
     )
     def test_os_env_spec_with_no_sandbox_keeps_native_tools_enabled(self):
-        from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
-        from omnigent.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
+        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
+        from triune.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
 
         executor = ClaudeSDKExecutor(
             os_env=OSEnvSpec(
@@ -524,19 +522,19 @@ class TestConstructor(unittest.TestCase):
         self.assertIsNotNone(executor._os_env_spec)
 
     def test_os_env_spec_wraps_cli_and_enables_native_tools(self):
-        from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor, PreparedClaudeCli
-        from omnigent.inner.datamodel import OSEnvSpec
+        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor, PreparedClaudeCli
+        from triune.inner.datamodel import OSEnvSpec
 
         spec = OSEnvSpec(type="caller_process", cwd="/tmp/work")
         with (
             patch(
-                "omnigent.inner.claude_sdk_executor._find_system_claude",
+                "triune.inner.claude_sdk_executor._find_system_claude",
                 return_value="/usr/bin/claude",
             ),
             patch(
-                "omnigent.inner.claude_sdk_executor.prepare_claude_cli_path",
+                "triune.inner.claude_sdk_executor.prepare_claude_cli_path",
                 return_value=PreparedClaudeCli(
-                    cli_path="/tmp/omnigent-claude-wrapper",
+                    cli_path="/tmp/triune-claude-wrapper",
                     enable_native_tools=True,
                 ),
             ),
@@ -545,13 +543,13 @@ class TestConstructor(unittest.TestCase):
 
         self.assertTrue(executor._os_env)
         self.assertEqual(executor._os_env_spec, spec)
-        self.assertEqual(executor._cli_path, "/tmp/omnigent-claude-wrapper")
+        self.assertEqual(executor._cli_path, "/tmp/triune-claude-wrapper")
         self.assertEqual(executor._cwd, "/tmp/work")
 
     def test_prepare_claude_cli_path_adds_internal_roots_to_read_allowlist(self):
-        from omnigent.inner.claude_sdk_executor import prepare_claude_cli_path
-        from omnigent.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
-        from omnigent.inner.sandbox import SandboxPolicy
+        from triune.inner.claude_sdk_executor import prepare_claude_cli_path
+        from triune.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
+        from triune.inner.sandbox import SandboxPolicy
 
         captured: dict[str, SandboxPolicy] = {}
 
@@ -572,7 +570,7 @@ class TestConstructor(unittest.TestCase):
 
         with (
             patch(
-                "omnigent.inner.claude_sdk_executor.resolve_sandbox",
+                "triune.inner.claude_sdk_executor.resolve_sandbox",
                 return_value=SandboxPolicy(
                     backend_type="linux_bwrap",
                     active=True,
@@ -583,15 +581,15 @@ class TestConstructor(unittest.TestCase):
                 ),
             ),
             patch(
-                "omnigent.inner.claude_sdk_executor._claude_internal_write_roots",
+                "triune.inner.claude_sdk_executor._claude_internal_write_roots",
                 return_value=[Path("/home/test/.claude/sessions")],
             ),
             patch(
-                "omnigent.inner.claude_sdk_executor._claude_internal_write_files",
+                "triune.inner.claude_sdk_executor._claude_internal_write_files",
                 return_value=[],
             ),
             patch(
-                "omnigent.inner.claude_sdk_executor.create_exec_launcher",
+                "triune.inner.claude_sdk_executor.create_exec_launcher",
                 side_effect=_capture_launcher,
             ),
         ):
@@ -610,16 +608,16 @@ class TestConstructor(unittest.TestCase):
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-e75721109ffaaf"
     )
     def test_default_process_sandbox_wraps_cli_without_enabling_native_tools(self):
-        from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
+        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
         with (
             patch(
-                "omnigent.inner.claude_sdk_executor._find_system_claude",
+                "triune.inner.claude_sdk_executor._find_system_claude",
                 return_value="/usr/bin/claude",
             ),
             patch(
-                "omnigent.inner.claude_sdk_executor.prepare_tight_cli_process_path",
-                return_value="/tmp/omnigent-claude-tight-wrapper",
+                "triune.inner.claude_sdk_executor.prepare_tight_cli_process_path",
+                return_value="/tmp/triune-claude-tight-wrapper",
             ),
         ):
             executor = ClaudeSDKExecutor()
@@ -628,24 +626,24 @@ class TestConstructor(unittest.TestCase):
         self.assertIsNone(executor._os_env_spec)
         self.assertEqual(
             executor._cli_path,
-            "/tmp/omnigent-claude-tight-wrapper",
+            "/tmp/triune-claude-tight-wrapper",
         )
 
     @unittest.skipUnless(
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-ed2c90e221365d"
     )
     def test_os_env_spec_without_supported_native_sandbox_disables_native_tools(self):
-        from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor, PreparedClaudeCli
-        from omnigent.inner.datamodel import OSEnvSpec
+        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor, PreparedClaudeCli
+        from triune.inner.datamodel import OSEnvSpec
 
         spec = OSEnvSpec(type="caller_process", cwd="/tmp/work")
         with (
             patch(
-                "omnigent.inner.claude_sdk_executor._find_system_claude",
+                "triune.inner.claude_sdk_executor._find_system_claude",
                 return_value="/usr/bin/claude",
             ),
             patch(
-                "omnigent.inner.claude_sdk_executor.prepare_claude_cli_path",
+                "triune.inner.claude_sdk_executor.prepare_claude_cli_path",
                 return_value=PreparedClaudeCli(
                     cli_path="/usr/bin/claude",
                     enable_native_tools=False,
@@ -662,7 +660,7 @@ class TestConstructor(unittest.TestCase):
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-167a69590ad5b2"
     )
     def test_model_override(self):
-        from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
+        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
         executor = ClaudeSDKExecutor(model="claude-haiku-4-5-20251001")
         self.assertEqual(executor._model_override, "claude-haiku-4-5-20251001")
@@ -671,7 +669,7 @@ class TestConstructor(unittest.TestCase):
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-ee967ebcfbce6f"
     )
     def test_supports_streaming(self):
-        from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
+        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
         self.assertTrue(ClaudeSDKExecutor().supports_streaming())
 
@@ -679,7 +677,7 @@ class TestConstructor(unittest.TestCase):
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-48ef9af762c68e"
     )
     def test_supports_tool_calling(self):
-        from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
+        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
         self.assertTrue(ClaudeSDKExecutor().supports_tool_calling())
 
@@ -687,13 +685,13 @@ class TestConstructor(unittest.TestCase):
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-9d73994c11c05a"
     )
     def test_databricks_flag_with_profile(self):
-        from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
-        from omnigent.inner.databricks_executor import DatabricksCredentials
+        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
+        from triune.inner.databricks_executor import DatabricksCredentials
 
         with (
             patch.dict("os.environ", {}, clear=True),
             patch(
-                "omnigent.inner.databricks_executor._read_databrickscfg",
+                "triune.inner.databricks_executor._read_databrickscfg",
                 return_value=DatabricksCredentials(
                     host="https://example.cloud.databricks.com",
                     token="dapi_test_token",
@@ -709,7 +707,7 @@ class TestConstructor(unittest.TestCase):
             self.assertEqual(executor._extra_env["CLAUDE_CODE_API_KEY_HELPER_TTL_MS"], "900000")
             self.assertIn(
                 'databricks auth token --host "https://example.cloud.databricks.com"',
-                executor._extra_env["OMNIGENT_CLAUDE_API_KEY_HELPER"],
+                executor._extra_env["TRIUNE_CLAUDE_API_KEY_HELPER"],
             )
             self.assertNotIn("ANTHROPIC_AUTH_TOKEN", executor._extra_env)
 
@@ -725,13 +723,13 @@ class TestConstructor(unittest.TestCase):
         which profile") → empty token → a silent ``status=401``. Selecting
         by ``--profile`` avoids that.
         """
-        from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
-        from omnigent.inner.databricks_executor import DatabricksCredentials
+        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
+        from triune.inner.databricks_executor import DatabricksCredentials
 
         with (
             patch.dict("os.environ", {}, clear=True),
             patch(
-                "omnigent.inner.databricks_executor._read_databrickscfg",
+                "triune.inner.databricks_executor._read_databrickscfg",
                 return_value=DatabricksCredentials(
                     host="https://example.cloud.databricks.com",
                     token="dapi_test_token",
@@ -739,7 +737,7 @@ class TestConstructor(unittest.TestCase):
             ),
         ):
             executor = ClaudeSDKExecutor(gateway=True, databricks_profile="oss")
-        helper = executor._extra_env["OMNIGENT_CLAUDE_API_KEY_HELPER"]
+        helper = executor._extra_env["TRIUNE_CLAUDE_API_KEY_HELPER"]
         # Proves the selector is --profile, not --host. A regression to --host
         # makes a two-profiles-one-host workspace yield an empty token → 401.
         self.assertIn('databricks auth token --profile "oss"', helper)
@@ -758,21 +756,21 @@ class TestConstructor(unittest.TestCase):
         self.assertIn('if [ -z "$token" ]; then', helper)
 
     def test_databricks_flag_no_creds_raises(self):
-        from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
+        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
         with (
             patch.dict("os.environ", {}, clear=True),
-            patch("omnigent.inner.claude_sdk_executor._resolve_gateway_env", return_value={}),
+            patch("triune.inner.claude_sdk_executor._resolve_gateway_env", return_value={}),
         ):
             with self.assertRaises(EnvironmentError):
                 ClaudeSDKExecutor(gateway=True)
 
     def test_databricks_flag_with_host_override(self):
-        from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
+        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
         with (
             patch.dict("os.environ", {}, clear=True),
-            patch("omnigent.inner.databricks_executor._read_databrickscfg") as read_cfg,
+            patch("triune.inner.databricks_executor._read_databrickscfg") as read_cfg,
         ):
             executor = ClaudeSDKExecutor(
                 gateway=True,
@@ -788,13 +786,13 @@ class TestConstructor(unittest.TestCase):
             "https://example.databricks.com/ai-gateway/anthropic",
         )
         self.assertEqual(
-            executor._extra_env["OMNIGENT_CLAUDE_API_KEY_HELPER"],
+            executor._extra_env["TRIUNE_CLAUDE_API_KEY_HELPER"],
             "printf token",
         )
         self.assertEqual(executor._extra_env["ENABLE_TOOL_SEARCH"], "true")
 
     def test_databricks_flag_with_host_override_requires_base_url(self):
-        from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
+        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
         with (
             patch.dict("os.environ", {}, clear=True),
@@ -807,7 +805,7 @@ class TestConstructor(unittest.TestCase):
             )
 
     def test_databricks_flag_with_host_override_requires_auth_command(self):
-        from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
+        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
         with (
             patch.dict("os.environ", {}, clear=True),
@@ -823,11 +821,11 @@ class TestConstructor(unittest.TestCase):
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-f16a3313954356"
     )
     def test_databricks_false_no_extra_env(self):
-        from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
-        from omnigent.spec.types import RetryPolicy
+        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
+        from triune.spec.types import RetryPolicy
 
         with patch.dict("os.environ"):
-            os.environ.pop("OMNIGENT_CLAUDE_CODE_ENTRYPOINT", None)
+            os.environ.pop("TRIUNE_CLAUDE_CODE_ENTRYPOINT", None)
             executor = ClaudeSDKExecutor(gateway=False)
         # gateway=False → no Databricks env, but Tool Search and RetryPolicy
         # CLI env are always merged in.
@@ -855,12 +853,12 @@ class TestConstructor(unittest.TestCase):
         to the bundled catalog — its documented last resort; the discovery-first
         path is covered by ``test_databricks_profile_uses_discovered_model``.
         """
-        from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
-        from omnigent.inner.databricks_executor import DatabricksCredentials
+        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
+        from triune.inner.databricks_executor import DatabricksCredentials
 
         async def _t():
             with patch(
-                "omnigent.inner.databricks_executor._read_databrickscfg",
+                "triune.inner.databricks_executor._read_databrickscfg",
                 return_value=DatabricksCredentials(
                     host="https://example.cloud.databricks.com",
                     token="dapi_test_token",
@@ -882,11 +880,11 @@ class TestConstructor(unittest.TestCase):
 
             with (
                 patch(
-                    "omnigent.models.databricks_model_discovery.discover_databricks_claude_catalog",
+                    "triune.models.databricks_model_discovery.discover_databricks_claude_catalog",
                     side_effect=RuntimeError("live listing unavailable"),
                 ),
                 patch(
-                    "omnigent.models.model_catalog.resolve_catalog_model",
+                    "triune.models.model_catalog.resolve_catalog_model",
                     side_effect=_resolve_model,
                 ),
                 patch.object(
@@ -914,12 +912,12 @@ class TestConstructor(unittest.TestCase):
         claude-native falls back to; the bundled ``databricks-*`` catalog is
         only the last resort (see ``..._default_model_used_when_unset``).
         """
-        from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
-        from omnigent.inner.databricks_executor import DatabricksCredentials
+        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
+        from triune.inner.databricks_executor import DatabricksCredentials
 
         async def _t():
             with patch(
-                "omnigent.inner.databricks_executor._read_databrickscfg",
+                "triune.inner.databricks_executor._read_databrickscfg",
                 return_value=DatabricksCredentials(
                     host="https://example.cloud.databricks.com",
                     token="dapi_test_token",
@@ -935,13 +933,13 @@ class TestConstructor(unittest.TestCase):
 
             with (
                 patch(
-                    "omnigent.runtime.credentials.databricks.resolve_databricks_workspace",
+                    "triune.runtime.credentials.databricks.resolve_databricks_workspace",
                     return_value=SimpleNamespace(
                         host="https://example.cloud.databricks.com", token="dapi_test_token"
                     ),
                 ),
                 patch(
-                    "omnigent.models.databricks_model_discovery.discover_databricks_claude_catalog",
+                    "triune.models.databricks_model_discovery.discover_databricks_claude_catalog",
                     return_value=SimpleNamespace(
                         families={
                             "sonnet": "system.ai.claude-sonnet-5",
@@ -969,12 +967,12 @@ class TestConstructor(unittest.TestCase):
     )
     def test_databricks_profile_model_resolution_cached_across_turns(self):
         """The unpinned-session catalog resolution runs once per executor."""
-        from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
-        from omnigent.inner.databricks_executor import DatabricksCredentials
+        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
+        from triune.inner.databricks_executor import DatabricksCredentials
 
         async def _t():
             with patch(
-                "omnigent.inner.databricks_executor._read_databrickscfg",
+                "triune.inner.databricks_executor._read_databrickscfg",
                 return_value=DatabricksCredentials(
                     host="https://example.cloud.databricks.com",
                     token="dapi_test_token",
@@ -995,7 +993,7 @@ class TestConstructor(unittest.TestCase):
 
             with (
                 patch(
-                    "omnigent.inner.claude_sdk_executor._resolve_databricks_claude_model",
+                    "triune.inner.claude_sdk_executor._resolve_databricks_claude_model",
                     side_effect=fake_resolver,
                 ),
                 patch.object(
@@ -1021,17 +1019,17 @@ class TestConstructor(unittest.TestCase):
     )
     def test_databricks_profile_model_substitution_warns(self):
         """An unpinned session's silent model pick must emit a WARNING."""
-        from omnigent.inner.claude_sdk_executor import _resolve_databricks_claude_model
+        from triune.inner.claude_sdk_executor import _resolve_databricks_claude_model
 
         with (
             patch(
-                "omnigent.runtime.credentials.databricks.resolve_databricks_workspace",
+                "triune.runtime.credentials.databricks.resolve_databricks_workspace",
                 return_value=SimpleNamespace(
                     host="https://example.cloud.databricks.com", token="dapi_test_token"
                 ),
             ),
             patch(
-                "omnigent.models.databricks_model_discovery.discover_databricks_claude_catalog",
+                "triune.models.databricks_model_discovery.discover_databricks_claude_catalog",
                 return_value=SimpleNamespace(
                     families={
                         "sonnet": "system.ai.claude-sonnet-5",
@@ -1039,7 +1037,7 @@ class TestConstructor(unittest.TestCase):
                     }
                 ),
             ),
-            self.assertLogs("omnigent.inner.claude_sdk_executor", level="WARNING") as logs,
+            self.assertLogs("triune.inner.claude_sdk_executor", level="WARNING") as logs,
         ):
             resolved = _resolve_databricks_claude_model("repro")
 
@@ -1054,18 +1052,18 @@ class TestConstructor(unittest.TestCase):
     )
     def test_databricks_catalog_fallback_substitution_warns(self):
         """The bundled-catalog fallback is also a substitution; it must warn."""
-        from omnigent.inner.claude_sdk_executor import _resolve_databricks_claude_model
+        from triune.inner.claude_sdk_executor import _resolve_databricks_claude_model
 
         with (
             patch(
-                "omnigent.models.databricks_model_discovery.discover_databricks_claude_catalog",
+                "triune.models.databricks_model_discovery.discover_databricks_claude_catalog",
                 side_effect=RuntimeError("live listing unavailable"),
             ),
             patch(
-                "omnigent.models.model_catalog.resolve_catalog_model",
+                "triune.models.model_catalog.resolve_catalog_model",
                 return_value=SimpleNamespace(model_id="databricks-claude-default"),
             ),
-            self.assertLogs("omnigent.inner.claude_sdk_executor", level="WARNING") as logs,
+            self.assertLogs("triune.inner.claude_sdk_executor", level="WARNING") as logs,
         ):
             resolved = _resolve_databricks_claude_model("repro")
 
@@ -1085,10 +1083,10 @@ class TestConstructor(unittest.TestCase):
         """Neutral gateway (base URL supplied directly) + no model → ``None``.
 
         The neutral generic-provider gateway transport never falls back to a
-        ``databricks-*`` model: the Omnigent producer resolves a concrete model
+        ``databricks-*`` model: the Triune producer resolves a concrete model
         before spawning, so the executor passes ``None`` through to the SDK.
         """
-        from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
+        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
         async def _t():
             executor = ClaudeSDKExecutor(
@@ -1129,8 +1127,8 @@ class TestConstructor(unittest.TestCase):
         The executor lists the gateway's models and pins each alias to a
         served id. See ``_apply_gateway_model_vocabulary``.
         """
-        from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
-        from omnigent.models.model_catalog import ModelEntry, ModelListing
+        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
+        from triune.models.model_catalog import ModelEntry, ModelListing
 
         async def _t():
             executor = ClaudeSDKExecutor(
@@ -1167,7 +1165,7 @@ class TestConstructor(unittest.TestCase):
                 note="",
             )
             with (
-                patch("omnigent.models.model_catalog.listing_for_provider", return_value=listing),
+                patch("triune.models.model_catalog.listing_for_provider", return_value=listing),
                 patch.object(
                     executor,
                     "_get_or_create_client",
@@ -1210,8 +1208,8 @@ class TestConstructor(unittest.TestCase):
         The served ids are unknown, so the executor must not invent pins;
         an unpinned alias is today's behavior, not a regression.
         """
-        from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
-        from omnigent.models.model_catalog import ModelEntry, ModelListing
+        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
+        from triune.models.model_catalog import ModelEntry, ModelListing
 
         async def _t():
             executor = ClaudeSDKExecutor(
@@ -1235,7 +1233,7 @@ class TestConstructor(unittest.TestCase):
                 note="",
             )
             with (
-                patch("omnigent.models.model_catalog.listing_for_provider", return_value=listing),
+                patch("triune.models.model_catalog.listing_for_provider", return_value=listing),
                 patch.object(
                     executor,
                     "_get_or_create_client",
@@ -1254,15 +1252,15 @@ class TestConstructor(unittest.TestCase):
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-acf4be74b9e287"
     )
     def test_claude_code_entrypoint_is_forwarded_when_set(self):
-        """``OMNIGENT_CLAUDE_CODE_ENTRYPOINT`` is sent to the CLI as ``CLAUDE_CODE_ENTRYPOINT``."""
-        from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
+        """``TRIUNE_CLAUDE_CODE_ENTRYPOINT`` is sent to the CLI as ``CLAUDE_CODE_ENTRYPOINT``."""
+        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
-        with patch.dict("os.environ", {"OMNIGENT_CLAUDE_CODE_ENTRYPOINT": "cli"}):
+        with patch.dict("os.environ", {"TRIUNE_CLAUDE_CODE_ENTRYPOINT": "cli"}):
             executor = ClaudeSDKExecutor(model="claude-sonnet-4-5")
         self.assertEqual(executor._extra_env["CLAUDE_CODE_ENTRYPOINT"], "cli")
 
         with patch.dict("os.environ"):
-            os.environ.pop("OMNIGENT_CLAUDE_CODE_ENTRYPOINT", None)
+            os.environ.pop("TRIUNE_CLAUDE_CODE_ENTRYPOINT", None)
             executor = ClaudeSDKExecutor(model="claude-sonnet-4-5")
         self.assertNotIn("CLAUDE_CODE_ENTRYPOINT", executor._extra_env)
 
@@ -1277,8 +1275,8 @@ class TestConstructor(unittest.TestCase):
         nothing about how this gateway spells the canonical ids Claude Code
         names on its own — those rewrites are needed either way.
         """
-        from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
-        from omnigent.models.model_catalog import ModelEntry, ModelListing
+        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
+        from triune.models.model_catalog import ModelEntry, ModelListing
 
         async def _t():
             executor = ClaudeSDKExecutor(
@@ -1307,7 +1305,7 @@ class TestConstructor(unittest.TestCase):
                 note="",
             )
             with (
-                patch("omnigent.models.model_catalog.listing_for_provider", return_value=listing),
+                patch("triune.models.model_catalog.listing_for_provider", return_value=listing),
                 patch.object(
                     executor,
                     "_get_or_create_client",
@@ -1332,12 +1330,12 @@ class TestConstructor(unittest.TestCase):
 
     def test_gateway_model_passes_through(self):
         """Explicit model on the gateway path passes through unchanged."""
-        from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
-        from omnigent.inner.databricks_executor import DatabricksCredentials
+        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
+        from triune.inner.databricks_executor import DatabricksCredentials
 
         async def _t():
             with patch(
-                "omnigent.inner.databricks_executor._read_databrickscfg",
+                "triune.inner.databricks_executor._read_databrickscfg",
                 return_value=DatabricksCredentials(
                     host="https://example.cloud.databricks.com",
                     token="dapi_test_token",
@@ -1353,11 +1351,11 @@ class TestConstructor(unittest.TestCase):
 
             with (
                 patch(
-                    "omnigent.models.model_catalog.subprocess.run",
+                    "triune.models.model_catalog.subprocess.run",
                     side_effect=AssertionError("unexpected authentication subprocess"),
                 ) as auth_subprocess,
                 patch(
-                    "omnigent.models.model_catalog.httpx.Client",
+                    "triune.models.model_catalog.httpx.Client",
                     side_effect=AssertionError("unexpected model-listing HTTP client"),
                 ) as http_client,
                 patch.object(
@@ -1381,7 +1379,7 @@ class TestConstructor(unittest.TestCase):
     )
     def test_no_databricks_default_when_databricks_off(self):
         """gateway=False keeps prior behavior: None falls through to the SDK."""
-        from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
+        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
         async def _t():
             executor = ClaudeSDKExecutor(gateway=False)
@@ -1409,12 +1407,12 @@ class TestConstructor(unittest.TestCase):
     )
     def test_databricks_opus_pins_thinking_to_adaptive(self):
         """gateway=True + opus sets ``thinking={"type": "adaptive", "display": "summarized"}``."""
-        from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
-        from omnigent.inner.databricks_executor import DatabricksCredentials
+        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
+        from triune.inner.databricks_executor import DatabricksCredentials
 
         async def _t():
             with patch(
-                "omnigent.inner.databricks_executor._read_databrickscfg",
+                "triune.inner.databricks_executor._read_databrickscfg",
                 return_value=DatabricksCredentials(
                     host="https://example.cloud.databricks.com",
                     token="dapi_test_token",
@@ -1452,12 +1450,12 @@ class TestConstructor(unittest.TestCase):
         thinking=enabled for it too. If this stays unset, a fable session
         through the gateway 400s on the first request.
         """
-        from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
-        from omnigent.inner.databricks_executor import DatabricksCredentials
+        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
+        from triune.inner.databricks_executor import DatabricksCredentials
 
         async def _t():
             with patch(
-                "omnigent.inner.databricks_executor._read_databrickscfg",
+                "triune.inner.databricks_executor._read_databrickscfg",
                 return_value=DatabricksCredentials(
                     host="https://example.databricks.com",
                     token="dapi_test_token",
@@ -1489,12 +1487,12 @@ class TestConstructor(unittest.TestCase):
     )
     def test_databricks_sonnet_leaves_thinking_unset(self):
         """gateway=True + non-adaptive-tier model preserves CLI default thinking."""
-        from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
-        from omnigent.inner.databricks_executor import DatabricksCredentials
+        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
+        from triune.inner.databricks_executor import DatabricksCredentials
 
         async def _t():
             with patch(
-                "omnigent.inner.databricks_executor._read_databrickscfg",
+                "triune.inner.databricks_executor._read_databrickscfg",
                 return_value=DatabricksCredentials(
                     host="https://example.cloud.databricks.com",
                     token="dapi_test_token",
@@ -1526,7 +1524,7 @@ class TestConstructor(unittest.TestCase):
     )
     def test_no_databricks_leaves_thinking_unset(self):
         """gateway=False does not touch ``thinking``; preserves CLI default."""
-        from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
+        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
         async def _t():
             executor = ClaudeSDKExecutor(gateway=False, model="claude-opus-4-7")
@@ -1550,7 +1548,7 @@ class TestConstructor(unittest.TestCase):
         _run(_t())
 
     def test_force_close_client_uses_process_tree_termination(self):
-        from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
+        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
         class _Transport:
             def __init__(self):
@@ -1565,7 +1563,7 @@ class TestConstructor(unittest.TestCase):
 
         async def _t():
             with patch(
-                "omnigent.inner.claude_sdk_executor._terminate_process_tree"
+                "triune.inner.claude_sdk_executor._terminate_process_tree"
             ) as terminate_tree:
                 await ClaudeSDKExecutor._force_close_client(client)
             terminate_tree.assert_called_once()
@@ -1579,7 +1577,7 @@ class TestConstructor(unittest.TestCase):
         # `_stderr_task_group` attribute at all) must not raise AttributeError
         # out of `_force_close_client` — that exception escaped the runner's
         # lifespan shutdown and crashed it on every session stop.
-        from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
+        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
         stderr_task = SimpleNamespace(cancel=Mock())
 
@@ -1597,7 +1595,7 @@ class TestConstructor(unittest.TestCase):
 
         async def _t():
             with patch(
-                "omnigent.inner.claude_sdk_executor._terminate_process_tree"
+                "triune.inner.claude_sdk_executor._terminate_process_tree"
             ) as terminate_tree:
                 await ClaudeSDKExecutor._force_close_client(client)
             terminate_tree.assert_called_once()
@@ -1611,32 +1609,32 @@ class TestConstructor(unittest.TestCase):
         self.assertIsNone(transport._stderr_task)
 
     def test_claude_internal_write_files_omits_missing_config(self):
-        from omnigent.inner.claude_sdk_executor import _claude_internal_write_files
+        from triune.inner.claude_sdk_executor import _claude_internal_write_files
 
         with tempfile.TemporaryDirectory() as td:
             home = Path(td)
             config_path = home / ".claude.json"
             self.assertFalse(config_path.exists())
-            with patch("omnigent.inner.claude_sdk_executor.pathlib.Path.home", return_value=home):
+            with patch("triune.inner.claude_sdk_executor.pathlib.Path.home", return_value=home):
                 paths = _claude_internal_write_files()
 
             self.assertEqual(paths, [])
             self.assertFalse(config_path.exists())
 
     def test_claude_internal_write_files_includes_existing_config(self):
-        from omnigent.inner.claude_sdk_executor import _claude_internal_write_files
+        from triune.inner.claude_sdk_executor import _claude_internal_write_files
 
         with tempfile.TemporaryDirectory() as td:
             home = Path(td)
             config_path = home / ".claude.json"
             config_path.write_text("{}\n", encoding="utf-8")
-            with patch("omnigent.inner.claude_sdk_executor.pathlib.Path.home", return_value=home):
+            with patch("triune.inner.claude_sdk_executor.pathlib.Path.home", return_value=home):
                 paths = _claude_internal_write_files()
 
             self.assertEqual(paths, [config_path])
 
     def test_claude_internal_write_files_includes_credentials_when_present(self):
-        from omnigent.inner.claude_sdk_executor import _claude_internal_write_files
+        from triune.inner.claude_sdk_executor import _claude_internal_write_files
 
         with tempfile.TemporaryDirectory() as td:
             home = Path(td)
@@ -1645,7 +1643,7 @@ class TestConstructor(unittest.TestCase):
             credentials_path = home / ".claude" / ".credentials.json"
             credentials_path.parent.mkdir(parents=True, exist_ok=True)
             credentials_path.write_text("{}\n", encoding="utf-8")
-            with patch("omnigent.inner.claude_sdk_executor.pathlib.Path.home", return_value=home):
+            with patch("triune.inner.claude_sdk_executor.pathlib.Path.home", return_value=home):
                 paths = _claude_internal_write_files()
 
             self.assertEqual(paths, [config_path, credentials_path])
@@ -1661,7 +1659,7 @@ class TestBuildMcpTools(unittest.TestCase):
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-6ea1eee1550d99"
     )
     def test_builds_tools_from_schemas(self):
-        from omnigent.inner.claude_sdk_executor import _build_mcp_tools
+        from triune.inner.claude_sdk_executor import _build_mcp_tools
 
         async def mock_executor(name, args):
             return {"result": "ok"}
@@ -1684,7 +1682,7 @@ class TestBuildMcpTools(unittest.TestCase):
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-4ac60435e22426"
     )
     def test_empty_schemas(self):
-        from omnigent.inner.claude_sdk_executor import _build_mcp_tools
+        from triune.inner.claude_sdk_executor import _build_mcp_tools
 
         self.assertEqual(_build_mcp_tools([], None), [])
 
@@ -1692,7 +1690,7 @@ class TestBuildMcpTools(unittest.TestCase):
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-1d1bc32f7397d5"
     )
     def test_handler_calls_executor(self):
-        from omnigent.inner.claude_sdk_executor import _build_mcp_tools
+        from triune.inner.claude_sdk_executor import _build_mcp_tools
 
         calls = []
 
@@ -1726,7 +1724,7 @@ class TestBuildMcpTools(unittest.TestCase):
         # non-ASCII character six characters long and several times the tokens,
         # which pushes ordinary non-English tool output past the harness's size
         # limit for tool results.
-        from omnigent.inner.claude_sdk_executor import _build_mcp_tools
+        from triune.inner.claude_sdk_executor import _build_mcp_tools
 
         async def mock_executor(name, args):
             return {"stdout": "Спикер 1: привет", "path": "recording-\udcff.txt"}
@@ -1754,7 +1752,7 @@ class TestBuildMcpTools(unittest.TestCase):
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-cfe1c115b6902e"
     )
     def test_handler_error_keeps_unicode_readable_and_surrogates_transport_safe(self):
-        from omnigent.inner.claude_sdk_executor import _build_mcp_tools
+        from triune.inner.claude_sdk_executor import _build_mcp_tools
 
         async def mock_executor(name, args):
             raise RuntimeError("ошибка для recording-\udcff.txt")
@@ -1777,7 +1775,7 @@ class TestBuildMcpTools(unittest.TestCase):
         self.assertEqual(json.loads(text), {"error": "ошибка для recording-\udcff.txt"})
 
     def test_handler_marks_blocked_result_as_error(self):
-        from omnigent.inner.claude_sdk_executor import _build_mcp_tools
+        from triune.inner.claude_sdk_executor import _build_mcp_tools
 
         async def mock_executor(name, args):
             return {"blocked": True, "reason": "Exceeded max tool calls"}
@@ -1802,7 +1800,7 @@ class TestBuildMcpTools(unittest.TestCase):
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-d9bdc8ed4e0cdc"
     )
     def test_handler_marks_error_result_as_error(self):
-        from omnigent.inner.claude_sdk_executor import _build_mcp_tools
+        from triune.inner.claude_sdk_executor import _build_mcp_tools
 
         async def mock_executor(name, args):
             return {"error": "boom"}
@@ -1827,7 +1825,7 @@ class TestBuildMcpTools(unittest.TestCase):
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-cc6a67c2ee75cb"
     )
     def test_handler_no_executor(self):
-        from omnigent.inner.claude_sdk_executor import _build_mcp_tools
+        from triune.inner.claude_sdk_executor import _build_mcp_tools
 
         schemas = [
             {
@@ -1855,13 +1853,13 @@ class TestResolveGatewayEnv(unittest.TestCase):
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-10c71f61a23a51"
     )
     def test_from_profile(self):
-        from omnigent.inner.claude_sdk_executor import _resolve_gateway_env
-        from omnigent.inner.databricks_executor import DatabricksCredentials
+        from triune.inner.claude_sdk_executor import _resolve_gateway_env
+        from triune.inner.databricks_executor import DatabricksCredentials
 
         with (
             patch.dict("os.environ", {}, clear=True),
             patch(
-                "omnigent.inner.databricks_executor._read_databrickscfg",
+                "triune.inner.databricks_executor._read_databrickscfg",
                 return_value=DatabricksCredentials(
                     host="https://example.databricks.com",
                     token="dapi_abc123",
@@ -1876,7 +1874,7 @@ class TestResolveGatewayEnv(unittest.TestCase):
             self.assertEqual(env["CLAUDE_CODE_API_KEY_HELPER_TTL_MS"], "900000")
             self.assertIn(
                 'databricks auth token --host "https://example.databricks.com"',
-                env["OMNIGENT_CLAUDE_API_KEY_HELPER"],
+                env["TRIUNE_CLAUDE_API_KEY_HELPER"],
             )
             self.assertEqual(
                 env["ANTHROPIC_CUSTOM_HEADERS"],
@@ -1895,13 +1893,13 @@ class TestResolveGatewayEnv(unittest.TestCase):
         genuine gateway we set ``CLAUDE_CODE_USE_GATEWAY`` and leave the disable
         flag off (matching claude-native).
         """
-        from omnigent.inner.claude_sdk_executor import _resolve_gateway_env
-        from omnigent.inner.databricks_executor import DatabricksCredentials
+        from triune.inner.claude_sdk_executor import _resolve_gateway_env
+        from triune.inner.databricks_executor import DatabricksCredentials
 
         with (
             patch.dict("os.environ", {}, clear=True),
             patch(
-                "omnigent.inner.databricks_executor._read_databrickscfg",
+                "triune.inner.databricks_executor._read_databrickscfg",
                 return_value=DatabricksCredentials(
                     host="https://wkspc.cloud.databricks.com",
                     token="dapi_abc123",
@@ -1916,7 +1914,7 @@ class TestResolveGatewayEnv(unittest.TestCase):
             [
                 "x-databricks-use-coding-agent-mode: true",
                 "Databricks-Custom-Coding-Agent: claude-code",
-                "Databricks-Custom-Client-Surfaces: omnigent",
+                "Databricks-Custom-Client-Surfaces: triune",
             ],
         )
 
@@ -1929,13 +1927,13 @@ class TestResolveGatewayEnv(unittest.TestCase):
         A generic gateway (or a mock server) can't negotiate betas, so the
         original ``CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS`` behavior is preserved.
         """
-        from omnigent.inner.claude_sdk_executor import _resolve_gateway_env
-        from omnigent.inner.databricks_executor import DatabricksCredentials
+        from triune.inner.claude_sdk_executor import _resolve_gateway_env
+        from triune.inner.databricks_executor import DatabricksCredentials
 
         with (
             patch.dict("os.environ", {}, clear=True),
             patch(
-                "omnigent.inner.databricks_executor._read_databrickscfg",
+                "triune.inner.databricks_executor._read_databrickscfg",
                 # Not under a trusted Databricks parent domain.
                 return_value=DatabricksCredentials(
                     host="https://example.databricks.com", token="t"
@@ -1950,13 +1948,13 @@ class TestResolveGatewayEnv(unittest.TestCase):
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-2a2083b96f0a76"
     )
     def test_strips_trailing_slash(self):
-        from omnigent.inner.claude_sdk_executor import _resolve_gateway_env
-        from omnigent.inner.databricks_executor import DatabricksCredentials
+        from triune.inner.claude_sdk_executor import _resolve_gateway_env
+        from triune.inner.databricks_executor import DatabricksCredentials
 
         with (
             patch.dict("os.environ", {}, clear=True),
             patch(
-                "omnigent.inner.databricks_executor._read_databrickscfg",
+                "triune.inner.databricks_executor._read_databrickscfg",
                 return_value=DatabricksCredentials(host="https://my-workspace.com/", token="tok"),
             ),
         ):
@@ -1968,15 +1966,15 @@ class TestResolveGatewayEnv(unittest.TestCase):
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-efefec15205506"
     )
     def test_no_creds_returns_empty(self):
-        from omnigent.inner.claude_sdk_executor import _resolve_gateway_env
+        from triune.inner.claude_sdk_executor import _resolve_gateway_env
 
         with (
             patch.dict("os.environ", {}, clear=True),
-            patch("omnigent.inner.databricks_executor._read_databrickscfg", return_value=None),
+            patch("triune.inner.databricks_executor._read_databrickscfg", return_value=None),
             # Host derivation no longer needs a static token, so "no creds"
             # must also mean no host is resolvable from ~/.databrickscfg.
             patch(
-                "omnigent.inner.databricks_executor._read_databrickscfg_host",
+                "triune.inner.databricks_executor._read_databrickscfg_host",
                 return_value=None,
             ),
         ):
@@ -1996,13 +1994,13 @@ class TestResolveGatewayEnv(unittest.TestCase):
         must still resolve instead of failing with "requires gateway
         credentials".
         """
-        from omnigent.inner.claude_sdk_executor import _resolve_gateway_env
+        from triune.inner.claude_sdk_executor import _resolve_gateway_env
 
         with (
             patch.dict("os.environ", {}, clear=True),
-            patch("omnigent.inner.databricks_executor._read_databrickscfg", return_value=None),
+            patch("triune.inner.databricks_executor._read_databrickscfg", return_value=None),
             patch(
-                "omnigent.inner.databricks_executor._read_databrickscfg_host",
+                "triune.inner.databricks_executor._read_databrickscfg_host",
                 return_value="https://adb-12345.azuredatabricks.net",
             ),
         ):
@@ -2013,16 +2011,16 @@ class TestResolveGatewayEnv(unittest.TestCase):
         )
         self.assertIn(
             'databricks auth token --profile "my-oauth-profile"',
-            env["OMNIGENT_CLAUDE_API_KEY_HELPER"],
+            env["TRIUNE_CLAUDE_API_KEY_HELPER"],
         )
 
     @unittest.skipUnless(
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-24318e6c84a6bb"
     )
     def test_host_override_skips_profile_lookup(self):
-        from omnigent.inner.claude_sdk_executor import _resolve_gateway_env
+        from triune.inner.claude_sdk_executor import _resolve_gateway_env
 
-        with patch("omnigent.inner.databricks_executor._read_databrickscfg") as read_cfg:
+        with patch("triune.inner.databricks_executor._read_databrickscfg") as read_cfg:
             env = _resolve_gateway_env(
                 profile="missing-profile",
                 host_override="https://example.databricks.com/",
@@ -2035,7 +2033,7 @@ class TestResolveGatewayEnv(unittest.TestCase):
             env["ANTHROPIC_BASE_URL"],
             "https://example.databricks.com/ai-gateway/anthropic",
         )
-        self.assertEqual(env["OMNIGENT_CLAUDE_API_KEY_HELPER"], "printf token")
+        self.assertEqual(env["TRIUNE_CLAUDE_API_KEY_HELPER"], "printf token")
         self.assertEqual(
             env["ANTHROPIC_CUSTOM_HEADERS"],
             "x-databricks-use-coding-agent-mode: true",
@@ -2043,7 +2041,7 @@ class TestResolveGatewayEnv(unittest.TestCase):
 
     def test_generic_provider_gateway_omits_databricks_header(self):
         """Non-Databricks gateways must not receive the Databricks mode header."""
-        from omnigent.inner.claude_sdk_executor import _resolve_gateway_env
+        from triune.inner.claude_sdk_executor import _resolve_gateway_env
 
         env = _resolve_gateway_env(
             base_url_override="https://mock-llm.example/v1",
@@ -2052,7 +2050,7 @@ class TestResolveGatewayEnv(unittest.TestCase):
         self.assertNotIn("ANTHROPIC_CUSTOM_HEADERS", env)
 
     def test_host_override_requires_base_url(self):
-        from omnigent.inner.claude_sdk_executor import _resolve_gateway_env
+        from triune.inner.claude_sdk_executor import _resolve_gateway_env
 
         with self.assertRaisesRegex(OSError, "GATEWAY_BASE_URL"):
             _resolve_gateway_env(
@@ -2061,7 +2059,7 @@ class TestResolveGatewayEnv(unittest.TestCase):
             )
 
     def test_host_override_requires_auth_command(self):
-        from omnigent.inner.claude_sdk_executor import _resolve_gateway_env
+        from triune.inner.claude_sdk_executor import _resolve_gateway_env
 
         with self.assertRaisesRegex(OSError, "GATEWAY_AUTH_COMMAND"):
             _resolve_gateway_env(
@@ -2080,8 +2078,8 @@ class TestGatewayModelVocabulary(unittest.TestCase):
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-5cb5bc73d05398"
     )
     def test_pins_map_served_families_to_env_vars(self):
-        from omnigent.inner.claude_sdk_executor import _gateway_model_vocabulary
-        from omnigent.models.model_catalog import ModelEntry, ModelListing
+        from triune.inner.claude_sdk_executor import _gateway_model_vocabulary
+        from triune.models.model_catalog import ModelEntry, ModelListing
 
         listing = ModelListing(
             source="openai-compatible",
@@ -2094,7 +2092,7 @@ class TestGatewayModelVocabulary(unittest.TestCase):
             note="",
         )
         with patch(
-            "omnigent.models.model_catalog.listing_for_provider", return_value=listing
+            "triune.models.model_catalog.listing_for_provider", return_value=listing
         ) as lister:
             vocabulary = _gateway_model_vocabulary(
                 "https://gw.example.com/anthropic", "printf tok"
@@ -2127,14 +2125,14 @@ class TestGatewayModelVocabulary(unittest.TestCase):
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-9dbe096a964f26"
     )
     def test_nothing_when_the_listing_has_no_claude_models(self):
-        from omnigent.inner.claude_sdk_executor import (
+        from triune.inner.claude_sdk_executor import (
             _EMPTY_GATEWAY_VOCABULARY,
             _gateway_model_vocabulary,
         )
-        from omnigent.models.model_catalog import ModelListing
+        from triune.models.model_catalog import ModelListing
 
         listing = ModelListing(source="openai-compatible", verified=True, models=(), note="")
-        with patch("omnigent.models.model_catalog.listing_for_provider", return_value=listing):
+        with patch("triune.models.model_catalog.listing_for_provider", return_value=listing):
             self.assertEqual(
                 _gateway_model_vocabulary("https://gw.example.com/anthropic", "printf tok"),
                 _EMPTY_GATEWAY_VOCABULARY,
@@ -2145,13 +2143,13 @@ class TestGatewayModelVocabulary(unittest.TestCase):
     )
     def test_nothing_when_the_listing_fails(self):
         """A failed listing is swallowed — today's behavior is the safe default."""
-        from omnigent.inner.claude_sdk_executor import (
+        from triune.inner.claude_sdk_executor import (
             _EMPTY_GATEWAY_VOCABULARY,
             _gateway_model_vocabulary,
         )
 
         with patch(
-            "omnigent.models.model_catalog.listing_for_provider",
+            "triune.models.model_catalog.listing_for_provider",
             side_effect=RuntimeError("listing unavailable"),
         ):
             self.assertEqual(
@@ -2164,12 +2162,12 @@ class TestGatewayModelVocabulary(unittest.TestCase):
     )
     def test_direct_endpoint_never_lists_or_pins(self):
         """Off the gateway transport the CLI resolves canonical ids itself."""
-        from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
+        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
         executor = ClaudeSDKExecutor()
         env = {"ANTHROPIC_BASE_URL": "https://api.anthropic.com"}
         listing = Mock()
-        with patch("omnigent.models.model_catalog.listing_for_provider", listing):
+        with patch("triune.models.model_catalog.listing_for_provider", listing):
             overrides = _run(executor._apply_gateway_model_vocabulary(env, None))
         self.assertEqual(env, {"ANTHROPIC_BASE_URL": "https://api.anthropic.com"})
         self.assertEqual(overrides, {})
@@ -2185,8 +2183,8 @@ class TestGatewayModelVocabulary(unittest.TestCase):
         says nothing about how this gateway spells the canonical ids the CLI
         names on its own, so the rewrites must be derived either way.
         """
-        from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
-        from omnigent.models.model_catalog import ModelEntry, ModelListing
+        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
+        from triune.models.model_catalog import ModelEntry, ModelListing
 
         listing = ModelListing(
             source="openai-compatible",
@@ -2201,7 +2199,7 @@ class TestGatewayModelVocabulary(unittest.TestCase):
             "ANTHROPIC_BASE_URL": "https://gw.example.com/anthropic",
             "ANTHROPIC_DEFAULT_OPUS_MODEL": "gw-claude-opus-5",
         }
-        with patch("omnigent.models.model_catalog.listing_for_provider", return_value=listing):
+        with patch("triune.models.model_catalog.listing_for_provider", return_value=listing):
             overrides = _run(executor._apply_gateway_model_vocabulary(env, "printf tok"))
         self.assertEqual(env["ANTHROPIC_DEFAULT_OPUS_MODEL"], "gw-claude-opus-5")
         self.assertEqual(overrides, {"claude-opus-4-8": "gw-claude-opus-4-8"})
@@ -2210,7 +2208,7 @@ class TestGatewayModelVocabulary(unittest.TestCase):
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-6c19a41bea0e29"
     )
     def test_settings_payload_carries_helper_and_rewrites(self):
-        from omnigent.inner.claude_sdk_executor import _claude_settings_payload
+        from triune.inner.claude_sdk_executor import _claude_settings_payload
 
         self.assertIsNone(_claude_settings_payload(None, {}))
         self.assertEqual(
@@ -2231,7 +2229,7 @@ class TestGatewayModelVocabulary(unittest.TestCase):
 
 class TestEmptyPrompt(unittest.TestCase):
     def test_empty_prompt_yields_turn_complete(self):
-        from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
+        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
         async def _t():
             executor = ClaudeSDKExecutor()
@@ -2250,7 +2248,7 @@ class TestSystemMessages(unittest.TestCase):
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-80435c20075a69"
     )
     def test_databricks_auth_uses_api_key_helper_settings(self):
-        from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
+        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
         captured_options = []
 
@@ -2279,7 +2277,7 @@ class TestSystemMessages(unittest.TestCase):
         ):
             return {
                 "ANTHROPIC_BASE_URL": base_url_override or "https://host/ai-gateway/anthropic",
-                "OMNIGENT_CLAUDE_API_KEY_HELPER": "databricks auth token --host https://host",
+                "TRIUNE_CLAUDE_API_KEY_HELPER": "databricks auth token --host https://host",
                 "CLAUDE_CODE_API_KEY_HELPER_TTL_MS": "900000",
                 "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS": "1",
             }
@@ -2289,10 +2287,10 @@ class TestSystemMessages(unittest.TestCase):
         async def _t():
             with (
                 patch(
-                    "omnigent.inner.claude_sdk_executor._resolve_gateway_env",
+                    "triune.inner.claude_sdk_executor._resolve_gateway_env",
                     _resolve_gateway_env,
                 ),
-                patch("omnigent.inner.claude_sdk_executor._ensure_sdk", return_value=_FakeSDK),
+                patch("triune.inner.claude_sdk_executor._ensure_sdk", return_value=_FakeSDK),
             ):
                 executor = ClaudeSDKExecutor(
                     gateway=True,
@@ -2336,13 +2334,13 @@ class TestSystemMessages(unittest.TestCase):
         self.assertEqual(shim_upstream["upstream"], "https://host/ai-gateway/anthropic")
         self.assertEqual(captured_options[0].env["CLAUDE_CODE_API_KEY_HELPER_TTL_MS"], "900000")
         self.assertEqual(captured_options[0].env["ENABLE_TOOL_SEARCH"], "true")
-        self.assertNotIn("OMNIGENT_CLAUDE_API_KEY_HELPER", captured_options[0].env)
+        self.assertNotIn("TRIUNE_CLAUDE_API_KEY_HELPER", captured_options[0].env)
         self.assertNotIn("ANTHROPIC_AUTH_TOKEN", captured_options[0].env)
 
     def test_rate_limit_status_follows_http_retry_and_resumed_parent_output(self):
         from claude_agent_sdk.types import ResultMessage, StreamEvent, SystemMessage
 
-        from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
+        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
         def retry(status, *, parent_tool_use_id=None):
             return SystemMessage(
@@ -2395,7 +2393,7 @@ class TestSystemMessages(unittest.TestCase):
 
         async def run():
             executor = ClaudeSDKExecutor()
-            with patch("omnigent.inner.claude_sdk_executor._ensure_sdk", return_value=_FakeSDK):
+            with patch("triune.inner.claude_sdk_executor._ensure_sdk", return_value=_FakeSDK):
                 return [
                     event
                     async for event in executor.run_turn(
@@ -2421,7 +2419,7 @@ class TestSystemMessages(unittest.TestCase):
             SystemMessage as SDKSystemMessage,
         )
 
-        from omnigent.inner.claude_sdk_executor import CLAUDE_AUTH_FAILED_CODE, ClaudeSDKExecutor
+        from triune.inner.claude_sdk_executor import CLAUDE_AUTH_FAILED_CODE, ClaudeSDKExecutor
 
         class _Sentinel:
             pass
@@ -2456,7 +2454,7 @@ class TestSystemMessages(unittest.TestCase):
                 )
             ]
             executor = ClaudeSDKExecutor()
-            with patch("omnigent.inner.claude_sdk_executor._ensure_sdk", return_value=_FakeSDK):
+            with patch("triune.inner.claude_sdk_executor._ensure_sdk", return_value=_FakeSDK):
                 events = [
                     e
                     async for e in executor.run_turn(
@@ -2497,7 +2495,7 @@ class TestSystemMessages(unittest.TestCase):
             SystemMessage as SDKSystemMessage,
         )
 
-        from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
+        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
         class _Sentinel:
             pass
@@ -2534,16 +2532,16 @@ class TestSystemMessages(unittest.TestCase):
             # gateway=True + no host/base_url overrides → _gateway_uses_databricks_profile is True.
             # Patch _resolve_gateway_env to avoid needing a real ~/.databrickscfg.
             with patch(
-                "omnigent.inner.claude_sdk_executor._resolve_gateway_env",
+                "triune.inner.claude_sdk_executor._resolve_gateway_env",
                 return_value={
                     "ANTHROPIC_BASE_URL": "https://host/ai-gateway/anthropic",
                     "CLAUDE_CODE_API_KEY_HELPER_TTL_MS": "900000",
                     "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS": "1",
-                    "OMNIGENT_CLAUDE_API_KEY_HELPER": "databricks auth token ...",
+                    "TRIUNE_CLAUDE_API_KEY_HELPER": "databricks auth token ...",
                 },
             ):
                 executor = ClaudeSDKExecutor(gateway=True)
-            with patch("omnigent.inner.claude_sdk_executor._ensure_sdk", return_value=_FakeSDK):
+            with patch("triune.inner.claude_sdk_executor._ensure_sdk", return_value=_FakeSDK):
                 events = [
                     e
                     async for e in executor.run_turn(
@@ -2591,7 +2589,7 @@ class TestSkillsFilterTranslation(unittest.TestCase):
         explicit list here would freeze the default and miss
         future SDK changes.
         """
-        from omnigent.inner.claude_sdk_executor import _resolve_skills_option
+        from triune.inner.claude_sdk_executor import _resolve_skills_option
 
         result = _resolve_skills_option("all")
         assert result is not None
@@ -2617,7 +2615,7 @@ class TestSkillsFilterTranslation(unittest.TestCase):
         ``skills=[]`` set, ``skills: none`` in YAML still showed
         every host skill in the model's output.
         """
-        from omnigent.inner.claude_sdk_executor import _resolve_skills_option
+        from triune.inner.claude_sdk_executor import _resolve_skills_option
 
         result = _resolve_skills_option("none")
         assert result is not None
@@ -2629,7 +2627,7 @@ class TestSkillsFilterTranslation(unittest.TestCase):
     )
     def test_list_lets_sdk_default_setting_sources(self) -> None:
         """A list of names round-trips and uses the SDK default."""
-        from omnigent.inner.claude_sdk_executor import _resolve_skills_option
+        from triune.inner.claude_sdk_executor import _resolve_skills_option
 
         result = _resolve_skills_option(["foo", "bar:baz"])
         assert result is not None
@@ -2646,7 +2644,7 @@ class TestSkillsFilterTranslation(unittest.TestCase):
         spec parser already validates, so this is a belt-and-
         suspenders defense at the executor boundary.
         """
-        from omnigent.inner.claude_sdk_executor import _resolve_skills_option
+        from triune.inner.claude_sdk_executor import _resolve_skills_option
 
         self.assertIsNone(_resolve_skills_option("bogus"))
 
@@ -2667,17 +2665,17 @@ async def _turn_options(executor, config=None):
 
 
 def _default_executor(**kwargs):
-    from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
+    from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
     return ClaudeSDKExecutor(**kwargs)
 
 
 def _databricks_gateway_executor(**kwargs):
-    from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
-    from omnigent.inner.databricks_executor import DatabricksCredentials
+    from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
+    from triune.inner.databricks_executor import DatabricksCredentials
 
     with patch(
-        "omnigent.inner.databricks_executor._read_databrickscfg",
+        "triune.inner.databricks_executor._read_databrickscfg",
         return_value=DatabricksCredentials(
             host="https://example.cloud.databricks.com", token="dapi_test_token"
         ),
@@ -2711,7 +2709,7 @@ def test_claude_user_settings_env_reads_home_settings(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from omnigent.inner.claude_sdk_executor import _claude_user_settings_env
+    from triune.inner.claude_sdk_executor import _claude_user_settings_env
 
     monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
     monkeypatch.setenv("HOME", str(tmp_path))
@@ -2729,12 +2727,12 @@ def test_claude_user_settings_env_reads_home_settings(
         (_default_executor, "all", None),
         (_databricks_gateway_executor, "none", None),
     ],
-    ids=["no-setting-sources", "cli-loads-user-settings", "omnigent-gateway"],
+    ids=["no-setting-sources", "cli-loads-user-settings", "triune-gateway"],
 )
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f5b4b199be5c71"
 )
-async def test_hermetic_turn_carries_user_settings_env_under_omnigent_env(
+async def test_hermetic_turn_carries_user_settings_env_under_triune_env(
     make_executor,
     skills_filter: str,
     expected_base_url: str | None,
@@ -2751,13 +2749,13 @@ async def test_hermetic_turn_carries_user_settings_env_under_omnigent_env(
     }
     (config_dir / "settings.json").write_text(json.dumps({"env": user_env}))
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config_dir))
-    monkeypatch.setenv("OMNIGENT_CLAUDE_CODE_ENTRYPOINT", "omnigent-entrypoint")
+    monkeypatch.setenv("TRIUNE_CLAUDE_CODE_ENTRYPOINT", "triune-entrypoint")
     executor = make_executor(skills_filter=skills_filter)
 
     options = await _turn_options(executor, ExecutorConfig(extra={"max_tokens": 32}))
 
     assert options.env.get("ANTHROPIC_BEDROCK_BASE_URL") == expected_base_url
-    assert options.env["CLAUDE_CODE_ENTRYPOINT"] == "omnigent-entrypoint"
+    assert options.env["CLAUDE_CODE_ENTRYPOINT"] == "triune-entrypoint"
     assert options.env["CLAUDE_CODE_MAX_OUTPUT_TOKENS"] == "32"
 
 
@@ -2829,7 +2827,7 @@ async def test_turn_without_output_cap_keeps_cli_defaults() -> None:
 
 class TestBundlePluginGating(unittest.TestCase):
     def _plugins_for_bundle(self, bundle_dir):
-        from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
+        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
         executor = ClaudeSDKExecutor(
             gateway=True,
@@ -2892,8 +2890,8 @@ class TestBundlePluginGating(unittest.TestCase):
 
 
 class TestStreamEventStreaming(unittest.TestCase):
-    def test_live_clients_are_reused_per_omnigent_session(self):
-        from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
+    def test_live_clients_are_reused_per_triune_session(self):
+        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
         query_calls = []
         connect_calls = []
@@ -2936,7 +2934,7 @@ class TestStreamEventStreaming(unittest.TestCase):
 
         async def _t():
             executor = ClaudeSDKExecutor()
-            with patch("omnigent.inner.claude_sdk_executor._ensure_sdk", return_value=_FakeSDK):
+            with patch("triune.inner.claude_sdk_executor._ensure_sdk", return_value=_FakeSDK):
                 session_a = [{"role": "user", "content": "hello", "session_id": "session-a"}]
                 session_b = [{"role": "user", "content": "bonjour", "session_id": "session-b"}]
 
@@ -2969,8 +2967,8 @@ class TestStreamEventStreaming(unittest.TestCase):
         _run(_t())
 
     def test_prompt_preset_preserves_instructions_and_tool_restrictions(self):
-        from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
-        from omnigent.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
+        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
+        from triune.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
 
         captured_options = {}
 
@@ -3010,7 +3008,7 @@ class TestStreamEventStreaming(unittest.TestCase):
                     sandbox=OSEnvSandboxSpec(type="none"),
                 ),
             )
-            with patch("omnigent.inner.claude_sdk_executor._ensure_sdk", return_value=_FakeSDK):
+            with patch("triune.inner.claude_sdk_executor._ensure_sdk", return_value=_FakeSDK):
                 events = [
                     e
                     async for e in executor.run_turn(
@@ -3028,7 +3026,7 @@ class TestStreamEventStreaming(unittest.TestCase):
             # OS operations route through sys_os_* MCP tools, not SDK
             # built-ins. Skill and ToolSearch do not widen OS access.
             self.assertEqual(captured_options["tools"], ["Skill", "ToolSearch"])
-            self.assertIn("mcp__omnigent__sleep", captured_options["allowed_tools"])
+            self.assertIn("mcp__triune__sleep", captured_options["allowed_tools"])
             self.assertNotIn("Bash", captured_options["allowed_tools"])
             self.assertIsInstance(events[-1], TurnComplete)
             prompt = captured_options["system_prompt"]
@@ -3037,7 +3035,7 @@ class TestStreamEventStreaming(unittest.TestCase):
                 self.assertEqual(prompt["preset"], "claude_code")
                 prompt = prompt["append"]
             self.assertTrue(prompt.startswith("Resolve this bug."))
-            self.assertIn("mcp__omnigent__<tool_name>", prompt)
+            self.assertIn("mcp__triune__<tool_name>", prompt)
 
         for preset in (None, "claude_code"):
             with self.subTest(preset=preset):
@@ -3047,7 +3045,7 @@ class TestStreamEventStreaming(unittest.TestCase):
             ClaudeSDKExecutor(system_prompt_preset="unknown")
 
     def test_mcp_only_session_keeps_discovery_tools_without_native_os_tools(self):
-        from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
+        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
         captured_options = {}
 
@@ -3074,7 +3072,7 @@ class TestStreamEventStreaming(unittest.TestCase):
 
         async def _t():
             executor = ClaudeSDKExecutor()
-            with patch("omnigent.inner.claude_sdk_executor._ensure_sdk", return_value=_FakeSDK):
+            with patch("triune.inner.claude_sdk_executor._ensure_sdk", return_value=_FakeSDK):
                 events = [
                     e
                     async for e in executor.run_turn(
@@ -3096,7 +3094,7 @@ class TestStreamEventStreaming(unittest.TestCase):
             # what this test pins. Neither base tool widens the FS attack
             # surface.
             self.assertEqual(captured_options["tools"], ["Skill", "ToolSearch"])
-            self.assertEqual(captured_options["allowed_tools"], ["mcp__omnigent__sleep"])
+            self.assertEqual(captured_options["allowed_tools"], ["mcp__triune__sleep"])
             self.assertIsInstance(events[-1], TurnComplete)
 
         _run(_t())
@@ -3105,7 +3103,7 @@ class TestStreamEventStreaming(unittest.TestCase):
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-87220f0d33ea63"
     )
     def test_session_send_tool_is_exposed_via_mcp(self):
-        from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
+        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
         captured_options = {}
 
@@ -3132,7 +3130,7 @@ class TestStreamEventStreaming(unittest.TestCase):
 
         async def _t():
             executor = ClaudeSDKExecutor()
-            with patch("omnigent.inner.claude_sdk_executor._ensure_sdk", return_value=_FakeSDK):
+            with patch("triune.inner.claude_sdk_executor._ensure_sdk", return_value=_FakeSDK):
                 events = [
                     e
                     async for e in executor.run_turn(
@@ -3154,9 +3152,9 @@ class TestStreamEventStreaming(unittest.TestCase):
                         "Delegate through `sys_session_send`.",
                     )
                 ]
-            self.assertIn("mcp__omnigent__sys_session_send", captured_options["allowed_tools"])
+            self.assertIn("mcp__triune__sys_session_send", captured_options["allowed_tools"])
             self.assertIn(
-                "use `mcp__omnigent__sys_session_send` when instructions say `sys_session_send`",
+                "use `mcp__triune__sys_session_send` when instructions say `sys_session_send`",
                 captured_options["system_prompt"],
             )
             self.assertIsInstance(events[-1], TurnComplete)
@@ -3167,7 +3165,7 @@ class TestStreamEventStreaming(unittest.TestCase):
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-166d5df240b958"
     )
     def test_session_rename_tool_uses_exact_sdk_mcp_name(self):
-        from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
+        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
         captured_options = {}
 
@@ -3194,7 +3192,7 @@ class TestStreamEventStreaming(unittest.TestCase):
 
         async def _t():
             executor = ClaudeSDKExecutor()
-            with patch("omnigent.inner.claude_sdk_executor._ensure_sdk", return_value=_FakeSDK):
+            with patch("triune.inner.claude_sdk_executor._ensure_sdk", return_value=_FakeSDK):
                 events = [
                     event
                     async for event in executor.run_turn(
@@ -3214,12 +3212,11 @@ class TestStreamEventStreaming(unittest.TestCase):
                     )
                 ]
             self.assertIn(
-                "mcp__omnigent__sys_session_rename",
+                "mcp__triune__sys_session_rename",
                 captured_options["allowed_tools"],
             )
             self.assertIn(
-                "use `mcp__omnigent__sys_session_rename` when instructions say "
-                "`sys_session_rename`",
+                "use `mcp__triune__sys_session_rename` when instructions say `sys_session_rename`",
                 captured_options["system_prompt"],
             )
             self.assertIsInstance(events[-1], TurnComplete)
@@ -3227,7 +3224,7 @@ class TestStreamEventStreaming(unittest.TestCase):
         _run(_t())
 
     def test_crashed_session_refuses_future_turns(self):
-        from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
+        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
         class _FakeSDK(_sdk_types()):
             class ClaudeSDKClient(_SDKClient):
@@ -3241,7 +3238,7 @@ class TestStreamEventStreaming(unittest.TestCase):
         async def _t():
             executor = ClaudeSDKExecutor()
             messages = [{"role": "user", "content": "hello", "session_id": "session-a"}]
-            with patch("omnigent.inner.claude_sdk_executor._ensure_sdk", return_value=_FakeSDK):
+            with patch("triune.inner.claude_sdk_executor._ensure_sdk", return_value=_FakeSDK):
                 first_events = [e async for e in executor.run_turn(messages, [], "")]
                 second_events = [e async for e in executor.run_turn(messages, [], "")]
 
@@ -3261,7 +3258,7 @@ class TestStreamEventStreaming(unittest.TestCase):
         cancel bypasses run_turn's ``except Exception`` boundary and the
         wedged client used to stay cached.
         """
-        from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
+        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
         created = []
         wedge_reached = asyncio.Event()
@@ -3290,7 +3287,7 @@ class TestStreamEventStreaming(unittest.TestCase):
         async def _t():
             executor = ClaudeSDKExecutor()
             messages = [{"role": "user", "content": "hello", "session_id": "session-a"}]
-            with patch("omnigent.inner.claude_sdk_executor._ensure_sdk", return_value=_FakeSDK):
+            with patch("triune.inner.claude_sdk_executor._ensure_sdk", return_value=_FakeSDK):
 
                 async def _consume():
                     return [e async for e in executor.run_turn(messages, [], "")]
@@ -3315,7 +3312,7 @@ class TestStreamEventStreaming(unittest.TestCase):
         _run(_t())
 
     def test_close_session_disconnects_live_client(self):
-        from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor, _ClaudeClientState
+        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor, _ClaudeClientState
 
         disconnect = AsyncMock()
         client = type("Client", (), {"disconnect": disconnect})()
@@ -3341,7 +3338,7 @@ class TestStreamEventStreaming(unittest.TestCase):
         next turn would resume and silently continue the canceled
         instruction.
         """
-        from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor, _ClaudeClientState
+        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor, _ClaudeClientState
 
         interrupt = AsyncMock()
         disconnect = AsyncMock()
@@ -3372,7 +3369,7 @@ class TestStreamEventStreaming(unittest.TestCase):
         leave the abandoned-prompt session resumable. If ``close_session``
         is not awaited here, the interrupt-failure path leaks the session.
         """
-        from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor, _ClaudeClientState
+        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor, _ClaudeClientState
 
         async def fail_interrupt():
             raise RuntimeError("boom")
@@ -3391,7 +3388,7 @@ class TestStreamEventStreaming(unittest.TestCase):
         _run(_t())
 
     def test_close_disconnects_all_live_clients(self):
-        from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor, _ClaudeClientState
+        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor, _ClaudeClientState
 
         disconnect_a = AsyncMock()
         disconnect_b = AsyncMock()
@@ -3410,7 +3407,7 @@ class TestStreamEventStreaming(unittest.TestCase):
         _run(_t())
 
     def test_close_session_force_closes_on_loop_mismatch(self):
-        from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor, _ClaudeClientState
+        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor, _ClaudeClientState
 
         client = type("Client", (), {})()
         client.disconnect = AsyncMock()
@@ -3442,7 +3439,7 @@ class TestStreamEventStreaming(unittest.TestCase):
             StreamEvent as SDKStreamEvent,
         )
 
-        from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
+        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
         class _Sentinel:
             pass
@@ -3492,7 +3489,7 @@ class TestStreamEventStreaming(unittest.TestCase):
 
         async def _t():
             executor = ClaudeSDKExecutor()
-            with patch("omnigent.inner.claude_sdk_executor._ensure_sdk", return_value=_FakeSDK):
+            with patch("triune.inner.claude_sdk_executor._ensure_sdk", return_value=_FakeSDK):
                 events = [
                     e
                     async for e in executor.run_turn(
@@ -3549,7 +3546,7 @@ class TestStreamEventStreaming(unittest.TestCase):
             ToolUseBlock as SDKToolUseBlock,
         )
 
-        from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
+        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
         class _Sentinel:
             pass
@@ -3619,7 +3616,7 @@ class TestStreamEventStreaming(unittest.TestCase):
 
         async def _t():
             executor = ClaudeSDKExecutor()
-            with patch("omnigent.inner.claude_sdk_executor._ensure_sdk", return_value=_FakeSDK):
+            with patch("triune.inner.claude_sdk_executor._ensure_sdk", return_value=_FakeSDK):
                 events = [
                     e
                     async for e in executor.run_turn(
@@ -3646,7 +3643,7 @@ class TestStreamEventStreaming(unittest.TestCase):
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-277fbda0bbf651"
     )
     def test_tool_result_error_yields_tool_call_complete_error(self):
-        from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
+        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
         class _ToolUseBlock:
             def __init__(self, id, name, input):
@@ -3708,7 +3705,7 @@ class TestStreamEventStreaming(unittest.TestCase):
 
         async def _t():
             executor = ClaudeSDKExecutor()
-            with patch("omnigent.inner.claude_sdk_executor._ensure_sdk", return_value=_FakeSDK):
+            with patch("triune.inner.claude_sdk_executor._ensure_sdk", return_value=_FakeSDK):
                 events = [
                     e
                     async for e in executor.run_turn(
@@ -3725,7 +3722,7 @@ class TestStreamEventStreaming(unittest.TestCase):
         _run(_t())
 
     def test_tool_result_blocked_yields_blocked_status(self):
-        from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
+        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
         class _ToolUseBlock:
             def __init__(self, id, name, input):
@@ -3787,7 +3784,7 @@ class TestStreamEventStreaming(unittest.TestCase):
 
         async def _t():
             executor = ClaudeSDKExecutor()
-            with patch("omnigent.inner.claude_sdk_executor._ensure_sdk", return_value=_FakeSDK):
+            with patch("triune.inner.claude_sdk_executor._ensure_sdk", return_value=_FakeSDK):
                 events = [
                     e
                     async for e in executor.run_turn(
@@ -3814,7 +3811,7 @@ class TestStreamEventStreaming(unittest.TestCase):
 )
 def test_unset_env_var_removes_and_restores(monkeypatch):
     """Env var present before ``with`` is absent during, restored after."""
-    from omnigent.inner.claude_sdk_executor import _unset_env_var
+    from triune.inner.claude_sdk_executor import _unset_env_var
 
     monkeypatch.setenv("CLAUDECODE", "parent-value")
     with _unset_env_var("CLAUDECODE"):
@@ -3827,7 +3824,7 @@ def test_unset_env_var_removes_and_restores(monkeypatch):
 )
 def test_unset_env_var_noop_when_unset(monkeypatch):
     """When env var is not set before ``with``, block runs cleanly and key stays unset."""
-    from omnigent.inner.claude_sdk_executor import _unset_env_var
+    from triune.inner.claude_sdk_executor import _unset_env_var
 
     monkeypatch.delenv("CLAUDECODE", raising=False)
     with _unset_env_var("CLAUDECODE"):
@@ -3840,7 +3837,7 @@ def test_unset_env_var_noop_when_unset(monkeypatch):
 )
 def test_unset_env_var_restores_on_exception(monkeypatch):
     """Restoration must still happen when the block raises."""
-    from omnigent.inner.claude_sdk_executor import _unset_env_var
+    from triune.inner.claude_sdk_executor import _unset_env_var
 
     monkeypatch.setenv("CLAUDECODE", "original")
     with pytest.raises(RuntimeError, match="boom"):
@@ -3861,7 +3858,7 @@ def test_databricks_model_without_routing_raises() -> None:
     """
     import pytest
 
-    from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
+    from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
     with pytest.raises(ValueError, match="Databricks-hosted model"):
         ClaudeSDKExecutor(
@@ -3878,7 +3875,7 @@ def test_non_databricks_model_without_routing_does_not_raise() -> None:
 
     Ensures the guard only fires on the ``databricks-`` prefix.
     """
-    from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
+    from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
     executor = ClaudeSDKExecutor(
         model="claude-3-5-sonnet-20241022",
@@ -3902,7 +3899,7 @@ async def test_anthropic_api_key_stripped_during_connect(monkeypatch):
     captures ``os.environ`` at the moment ``connect()`` is invoked,
     ensuring both ``CLAUDECODE`` and ``ANTHROPIC_API_KEY`` are absent.
     """
-    from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
+    from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
     # Env snapshot captured inside connect() -- proves the real code
     # path strips the keys, not just a standalone _unset_env_var call.
@@ -3962,8 +3959,8 @@ async def test_get_or_create_client_surfaces_cli_stderr_on_connect_timeout(monke
     raised ``TimeoutError`` so CI logs surface what the subprocess was
     doing while it hung.
     """
-    from omnigent.inner import claude_sdk_executor as cse
-    from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
+    from triune.inner import claude_sdk_executor as cse
+    from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
     monkeypatch.setattr(cse, "_CONNECT_TIMEOUT_SECONDS", 0.2)
 
@@ -4014,13 +4011,13 @@ async def test_get_or_create_client_surfaces_cli_stderr_on_connect_timeout(monke
 )
 def test_resolve_sandbox_cwd_roots_relative_at_runner_workspace(monkeypatch) -> None:
     """A relative ``os_env.cwd`` (notably the default ``"."``) resolves
-    against ``OMNIGENT_RUNNER_WORKSPACE`` — not the daemon's process cwd
+    against ``TRIUNE_RUNNER_WORKSPACE`` — not the daemon's process cwd
     — so the sandbox root matches the tmux terminal and never falls back
     to ``$HOME``. Absolute paths keep their root and are resolved by
     ``Path.resolve(strict=False)``."""
-    from omnigent.inner.claude_sdk_executor import _resolve_sandbox_cwd
+    from triune.inner.claude_sdk_executor import _resolve_sandbox_cwd
 
-    monkeypatch.setenv("OMNIGENT_RUNNER_WORKSPACE", "/home/bobby/code/agents")
+    monkeypatch.setenv("TRIUNE_RUNNER_WORKSPACE", "/home/bobby/code/agents")
     monkeypatch.chdir("/tmp")
 
     # ``_resolve_sandbox_cwd`` ends in ``Path.resolve(strict=False)``. On macOS,
@@ -4034,7 +4031,7 @@ def test_resolve_sandbox_cwd_roots_relative_at_runner_workspace(monkeypatch) -> 
     assert _resolve_sandbox_cwd("/etc/foo") == Path("/etc/foo").resolve(strict=False)
 
     # No workspace set → falls back to the process cwd (prior behavior).
-    monkeypatch.delenv("OMNIGENT_RUNNER_WORKSPACE", raising=False)
+    monkeypatch.delenv("TRIUNE_RUNNER_WORKSPACE", raising=False)
     assert _resolve_sandbox_cwd(".") == Path("/tmp").resolve(strict=False)
 
 
@@ -4043,21 +4040,21 @@ def test_prepare_claude_cli_path_bypasses_wrapper_when_env_set(
     monkeypatch, caplog, env_value: str
 ) -> None:
     """
-    ``OMNIGENT_CLAUDE_SDK_NO_SANDBOX`` (any truthy value) must skip
+    ``TRIUNE_CLAUDE_SDK_NO_SANDBOX`` (any truthy value) must skip
     ``create_exec_launcher`` and hand back the raw CLI path. Used as a
     diagnostic knob to isolate the sandbox as a cause of the silent
     claude-sdk connect hang on the nightly Linux runner.
     """
-    from omnigent.inner.claude_sdk_executor import prepare_claude_cli_path
-    from omnigent.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
+    from triune.inner.claude_sdk_executor import prepare_claude_cli_path
+    from triune.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
 
-    monkeypatch.setenv("OMNIGENT_CLAUDE_SDK_NO_SANDBOX", env_value)
+    monkeypatch.setenv("TRIUNE_CLAUDE_SDK_NO_SANDBOX", env_value)
 
     def _fail_if_called(*args, **kwargs) -> str:
         raise AssertionError("create_exec_launcher must not be called when bypass is enabled")
 
     monkeypatch.setattr(
-        "omnigent.inner.claude_sdk_executor.create_exec_launcher",
+        "triune.inner.claude_sdk_executor.create_exec_launcher",
         _fail_if_called,
     )
 
@@ -4071,7 +4068,7 @@ def test_prepare_claude_cli_path_bypasses_wrapper_when_env_set(
             allow_network=True,
         ),
     )
-    with caplog.at_level(logging.WARNING, logger="omnigent.inner.claude_sdk_executor"):
+    with caplog.at_level(logging.WARNING, logger="triune.inner.claude_sdk_executor"):
         prepared = prepare_claude_cli_path("/usr/bin/claude", spec)
 
     assert prepared.cli_path == "/usr/bin/claude"
@@ -4088,15 +4085,15 @@ def test_prepare_claude_cli_path_bypasses_wrapper_when_env_set(
 
 def test_prepare_tight_cli_process_path_bypasses_wrapper_when_env_set(monkeypatch) -> None:
     """``prepare_tight_cli_process_path`` must also honor the bypass env."""
-    from omnigent.inner.claude_sdk_executor import prepare_tight_cli_process_path
+    from triune.inner.claude_sdk_executor import prepare_tight_cli_process_path
 
-    monkeypatch.setenv("OMNIGENT_CLAUDE_SDK_NO_SANDBOX", "1")
+    monkeypatch.setenv("TRIUNE_CLAUDE_SDK_NO_SANDBOX", "1")
 
     def _fail_if_called(*args, **kwargs) -> str:
         raise AssertionError("create_exec_launcher must not be called when bypass is enabled")
 
     monkeypatch.setattr(
-        "omnigent.inner.claude_sdk_executor.create_exec_launcher",
+        "triune.inner.claude_sdk_executor.create_exec_launcher",
         _fail_if_called,
     )
 
@@ -4104,7 +4101,7 @@ def test_prepare_tight_cli_process_path_bypasses_wrapper_when_env_set(monkeypatc
 
 
 def _wrap_probe_spec():
-    from omnigent.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
+    from triune.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
 
     return OSEnvSpec(
         type="caller_process",
@@ -4119,7 +4116,7 @@ def _wrap_probe_spec():
 
 
 def _active_policy():
-    from omnigent.inner.sandbox import SandboxPolicy
+    from triune.inner.sandbox import SandboxPolicy
 
     return SandboxPolicy(
         backend_type="linux_bwrap",
@@ -4136,21 +4133,21 @@ def test_prepare_claude_cli_path_degrades_when_resolve_sandbox_fails(monkeypatch
     A ``resolve_sandbox`` failure (e.g. ``sandbox-exec`` missing on the
     host) must NOT crash the seat at connect time. The prepare degrades
     to the raw CLI with native tools disabled — the same confinement
-    shape as the ``OMNIGENT_CLAUDE_SDK_NO_SANDBOX`` bypass — and warns.
+    shape as the ``TRIUNE_CLAUDE_SDK_NO_SANDBOX`` bypass — and warns.
     """
-    from omnigent.inner.claude_sdk_executor import prepare_claude_cli_path
+    from triune.inner.claude_sdk_executor import prepare_claude_cli_path
 
     def _raise_resolve(*args, **kwargs):
         raise OSError("darwin_seatbelt requires sandbox-exec on PATH")
 
-    monkeypatch.setattr("omnigent.inner.claude_sdk_executor.resolve_sandbox", _raise_resolve)
+    monkeypatch.setattr("triune.inner.claude_sdk_executor.resolve_sandbox", _raise_resolve)
 
     def _fail_if_called(*args, **kwargs) -> str:
         raise AssertionError("create_exec_launcher must not run when resolve failed")
 
-    monkeypatch.setattr("omnigent.inner.claude_sdk_executor.create_exec_launcher", _fail_if_called)
+    monkeypatch.setattr("triune.inner.claude_sdk_executor.create_exec_launcher", _fail_if_called)
 
-    with caplog.at_level(logging.WARNING, logger="omnigent.inner.claude_sdk_executor"):
+    with caplog.at_level(logging.WARNING, logger="triune.inner.claude_sdk_executor"):
         prepared = prepare_claude_cli_path("/usr/bin/claude", _wrap_probe_spec())
 
     assert prepared.cli_path == "/usr/bin/claude"
@@ -4169,10 +4166,10 @@ def test_prepare_claude_cli_path_degrades_when_wrap_probe_fails(monkeypatch, cap
     time probe must catch it and degrade — unwrapped CLI, native tools
     OFF, loud warning — never raise.
     """
-    from omnigent.inner.claude_sdk_executor import prepare_claude_cli_path
+    from triune.inner.claude_sdk_executor import prepare_claude_cli_path
 
     monkeypatch.setattr(
-        "omnigent.inner.claude_sdk_executor.resolve_sandbox",
+        "triune.inner.claude_sdk_executor.resolve_sandbox",
         lambda *a, **k: _active_policy(),
     )
 
@@ -4181,16 +4178,16 @@ def test_prepare_claude_cli_path_degrades_when_wrap_probe_fails(monkeypatch, cap
             raise OSError("would require widening the sandbox read view")
 
     monkeypatch.setattr(
-        "omnigent.inner.claude_sdk_executor.get_backend",
+        "triune.inner.claude_sdk_executor.get_backend",
         lambda name: _RefusingBackend(),
     )
 
     def _fail_if_called(*args, **kwargs) -> str:
         raise AssertionError("create_exec_launcher must not run when the wrap probe failed")
 
-    monkeypatch.setattr("omnigent.inner.claude_sdk_executor.create_exec_launcher", _fail_if_called)
+    monkeypatch.setattr("triune.inner.claude_sdk_executor.create_exec_launcher", _fail_if_called)
 
-    with caplog.at_level(logging.WARNING, logger="omnigent.inner.claude_sdk_executor"):
+    with caplog.at_level(logging.WARNING, logger="triune.inner.claude_sdk_executor"):
         prepared = prepare_claude_cli_path("/usr/bin/claude", _wrap_probe_spec())
 
     assert prepared.cli_path == "/usr/bin/claude"
@@ -4209,10 +4206,10 @@ def test_prepare_claude_cli_path_probe_passes_target_and_still_wraps(
     launcher will (``target=<real CLI>``), so a probe pass means the
     run-time wrap can build the same grants.
     """
-    from omnigent.inner.claude_sdk_executor import prepare_claude_cli_path
+    from triune.inner.claude_sdk_executor import prepare_claude_cli_path
 
     monkeypatch.setattr(
-        "omnigent.inner.claude_sdk_executor.resolve_sandbox",
+        "triune.inner.claude_sdk_executor.resolve_sandbox",
         lambda *a, **k: _active_policy(),
     )
 
@@ -4224,11 +4221,11 @@ def test_prepare_claude_cli_path_probe_passes_target_and_still_wraps(
             return ["bwrap", "--", *argv]
 
     monkeypatch.setattr(
-        "omnigent.inner.claude_sdk_executor.get_backend",
+        "triune.inner.claude_sdk_executor.get_backend",
         lambda name: _OkBackend(),
     )
     monkeypatch.setattr(
-        "omnigent.inner.claude_sdk_executor.create_exec_launcher",
+        "triune.inner.claude_sdk_executor.create_exec_launcher",
         lambda path, sandbox: "/tmp/launcher",
     )
 
@@ -4313,7 +4310,7 @@ def test_to_anthropic_content_blocks_plain_text_uses_text_source() -> None:
 )
 async def test_get_or_create_client_surfaces_cli_stderr_on_connect_error() -> None:
     """A non-timeout connect failure includes captured CLI stderr."""
-    from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
+    from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
     class _StubClient:
         def __init__(self, options: object) -> None:
@@ -4382,7 +4379,7 @@ async def test_result_message_usage_populates_turn_complete_usage() -> None:
     from claude_agent_sdk.types import ResultMessage as SDKResultMessage
     from claude_agent_sdk.types import StreamEvent as SDKStreamEvent
 
-    from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
+    from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
     class _Sentinel:
         pass
@@ -4436,7 +4433,7 @@ async def test_result_message_usage_populates_turn_complete_usage() -> None:
                     yield message
 
     executor = ClaudeSDKExecutor()
-    with patch("omnigent.inner.claude_sdk_executor._ensure_sdk", return_value=_FakeSDK):
+    with patch("triune.inner.claude_sdk_executor._ensure_sdk", return_value=_FakeSDK):
         events = [
             e
             async for e in executor.run_turn(
@@ -4448,7 +4445,7 @@ async def test_result_message_usage_populates_turn_complete_usage() -> None:
 
     turn = next(e for e in events if isinstance(e, TurnComplete))
 
-    from omnigent.inner.executor import RuntimeNoticeObservation
+    from triune.inner.executor import RuntimeNoticeObservation
 
     assert turn.response == "Hello" and turn.response_is_authoritative
     assert any(isinstance(event, TextChunk) and "progress" in event.text for event in events)
@@ -4524,12 +4521,12 @@ async def test_result_message_is_error_yields_executor_error() -> None:
     """
     from unittest.mock import patch
 
-    from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
-    from omnigent.inner.executor import ExecutorError, TurnComplete
+    from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
+    from triune.inner.executor import ExecutorError, TurnComplete
 
     executor = ClaudeSDKExecutor()
     fake_sdk = _failed_result_sdk("Not logged in · Please run /login")
-    with patch("omnigent.inner.claude_sdk_executor._ensure_sdk", return_value=fake_sdk):
+    with patch("triune.inner.claude_sdk_executor._ensure_sdk", return_value=fake_sdk):
         events = [
             e
             async for e in executor.run_turn(
@@ -4578,7 +4575,7 @@ async def test_result_message_is_error_yields_executor_error() -> None:
     ],
 )
 def test_claude_auth_failure_text_matches_claude_code_wording(result_text: str) -> None:
-    from omnigent.inner.claude_sdk_executor import is_claude_auth_failure_text
+    from triune.inner.claude_sdk_executor import is_claude_auth_failure_text
 
     assert is_claude_auth_failure_text(result_text)
 
@@ -4596,7 +4593,7 @@ def test_claude_auth_failure_text_matches_claude_code_wording(result_text: str) 
     ],
 )
 def test_claude_auth_failure_text_ignores_other_failures(result_text: str) -> None:
-    from omnigent.inner.claude_sdk_executor import is_claude_auth_failure_text
+    from triune.inner.claude_sdk_executor import is_claude_auth_failure_text
 
     assert not is_claude_auth_failure_text(result_text)
 
@@ -4642,9 +4639,9 @@ def _failed_result_sdk(result_text: str):
 async def _only_executor_error(executor, fake_sdk):
     from unittest.mock import patch
 
-    from omnigent.inner.executor import ExecutorError
+    from triune.inner.executor import ExecutorError
 
-    with patch("omnigent.inner.claude_sdk_executor._ensure_sdk", return_value=fake_sdk):
+    with patch("triune.inner.claude_sdk_executor._ensure_sdk", return_value=fake_sdk):
         events = [
             e
             async for e in executor.run_turn(
@@ -4665,7 +4662,7 @@ async def test_result_message_auth_failure_names_the_fix() -> None:
     Without a gateway the harness runs on Claude Code's claude.ai login, so the
     remediation must point at that login rather than at a gateway.
     """
-    from omnigent.inner.claude_sdk_executor import (
+    from triune.inner.claude_sdk_executor import (
         CLAUDE_AUTH_FAILED_CODE,
         CLAUDE_AUTH_FAILED_TITLE,
         ClaudeSDKExecutor,
@@ -4711,15 +4708,15 @@ async def test_result_message_auth_failure_remediation_follows_the_transport(
     """On a gateway the next step names that gateway's credential, not a claude.ai login."""
     from unittest.mock import patch
 
-    from omnigent.inner.claude_sdk_executor import CLAUDE_AUTH_FAILED_CODE, ClaudeSDKExecutor
+    from triune.inner.claude_sdk_executor import CLAUDE_AUTH_FAILED_CODE, ClaudeSDKExecutor
 
     with patch(
-        "omnigent.inner.claude_sdk_executor._resolve_gateway_env",
+        "triune.inner.claude_sdk_executor._resolve_gateway_env",
         return_value={
             "ANTHROPIC_BASE_URL": "https://host/ai-gateway/anthropic",
             "CLAUDE_CODE_API_KEY_HELPER_TTL_MS": "900000",
             "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS": "1",
-            "OMNIGENT_CLAUDE_API_KEY_HELPER": "databricks auth token ...",
+            "TRIUNE_CLAUDE_API_KEY_HELPER": "databricks auth token ...",
         },
     ):
         executor = ClaudeSDKExecutor(**executor_kwargs)
@@ -4744,7 +4741,7 @@ async def test_endpoint_not_found_retry_stays_unclassified() -> None:
     from claude_agent_sdk.types import StreamEvent as SDKStreamEvent
     from claude_agent_sdk.types import SystemMessage as SDKSystemMessage
 
-    from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
+    from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
     class _Sentinel:
         pass
@@ -4790,7 +4787,7 @@ async def test_endpoint_not_found_retry_stays_unclassified() -> None:
 )
 async def test_result_message_other_failure_stays_unclassified() -> None:
     """A failed result that is not about authentication keeps the generic error path."""
-    from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
+    from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
     error = await _only_executor_error(
         ClaudeSDKExecutor(), _failed_result_sdk("Prompt is too long")
@@ -4838,7 +4835,7 @@ async def test_context_tokens_uses_last_call_not_cumulative_on_multi_iteration_t
     from claude_agent_sdk.types import ResultMessage as SDKResultMessage
     from claude_agent_sdk.types import StreamEvent as SDKStreamEvent
 
-    from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
+    from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
     class _Sentinel:
         pass
@@ -4896,7 +4893,7 @@ async def test_context_tokens_uses_last_call_not_cumulative_on_multi_iteration_t
                     yield message
 
     executor = ClaudeSDKExecutor()
-    with patch("omnigent.inner.claude_sdk_executor._ensure_sdk", return_value=_FakeSDK):
+    with patch("triune.inner.claude_sdk_executor._ensure_sdk", return_value=_FakeSDK):
         events = [
             e
             async for e in executor.run_turn(
@@ -4970,7 +4967,7 @@ async def test_context_tokens_emitted_when_turn_ends_without_result_message() ->
     from claude_agent_sdk.types import ResultMessage as SDKResultMessage
     from claude_agent_sdk.types import StreamEvent as SDKStreamEvent
 
-    from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
+    from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
     class _Sentinel:
         pass
@@ -5008,7 +5005,7 @@ async def test_context_tokens_emitted_when_turn_ends_without_result_message() ->
                     yield message
 
     executor = ClaudeSDKExecutor()
-    with patch("omnigent.inner.claude_sdk_executor._ensure_sdk", return_value=_FakeSDK):
+    with patch("triune.inner.claude_sdk_executor._ensure_sdk", return_value=_FakeSDK):
         events = [
             e
             async for e in executor.run_turn(
@@ -5070,7 +5067,7 @@ async def test_assistant_message_model_flows_to_turn_usage(
     from claude_agent_sdk.types import ResultMessage as SDKResultMessage
     from claude_agent_sdk.types import StreamEvent as SDKStreamEvent
 
-    from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
+    from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
     class _AsstMsg:
         """Minimal stand-in for the SDK AssistantMessage (carries model)."""
@@ -5110,7 +5107,7 @@ async def test_assistant_message_model_flows_to_turn_usage(
                     yield message
 
     executor = ClaudeSDKExecutor(model=None if observed else "configured-model")
-    with patch("omnigent.inner.claude_sdk_executor._ensure_sdk", return_value=_FakeSDK):
+    with patch("triune.inner.claude_sdk_executor._ensure_sdk", return_value=_FakeSDK):
         events = [
             e
             async for e in executor.run_turn(
@@ -5152,7 +5149,7 @@ async def test_result_message_usage_none_yields_turn_complete_without_usage() ->
     from claude_agent_sdk.types import ResultMessage as SDKResultMessage
     from claude_agent_sdk.types import StreamEvent as SDKStreamEvent
 
-    from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
+    from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
     class _Sentinel:
         pass
@@ -5184,7 +5181,7 @@ async def test_result_message_usage_none_yields_turn_complete_without_usage() ->
                     yield message
 
     executor = ClaudeSDKExecutor()
-    with patch("omnigent.inner.claude_sdk_executor._ensure_sdk", return_value=_FakeSDK):
+    with patch("triune.inner.claude_sdk_executor._ensure_sdk", return_value=_FakeSDK):
         events = [
             e
             async for e in executor.run_turn(
@@ -5216,13 +5213,13 @@ class TestToolCallPolicyGate(unittest.TestCase):
     """
 
     def _make_executor(self, permission_mode="bypassPermissions"):
-        from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
+        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
         return ClaudeSDKExecutor(permission_mode=permission_mode)
 
     @staticmethod
     def _verdict(action, reason=None):
-        from omnigent.runtime.harnesses._scaffold import PolicyVerdictPayload
+        from triune.runtime.harnesses._scaffold import PolicyVerdictPayload
 
         return PolicyVerdictPayload(action=action, reason=reason)
 
@@ -5287,7 +5284,7 @@ class TestToolCallPolicyGate(unittest.TestCase):
         _run(_t())
 
     def test_ask_verdict_prompts_even_under_bypass(self):
-        """A raw ASK verdict is supported by routing to Omnigent
+        """A raw ASK verdict is supported by routing to Triune
         elicitation, even under bypassPermissions."""
         from claude_agent_sdk import PermissionResultAllow
 
@@ -5434,8 +5431,8 @@ class TestToolCallPolicyGate(unittest.TestCase):
 
         _run(_t())
 
-    def test_omnigent_own_tool_skips_evaluation(self):
-        """``mcp__omnigent__*`` tools are already TOOL_CALL-gated server-side
+    def test_triune_own_tool_skips_evaluation(self):
+        """``mcp__triune__*`` tools are already TOOL_CALL-gated server-side
         via the dispatch bridge / ProxyMcpManager, so the gate must NOT
         evaluate them again (avoids double-evaluation)."""
         from claude_agent_sdk import PermissionResultAllow
@@ -5446,7 +5443,7 @@ class TestToolCallPolicyGate(unittest.TestCase):
             executor._policy_evaluator = evaluator
 
             result = await executor._can_use_tool_gate(
-                "mcp__omnigent__sys_os_read",
+                "mcp__triune__sys_os_read",
                 {"path": "/tmp/x"},
                 self._perm_ctx(),
             )
@@ -5487,7 +5484,7 @@ class TestToolCallPolicyGate(unittest.TestCase):
         """run_turn installs the can_use_tool gate even under
         bypassPermissions when a policy evaluator is wired — the
         regression this feature fixes."""
-        from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
+        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
         async def _t():
             executor = ClaudeSDKExecutor(permission_mode="bypassPermissions")
@@ -5519,7 +5516,7 @@ class TestToolCallPolicyGate(unittest.TestCase):
     def test_gate_not_installed_without_evaluator_or_handler(self):
         """With neither a policy evaluator nor an elicitation handler, no
         can_use_tool callback is installed (unchanged baseline)."""
-        from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
+        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
         async def _t():
             executor = ClaudeSDKExecutor(permission_mode="bypassPermissions")
@@ -5581,8 +5578,8 @@ _COMPACTION_FAILED = {
 def test_compaction_follows_the_sdk_messages(
     reports: list[dict[str, object]], expected: list[str]
 ) -> None:
-    from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
-    from omnigent.inner.executor import CompactionComplete, CompactionFailed, CompactionStarted
+    from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
+    from triune.inner.executor import CompactionComplete, CompactionFailed, CompactionStarted
 
     class _SystemMessage:
         def __init__(self, data):
@@ -5599,7 +5596,7 @@ def test_compaction_follows_the_sdk_messages(
                     yield _SystemMessage(report)
 
     async def _t():
-        with patch("omnigent.inner.claude_sdk_executor._ensure_sdk", return_value=_FakeSDK):
+        with patch("triune.inner.claude_sdk_executor._ensure_sdk", return_value=_FakeSDK):
             events = [
                 event
                 async for event in ClaudeSDKExecutor().run_turn(
@@ -5627,10 +5624,10 @@ def test_compaction_follows_the_sdk_messages(
 )
 def test_find_system_claude_delegates_to_shared_resolver(monkeypatch) -> None:
     """``_find_system_claude`` resolves claude via the shared resolver with the
-    OMNIGENT_CLAUDE_PATH override, so an nvm/npm-installed claude off the host
+    TRIUNE_CLAUDE_PATH override, so an nvm/npm-installed claude off the host
     daemon's frozen PATH is still found. (The resolver's PATH/override/fallback
     behavior is covered in tests/inner/test_proc_and_platform.py.)"""
-    from omnigent.inner import claude_sdk_executor as cse
+    from triune.inner import claude_sdk_executor as cse
 
     captured = {}
 
@@ -5641,7 +5638,7 @@ def test_find_system_claude_delegates_to_shared_resolver(monkeypatch) -> None:
 
     monkeypatch.setattr(cse, "resolve_cli_binary", fake_resolve)
     assert cse._find_system_claude() == "/opt/homebrew/bin/claude"
-    assert captured == {"name": "claude", "env_var": "OMNIGENT_CLAUDE_PATH"}
+    assert captured == {"name": "claude", "env_var": "TRIUNE_CLAUDE_PATH"}
 
 
 @pytest.mark.skipif(
@@ -5656,7 +5653,7 @@ def test_claude_sdk_does_not_claim_live_message_queue() -> None:
     both methods so the adapter keeps the message buffered and delivers it as
     a continuation turn after the active turn ends.
     """
-    from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
+    from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
     executor = ClaudeSDKExecutor()
     assert executor.supports_live_message_queue() is False
@@ -5669,7 +5666,7 @@ async def test_enqueue_session_message_returns_false_without_queuing() -> None:
     Calling query() while a turn is active queues a new turn, not an
     in-turn injection, which produces the desync from issue #3472.
     """
-    from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
+    from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
     executor = ClaudeSDKExecutor()
     query_called = False
@@ -5714,8 +5711,8 @@ async def test_terminal_error_carries_observed_usage() -> None:
     from claude_agent_sdk.types import ResultMessage as SDKResultMessage
     from claude_agent_sdk.types import StreamEvent as SDKStreamEvent
 
-    from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
-    from omnigent.inner.executor import ExecutorError
+    from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
+    from triune.inner.executor import ExecutorError
 
     class _Sentinel:
         pass
@@ -5763,7 +5760,7 @@ async def test_terminal_error_carries_observed_usage() -> None:
                     yield message
 
     executor = ClaudeSDKExecutor()
-    with patch("omnigent.inner.claude_sdk_executor._ensure_sdk", return_value=_FakeSDK):
+    with patch("triune.inner.claude_sdk_executor._ensure_sdk", return_value=_FakeSDK):
         events = [
             e
             async for e in executor.run_turn(
@@ -5862,7 +5859,7 @@ def _make_recovery_fake_sdk():
 @pytest.mark.asyncio
 async def test_terminated_cli_client_is_evicted_and_turn_recovers() -> None:
     """Rebuild a cached client after its CLI child exits."""
-    from omnigent.inner.claude_sdk_executor import (
+    from triune.inner.claude_sdk_executor import (
         ClaudeSDKExecutor,
         _ClaudeClientState,
     )
@@ -5884,7 +5881,7 @@ async def test_terminated_cli_client_is_evicted_and_turn_recovers() -> None:
         {"role": "assistant", "content": "first answer", "session_id": "sess-1"},
         {"role": "user", "content": "second question", "session_id": "sess-1"},
     ]
-    with patch("omnigent.inner.claude_sdk_executor._ensure_sdk", return_value=fake_sdk):
+    with patch("triune.inner.claude_sdk_executor._ensure_sdk", return_value=fake_sdk):
         events = [e async for e in executor.run_turn(messages, [], "")]
 
     errors = [e for e in events if isinstance(e, ExecutorError)]
@@ -5911,7 +5908,7 @@ async def test_terminated_cli_client_is_evicted_and_turn_recovers() -> None:
 @pytest.mark.asyncio
 async def test_live_cached_client_is_reused_between_turns() -> None:
     """Reuse a cached client while its CLI child is running."""
-    from omnigent.inner.claude_sdk_executor import (
+    from triune.inner.claude_sdk_executor import (
         ClaudeSDKExecutor,
         _ClaudeClientState,
     )
@@ -5928,7 +5925,7 @@ async def test_live_cached_client_is_reused_between_turns() -> None:
         {"role": "assistant", "content": "first answer", "session_id": "sess-1"},
         {"role": "user", "content": "second question", "session_id": "sess-1"},
     ]
-    with patch("omnigent.inner.claude_sdk_executor._ensure_sdk", return_value=fake_sdk):
+    with patch("triune.inner.claude_sdk_executor._ensure_sdk", return_value=fake_sdk):
         events = [e async for e in executor.run_turn(messages, [], "")]
 
     assert any(isinstance(e, TurnComplete) for e in events)
@@ -5952,15 +5949,15 @@ async def test_live_cached_client_is_reused_between_turns() -> None:
 )
 async def test_effort_changes_rebuild_client_with_history(initial_effort, compact_content) -> None:
     """Changing or clearing effort reaches the next query without losing history."""
-    from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
-    from omnigent.inner.executor import ExecutorConfig
+    from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
+    from triune.inner.executor import ExecutorConfig
 
     fake_sdk = _make_recovery_fake_sdk()
     executor = ClaudeSDKExecutor()
     messages = []
     efforts = [initial_effort, "max", "max", None]
     with (
-        patch("omnigent.inner.claude_sdk_executor._ensure_sdk", return_value=fake_sdk),
+        patch("triune.inner.claude_sdk_executor._ensure_sdk", return_value=fake_sdk),
         patch.object(executor, "_force_close_client", new_callable=AsyncMock) as close,
     ):
         for index, effort in enumerate(efforts):
@@ -6023,18 +6020,18 @@ async def test_effort_changes_rebuild_client_with_history(initial_effort, compac
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e220a0138eb800"
 )
-def test_tool_call_metadata_marks_only_omnigent_mcp_tools_as_dispatched() -> None:
-    """Only the in-process ``omnigent`` MCP server's tools come back for dispatch.
+def test_tool_call_metadata_marks_only_triune_mcp_tools_as_dispatched() -> None:
+    """Only the in-process ``triune`` MCP server's tools come back for dispatch.
 
     Claude Code's own tools and other MCP servers' tools run inside the CLI, so
     they are ``internally_executed`` and stay out of dispatch correlation.
     """
     from types import SimpleNamespace
 
-    from omnigent.inner.claude_sdk_executor import _tool_call_metadata
+    from triune.inner.claude_sdk_executor import _tool_call_metadata
 
     for name, internal in (
-        ("mcp__omnigent__sys_os_shell", False),
+        ("mcp__triune__sys_os_shell", False),
         ("Skill", True),
         ("ToolSearch", True),
         ("mcp__github__create_issue", True),

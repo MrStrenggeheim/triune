@@ -1,3 +1,4 @@
+# Modified for Triune.
 r"""UI journeys: native Claude Code parity with its TUI, and delivery into it.
 
 The native ``claude-native`` ("Claude Code") wrapper is terminal-first: a real
@@ -11,7 +12,7 @@ native forwarder has historically regressed on.
 
 The LLM calls are served by the in-process mock LLM server rather than a real
 Anthropic endpoint. Before each test run a mock ``anthropic`` provider config is
-written to ``~/.omnigent/config.yaml`` (see ``native_claude_mock_session`` in
+written to ``~/.triune/config.yaml`` (see ``native_claude_mock_session`` in
 ``conftest.py``), redirecting the runner's ``ANTHROPIC_BASE_URL`` to the mock
 server. Each tested turn installs its expected token as the fallback response,
 so Claude's private background requests cannot drain later turns from a queue.
@@ -355,7 +356,7 @@ def _tmux_advert(base_url: str, session_id: str) -> dict[str, str] | None:
     :param session_id: The session/conversation id.
     :returns: The parsed advert, or ``None`` before the terminal is up.
     """
-    from omnigent.harnesses.claude_native.bridge import (
+    from triune.harnesses.claude_native.bridge import (
         BRIDGE_ID_LABEL_KEY,
         bridge_dir_for_bridge_id,
     )

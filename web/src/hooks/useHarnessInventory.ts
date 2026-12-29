@@ -1,4 +1,5 @@
-// What each harness on a user-connected host already brings to Omnigent: login
+// Modified for Triune.
+// What each harness on a user-connected host already brings to Triune: login
 // state, user-level skills, plugins, and MCP servers. Read-only; nothing here
 // changes the host's configuration.
 
@@ -252,7 +253,7 @@ interface HarnessInventoryOptions {
   awaitConnection?: boolean;
 }
 
-/** Discover what each harness on *host* carries into Omnigent sessions. */
+/** Discover what each harness on *host* carries into Triune sessions. */
 export function useHarnessInventory(
   host: Host | null | undefined,
   {

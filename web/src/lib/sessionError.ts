@@ -1,3 +1,4 @@
+// Modified for Triune.
 import type { AnyBlock, BlockContext } from "./blocks";
 
 export type LatestSessionError = "error" | "disconnected" | "recovered_disconnect";

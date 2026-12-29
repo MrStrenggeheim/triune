@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Integration tests for multi-policy composition and precedence.
 
 Verifies the PolicyEngine's composition semantics through the
@@ -21,15 +22,15 @@ from __future__ import annotations
 import httpx
 import pytest
 
-from omnigent.runtime import get_caps
-from omnigent.runtime.caps import RuntimeCaps
-from omnigent.spec.types import FunctionPolicySpec, FunctionRef
 from tests.server.helpers import create_session_for_agent as _create_session
 from tests.server.helpers import create_test_agent, policy_tool_call_request
+from triune.runtime import get_caps
+from triune.runtime.caps import RuntimeCaps
+from triune.spec.types import FunctionPolicySpec, FunctionRef
 
 pytestmark = pytest.mark.asyncio
 
-_MAKE_FIXED = "omnigent.policies.function.make_fixed_action_callable"
+_MAKE_FIXED = "triune.policies.function.make_fixed_action_callable"
 
 
 def _deny_spec(name: str, reason: str) -> FunctionPolicySpec:
@@ -101,7 +102,7 @@ def _install_policies(
         default_policies=policies,
     )
     monkeypatch.setattr(
-        "omnigent.server.routes.sessions.get_caps",
+        "triune.server.routes.sessions.get_caps",
         lambda: patched_caps,
     )
 

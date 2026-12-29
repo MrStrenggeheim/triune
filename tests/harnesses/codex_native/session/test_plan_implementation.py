@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Plan implementation tests for Codex session."""
 
 from __future__ import annotations
@@ -9,10 +10,6 @@ from typing import Any
 
 import httpx
 
-from omnigent.harnesses.codex_native import forwarder as codex_native_forwarder
-from omnigent.harnesses.codex_native.bridge import (
-    read_bridge_state,
-)
 from tests.harnesses.codex_native.session._support import (
     _completed_event,
     _expected_delta_data,
@@ -21,13 +18,17 @@ from tests.harnesses.codex_native.session._support import (
     _plan_delta_event,
     _write_forwarder_bridge,
 )
+from triune.harnesses.codex_native import forwarder as codex_native_forwarder
+from triune.harnesses.codex_native.bridge import (
+    read_bridge_state,
+)
 
 
 def test_forwarder_synthesizes_plan_implementation_prompt_after_completed_plan_turn(
     tmp_path: Path,
 ) -> None:
     """
-    Completed Plan-mode turns surface the final implementation prompt in Omnigent Web.
+    Completed Plan-mode turns surface the final implementation prompt in Triune Web.
 
     Codex's terminal TUI owns the ``Implement this plan?`` picker
     locally, so the app-server does not emit a native
@@ -43,10 +44,10 @@ def test_forwarder_synthesizes_plan_implementation_prompt_after_completed_plan_t
 
     def handler(request: httpx.Request) -> httpx.Response:
         """
-        Capture Omnigent posts and decline the synthesized prompt.
+        Capture Triune posts and decline the synthesized prompt.
 
         :param request: HTTP request sent by the forwarder.
-        :returns: Omnigent response appropriate to the endpoint.
+        :returns: Triune response appropriate to the endpoint.
         """
         request_paths.append(request.url.path)
         request_bodies.append(json.loads(request.content))
@@ -158,7 +159,7 @@ def test_forwarder_starts_default_turn_from_plan_implementation_prompt(
     Accepting the synthesized Plan prompt starts a Default-mode Codex turn.
 
     If the forwarder only displayed the web prompt without translating
-    the answer back into Codex app-server actions, Omnigent Web would look
+    the answer back into Codex app-server actions, Triune Web would look
     interactive but selecting ``Yes, implement this plan`` would do
     nothing.
     """
@@ -192,7 +193,7 @@ def test_forwarder_starts_default_turn_from_plan_implementation_prompt(
         Accept the synthesized Plan implementation prompt.
 
         :param request: HTTP request sent by the forwarder.
-        :returns: Omnigent hook or event response.
+        :returns: Triune hook or event response.
         """
         if request.url.path.endswith("/events"):
             return httpx.Response(202, json={"queued": False})
@@ -264,7 +265,7 @@ def test_forwarder_starts_fresh_thread_from_clear_context_plan_prompt(
     """
     The clear-context Plan prompt choice creates a fresh Codex thread.
 
-    This mirrors the terminal TUI action closely enough for Omnigent Web:
+    This mirrors the terminal TUI action closely enough for Triune Web:
     the bridge switches to the new thread, sends the clear-context
     implementation prompt, and records the new active turn.
     """
@@ -297,7 +298,7 @@ def test_forwarder_starts_fresh_thread_from_clear_context_plan_prompt(
         Select the clear-context implementation option.
 
         :param request: HTTP request sent by the forwarder.
-        :returns: Omnigent hook or event response.
+        :returns: Triune hook or event response.
         """
         if request.url.path.endswith("/events"):
             return httpx.Response(202, json={"queued": False})

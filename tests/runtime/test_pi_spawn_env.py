@@ -1,5 +1,6 @@
+# Modified for Triune.
 """
-Tests for ``_build_pi_spawn_env`` in ``omnigent/runtime/workflow.py``.
+Tests for ``_build_pi_spawn_env`` in ``triune/runtime/workflow.py``.
 
 The spawn-env builder maps ``spec.executor`` fields to ``HARNESS_PI_*``
 env vars that the pi harness wrap reads at executor-construction time.
@@ -16,18 +17,18 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.runtime.workflow import _build_pi_spawn_env
-from omnigent.spec.types import AgentSpec, ExecutorSpec, LLMConfig
+from triune.runtime.workflow import _build_pi_spawn_env
+from triune.spec.types import AgentSpec, ExecutorSpec, LLMConfig
 
 
 @pytest.fixture(autouse=True)
 def _isolate_global_config(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """
-    Point OMNIGENT_CONFIG_HOME at an empty temp dir for every test in
-    this file so the developer's real ``~/.omnigent/config.yaml`` (e.g.
+    Point TRIUNE_CONFIG_HOME at an empty temp dir for every test in
+    this file so the developer's real ``~/.triune/config.yaml`` (e.g.
     a default provider) cannot hijack the legacy-profile path under test.
 
-    ``HOME`` is redirected there too. An empty omnigent config is not enough
+    ``HOME`` is redirected there too. An empty triune config is not enough
     isolation on its own: ambient provider detection also reads
     ``~/.codex/config.toml`` and ``~/.databrickscfg``, so a developer whose
     codex config pins a Databricks gateway has pi consume that detected
@@ -37,11 +38,11 @@ def _isolate_global_config(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> N
     :param monkeypatch: Pytest monkeypatch fixture.
     :param tmp_path: Temporary directory for the isolated config and home.
     """
-    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
     monkeypatch.setattr(
-        "omnigent.runtime.workflow._resolve_catalog_default_model",
+        "triune.runtime.workflow._resolve_catalog_default_model",
         lambda provider_name, family, *, context: f"catalog-{provider_name}-{family}-default",
     )
 
@@ -66,7 +67,7 @@ def _make_spec(*, model: str | None = None, profile: str | None = None) -> Agent
         spec_version=1,
         name="test-pi",
         instructions="You are a test agent.",
-        executor=ExecutorSpec(type="omnigent", config=config, model=model),
+        executor=ExecutorSpec(type="triune", config=config, model=model),
         llm=LLMConfig(model=model) if model is not None else None,
     )
 
@@ -140,7 +141,7 @@ def _ucode_state_for_pi(
         entry at all, exercising the early-return in
         ``configure_agent_harness_with_ucode``.
     """
-    from omnigent.onboarding.ucode_state import UcodeAgentState, UcodeWorkspaceState
+    from triune.onboarding.ucode_state import UcodeAgentState, UcodeWorkspaceState
 
     agents = (
         {
@@ -162,11 +163,11 @@ def _ucode_state_for_pi(
         agents=agents,
     )
     monkeypatch.setattr(
-        "omnigent.runtime.workflow.get_workspace_url_for_profile",
+        "triune.runtime.workflow.get_workspace_url_for_profile",
         lambda profile: "https://example.databricks.com",
     )
     monkeypatch.setattr(
-        "omnigent.runtime.workflow.read_ucode_state",
+        "triune.runtime.workflow.read_ucode_state",
         lambda workspace_url: state,
     )
 
@@ -192,9 +193,9 @@ def test_ucode_state_without_model_falls_back_to_databricks_default(
     assert env["HARNESS_PI_GATEWAY_AUTH_REFRESH_INTERVAL_MS"] == "1234"
     for name, value in env.items():
         monkeypatch.setenv(name, value)
-    monkeypatch.setenv("OMNIGENT_PI_PATH", "/usr/bin/pi")
-    monkeypatch.setattr("omnigent.harnesses.pi_native.main.pi_version", lambda _: (1, 0, 4))
-    from omnigent.inner.pi_harness import _build_pi_executor
+    monkeypatch.setenv("TRIUNE_PI_PATH", "/usr/bin/pi")
+    monkeypatch.setattr("triune.harnesses.pi_native.main.pi_version", lambda _: (1, 0, 4))
+    from triune.inner.pi_harness import _build_pi_executor
 
     assert _build_pi_executor()._gateway_auth_refresh_interval_s == 1.234
     # The verified routable gateway endpoint name, not pi's own default.

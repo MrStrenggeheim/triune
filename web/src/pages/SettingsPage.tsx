@@ -95,6 +95,7 @@ import {
 import { useTheme } from "next-themes";
 import { PageScroll } from "@/components/PageScroll";
 import { SettingsGroup } from "@/components/SettingsGroup";
+import { CompanionSettings } from "@/mobile/CompanionSettings";
 import { ServerUpdateSettings } from "./settings/ServerUpdates";
 import { SettingsLabel } from "@/components/SettingsLabel";
 import { SettingsConnectorsSection } from "./settings/SettingsConnectorsSection";
@@ -145,7 +146,7 @@ import { getCurrentIsAdmin, resolveIdentity } from "@/lib/identity";
 import { SERVER_INFO_OFFLINE_FALLBACK } from "@/lib/bootCapabilities";
 import { FALLBACK_SERVER_INFO, isSingleUserMode } from "@/lib/capabilities";
 import { useServerInfo } from "@/lib/CapabilitiesContext";
-import { useOmnigentAnalytics, useOmnigentPageView } from "@/lib/analytics";
+import { useTriuneAnalytics, useTriunePageView } from "@/lib/analytics";
 import {
   type Conversation,
   useArchiveConversation,
@@ -272,7 +273,7 @@ import {
   writeCustomTheme,
 } from "@/lib/customTheme";
 import { useIsEmbedded } from "@/lib/embedded";
-import { getOmnigentThemeSettingsUrl } from "@/lib/host";
+import { getTriuneThemeSettingsUrl } from "@/lib/host";
 import {
   applyImportedSettings,
   collectSettings,
@@ -347,7 +348,7 @@ export function SettingsPage() {
   // Per-section page view: `settings.appearance`, `settings.account`, etc. The
   // hook re-keys on pathname, so switching sections re-fires under the new id.
   // `section` is a closed SettingsSectionId union (no PII / unbounded values).
-  useOmnigentPageView(showList ? "settings" : `settings.${section}`);
+  useTriunePageView(showList ? "settings" : `settings.${section}`);
 
   const pageWrapperSettings = useMemo(() => {
     if (
@@ -1050,7 +1051,7 @@ function FileOpeningControl() {
 function ListDensityControl() {
   const density = useListDensity();
   const labelId = useId();
-  const { trackValueChange } = useOmnigentAnalytics();
+  const { trackValueChange } = useTriuneAnalytics();
   return (
     <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between md:gap-4">
       <SettingsLabel
@@ -1110,7 +1111,7 @@ function AppearanceSection() {
   // The link opens a new tab: in place, it would replace the app with the
   // host page, and desktop windows have no Back control.
   const isEmbedded = useIsEmbedded();
-  const themeSettingsUrl = getOmnigentThemeSettingsUrl();
+  const themeSettingsUrl = getTriuneThemeSettingsUrl();
   const { setTheme } = useTheme();
   const [resetKey, setResetKey] = useState(0);
   const [isResetDialogOpen, setIsResetDialogOpen] = useState(false);
@@ -1158,19 +1159,19 @@ function AppearanceSection() {
       try {
         for (const key of [
           LIST_DENSITY_STORAGE_KEY,
-          "omnigent:ui-font-size",
-          "omnigent:ui-font-family",
-          "omnigent:code-font-size",
-          "omnigent:code-font-family",
-          "omnigent:code-font-weight",
-          "omnigent:terminal-theme",
-          "omnigent:ui-theme-palette",
-          "omnigent:custom-theme",
-          "omnigent:default-transcript-view",
-          "omnigent:default-workspace-panel",
-          "omnigent:default-workspace-tab",
+          "triune:ui-font-size",
+          "triune:ui-font-family",
+          "triune:code-font-size",
+          "triune:code-font-family",
+          "triune:code-font-weight",
+          "triune:terminal-theme",
+          "triune:ui-theme-palette",
+          "triune:custom-theme",
+          "triune:default-transcript-view",
+          "triune:default-workspace-panel",
+          "triune:default-workspace-tab",
           PINNED_WORKSPACE_TABS_STORAGE_KEY,
-          "omnigent:hide-unconfigured-harnesses",
+          "triune:hide-unconfigured-harnesses",
           FOLD_ASSISTANT_NARRATION_STORAGE_KEY,
         ]) {
           window.localStorage.removeItem(key);
@@ -1231,10 +1232,10 @@ function AppearanceSection() {
               <div className="flex flex-col gap-3">
                 <SettingsLabel
                   label="Theme"
-                  tooltipDescription="Light and dark mode are configured in Databricks preferences."
+                  tooltipDescription="The host app controls light and dark mode."
                   description={
                     <>
-                      Light and dark mode are configured in Databricks preferences.
+                      The host app controls light and dark mode.
                       {themeSettingsUrl ? (
                         <>
                           {" "}
@@ -1244,7 +1245,7 @@ function AppearanceSection() {
                             rel="noreferrer"
                             className="font-medium text-primary underline underline-offset-2 hover:text-primary/80"
                           >
-                            Click to open Databricks user preferences page.
+                            Open appearance settings in the host app
                           </a>
                           .
                         </>
@@ -1259,7 +1260,7 @@ function AppearanceSection() {
                     rel="noreferrer"
                     className="text-sm font-medium text-primary underline underline-offset-2 md:hidden"
                   >
-                    Open Databricks preferences
+                    Open host appearance settings
                   </a>
                 )}
               </div>
@@ -2052,6 +2053,7 @@ function GeneralSection() {
   return (
     <Section title="General" description="Configure general Triune behavior.">
       <div className="flex flex-col gap-6">
+        <CompanionSettings />
         <ServerConnectionPicker />
         <ServerAccessSettings />
         <ServerUpdateSettings />
@@ -2498,7 +2500,7 @@ function StepperButton({
   componentId?: string;
   children: ReactNode;
 }) {
-  const { trackClick } = useOmnigentAnalytics();
+  const { trackClick } = useTriuneAnalytics();
   return (
     <TooltipButton
       type="button"
@@ -2529,7 +2531,7 @@ function ShortcutsSection() {
 }
 
 /**
- * Desktop-only: shows which Omnigent CLI binary the shell resolved
+ * Desktop-only: shows which Triune CLI binary the shell resolved
  * (auto-detected or a custom override). Read-only — setting a custom path is
  * done on the connect/setup screen (the trusted surface that allows free-text
  * entry); the SPA exposes no path setter. A safe "reset to auto-detected" stays
@@ -2610,7 +2612,7 @@ function LocalCliSection() {
 
             {status.customizationDisabled ? (
               <p className="text-sm text-muted-foreground">
-                Managed by your organization. Host enrollment uses <code>isaac omni</code>.
+                Managed by your organization. Host enrollment uses <code>isaac triune</code>.
               </p>
             ) : (
               <>

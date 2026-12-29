@@ -1,3 +1,4 @@
+# Modified for Triune.
 """A provider's model-unavailable rejection must come with a recovery hint.
 
 Journeys driven on the real SPA against a live server + runner and the real
@@ -30,12 +31,6 @@ import pytest
 import yaml
 from playwright.sync_api import Page, expect
 
-from omnigent._wrapper_labels import (
-    PI_NATIVE_WRAPPER_VALUE,
-    UI_MODE_LABEL_KEY,
-    UI_MODE_TERMINAL_VALUE,
-    WRAPPER_LABEL_KEY,
-)
 from tests._helpers.session import bind_session_runner, bundle_files, post_session_bundle
 from tests.e2e_ui.conftest import (
     _ensure_runner_online,
@@ -44,7 +39,13 @@ from tests.e2e_ui.conftest import (
     reset_mock_llm,
     set_fallback_mock_llm,
 )
-from tests.helpers.ui_configuration import temp_omnigent_mock_config
+from tests.helpers.ui_configuration import temp_triune_mock_config
+from triune._wrapper_labels import (
+    PI_NATIVE_WRAPPER_VALUE,
+    UI_MODE_LABEL_KEY,
+    UI_MODE_TERMINAL_VALUE,
+    WRAPPER_LABEL_KEY,
+)
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 # An OpenRouter-style id that no configured provider serves.
@@ -81,7 +82,7 @@ def _create_claude_sdk_session(base_url: str, runner_id: str, mock_url: str) -> 
 
 
 def _create_pi_session(base_url: str, runner_id: str, model: str) -> str:
-    from omnigent.harnesses.pi_native.main import _materialize_pi_agent_spec
+    from triune.harnesses.pi_native.main import _materialize_pi_agent_spec
 
     with tempfile.TemporaryDirectory() as tmp:
         spec = _materialize_pi_agent_spec(Path(tmp)).read_text().encode()
@@ -265,7 +266,7 @@ def test_pi_native_model_unavailable_shows_guidance_live_and_after_reload(
         for key in (_UNAVAILABLE_MODEL, _UNAVAILABLE_MODEL.split("/", 1)[1]):
             configure_mock_llm(mock_llm_server_url, _model_not_found_404(key), key=key)
         # Pi routes through the runner's configured anthropic provider, not the agent spec.
-        with temp_omnigent_mock_config(
+        with temp_triune_mock_config(
             mock_llm_server_url, "claude", workflow_owned=bool(_server_state.get("workflow_owned"))
         ):
             session_id = _create_pi_session(live_server, runner_id, _UNAVAILABLE_MODEL)

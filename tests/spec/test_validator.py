@@ -1,4 +1,4 @@
-"""Tests for omnigent.spec.validator."""
+"""Tests for triune.spec.validator."""
 
 # Modified for Triune.
 
@@ -8,8 +8,8 @@ import os
 
 import pytest
 
-from omnigent.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
-from omnigent.spec.types import (
+from triune.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
+from triune.spec.types import (
     AgentSpec,
     CompactionConfig,
     ExecutorSpec,
@@ -21,7 +21,7 @@ from omnigent.spec.types import (
     SkillSpec,
     ToolsConfig,
 )
-from omnigent.spec.validator import validate
+from triune.spec.validator import validate
 
 
 def _minimal_spec(**overrides: object) -> AgentSpec:
@@ -481,9 +481,9 @@ def test_agents_sdk_accepts_connection() -> None:
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-32a18626976d6c"
 )
-def test_omnigent_executor_accepts_valid_harness() -> None:
+def test_triune_executor_accepts_valid_harness() -> None:
     """
-    ``omnigent`` executor with ``config.harness`` set to one of
+    ``triune`` executor with ``config.harness`` set to one of
     the four supported harnesses validates cleanly.
 
     Failure here means every valid spec is rejected — a complete
@@ -492,7 +492,7 @@ def test_omnigent_executor_accepts_valid_harness() -> None:
     spec = _minimal_spec(
         llm=LLMConfig(model="databricks-claude-sonnet-4-6"),
         executor=ExecutorSpec(
-            type="omnigent",
+            type="triune",
             config={"harness": "claude-sdk", "profile": "test-profile"},
         ),
     )
@@ -503,19 +503,19 @@ def test_omnigent_executor_accepts_valid_harness() -> None:
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ad4196d244bb2d"
 )
-def test_omnigent_executor_accepts_antigravity_native_harness() -> None:
+def test_triune_executor_accepts_antigravity_native_harness() -> None:
     """
-    ``omnigent`` executor with ``config.harness == "antigravity-native"``
+    ``triune`` executor with ``config.harness == "antigravity-native"``
     validates cleanly.
 
     Failure here means the antigravity-native harness is missing from
-    ``OMNIGENT_HARNESSES``, which would cause every spec that targets it
+    ``TRIUNE_HARNESSES``, which would cause every spec that targets it
     to be rejected at load time with an "unknown harness" validation error.
     """
     spec = _minimal_spec(
         llm=LLMConfig(model="databricks-claude-sonnet-4-6"),
         executor=ExecutorSpec(
-            type="omnigent",
+            type="triune",
             config={"harness": "antigravity-native"},
         ),
     )
@@ -526,17 +526,17 @@ def test_omnigent_executor_accepts_antigravity_native_harness() -> None:
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a085ddbffb7171"
 )
-def test_omnigent_executor_rejects_missing_harness() -> None:
+def test_triune_executor_rejects_missing_harness() -> None:
     """
-    ``omnigent`` executor without ``config.harness`` is rejected.
+    ``triune`` executor without ``config.harness`` is rejected.
 
-    Without the harness selector the omnigent factory cannot
+    Without the harness selector the triune factory cannot
     pick a backend and would silently fall back to a MockExecutor.
     The validator fails loud instead.
     """
     spec = _minimal_spec(
         llm=LLMConfig(model="databricks-claude-sonnet-4-6"),
-        executor=ExecutorSpec(type="omnigent", config={}),
+        executor=ExecutorSpec(type="triune", config={}),
     )
     result = validate(spec)
     assert not result.valid
@@ -548,15 +548,15 @@ def test_omnigent_executor_rejects_missing_harness() -> None:
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-AUDIT-20261203-079"
 )
-def test_omnigent_executor_rejects_unknown_harness() -> None:
+def test_triune_executor_rejects_unknown_harness() -> None:
     """
-    ``omnigent`` executor with a harness not in the allowed set
+    ``triune`` executor with a harness not in the allowed set
     is rejected with a message naming the allowed harnesses.
     """
     spec = _minimal_spec(
         llm=LLMConfig(model="databricks-claude-sonnet-4-6"),
         executor=ExecutorSpec(
-            type="omnigent",
+            type="triune",
             config={"harness": "totally-bogus"},
         ),
     )
@@ -570,16 +570,16 @@ def test_omnigent_executor_rejects_unknown_harness() -> None:
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1b0d8336353bc5"
 )
-def test_omnigent_executor_rejects_compaction() -> None:
+def test_triune_executor_rejects_compaction() -> None:
     """
-    ``omnigent`` executor forbids ``compaction`` — the inner
+    ``triune`` executor forbids ``compaction`` — the inner
     harness manages context internally, so any compaction
     directive from the spec would be silently ignored.
     """
     spec = _minimal_spec(
         llm=LLMConfig(model="databricks-claude-sonnet-4-6"),
         executor=ExecutorSpec(
-            type="omnigent",
+            type="triune",
             config={"harness": "claude-sdk"},
         ),
         compaction=CompactionConfig(),
@@ -601,7 +601,7 @@ def test_mcp_stdio_valid() -> None:
 
     What breaks if this fails: a stdio MCPServerConfig constructed
     programmatically (e.g. by the translator in
-    spec/omnigent.py's _translate_mcp_tool_from_def) would fail
+    spec/triune.py's _translate_mcp_tool_from_def) would fail
     validation at spec-load time even though it's correct.
     """
     spec = _minimal_spec(
@@ -708,7 +708,7 @@ def test_mcp_http_with_stdio_field_invalid() -> None:
 # os_env sandbox combo checks.
 # ---------------------------------------------------------------------------
 # These mirror the loader / parser checks so an AgentSpec built
-# programmatically — by tests, the omnigent compat shim, or any
+# programmatically — by tests, the triune compat shim, or any
 # caller skipping the YAML pipeline — still gets the same validation
 # guard before the spec reaches the runtime.
 

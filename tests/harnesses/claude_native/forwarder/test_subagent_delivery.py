@@ -15,18 +15,18 @@ from typing import Any
 import httpx
 import pytest
 
-import omnigent.harnesses.claude_native.forwarder as forwarder
-from omnigent.harnesses.claude_native.bridge import (
-    ClaudeTranscriptItem,
-    TranscriptReadResult,
-    TranscriptRecordItems,
-    record_hook_event,
-)
+import triune.harnesses.claude_native.forwarder as forwarder
 from tests.harnesses.claude_native.forwarder._support import (
     _get_recorded_request,
     _seed_subagent_on_disk,
     _start_recording_server_with_responses,
     _subagent_drop_row,
+)
+from triune.harnesses.claude_native.bridge import (
+    ClaudeTranscriptItem,
+    TranscriptReadResult,
+    TranscriptRecordItems,
+    record_hook_event,
 )
 
 
@@ -36,7 +36,7 @@ async def test_subagent_watcher_forwards_transcript_items_to_child_session(
     """
     After registering a sub-agent, the forwarder tails its
     ``.jsonl`` and POSTs an array of ``external_conversation_item`` events to
-    the Omnigent child session id (not the parent's).
+    the Triune child session id (not the parent's).
     """
     bridge_dir = tmp_path / "bridge"
     transcript_path = tmp_path / "session.jsonl"
@@ -223,7 +223,7 @@ async def test_subagent_watcher_retries_failed_batch_from_checkpoint(
         Fail the first batch and acknowledge its retry.
 
         :param request: Request issued by the forwarder.
-        :returns: Canned Omnigent response.
+        :returns: Canned Triune response.
         """
         nonlocal batch_attempts
         body = json.loads(request.content.decode("utf-8"))
@@ -1239,7 +1239,7 @@ async def test_subagent_item_drop_writes_dead_letter(
         """Accept the start POST; permanently reject the child item POST.
 
         :param request: Request issued by the forwarder.
-        :returns: Canned Omnigent response.
+        :returns: Canned Triune response.
         """
         body = json.loads(request.content.decode("utf-8"))
         if isinstance(body, dict) and body.get("type") == "external_subagent_start":
@@ -1309,7 +1309,7 @@ async def test_subagent_start_drop_writes_dead_letter(tmp_path: Path) -> None:
         """Permanently reject the sub-agent start POST.
 
         :param request: Request issued by the forwarder.
-        :returns: Canned Omnigent response.
+        :returns: Canned Triune response.
         """
         return httpx.Response(400, json={"error": "nope"})
 

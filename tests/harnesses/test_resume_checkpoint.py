@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.harnesses.resume_checkpoint import can_reuse, previous_prefix, save_checkpoint
+from triune.harnesses.resume_checkpoint import can_reuse, previous_prefix, save_checkpoint
 
 
 def test_native_checkpoint_requires_both_histories(tmp_path: Path) -> None:

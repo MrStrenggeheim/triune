@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Real Codex app-server side-chat lifecycle with scripted local model replies."""
 
 from __future__ import annotations
@@ -71,7 +72,7 @@ def test_native_codex_side_chat_inherits_context_and_closes_independently(
     children = [
         child
         for child in response.json()["data"]
-        if child.get("labels", {}).get("omnigent.codex_native.agent_nickname") == "Side chat"
+        if child.get("labels", {}).get("triune.codex_native.agent_nickname") == "Side chat"
     ]
     assert len(children) == 1
     child_id = children[0]["id"]
@@ -81,7 +82,7 @@ def test_native_codex_side_chat_inherits_context_and_closes_independently(
     child_response.raise_for_status()
     parent, child = parent_response.json(), child_response.json()
     assert child["runner_id"] == parent["runner_id"]
-    child_thread_id = child["labels"]["omnigent.codex_native.subagent_thread_id"]
+    child_thread_id = child["labels"]["triune.codex_native.subagent_thread_id"]
     assert child_thread_id
     assert child_thread_id != parent["external_session_id"]
 
@@ -115,7 +116,7 @@ def test_native_codex_side_chat_inherits_context_and_closes_independently(
     expect(page.get_by_test_id("side-chat-input")).to_have_count(0)
     child_response = httpx.get(f"{base_url}/v1/sessions/{child_id}", timeout=10.0)
     child_response.raise_for_status()
-    assert child_response.json()["labels"]["omnigent.closed"] == "true"
+    assert child_response.json()["labels"]["triune.closed"] == "true"
     _send_parent(page, resumed_question, "The native parent still works.")
     parent_text = str(_items(base_url, session_id))
     assert question not in parent_text

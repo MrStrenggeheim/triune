@@ -1,7 +1,8 @@
+# Modified for Triune.
 """Browser e2e: a manually typed working directory must enable "Clone & start".
 
 In the clone/fork dialog, manually typing the working directory as a
-home-relative path (``~/git/omnigent``) never enabled the "Clone & start"
+home-relative path (``~/git/triune``) never enabled the "Clone & start"
 button — the user had to open the tree browser and click "Select" before the
 form accepted the very directory they already typed.
 
@@ -17,7 +18,7 @@ directly, without the user opening the browser at all.
 
 Test shape
 ----------
-No real ``omnigent host`` is needed — the host-side wire is stubbed at the
+No real ``triune host`` is needed — the host-side wire is stubbed at the
 network layer (same pattern as ``test_fork_deleted_worktree_recreate``):
 
 - ``GET /v1/hosts`` → one online host.
@@ -29,7 +30,7 @@ network layer (same pattern as ``test_fork_deleted_worktree_recreate``):
 
 The test opens the fork dialog, confirms the prefilled absolute directory
 enables the submit (sanity that the host/dir geometry is right), then types
-``~/git/omnigent`` into the working-directory field.  It asserts the submit
+``~/git/triune`` into the working-directory field.  It asserts the submit
 button becomes enabled from the typing alone — no Enter, no tree browser.  On
 the buggy build that assertion fails: the button stays disabled until the
 browser's "Select" button is clicked.
@@ -55,8 +56,8 @@ _MARKER = "quince-typed-workspace-marker"
 _HOST_ID = "host_e2e_typed_workspace"
 _HOME = "/home/e2euser"
 _SRC_DIR = f"{_HOME}/work"
-# What the user manually types — the reported "~/git/omnigent" journey.
-_TYPED = "~/git/omnigent"
+# What the user manually types — the reported "~/git/triune" journey.
+_TYPED = "~/git/triune"
 
 
 def test_typed_tilde_workspace_enables_clone(
@@ -64,7 +65,7 @@ def test_typed_tilde_workspace_enables_clone(
     seeded_session: tuple[str, str],
     mock_llm_server_url: str,
 ) -> None:
-    """Typing ``~/git/omnigent`` must enable "Clone & start".
+    """Typing ``~/git/triune`` must enable "Clone & start".
 
     The failure mode this catches: the form keeps the raw ``~/…`` text as its
     workspace value, ``isValidWorkspace`` rejects it, and the submit stays

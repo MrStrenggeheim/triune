@@ -1,13 +1,14 @@
+# Modified for Triune.
 """E2E: cursor-native must validate the bridge-dir ancestor chain before writing the relay token.
 
 ``cursor-native`` keeps its per-session bridge tree under
-``$TMPDIR/omnigent-<uid>/cursor-native/<digest>/``. At terminal launch the
-runner calls :func:`omnigent.harnesses.cursor_native.bridge.write_mcp_config`, which
+``$TMPDIR/triune-<uid>/cursor-native/<digest>/``. At terminal launch the
+runner calls :func:`triune.harnesses.cursor_native.bridge.write_mcp_config`, which
 routes through :func:`write_mcp_bridge_config` to write ``bridge.json`` — the
-bearer token for the Omnigent MCP relay's localhost control endpoint.
+bearer token for the Triune MCP relay's localhost control endpoint.
 
 On a multi-user POSIX host an attacker can pre-create an ancestor of that tree
-(``$TMPDIR/omnigent-<uid>``) as a symlink or a group/other-writable directory.
+(``$TMPDIR/triune-<uid>``) as a symlink or a group/other-writable directory.
 The token write must then fail loudly (or repair an owned-but-permissive dir to
 owner-only) instead of landing the token in a directory chain the user does not
 exclusively control — exactly what ``qwen-native`` already does by routing the
@@ -42,7 +43,7 @@ import os
 import stat
 import sys
 
-from omnigent.harnesses.cursor_native import bridge as cnb
+from triune.harnesses.cursor_native import bridge as cnb
 
 result = {"raised": None, "token_written": False, "token_realpath": None, "ancestor_mode": None}
 bridge_dir = cnb.bridge_dir_for_session_id(sys.argv[1])
@@ -56,7 +57,7 @@ token_path = bridge_dir / "bridge.json"
 if token_path.is_file():
     result["token_written"] = True
     result["token_realpath"] = os.path.realpath(token_path)
-ancestor = cnb.bridge_root().parent  # $TMPDIR/omnigent-<uid>
+ancestor = cnb.bridge_root().parent  # $TMPDIR/triune-<uid>
 if ancestor.exists() or ancestor.is_symlink():
     result["ancestor_mode"] = stat.S_IMODE(os.lstat(ancestor).st_mode)
 print(json.dumps(result))
@@ -84,13 +85,13 @@ def _run_token_write(tmpdir: Path, session_id: str) -> dict:
 
 def _uid_scoped_dirname() -> str:
     """Name of the uid-scoped temp dir cursor-native anchors under."""
-    from omnigent._platform import stable_user_id
+    from triune._platform import stable_user_id
 
-    return f"omnigent-{stable_user_id()}"
+    return f"triune-{stable_user_id()}"
 
 
 def test_symlinked_ancestor_refuses_token_write(tmp_path: Path) -> None:
-    """A symlinked ``$TMPDIR/omnigent-<uid>`` ancestor must refuse the token write.
+    """A symlinked ``$TMPDIR/triune-<uid>`` ancestor must refuse the token write.
 
     An attacker pre-creates the uid-scoped ancestor as a symlink into a
     directory they control. Writing ``bridge.json`` through it silently hands

@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { useEffect, type RefObject } from "react";
 import type { DiffOnMount } from "@monaco-editor/react";
 import type { FilePosition } from "./FileViewerContext";

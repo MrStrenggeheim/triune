@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the native OpenCode bridge state helpers."""
 
 from __future__ import annotations
@@ -9,8 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from omnigent.harnesses.opencode_native import bridge
-from omnigent.harnesses.opencode_native.bridge import (
+from triune.harnesses.opencode_native import bridge
+from triune.harnesses.opencode_native.bridge import (
     OpenCodeNativeBridgeState,
     auth_headers_for_secret,
     bridge_dir_for_bridge_id,
@@ -160,17 +161,17 @@ def test_write_cost_popup_config_writes_ap_routing(bridge_dir: Path) -> None:
 
 def test_write_opencode_policy_plugin(bridge_dir: Path) -> None:
     path = write_opencode_policy_plugin(bridge_dir)
-    assert path.name == "omnigent-policy.js"
+    assert path.name == "triune-policy.js"
     src = path.read_text(encoding="utf-8")
     # The two phase hooks the reactive permission path can't reach.
     assert '"chat.message"' in src  # REQUEST phase
     assert '"tool.execute.after"' in src  # TOOL_RESULT phase
     # Posts the proto phases + reads its coordinates from env.
     assert "PHASE_REQUEST" in src and "PHASE_TOOL_RESULT" in src
-    assert "OMNIGENT_POLICY_URL" in src and "OMNIGENT_SESSION_ID" in src
+    assert "TRIUNE_POLICY_URL" in src and "TRIUNE_SESSION_ID" in src
     assert "/policies/evaluate" in src
     # A function export so opencode's Object.values(mod) loader picks it up.
-    assert "export const OmnigentPolicyPlugin" in src
+    assert "export const TriunePolicyPlugin" in src
     # Idempotent overwrite (re-launch ships fresh code, no error).
     assert write_opencode_policy_plugin(bridge_dir) == path
 
@@ -280,7 +281,7 @@ def test_user_opencode_config_paths_ordered_by_merge_precedence(
 
 
 def test_policy_plugin_merges_routing_headers(bridge_dir: Path) -> None:
-    """The generated policy plugin merges OMNIGENT_POLICY_HEADERS into its
+    """The generated policy plugin merges TRIUNE_POLICY_HEADERS into its
     /policies/evaluate POST.
 
     The runner bakes the full routing header map (bearer + workspace / deployment
@@ -288,11 +289,11 @@ def test_policy_plugin_merges_routing_headers(bridge_dir: Path) -> None:
     the same server instance as the runner instead of a different one.
     """
     src = write_opencode_policy_plugin(bridge_dir).read_text(encoding="utf-8")
-    assert "OMNIGENT_POLICY_HEADERS" in src
+    assert "TRIUNE_POLICY_HEADERS" in src
     # The routing map is spread into the request headers.
     assert "...POLICY_HEADERS" in src
     # The old bearer-only env var is fully removed.
-    assert "OMNIGENT_POLICY_AUTH" not in src
+    assert "TRIUNE_POLICY_AUTH" not in src
 
 
 # ── owner-pid marker + orphan prune (bridge-dir reaping) ────────────────────
@@ -349,7 +350,7 @@ def test_prepare_bridge_dir_excludes_concurrent_orphan_prune(
         "write_owner_pid_marker",
         _pause_before_owner_write,
     )
-    monkeypatch.setattr("omnigent.inner.terminal._process_alive", lambda _pid: False)
+    monkeypatch.setattr("triune.inner.terminal._process_alive", lambda _pid: False)
     prepare_thread = threading.Thread(target=_prepare_replacement)
     prepare_thread.start()
     try:

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for :class:`SqlAlchemyPolicyStore`.
 
 Exercises the ``create``, ``get``, ``list_for_session``, ``update``,
@@ -11,10 +12,10 @@ import os
 import pytest
 from sqlalchemy.exc import IntegrityError
 
-from omnigent.stores.conversation_store.sqlalchemy_store import (
+from triune.stores.conversation_store.sqlalchemy_store import (
     SqlAlchemyConversationStore,
 )
-from omnigent.stores.policy_store.sqlalchemy_store import (
+from triune.stores.policy_store.sqlalchemy_store import (
     SqlAlchemyPolicyStore,
 )
 

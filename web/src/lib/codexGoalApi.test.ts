@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   clearCodexGoal,
@@ -90,7 +91,7 @@ describe("codex goal API", () => {
     );
   });
 
-  it("reads standard nested Omnigent error envelopes", async () => {
+  it("reads standard nested Triune error envelopes", async () => {
     const err = await codexGoalApiErrorFromResponse(
       mockJsonResponse(
         { error: { code: "codex_native_goal_failed", message: "runner is asleep" } },

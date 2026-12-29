@@ -4,7 +4,7 @@ import { createContext, useContext, useMemo, useState, type ReactNode } from "re
 import { MessageSquarePlusIcon, CornerDownLeftIcon } from "lucide-react";
 import { TextSelectionMenu, type TextSelectionAction } from "@/components/chat/TextSelectionMenu";
 
-export const FILE_ANNOTATION_EVENT = "omnigent:ask-file-selection";
+export const FILE_ANNOTATION_EVENT = "triune:ask-file-selection";
 export interface FileAnnotation {
   conversationId: string;
   path: string;
