@@ -1,0 +1,37 @@
+/* Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune). */
+
+/* Keep the segmented track and selection on the toolbar's 28px face.
+   Reserve a separate hit area for each mode on Comfortable and wide touch screens. */
+@media (pointer: coarse) {
+  [data-explorer-toolbar] {
+    --finder-action-face: calc(7 * var(--spacing));
+    --finder-action-target: var(--list-row-min-height);
+  }
+
+  [data-explorer-search-mode] {
+    margin-inline: calc((var(--finder-action-target) - var(--finder-action-face)) / 2);
+  }
+
+  [data-explorer-search-mode]::after {
+    content: "";
+    position: absolute;
+    width: var(--finder-action-target);
+    height: var(--finder-action-target);
+  }
+}
+
+@media (max-width: 767.98px) and (pointer: coarse) {
+  [data-list-density="compact"] [data-explorer-toolbar] {
+    --finder-action-target: var(--finder-action-face);
+  }
+
+  /* Override the workspace header's coarse-pointer minimum only in Finder. */
+  @layer components {
+    [data-list-density="compact"] [data-explorer-toolbar] [data-header-action-button] {
+      width: var(--finder-action-face) !important;
+      height: var(--finder-action-face) !important;
+      min-width: 0 !important;
+      min-height: 0 !important;
+    }
+  }
+}

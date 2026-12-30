@@ -2578,6 +2578,7 @@ function WorkbenchShellBody({
     ],
   );
   const presets = showDock && dockSize ? dockPresetsFor(dock.layout, dockSize) : [];
+  const mobileDock = showDock && mobileViewport && dock.layout.tree !== null;
   const availableEdges =
     dockSize && dock.layout.focusedPaneId
       ? splitEdges(dock.layout, dockSize, dock.layout.focusedPaneId)
@@ -2631,7 +2632,7 @@ function WorkbenchShellBody({
                 data-ios-native={isIOSShell() || undefined}
                 data-android-native={isAndroidShell() || undefined}
               >
-                {active && (
+                {active && !mobileDock && (
                   <WorkbenchAppBar
                     sidebarOpen={sidebarOpen}
                     onToggleSidebar={toggleSidebar}
@@ -2670,11 +2671,19 @@ function WorkbenchShellBody({
                     )}
                     <div
                       ref={dockContainer}
-                      className={showDock ? "relative flex min-h-0 flex-1" : "hidden"}
+                      className={showDock ? "relative flex min-h-0 flex-1 flex-col" : "hidden"}
                       inert={!showDock}
                     >
                       <DockWorkspace
-                        onMobileSearch={mobileViewport ? openCommandPalette : undefined}
+                        mobileActions={
+                          mobileDock
+                            ? {
+                                sidebarOpen,
+                                onToggleSidebar: toggleSidebar,
+                                onSearch: openCommandPalette,
+                              }
+                            : undefined
+                        }
                         onLayoutPreset={dock.applyPreset}
                         onViewportChange={onViewportChange}
                         fullScreenDraft={!!dock.draft && !dock.draft.expanded && !openMenuPaneId}

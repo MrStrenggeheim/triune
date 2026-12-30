@@ -14,6 +14,10 @@
   background: var(--background);
 }
 
+.dock-workspace[data-mobile-views] {
+  --dock-header-height: 0px;
+}
+
 .dock-canvas {
   position: relative;
   flex: 1;

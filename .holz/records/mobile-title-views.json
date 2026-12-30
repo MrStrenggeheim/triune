@@ -26,7 +26,7 @@
     "check-phone-views"
   ],
   "exceptions": [
-    "Keep ancestor navigation separate. The title action does not authorize removing the tab strip or the existing plus buttons while header placement is pending.",
+    "Keep ancestor navigation separate. Use the phone header decision for placement and keep the Open action available from Views.",
     "Use existing pane availability, pinning, close guards and layout actions. The review sets no numeric breakpoint for Notifications."
   ],
   "check": {

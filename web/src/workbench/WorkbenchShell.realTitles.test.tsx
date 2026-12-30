@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import userEvent from "@testing-library/user-event";
 import type { WorkbenchBindingsProps } from "./WorkbenchBindings";
 import type { ResourceViewProps } from "./ResourceView";
-import { useContext, type ContextType, type ReactNode } from "react";
+import { useContext, type ContextType } from "react";
 import { AttachmentPreviewContext } from "@/components/ChatAttachment";
 import { ContextReferenceNavigationContext } from "@/lib/contextReferenceNavigation";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
@@ -84,7 +84,6 @@ vi.mock("./WorkbenchBindings", () => ({
     return null;
   },
 }));
-vi.mock("./WorkbenchAppBar", () => ({ WorkbenchAppBar: () => null }));
 vi.mock("@/components/blocks/TerminalView", () => ({
   TerminalView: ({ terminalId, readOnly }: { terminalId: string; readOnly: boolean }) => (
     <input aria-label={terminalId} readOnly={readOnly} />
@@ -98,9 +97,6 @@ vi.mock("./OpenLocationDialog", async (original) => ({
 vi.mock("@/components/onboarding/HostImportReview", () => ({ ImportReviewGate: () => null }));
 vi.mock("@/components/OverlayScrollbars", () => ({ OverlayScrollbars: () => null }));
 vi.mock("@/components/ui/sonner", () => ({ Toaster: () => null }));
-vi.mock("@/components/NotificationCenter", () => ({
-  NotificationLayoutProvider: ({ children }: { children: ReactNode }) => children,
-}));
 // Keep the real conversation header, metadata hooks and scoped observation owner.
 // Transcript rendering and unrelated file resources are outside this title test.
 vi.mock("./ScopedConversationSurface", () => ({ ScopedConversationSurface: () => null }));
@@ -451,6 +447,14 @@ it("opens phone navigation once for a badge tap and preserves the rest of the ro
   const router = mountWorkbench();
   const drawer = document.querySelector('aside[aria-label="Conversations"]');
   expect(drawer).toHaveAttribute("data-collapsed", "true");
+  const user = userEvent.setup();
+  const navigation = screen.getByRole("button", { name: "Open navigation", expanded: false });
+  await user.click(navigation);
+  expect(navigation).toHaveAttribute("aria-expanded", "true");
+  expect(screen.getByRole("complementary", { name: "Conversations" })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Close sidebar" }));
+  expect(drawer).toHaveAttribute("data-collapsed", "true");
+  expect(navigation).toHaveAttribute("aria-expanded", "false");
   await act(() => router.navigate("/?sidebar=open&source=badge#sessions", { state: { id: 7 } }));
   await waitFor(() => expect(router.state.location.search).toBe("?source=badge"));
   expect(router.state.historyAction).toBe("REPLACE");
@@ -461,6 +465,9 @@ it("opens phone navigation once for a badge tap and preserves the rest of the ro
   });
   expect(screen.getByRole("complementary", { name: "Conversations" })).toBeVisible();
   expect(screen.getByLabelText("Draft message")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Close sidebar" }));
+  expect(drawer).toHaveAttribute("data-collapsed", "true");
+  expect(router.state.location.search).toBe("?source=badge");
 });
 
 it("keeps a routed draft mounted, resets on explicit New Session and adopts only its own workspace", async () => {

@@ -1,0 +1,28 @@
+{
+  "id": "mobile-finder-action-sizes",
+  "type": "decision",
+  "title": "Match Finder actions to adjacent phone toolbar buttons",
+  "status": "authorized",
+  "action": "adopt",
+  "createdAt": "2026-12-30",
+  "scope": "Finder mode switch, More and associated actions on phones, including both split panes.",
+  "body": "Keep the button faces aligned in all modes and when More is open. Compact uses the displayed face as its target. Comfortable preserves the larger separate touch targets. Wrap the search field when the mode controls need the row, leaving Replace reachable.",
+  "source": "NAV-090 · Owner requested normal mobile buttons with the M01 follow-up to 185f6b3ce5 on 2026-12-30.",
+  "evidence": [
+    "Measured implementation in Triune-update.html (SHA-256 ca81a7d5f218ce0023e8aa41cc21eb12cb40c3236d13575140a038a35b567bd0) uses 28 px faces and 16 px icons with 44 px Comfortable targets. Check each state against the neighboring controls."
+  ],
+  "files": [
+    "web/src/shell/FilesPanel.tsx",
+    "web/src/shell/FilesPanel.css",
+    "web/src/shell/ExplorerActions.tsx",
+    "web/src/shell/ContentSearchPanel.tsx",
+    "tests/browser_ui/files/test_file_line_navigation.py"
+  ],
+  "links": [
+    "mobile-workbench-headers",
+    "triune-finder-modes",
+    "external-finder-search-controls",
+    "mobile-comfortable-actions",
+    "triune-density-mobile-tabs"
+  ]
+}

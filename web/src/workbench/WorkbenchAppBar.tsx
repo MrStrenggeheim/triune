@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { MOD_KEY } from "@/components/KeyboardShortcut";
 import { NotificationBell } from "@/components/NotificationCenter";
 import { OpenViewMenu } from "./OpenViewMenu";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { BrandLogo } from "@/components/BrandLogo";
 import { useAppName } from "@/lib/branding";
 import { SidebarToggle } from "@/shell/SidebarToggle";
@@ -23,6 +23,66 @@ export interface WorkbenchOpenAction {
   icon: LucideIcon;
   run: () => void;
   disabled?: boolean;
+}
+
+export interface MobileAppActions {
+  sidebarOpen: boolean;
+  onToggleSidebar: () => void;
+  onSearch: (viewId?: string) => void;
+}
+
+function NavigationToggle({
+  sidebarOpen,
+  onToggleSidebar,
+}: Pick<MobileAppActions, "sidebarOpen" | "onToggleSidebar">) {
+  return (
+    <SidebarToggle
+      side="left"
+      expanded={sidebarOpen}
+      aria-label={sidebarOpen ? "Close navigation" : "Open navigation"}
+      tooltipShortcut={[MOD_KEY, "B"]}
+      onClick={onToggleSidebar}
+    />
+  );
+}
+
+/** A single chat supplies its scoped controls in the same row as navigation. */
+export function MobileAppBar({
+  actions,
+  headerRef,
+  children,
+}: {
+  actions: MobileAppActions;
+  headerRef: Ref<HTMLElement>;
+  children?: ReactNode;
+}) {
+  return (
+    <header
+      role="banner"
+      aria-label="Application"
+      className="workbench-app-bar relative flex min-w-0 shrink-0 items-center gap-(--list-gap) px-(--list-gap)"
+      ref={headerRef}
+    >
+      <NavigationToggle {...actions} />
+      {children}
+    </header>
+  );
+}
+
+export function MobileToolActions({ onSearch }: { onSearch: () => void }) {
+  return (
+    <>
+      <HeaderActionButton
+        className="ml-auto"
+        aria-label="Search or run a command"
+        data-workbench-search
+        onClick={onSearch}
+      >
+        <SearchIcon />
+      </HeaderActionButton>
+      <NotificationBell />
+    </>
+  );
 }
 
 export function WorkbenchAppBar({
@@ -86,13 +146,7 @@ export function WorkbenchAppBar({
             <ArrowLeftIcon />
           </HeaderActionButton>
         )}
-        <SidebarToggle
-          side="left"
-          expanded={sidebarOpen}
-          aria-label={sidebarOpen ? "Close navigation" : "Open navigation"}
-          tooltipShortcut={[MOD_KEY, "B"]}
-          onClick={onToggleSidebar}
-        />
+        <NavigationToggle sidebarOpen={sidebarOpen} onToggleSidebar={onToggleSidebar} />
         <BrandLogo className="size-7 shrink-0" />
         <span className="hidden text-base font-bold sm:block">{appName}</span>
       </div>

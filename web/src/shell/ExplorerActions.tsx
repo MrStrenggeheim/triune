@@ -36,6 +36,7 @@ import {
   UploadIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { HeaderActionButton } from "@/components/HeaderActionButton";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useWorkbenchWorkspace, queryIdentity } from "@/lib/workbenchWorkspace";
 import { cn } from "@/lib/utils";
@@ -1429,10 +1430,9 @@ export function ExplorerToolbar({
       aria-label="File actions"
     >
       {(inline ? quickActions : actions).map(({ label, Icon, disabled, run }) => (
-        <Button
+        <HeaderActionButton
           key={label}
-          size="icon-sm"
-          variant="ghost"
+          toolbar
           title={label}
           aria-label={label}
           disabled={disabled}
@@ -1440,7 +1440,7 @@ export function ExplorerToolbar({
           className={inline ? "@max-[400px]/filespanel:hidden" : undefined}
         >
           <Icon className={cn(label === "Refresh" && refreshing && "animate-spin")} />
-        </Button>
+        </HeaderActionButton>
       ))}
       {ctx.selected.size > 0 && (
         <span className={cn("text-xs text-muted-foreground", inline && "sr-only")}>
@@ -1449,9 +1449,9 @@ export function ExplorerToolbar({
       )}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button size="icon-sm" variant="ghost" aria-label="More file actions">
+          <HeaderActionButton toolbar aria-label="More file actions">
             <MoreHorizontalIcon />
-          </Button>
+          </HeaderActionButton>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           <DropdownMenuLabel>Folder actions</DropdownMenuLabel>

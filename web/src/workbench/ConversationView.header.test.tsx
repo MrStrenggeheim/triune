@@ -90,12 +90,13 @@ it("routes phone title actions to the chosen pane and discards interrupted choic
   const pin = vi.fn();
   const guard = vi.fn().mockResolvedValue(false);
   const update = vi.fn<DockWorkspaceProps["onLayoutChange"]>();
+  const mobileActions = { sidebarOpen: false, onToggleSidebar: vi.fn(), onSearch: vi.fn() };
   const renderDock = (layout = split, mobile = true) => (
     <QueryClientProvider client={client}>
       <DockWorkspace
         layout={layout}
         onLayoutChange={update}
-        onMobileSearch={mobile ? vi.fn() : undefined}
+        mobileActions={mobile ? mobileActions : undefined}
         onPinView={pin}
         onBeforeClose={guard}
         openActions={[finder]}
@@ -107,10 +108,12 @@ it("routes phone title actions to the chosen pane and discards interrupted choic
     </QueryClientProvider>
   );
   const { rerender } = render(renderDock());
-  const trigger = () =>
-    within(screen.getByRole("navigation", { name: "Conversation ancestry" })).getByRole("button", {
-      name: "Chat A",
-    });
+  const bar = () => within(screen.getByRole("banner", { name: "Application" }));
+  const trigger = () => bar().getByRole("button", { name: /^(Chat|Finder)/ });
+  expect(screen.queryByRole("tablist")).toBeNull();
+  expect(trigger()).toHaveAccessibleName("Chat + Empty");
+  await user.click(bar().getByRole("button", { name: "Open navigation" }));
+  expect(mobileActions.onToggleSidebar).toHaveBeenCalledOnce();
   const sheet = () => within(screen.getByRole("dialog", { name: "Views" }));
   const action = (name: string | RegExp) => sheet().getByRole("button", { name });
   await user.click(trigger());
@@ -132,9 +135,18 @@ it("routes phone title actions to the chosen pane and discards interrupted choic
   const opened = addDockView(split, files, { paneId: split.panes[1].id });
   rerender(renderDock(opened));
   act(() => open.mock.calls[1][2]!(true));
-  const finderTab = () => screen.getByRole("tab", { name: files.title });
-  expect(finderTab()).toHaveFocus();
+  expect(trigger()).toHaveFocus();
+  expect(trigger()).toHaveAccessibleName("Chat + Finder");
+  await user.click(bar().getByRole("button", { name: "Search or run a command" }));
+  expect(mobileActions.onSearch).toHaveBeenCalledWith(files.id);
   rerender(renderDock(createDockLayout([chat, file])));
+  expect(trigger()).toHaveAccessibleName("Chat A");
+  expect(bar().getByRole("navigation", { name: "Conversation ancestry" })).toContainElement(
+    trigger(),
+  );
+  expect(bar().queryByRole("button", { name: "Search or run a command" })).toBeNull();
+  await user.click(bar().getByRole("button", { name: "Open navigation" }));
+  expect(mobileActions.onToggleSidebar).toHaveBeenCalledTimes(2);
   await user.click(trigger());
   await user.click(action("Pin notes.py"));
   expect(pin).toHaveBeenCalledWith(file.id);
@@ -152,8 +164,15 @@ it("routes phone title actions to the chosen pane and discards interrupted choic
     await user.keyboard("{Enter}");
     action(/^Project files/).focus();
     await user.keyboard("{Enter}");
-    await waitFor(() => expect(finderTab()).toHaveFocus());
-    expect(finderTab().closest(".dock-pane")).toHaveAttribute("data-focused", "true");
+    await waitFor(() => expect(trigger()).toHaveFocus());
+    expect(screen.getByRole("tabpanel", { name: files.title })).toHaveAttribute(
+      "data-focused",
+      "true",
+    );
+    await user.click(trigger());
+    expect(action(/^Project files/)).toHaveAttribute("aria-current", "true");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(trigger()).toHaveFocus());
   };
   await switchToFinder(arrangeDockViews(createDockLayout([chat, file, files]), "rows"));
   await switchToFinder(createDockLayout([chat, files]));
@@ -161,9 +180,64 @@ it("routes phone title actions to the chosen pane and discards interrupted choic
   await user.click(trigger());
   rerender(renderDock(initial, false));
   expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByRole("tab", { name: chat.title })).toHaveAttribute("aria-selected", "true");
   expect(screen.queryByRole("button", { name: "Chat A" })).toBeNull();
   rerender(renderDock(initial));
   expect(trigger()).toHaveAttribute("aria-expanded", "false");
+});
+
+it("keeps all phone tools reachable across moves, collapsed splits and account changes", async () => {
+  const user = userEvent.setup();
+  const finder = { id: "files", title: "Finder", kind: "files", resource: {} };
+  const terminal = { id: "shell", title: "Shell", kind: "terminal", resource: {} };
+  const secondLayout = createDockLayout([finder]);
+  const mobileActions = { sidebarOpen: false, onToggleSidebar: vi.fn(), onSearch: vi.fn() };
+  const open = vi.fn<NonNullable<DockWorkspaceProps["onOpenAction"]>>();
+  function Phone({ scope }: { scope: string }) {
+    const [layout, setLayout] = useState(() => createDockLayout([finder, terminal]));
+    return (
+      <DockWorkspace
+        compact
+        scopeKey={scope}
+        layout={scope === "first" ? layout : secondLayout}
+        onLayoutChange={setLayout}
+        onLayoutPreset={(preset) => setLayout((previous) => arrangeDockViews(previous, preset))}
+        mobileActions={mobileActions}
+        openActions={[{ id: "new", label: "New Session", icon: FolderSearchIcon, run: vi.fn() }]}
+        onOpenAction={open}
+        renderView={(view) => <p>{view.title}</p>}
+      />
+    );
+  }
+  const { rerender } = render(<Phone scope="first" />);
+  const bar = () => within(screen.getByRole("banner", { name: "Application" }));
+  const choose = (name: string) => user.click(bar().getByRole("button", { name }));
+  const dialog = () => within(screen.getByRole("dialog", { name: "Views" }));
+  const action = (name: string | RegExp) => dialog().getByRole("button", { name });
+  await choose("Finder");
+  await user.click(action("Move Shell"));
+  await user.click(action("Move up"));
+  expect(screen.getByRole("tabpanel", { name: "Shell" })).toBeVisible();
+  await choose("Terminal");
+  const rows = dialog().getAllByRole("button", { name: /^(Shell|Finder)$/ });
+  expect(rows.map((row) => row.textContent)).toEqual(["Shell", "Finder"]);
+  await user.click(action("Two columns"));
+  await choose("Terminal + Finder");
+  await user.click(action(/^Finder\s?Right pane$/));
+  expect(screen.getByRole("tabpanel", { name: "Finder" })).toBeVisible();
+  expect(screen.queryByRole("tabpanel", { name: "Shell" })).toBeNull();
+  await choose("Terminal + Finder");
+  await user.click(action("New Session"));
+  expect(open).toHaveBeenCalledWith(
+    "pane-1",
+    expect.objectContaining({ id: "new" }),
+    expect.any(Function),
+  );
+  await choose("Terminal + Finder");
+  rerender(<Phone scope="second" />);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  act(() => open.mock.calls[0][2]!(true));
+  expect(bar().getByRole("button", { name: "Finder" })).not.toHaveFocus();
 });
 
 // TRIUNE-FULL-AUDIT-e9d9b78e456ae9

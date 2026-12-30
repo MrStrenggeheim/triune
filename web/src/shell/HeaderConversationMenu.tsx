@@ -108,6 +108,7 @@ interface HeaderConversationMenuProps {
   /** Mobile workspace-rail entries (Files · Agents · Shells · Logs). */
   workspaceItems?: ReactNode;
   onSearch?: () => void;
+  onNotifications?: () => void;
   onMenuCloseAutoFocus?: (event: Event) => void;
 }
 
@@ -223,6 +224,7 @@ export function HeaderConversationMenu({
   viewItems = null,
   workspaceItems = null,
   onSearch,
+  onNotifications,
   onMenuCloseAutoFocus,
 }: HeaderConversationMenuProps) {
   const navigate = useNavigate();
@@ -555,7 +557,7 @@ export function HeaderConversationMenu({
             size="icon-xs"
             aria-label="Conversation actions"
             data-testid="header-conversation-actions"
-            className="shrink-0 border-none text-muted-foreground hover:text-foreground max-md:size-11"
+            className="text-muted-foreground hover:text-foreground"
           >
             <MoreHorizontalIcon className="size-4" />
           </HeaderActionButton>
@@ -582,19 +584,15 @@ export function HeaderConversationMenu({
                     <SearchIcon />
                     Search or run a command
                   </DropdownMenuItem>
-                  <DropdownMenuItem
-                    className={cn(itemClass, "min-[360px]:hidden")}
-                    onSelect={() =>
-                      document
-                        .querySelector<HTMLButtonElement>(
-                          ".workbench-app-bar [data-notification-bell]",
-                        )
-                        ?.click()
-                    }
-                  >
-                    <BellIcon />
-                    Notifications
-                  </DropdownMenuItem>
+                  {onNotifications && (
+                    <DropdownMenuItem
+                      className={cn(itemClass, "min-[360px]:hidden")}
+                      onSelect={onNotifications}
+                    >
+                      <BellIcon />
+                      Notifications
+                    </DropdownMenuItem>
+                  )}
                   <DropdownMenuSeparator />
                 </>
               )}

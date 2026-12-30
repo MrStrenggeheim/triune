@@ -89,6 +89,7 @@ import {
   type ExplorerSearchActions,
 } from "./ContentSearchPanel";
 import type { ExplorerContentSearchRequest, OpenFileOptions } from "./FileViewerContext";
+import "./FilesPanel.css";
 
 export { readBrowseLocation } from "@/lib/panelFolder";
 
@@ -774,7 +775,7 @@ function FilesPanelContent({
     </HeaderDisclosureButton>
   );
   const searchModeControl = (onChangesOnlyChange || (showContentSearch && !flatView)) && (
-    <SegmentedControl aria-label="Search mode" className="h-7 w-fit pointer-coarse:h-11">
+    <SegmentedControl aria-label="Search mode" className="h-7 w-fit">
       {(
         [
           ["filename", "Find files", FolderTreeIcon],
@@ -794,7 +795,7 @@ function FilesPanelContent({
             active={searchMode === mode}
             iconOnly
             tooltipSide="bottom"
-            className="size-7 p-0 pointer-coarse:size-11"
+            className="size-7 p-0"
             data-explorer-search-mode={mode}
             onClick={() => {
               if (searchMode === mode) return;
@@ -860,7 +861,10 @@ function FilesPanelContent({
         onRevealFile={revealFileInTree}
       >
         {/* Shared folder scope and actions for Files and Changes. */}
-        <WorkspaceControlHeader className="@max-[500px]/filespanel:[&_.workspace-selector-details>span]:basis-auto">
+        <WorkspaceControlHeader
+          data-explorer-toolbar
+          className="@max-[500px]/filespanel:[&_.workspace-selector-details>span]:basis-auto"
+        >
           {locationControls ??
             (!hideLocation && workingDir && workspaceRoot && (
               <BrowseLocationBar
@@ -947,17 +951,33 @@ function FilesPanelContent({
         </WorkspaceControlHeader>
         <div
           data-explorer-search-controls
+          data-explorer-toolbar
           className="workspace-control-box"
           onClick={(e) => e.stopPropagation()}
         >
           <WorkspaceControlHeader
             data-explorer-search-header
             bordered={false}
-            className="overflow-x-auto @max-[440px]/filespanel:h-auto! @max-[440px]/filespanel:py-1!"
+            className={cn(
+              "overflow-x-auto @max-[440px]/filespanel:h-auto! @max-[440px]/filespanel:py-1!",
+              showContentSearch &&
+                "pointer-coarse:@max-xl/filespanel:h-auto! pointer-coarse:@max-xl/filespanel:py-1!",
+            )}
           >
-            <div className="flex min-w-0 flex-1 items-center gap-[inherit] @max-[440px]/filespanel:flex-wrap">
+            <div
+              className={cn(
+                "flex min-w-0 flex-1 items-center gap-[inherit] @max-[440px]/filespanel:flex-wrap",
+                showContentSearch && "pointer-coarse:@max-xl/filespanel:flex-wrap",
+              )}
+            >
               {searchModeControl}
-              <InputGroup className="h-7! min-w-fit flex-1 [--input-group-radius:var(--radius-lg)] [--input-group-action-inset:2px] max-md:h-11! pointer-coarse:h-11! @max-[440px]/filespanel:order-last @max-[440px]/filespanel:basis-full">
+              <InputGroup
+                className={cn(
+                  "h-7! min-w-fit flex-1 [--input-group-radius:var(--radius-lg)] [--input-group-action-inset:2px] max-md:h-11! pointer-coarse:h-11! @max-[440px]/filespanel:order-last @max-[440px]/filespanel:basis-full",
+                  showContentSearch &&
+                    "pointer-coarse:@max-xl/filespanel:order-last pointer-coarse:@max-xl/filespanel:basis-full",
+                )}
+              >
                 <InputGroupAddon align="inline-start" className="py-0">
                   <SearchIcon aria-hidden />
                 </InputGroupAddon>

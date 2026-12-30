@@ -15,6 +15,8 @@ import pytest
 from playwright.sync_api import Locator, Page, Route, expect
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
+from tests.browser_ui.chat._geometry_helpers import assert_same_vertical_center, box
+from tests.browser_ui.chat.test_unified_workspace import _open
 from tests.browser_ui.conftest import BrowserContract
 
 _FILE_PATH = "src/citation_target.py"
@@ -150,6 +152,7 @@ def seeded_session(browser_contract: BrowserContract) -> BrowserSession:
     )
     browser_contract.json(f"{api}/resources/terminals", empty)
     browser_contract.json(f"{api}/comments", lambda _request: session.comments)
+    browser_contract.json(f"{api}/vault-requests", {"requests": []})
     browser_contract.sse(f"{api}/stream")
     browser_contract.json(
         "/health",
@@ -670,17 +673,25 @@ def test_content_search_opens_line_and_preserves_results(
 
 
 @pytest.mark.parametrize(
-    "width",
+    ("width", "density"),
     [
-        pytest.param(1440, id="desktop"),
-        pytest.param(320, id="phone", marks=pytest.mark.browser_context_args(has_touch=True)),
+        pytest.param(1440, "compact", id="desktop"),
+        pytest.param(
+            320, "compact", id="phone", marks=pytest.mark.browser_context_args(has_touch=True)
+        ),
+        pytest.param(
+            320,
+            "comfortable",
+            id="comfortable",
+            marks=pytest.mark.browser_context_args(has_touch=True),
+        ),
     ],
 )
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-acd76d512a79f2"
 )
 def test_explorer_switches_between_files_changes_and_content(
-    page: Page, seeded_session: BrowserSession, width: int, output_path: str
+    page: Page, seeded_session: BrowserSession, width: int, density: str, output_path: str
 ) -> None:
     chat = seeded_session
     chat.features["workspace_content_search"] = True
@@ -739,9 +750,9 @@ def test_explorer_switches_between_files_changes_and_content(
     chat.contract.json(f"{environment}/content-search", response)
 
     page.set_viewport_size({"width": width, "height": 900})
+    page.add_init_script(f"localStorage.setItem('triune:list-density', '{density}')")
     page.goto(f"{chat.contract.base_url}/c/{chat.session_id}")
-    page.get_by_role("button", name="Open view", exact=True).click()
-    page.get_by_role("menuitem", name="Finder", exact=True).click()
+    _open(page, "Finder")
     explorer = page.get_by_role("tabpanel", name="Finder", exact=True)
     files = explorer.get_by_role("button", name="Find files", exact=True)
     contents = explorer.get_by_role("button", name="Search content", exact=True)
@@ -781,6 +792,9 @@ def test_explorer_switches_between_files_changes_and_content(
     expect(replace).not_to_be_visible()
     explorer.get_by_role("button", name="Show replace", exact=True).click()
     expect(replace).to_be_visible()
+    if width == 320:
+        replace_row = explorer.locator("[data-review-replace-row]")
+        assert replace_row.evaluate("el => el.scrollHeight <= el.clientHeight")
     replace.fill("replacement")
     for label in ("Clear search", "Clear replacement"):
         clear = explorer.get_by_role("button", name=label, exact=True)
@@ -807,13 +821,27 @@ def test_explorer_switches_between_files_changes_and_content(
     expect(search).to_have_value("changed")
     expect(result).to_be_visible()
 
+    toolbar = explorer.locator("[data-explorer-search-header]")
+    face = box(
+        toolbar.get_by_role("button", name="Filter files").locator("[data-header-action-surface]")
+    )
+    for mode in (files, changes, contents):
+        bounds = box(mode)
+        assert (bounds["width"], bounds["height"]) == (face["width"], face["height"])
+        assert_same_vertical_center(bounds, face)
+        if width == 320:
+            # Only Comfortable extends the target past the face.
+            assert mode.evaluate("""el => {
+                const r = el.getBoundingClientRect();
+                const x = r.x + r.width / 2, y = r.y + r.height / 2;
+                return el.contains(document.elementFromPoint(x, y - 21));
+            }""") == (density == "comfortable")
     if width == 320:
-        for control in (files, contents, changes):
-            box = control.bounding_box()
-            assert box and box["width"] >= 44 and box["height"] >= 44, (
-                control.get_attribute("aria-label"),
-                box,
-            )
+        page.set_viewport_size({"width": 480, "height": 900})
+        replace_toggle = toolbar.get_by_role("button", name=re.compile("(Show|Hide) replace"))
+        expect(replace_toggle).to_be_in_viewport(ratio=1)
+        assert toolbar.evaluate("el => el.scrollWidth <= el.clientWidth")
+        page.set_viewport_size({"width": width, "height": 900})
     evidence = Path(output_path)
     evidence.mkdir(parents=True, exist_ok=True)
     expect(explorer.get_by_text("Could not load hosts:", exact=False)).to_have_count(0)

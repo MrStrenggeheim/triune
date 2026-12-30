@@ -3,19 +3,14 @@ import { WorkspaceControlHeader } from "@/components/ui/workspace-control-header
 import { conversationDisplayLabel } from "@/shell/sidebarNav";
 // Modified for Triune.
 import { memo, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import {
-  ChevronDownIcon,
-  ChevronRightIcon,
-  ShareIcon,
-  InfoIcon,
-  GitForkIcon,
-  SquareIcon,
-} from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { MobileViewNavigation } from "./MobileViewsSheet";
+import { ChevronRightIcon, ShareIcon, InfoIcon, GitForkIcon, SquareIcon } from "lucide-react";
+import { createPortal } from "react-dom";
+import { NotificationBell } from "@/components/NotificationCenter";
+import { MobileToolActions } from "./WorkbenchAppBar";
+import { MobileViewNavigation, MobileViewsTrigger } from "./MobileViewsSheet";
 import { ScopedConversationSurface } from "./ScopedConversationSurface";
 import { ScopedConversationTerminal } from "./ScopedConversationTerminal";
-import { ViewModeToggle } from "@/shell/ViewModeToggle";
+import { ViewModeMenuItems, ViewModeToggle } from "@/shell/ViewModeToggle";
 import { ConversationScopeContext } from "@/components/chat/conversationScope";
 import { AgentInfoContent } from "@/components/AgentInfo";
 import { ConversationHeaderStatus } from "@/components/ConversationHeaderStatus";
@@ -73,23 +68,9 @@ function BreadcrumbTitle({ id, fallback }: { id: string; fallback: string }) {
   // Automatic naming can reach the tab's list row before the session snapshot.
   const row = useContext(SidebarDataContext)?.loadedRows.find((item) => item.id === id);
   const navigation = useContext(MobileViewNavigation);
-  const title = <span className="min-w-0 truncate">{row?.title || fallback}</span>;
-  if (!navigation) return title;
-  return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="sm"
-      className="h-(--list-row-min-height) min-w-11 shrink gap-1 border-0 px-0 text-sm"
-      aria-haspopup="dialog"
-      aria-expanded={navigation.expanded}
-      aria-description="Switch or open views"
-      onClick={(event) => navigation.open(event.currentTarget)}
-    >
-      {title}
-      <ChevronDownIcon aria-hidden data-icon-size="custom" className="size-3" />
-    </Button>
-  );
+  const title = row?.title || fallback;
+  if (!navigation) return <span className="min-w-0 truncate">{title}</span>;
+  return <MobileViewsTrigger {...navigation}>{title}</MobileViewsTrigger>;
 }
 
 function Ancestor({ id, seen }: { id: string; seen: string[] }) {
@@ -319,14 +300,25 @@ const ConversationViewContent = memo(function ConversationViewContent({
       }
     : null;
   const header = (
-    <WorkspaceControlHeader>
+    <>
       <nav
         aria-label="Conversation ancestry"
         className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden text-sm"
       >
-        {parent && <Ancestor id={parent} seen={[conversationId]} />}
+        {parent &&
+          (navigation ? (
+            <div className="flex min-w-0 max-w-1/2 items-center gap-1 overflow-x-auto [&_button]:shrink-0">
+              <Ancestor id={parent} seen={[conversationId]} />
+            </div>
+          ) : (
+            <Ancestor id={parent} seen={[conversationId]} />
+          ))}
         {sessionTitle != null ? (
           <BreadcrumbTitle id={conversationId} fallback={sessionTitle} />
+        ) : navigation ? (
+          <MobileViewsTrigger {...navigation}>
+            {error ? "Conversation unavailable" : "Loading conversation…"}
+          </MobileViewsTrigger>
         ) : error ? (
           <span className="min-w-0 truncate">Conversation unavailable</span>
         ) : (
@@ -345,10 +337,25 @@ const ConversationViewContent = memo(function ConversationViewContent({
           hostId={session.parentSessionId || session.archived ? null : session.hostId}
         />
       )}
-      <ViewModeToggle hotkeyEnabled={focused} alwaysVisible toolbar />
+      <ViewModeToggle
+        hotkeyEnabled={focused}
+        alwaysVisible={!navigation || !conversation}
+        toolbar
+      />
+      {navigation?.header &&
+        (conversation ? <NotificationBell /> : <MobileToolActions onSearch={navigation.search} />)}
       {conversation && (
         <HeaderConversationMenu
           onSearch={navigation?.search}
+          onNotifications={
+            navigation?.header
+              ? () =>
+                  navigation.header
+                    ?.querySelector<HTMLButtonElement>("[data-notification-bell]")
+                    ?.click()
+              : undefined
+          }
+          viewItems={navigation && <ViewModeMenuItems />}
           conversation={conversation}
           currentProject={session?.projectId ?? null}
           canShare={canShare}
@@ -364,7 +371,7 @@ const ConversationViewContent = memo(function ConversationViewContent({
           onMenuCloseAutoFocus={onShelfMenuCloseAutoFocus}
         />
       )}
-    </WorkspaceControlHeader>
+    </>
   );
 
   return (
@@ -375,7 +382,11 @@ const ConversationViewContent = memo(function ConversationViewContent({
           data-context-search-region="chat"
           data-session-id={conversationId}
         >
-          {header}
+          {navigation?.header ? (
+            createPortal(header, navigation.header)
+          ) : (
+            <WorkspaceControlHeader>{header}</WorkspaceControlHeader>
+          )}
           <ConversationSearchBar conversationId={conversationId} />
           <div className="relative min-h-0 flex-1 overflow-hidden flex flex-col">
             {children ?? <ConversationSurface conversationId={conversationId} visible={visible} />}

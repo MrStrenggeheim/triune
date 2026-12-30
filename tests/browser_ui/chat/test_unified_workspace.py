@@ -21,8 +21,8 @@ from tests._helpers.picker_routes import OWN_AGENTS
 from tests.browser_ui.chat._geometry_helpers import (
     TOLERANCE,
     assert_same_vertical_center,
-    assert_symmetric_insets,
     box,
+    right_inset,
 )
 from tests.browser_ui.chat.session_contract import (
     ChatSessionContract,
@@ -480,7 +480,18 @@ def test_opening_session_preserves_sidebar_scroll(
         assert sidebar_list.evaluate("list => list.scrollTop") == before
 
 
+def _phone_views(page: Page) -> Locator:
+    bar = page.get_by_role("banner", name="Application")
+    bar.locator("[data-views-trigger]").click()
+    views = page.get_by_role("dialog", name="Views", exact=True)
+    expect(views).to_be_visible()
+    return views
+
+
 def _open(page: Page, title: str) -> None:
+    if page.viewport_size and page.viewport_size["width"] < 768:
+        _phone_views(page).get_by_role("button", name=title, exact=True).last.click()
+        return
     page.get_by_role("button", name="Open view", exact=True).click()
     page.get_by_role("menuitem", name=title, exact=True).click()
 
@@ -669,26 +680,25 @@ def _command(page: Page, label: str) -> None:
     expect(palette).to_have_count(0)
 
 
-def _assert_open_padding(page: Page) -> None:
+def _assert_desktop_open(page: Page) -> None:
     button = page.get_by_role("banner", name="Application").get_by_role(
         "button", name="Open view", exact=True
     )
     glyph = button.locator("svg")
-    expect(glyph).to_have_css("padding", "0px")
+    # A small leading-icon button has a 14 px glyph inside its 16 px box.
+    expect(glyph).to_have_css("padding", "1px")
     assert box(glyph)["width"] == pytest.approx(16, abs=TOLERANCE)
     assert_same_vertical_center(box(button), box(glyph))
-    content = box(glyph)
-    label = button.get_by_text("Open", exact=True)
-    if label.is_visible():
-        end = box(label)
-        content["width"] = end["x"] + end["width"] - content["x"]
-    assert_symmetric_insets(content, box(button))
-    padding = button.evaluate("""el => {
-      const s = getComputedStyle(el);
-      return [s.paddingTop, s.paddingRight, s.paddingBottom, s.paddingLeft].map(parseFloat);
-    }""")
-    assert min(padding) > 0
-    assert max(padding) - min(padding) <= TOLERANCE, padding
+    bounds = box(button)
+    icon = box(glyph)
+    label = box(button.get_by_text("Open", exact=True))
+    assert_same_vertical_center(bounds, label)
+    leading = icon["x"] - bounds["x"]
+    gap = label["x"] - icon["x"] - icon["width"]
+    assert leading > 0 and gap > 0
+    assert right_inset(bounds, label) == pytest.approx(leading + gap, abs=TOLERANCE)
+    search = box(page.locator("[data-workbench-search]"))
+    assert bounds["x"] - search["x"] - search["width"] == pytest.approx(8, abs=TOLERANCE)
 
 
 def _action(page: Page, title: str, action: str) -> None:
@@ -786,11 +796,28 @@ def test_unified_chat_draft_layout_and_global_commands(
     expect(page.get_by_role("dialog", name="Command palette")).to_have_count(0)
     expect(composer).to_have_value("A draft retained through layout changes")
     page.get_by_role("button", name="Close navigation", exact=True).click()
-    _assert_open_padding(page)
+    _assert_desktop_open(page)
     _capture(page, output_path, "workspace-desktop")
     page.set_viewport_size({"width": 390, "height": 844})
-    _assert_open_padding(page)
-    expect(page.get_by_role("tab", name="Chat A", exact=True)).to_be_visible()
+    bar = page.get_by_role("banner", name="Application")
+    title = bar.get_by_role("button", name="Chat A", exact=True)
+    expect(title).to_be_visible()
+    expect(page.locator(".dock-pane-header")).to_have_count(0)
+    expect(bar.get_by_role("button", name="Conversation actions")).to_be_visible()
+    assert box(_view(page, "Chat A"))["y"] == pytest.approx(
+        box(bar)["y"] + box(bar)["height"], abs=TOLERANCE
+    )
+    views = _phone_views(page)
+    views.get_by_role("button", name="Finder", exact=True).first.press("Enter")
+    finder = bar.get_by_role("button", name="Finder", exact=True)
+    expect(finder).to_be_focused()
+    expect(_view(page, "Finder")).to_be_visible()
+    _command(page, "New view")
+    expect(views).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(finder).to_be_focused()
+    _phone_views(page).get_by_role("button", name="Chat A", exact=True).click()
+    expect(title).to_be_focused()
     expect(composer).to_have_value("A draft retained through layout changes")
     _capture(page, output_path, "workspace-mobile")
     page.reload()
@@ -852,7 +879,10 @@ def test_settings_back_preserves_focused_view_and_draft(
     expect(page).to_have_url(chat.url)
     assert page.evaluate("history.state.idx") == history_index
     expect(_view(page, "Finder")).to_be_visible()
-    page.get_by_role("tab", name="Chat A", exact=True).click()
+    if touch:
+        _phone_views(page).get_by_role("button", name="Chat A", exact=True).tap()
+    else:
+        page.get_by_role("tab", name="Chat A", exact=True).click()
     expect(composer).to_have_value("Keep this draft while changing settings")
 
     # A fresh document at Settings can still reveal the saved Workbench.
@@ -1030,15 +1060,12 @@ def test_saved_a_b_a_pin_composition_and_mobile_navigation(
     _assert_transcript_painted_at_top(page, "Chat A", output_path, "saved-chat-a")
     _capture(page, output_path, "saved-a-global-explorer")
     page.set_viewport_size({"width": 390, "height": 844})
-    page.get_by_role("tab", name="Finder", exact=True).last.click()
-    expect(_view(page, "Finder")).to_be_visible()
-    page.get_by_role("tab", name="Chat A", exact=True).click()
+    _phone_views(page).get_by_role("button", name=re.compile("^Finder ")).last.click()
+    expect(pinned_explorer).to_be_visible()
+    _phone_views(page).get_by_role("button", name=re.compile("^Chat A")).click()
     expect(composer).to_have_value("Saved A draft")
     assert explorer_node.evaluate("el => el.isConnected")
-    assert (
-        page.locator(".dock-tabs:visible").evaluate("el => getComputedStyle(el).overflowY")
-        == "hidden"
-    )
+    expect(page.locator(".dock-tabs:visible")).to_have_count(0)
     _capture(page, output_path, "mobile-saved-a-draft")
     page.reload()
     expect(composer).to_have_value("Saved A draft")
@@ -1071,7 +1098,10 @@ def test_closing_shell_view_detaches_without_stopping_process(
     touch = page.evaluate("matchMedia('(pointer: coarse)').matches")
     for width in (1440, 390):
         page.set_viewport_size({"width": width, "height": 900})
-        page.get_by_role("tab", name="shell · fixture", exact=True).click()
+        if width == 390:
+            _phone_views(page).get_by_role("button", name=re.compile("^shell · fixture")).click()
+        else:
+            page.get_by_role("tab", name="shell · fixture", exact=True).click()
         surface = refresh.locator("[data-header-action-surface]")
         expect(refresh).to_have_css("width", "44px" if touch else "28px")
         expect(surface).to_have_css("width", "28px")
@@ -1213,10 +1243,10 @@ def test_docked_markdown_header_follows_tabs_with_ios_safe_area(
         viewer.locator(".tiptap").get_by_role("heading", name="Docked Markdown")
     ).to_be_visible()
     app_bar = box(page.get_by_role("banner", name="Application"))
-    tabs = box(page.locator(".dock-pane-header:visible"))
+    expect(page.locator(".dock-pane-header")).to_have_count(0)
     header = box(viewer.locator(".explorer-control-header"))
     assert app_bar["y"] == pytest.approx(59, abs=TOLERANCE)
-    assert header["y"] == pytest.approx(tabs["y"] + tabs["height"], abs=TOLERANCE)
+    assert header["y"] == pytest.approx(app_bar["y"] + app_bar["height"], abs=TOLERANCE)
 
 
 @pytest.mark.only_browser("chromium")

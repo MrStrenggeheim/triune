@@ -1,35 +1,85 @@
 // Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
 import { createContext, useState, type ReactNode } from "react";
-import { Columns2, Columns3, Grid2X2, Pin, Rows2, Square } from "lucide-react";
+import { closestCenter, DndContext, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
+import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import {
+  ChevronDownIcon,
+  Columns2,
+  Columns3,
+  Grid2X2,
+  GripVertical,
+  Pin,
+  Rows2,
+  Square,
+} from "lucide-react";
 import { CloseButton } from "@/components/CloseButton";
 import { HeaderActionButton } from "@/components/HeaderActionButton";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { MenuItem } from "@/components/ui/menu-item";
 import { CONTROL_FOCUS_CLASS } from "@/lib/designContract";
+import { TAB_MOUSE_SENSOR_OPTIONS } from "@/lib/dragFace";
 import { terminalLayoutKeys } from "@/lib/terminalSplitLayout";
 import type { DockWorkspaceProps } from "./DockWorkspace";
-import { dockPaneForView, dockPresets } from "./dockLayout";
+import {
+  dockPaneForView,
+  dockPresets,
+  keepDockView,
+  moveDockView,
+  type DockPlacement,
+  type DockView,
+} from "./dockLayout";
 import {
   COMPACT_DOCK_WIDTH,
   collapseDock,
   dockPresetsFor,
   isStacked,
+  splitEdges,
   type DockViewport,
 } from "./dockViewport";
 import { WorkbenchViewIcon } from "./viewIcons";
 
 export interface ViewsRequest {
-  viewId: string;
+  local?: boolean;
+  paneId: string;
+  viewId: string | null;
   owner?: string;
   trigger: HTMLButtonElement;
 }
 
 export const MobileViewNavigation = createContext<{
+  header?: HTMLElement | null;
   expanded: boolean;
   open: (trigger: HTMLButtonElement) => void;
   search: () => void;
 } | null>(null);
+
+export function MobileViewsTrigger({
+  expanded,
+  open,
+  children,
+}: {
+  expanded: boolean;
+  open: (trigger: HTMLButtonElement) => void;
+  children: ReactNode;
+}) {
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      data-views-trigger
+      className="h-[calc(var(--density-header-height)-4px)] min-w-11 shrink gap-1 border-0 px-0 text-sm"
+      aria-haspopup="dialog"
+      aria-expanded={expanded}
+      aria-description="Switch or open views"
+      onClick={(event) => open(event.currentTarget)}
+    >
+      <span className="min-w-0 truncate">{children}</span>
+      <ChevronDownIcon aria-hidden data-icon-size="custom" className="size-3" />
+    </Button>
+  );
+}
 
 const presetIcons = {
   single: Square,
@@ -74,6 +124,58 @@ function Group({ children }: { children: ReactNode }) {
   );
 }
 
+function ViewRow({
+  view,
+  selected,
+  disabled,
+  children,
+  moves,
+  onStep,
+}: {
+  view: DockView;
+  selected: boolean;
+  disabled: boolean;
+  children: ReactNode;
+  moves?: ReactNode;
+  onStep: (step: number) => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const { listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } =
+    useSortable({ id: view.id, disabled: disabled || !moves });
+  return (
+    <div
+      ref={setNodeRef}
+      style={{ transform: transform ? `translateY(${transform.y}px)` : undefined, transition }}
+      className={isDragging ? "relative z-10 rounded-md bg-popover shadow-menu" : undefined}
+      onKeyDown={(event) => {
+        if (event.altKey && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+          event.preventDefault();
+          onStep(event.key === "ArrowLeft" ? -1 : 1);
+        }
+      }}
+    >
+      <div data-selected={selected} className={viewRow}>
+        {children}
+        {moves && (
+          <HeaderActionButton
+            ref={setActivatorNodeRef}
+            {...listeners}
+            aria-label={`Move ${view.title}`}
+            aria-expanded={expanded}
+            aria-description="Drag to reorder or press for placement options"
+            className="touch-none cursor-grab active:cursor-grabbing"
+            disabled={disabled}
+            onClick={() => setExpanded(!expanded)}
+          >
+            <GripVertical />
+          </HeaderActionButton>
+        )}
+      </div>
+      {expanded && moves}
+    </div>
+  );
+}
+
 export function MobileViewsSheet({
   request,
   dock,
@@ -94,12 +196,19 @@ export function MobileViewsSheet({
   onComplete: (applied: boolean) => void;
 }) {
   const { layout, onLayoutPreset, openActions, onOpenAction } = dock;
-  const source = dockPaneForView(layout, request.viewId)!;
+  const source = layout.panes.find((pane) => pane.id === request.paneId)!;
   const [destination, setDestination] = useState(source.id);
   const panes = terminalLayoutKeys(layout.tree!).map((id) =>
     layout.panes.find((pane) => pane.id === id)!,
   );
   const target = panes.find((pane) => pane.id === destination) ?? source;
+  const order = panes.flatMap((pane) => pane.viewIds);
+  const sensors = useSensors(useSensor(PointerSensor, TAB_MOUSE_SENSOR_OPTIONS));
+  const move = (id: string, placement: DockPlacement) => {
+    onDismiss();
+    dock.onLayoutChange((current) => moveDockView(current, id, placement));
+    onComplete(true);
+  };
   const presets = onLayoutPreset ? dockPresetsFor(layout, size) : [];
   const split = panes.length > 1;
   const collapsed = dock.compact ?? collapseDock(layout, size);
@@ -148,67 +257,133 @@ export function MobileViewsSheet({
           </Button>
         </div>
         <div className="min-h-0 overflow-y-auto overscroll-contain">
-          {panes.map((pane, index) => {
-            const place = paneName(index);
-            if (!pane.viewIds.length)
-              return (
-                <div key={pane.id} data-selected={pane === target} className={viewRow}>
-                  <Action current={pane === target} onClick={() => setDestination(pane.id)}>
-                    <Square className="size-4 text-muted-foreground" />
-                    Empty
-                    <span className="ml-auto text-xs text-muted-foreground">{place}</span>
-                  </Action>
-                </div>
-              );
-            return pane.viewIds.map((id) => {
-              const view = layout.views.find((item) => item.id === id)!;
-              const pinned = !!dock.pinnedViewIds?.includes(id);
-              const toggle = pinned ? dock.onUnpinView : dock.onPinView;
-              const selected = id === pane.selectedViewId;
-              const busy = closing.includes(id);
-              return (
-                <div key={id} data-selected={pane === target && selected} className={viewRow}>
-                  <Action
-                    current={pane === target && selected}
-                    disabled={busy}
-                    onClick={() => {
-                      if (split && selected && !collapsed) setDestination(pane.id);
-                      else {
-                        onDismiss();
-                        onSelect(id);
-                        onComplete(true);
-                      }
-                    }}
-                  >
-                    <WorkbenchViewIcon kind={view.kind} />
-                    <span className="min-w-0 [overflow-wrap:anywhere]">{view.title}</span>
-                    {split && (
-                      <span className="ml-auto shrink-0 text-xs text-muted-foreground">
-                        {place}
-                      </span>
-                    )}
-                  </Action>
-                  {toggle && (
-                    <HeaderActionButton
-                      aria-label={`${pinned ? "Unpin" : "Pin"} ${view.title}`}
+          <DndContext
+            sensors={sensors}
+            collisionDetection={closestCenter}
+            onDragEnd={({ active, over }) => {
+              if (!over || active.id === over.id) return;
+              const targetId = String(over.id);
+              const pane = dockPaneForView(layout, targetId);
+              if (pane)
+                move(String(active.id), { paneId: pane.id, index: pane.viewIds.indexOf(targetId) });
+            }}
+          >
+            <SortableContext items={order} strategy={verticalListSortingStrategy}>
+              {panes.map((pane, index) => {
+                const place = paneName(index);
+                if (!pane.viewIds.length)
+                  return (
+                    <div key={pane.id} data-selected={pane === target} className={viewRow}>
+                      <Action current={pane === target} onClick={() => setDestination(pane.id)}>
+                        <Square className="size-4 text-muted-foreground" />
+                        Empty
+                        <span className="ml-auto text-xs text-muted-foreground">{place}</span>
+                      </Action>
+                    </div>
+                  );
+                return pane.viewIds.map((id, position) => {
+                  const view = layout.views.find((item) => item.id === id)!;
+                  const pinned = !!dock.pinnedViewIds?.includes(id);
+                  const toggle = pinned ? dock.onUnpinView : dock.onPinView;
+                  const selected = id === pane.selectedViewId;
+                  const busy = closing.includes(id);
+                  const step = (direction: number) => {
+                    const next = position + direction;
+                    if (next >= 0 && next < pane.viewIds.length)
+                      move(id, { paneId: pane.id, index: next });
+                  };
+                  return (
+                    <ViewRow
+                      key={id}
+                      view={view}
+                      selected={pane === target && selected}
                       disabled={busy}
-                      onClick={() => toggle(id)}
+                      onStep={step}
+                      moves={
+                        (split || order.length > 1 || view.temporary) && (
+                          <>
+                            {position > 0 && <Action onClick={() => step(-1)}>Move up</Action>}
+                            {position < pane.viewIds.length - 1 && (
+                              <Action onClick={() => step(1)}>Move down</Action>
+                            )}
+                            {panes.map(
+                              (other, otherIndex) =>
+                                other !== pane && (
+                                  <Action
+                                    key={other.id}
+                                    onClick={() => move(id, { paneId: other.id })}
+                                  >
+                                    Move to {paneName(otherIndex).toLowerCase()}
+                                  </Action>
+                                ),
+                            )}
+                            {pane.viewIds.length > 1 &&
+                              splitEdges(layout, size, pane.id).map((edge) => (
+                                <Action
+                                  key={edge}
+                                  onClick={() => move(id, { paneId: pane.id, edge })}
+                                >
+                                  Move to a new pane {edge === "bottom" ? "below" : edge}
+                                </Action>
+                              ))}
+                            {view.temporary && (
+                              <Action
+                                onClick={() => {
+                                  if (dock.onKeepView) dock.onKeepView(id);
+                                  else dock.onLayoutChange((current) => keepDockView(current, id));
+                                }}
+                              >
+                                Keep open
+                              </Action>
+                            )}
+                          </>
+                        )
+                      }
                     >
-                      <Pin fill={pinned ? "currentColor" : "none"} />
-                    </HeaderActionButton>
-                  )}
-                  <CloseButton
-                    aria-label={`Close ${view.title}`}
-                    disabled={busy}
-                    onClick={() => {
-                      onDismiss();
-                      void onCloseView(id).then(onComplete);
-                    }}
-                  />
-                </div>
-              );
-            });
-          })}
+                      <Action
+                        current={pane === target && selected}
+                        disabled={busy}
+                        onClick={() => {
+                          if (split && selected && !collapsed) setDestination(pane.id);
+                          else {
+                            onDismiss();
+                            onSelect(id);
+                            onComplete(true);
+                          }
+                        }}
+                      >
+                        <WorkbenchViewIcon kind={view.kind} />
+                        <span className="min-w-0 [overflow-wrap:anywhere]">
+                          {view.title}
+                          {split && (
+                            <span className="block text-xs text-muted-foreground">{place}</span>
+                          )}
+                        </span>
+                      </Action>
+                      {toggle && (
+                        <HeaderActionButton
+                          aria-label={`${pinned ? "Unpin" : "Pin"} ${view.title}`}
+                          aria-pressed={pinned}
+                          disabled={busy}
+                          onClick={() => toggle(id)}
+                        >
+                          <Pin fill={pinned ? "currentColor" : "none"} />
+                        </HeaderActionButton>
+                      )}
+                      <CloseButton
+                        aria-label={`Close ${view.title}`}
+                        disabled={busy}
+                        onClick={() => {
+                          onDismiss();
+                          void onCloseView(id).then(onComplete);
+                        }}
+                      />
+                    </ViewRow>
+                  );
+                });
+              })}
+            </SortableContext>
+          </DndContext>
           {!!openActions?.length && (
             <>
               <Group>

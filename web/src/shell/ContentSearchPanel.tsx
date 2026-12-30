@@ -188,7 +188,6 @@ const defaults = (scope: string): SearchInput => ({
 
 const toolbarRow =
   "flex min-h-[var(--workbench-header-height,48px)] flex-wrap items-center gap-1 px-2 py-0.5";
-const toolbarButton = "rounded-lg pointer-coarse:min-h-11 pointer-coarse:min-w-11";
 const toolbarField =
   "[--input-group-radius:var(--radius-lg)] [--input-group-action-inset:2px] [&>input]:py-0 pointer-coarse:flex-wrap pointer-coarse:[&>input]:min-h-11 pointer-coarse:[&>input]:basis-12";
 const fieldAction = "size-[22px] text-muted-foreground";
@@ -826,6 +825,9 @@ function ContentSearchPanelContent({
     </HeaderDisclosureButton>
   );
   const sharedField = embedded?.sharedField;
+  const toolbarButton = sharedField
+    ? "rounded-lg pointer-coarse:after:absolute pointer-coarse:after:h-(--finder-action-target) pointer-coarse:after:w-full"
+    : "rounded-lg pointer-coarse:min-h-11 pointer-coarse:min-w-11";
   const searchForm = (
     <form
       id={sharedField?.formId}
@@ -920,7 +922,7 @@ function ContentSearchPanelContent({
         className={
           replaceVisible
             ? sharedField
-              ? "explorer-control-header workspace-control-header flex items-center overflow-x-auto px-2"
+              ? "explorer-control-header workspace-control-header flex items-center overflow-x-auto px-2 pointer-coarse:h-auto! pointer-coarse:pb-1!"
               : toolbarRow
             : undefined
         }

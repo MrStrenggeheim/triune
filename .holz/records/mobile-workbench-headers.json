@@ -1,14 +1,22 @@
 {
   "id": "mobile-workbench-headers",
   "type": "decision",
-  "title": "Phone header composition remains open",
-  "status": "pending",
-  "action": "defer",
+  "title": "Use one navigation bar on phones and retain local tool controls",
+  "status": "authorized",
+  "action": "adopt",
   "createdAt": "2026-12-30",
   "scope": "Single chats, complex tool headers and split views in the phone workbench.",
-  "body": "M01 remains pending a revised comparison covering complex and split headers. No row count is approved. Preserve the current headers and existing access to Search, Open, tabs, Usage and notifications while the choice is open.",
-  "source": "DESIGN-087 · Owner decision on 2026-12-30 for review 185f6b3ce5.",
+  "body": "M01 combines navigation, the title and chat actions in one bar for a single conversation. Use the title to switch views. Above Finder, editor, preview, terminal and split views, keep one shared navigation bar and each tool’s local controls. Remove duplicate phone tab strips. Match neighboring button sizes within each density, including in the toolbars. Preserve access to Search, Open, Usage, notifications, pane selection and view management.",
+  "source": "DESIGN-087 · Owner decision on 2026-12-30 for review 185f6b3ce5 and the revised comparison Triune-headers.html (SHA-256 da758d73415de960cb043a174dc0e60b898dfef23d5bd467048809f69e2299fb).",
+  "evidence": [
+    "Measured implementation in Triune-mobile-comparison.png (SHA-256 805b65f4569d6bfbcc027e7cf8b802ce9f0dd08cab98843c84b4de45ad5f5ed1) uses one 36 px Compact or 48 px Comfortable navigation row and 24 px action faces. Notifications moves into More below 360 px in a single chat."
+  ],
+  "exceptions": [
+    "Keep desktop tab overflow and the Comfortable composer and reply controls unchanged. Preserve guards for unsaved changes and unsupported layouts."
+  ],
   "files": [
+    "web/src/workbench/WorkbenchShell.tsx",
+    "web/src/workbench/MobileViewsSheet.tsx",
     "web/src/workbench/WorkbenchAppBar.tsx",
     "web/src/workbench/DockWorkspace.tsx",
     "web/src/workbench/ConversationView.tsx"
@@ -16,6 +24,9 @@
   "links": [
     "design-087-review",
     "mobile-title-views",
+    "mobile-finder-action-sizes",
+    "mobile-comfortable-actions",
+    "check-phone-views",
     "triune-header-geometry",
     "triune-search-and-open-placement",
     "triune-density-mobile-tabs"
