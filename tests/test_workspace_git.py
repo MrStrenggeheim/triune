@@ -26,6 +26,9 @@ def git(repository: Path, *args: str) -> str:
             "user.email=test@example.com",
             "-c",
             "core.hooksPath=/dev/null",
+            # Background maintenance can remove its lock during the metadata snapshot.
+            "-c",
+            "maintenance.auto=false",
             *args,
         ],
         cwd=repository,

@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from triune._platform import resolve_cli_binary
 from triune.config import load_global_config
+from triune.errors import ErrorCode, TriuneError
 from triune.harness_aliases import canonicalize_harness
 from triune.harness_startup_config import resolve_harness_config
 
@@ -27,6 +28,7 @@ _ENV_VARIABLE_REFERENCE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
 _ENV_SPLIT_SEPARATORS = " \t\n"
 # Newer ``env`` releases also split on these; older ones keep them in a word.
 _ENV_UNMODELED_SEPARATORS = "\v\f\r"
+_UUTILS_ENV = Path("/usr/lib/cargo/bin/coreutils/env")
 
 
 class HarnessEnvironment(BaseModel):
@@ -120,6 +122,7 @@ def env_wrapper_environment(
         ``None`` when *command* is not a parseable ``env`` wrapper (e.g. it
         uses ``-v``) or runs another ``env``. A ``-C``/``--chdir`` directory
         is reported by :func:`env_wrapper_chdir`.
+    :raises TriuneError: If the wrapper would not launch the modeled command.
     """
     parsed = _parse_env_wrapper(command, args, environ)
     return parsed[0] if parsed is not None else None
@@ -138,6 +141,7 @@ def env_wrapper_chdir(
         :func:`env_wrapper_environment`.
     :returns: The last ``-C``/``--chdir`` value, e.g. ``"/srv/repo"``, or
         ``None`` when there is none or the wrapper is not parseable.
+    :raises TriuneError: If the wrapper would not launch the modeled command.
     """
     parsed = _parse_env_wrapper(command, args, environ)
     return parsed[1] if parsed is not None else None
@@ -157,14 +161,26 @@ def _parse_env_wrapper(
         parseable ``env`` wrapper or its command is another ``env``, whose
         changes are not modeled.
     """
+    if Path(command).name != "env":
+        return None
+    # Identify Ubuntu's uutils by file identity without executing a configured program.
+    uutils = False
+    if _UUTILS_ENV.is_file():
+        binary = shutil.which(command, path=(environ or {}).get("PATH", os.defpath))
+        uutils = binary is not None and _UUTILS_ENV.samefile(binary)
     chdirs: list[str] = []
     try:
-        normalized = _normalize_env_wrapper_args(args, chdirs, environ)
+        normalized = _normalize_env_wrapper_args(args, chdirs, environ, uutils=uutils)
     except ValueError:
         return None
+    # Returning None would seed trust using the pre-wrapper directory and environment.
+    if uutils and len(chdirs) > 1:
+        raise TriuneError("uutils env accepts only one -C option.", code=ErrorCode.INVALID_INPUT)
     unwrapped = _unwrap_env(command, normalized, os.defpath)
     if unwrapped is None or Path(unwrapped[0]).name == "env":
         return None
+    if not unwrapped[0]:
+        raise TriuneError("The env wrapper command is empty.", code=ErrorCode.INVALID_INPUT)
     return unwrapped[3], (chdirs[-1] if chdirs else None)
 
 
@@ -172,6 +188,8 @@ def _normalize_env_wrapper_args(
     args: list[str],
     chdirs: list[str] | None = None,
     environ: Mapping[str, str] | None = None,
+    *,
+    uutils: bool = False,
 ) -> list[str]:
     """
     Rewrite env's legacy ``-``, bundled short options, and ``-S`` split strings.
@@ -184,6 +202,7 @@ def _normalize_env_wrapper_args(
     :param chdirs: Receives each ``-C``/``--chdir`` directory in order, or
         ``None`` to discard them.
     :param environ: Environment ``-S`` strings expand from, or ``None``.
+    :param uutils: Apply uutils split-string rules.
     :returns: Equivalent arguments, e.g. ``["-i", "A=1", "claude"]``.
     :raises ValueError: If a split string has unbalanced quotes or uses
         syntax that POSIX quoting would read differently from ``env``, or an
@@ -207,15 +226,15 @@ def _normalize_env_wrapper_args(
         elif arg == "--split-string":
             if not pending:
                 raise ValueError("env --split-string needs a value")
-            pending[:0] = _split_env_string(pending.pop(0), environ)
+            pending[:0] = _split_env_string(pending.pop(0), environ, uutils=uutils)
         elif arg.startswith("--split-string="):
-            pending[:0] = _split_env_string(arg.partition("=")[2], environ)
+            pending[:0] = _split_env_string(arg.partition("=")[2], environ, uutils=uutils)
         elif arg == "--unset" and pending:
             normalized.extend([arg, pending.pop(0)])
         elif arg.startswith("--") and arg != "--":
             normalized.append(arg)
         elif arg.startswith("-") and arg != "--":
-            _normalize_short_option_cluster(arg, pending, normalized, recorded, environ)
+            _normalize_short_option_cluster(arg, pending, normalized, recorded, environ, uutils)
         else:
             normalized.append(arg)
             normalized.extend(pending)
@@ -229,6 +248,7 @@ def _normalize_short_option_cluster(
     normalized: list[str],
     chdirs: list[str],
     environ: Mapping[str, str] | None,
+    uutils: bool,
 ) -> None:
     """
     Expand one short-option cluster such as ``-iS`` or ``-uNAME``.
@@ -239,6 +259,7 @@ def _normalize_short_option_cluster(
     :param normalized: Output arguments, extended in place.
     :param chdirs: Receives a ``-C`` directory.
     :param environ: Environment ``-S`` strings expand from, or ``None``.
+    :param uutils: Apply uutils split-string rules.
     :returns: None.
     :raises ValueError: If ``-u``, ``-S``, or ``-C`` is missing its value.
     """
@@ -256,26 +277,34 @@ def _normalize_short_option_cluster(
             elif flag == "C":
                 chdirs.append(value)
             else:
-                pending[:0] = _split_env_string(value, environ)
+                if uutils and position:
+                    raise TriuneError(
+                        "Use separate -i and -S options with uutils env.",
+                        code=ErrorCode.INVALID_INPUT,
+                    )
+                pending[:0] = _split_env_string(value, environ, uutils=uutils)
             return
         # Leave unmodeled flags for the parser to reject.
         normalized.append(f"-{cluster[position:]}")
         return
 
 
-def _split_env_string(value: str, environ: Mapping[str, str] | None) -> list[str]:
+def _split_env_string(
+    value: str, environ: Mapping[str, str] | None, *, uutils: bool = False
+) -> list[str]:
     """
-    Split an ``env -S`` string the way GNU ``env`` does.
+    Split an ``env -S`` string with GNU or uutils expansion rules.
 
     Words split on unquoted spaces, tabs, and newlines; single quotes keep
     text literal, and ``${NAME}`` expands from *environ* outside single quotes.
-    An unset name adds nothing, so a word made only of unset names is dropped,
-    while a set but empty name still yields a word. Backslash escapes, ``#``
+    GNU drops words made only of unset names, while uutils keeps an empty word.
+    A set but empty name always yields a word. Backslash escapes, ``#``
     comments, bare ``$NAME``, and ``\\v``/``\\f``/``\\r`` have ``env``-specific
     or version-dependent meanings this does not model.
 
     :param value: Split string, e.g. ``"CLAUDE_CONFIG_DIR=${HOME}/c claude"``.
     :param environ: Environment ``env`` expands from, or ``None`` when unknown.
+    :param uutils: Preserve unset-only words as empty arguments, unlike GNU env.
     :returns: The arguments, e.g. ``["CLAUDE_CONFIG_DIR=/home/user/c", "claude"]``.
     :raises ValueError: If *value* uses an unmodeled form, unbalanced quotes,
         or an expansion without a known *environ*.
@@ -307,6 +336,8 @@ def _split_env_string(value: str, environ: Mapping[str, str] | None) -> list[str
                 raise ValueError(f"unsupported env -S expansion: {value!r}")
             if match.group(1) in environ:
                 current.append(environ[match.group(1)])
+                in_word = True
+            elif uutils:
                 in_word = True
             index = match.end()
             continue

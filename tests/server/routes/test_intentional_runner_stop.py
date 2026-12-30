@@ -8,6 +8,7 @@ import os
 import threading
 import time
 from collections.abc import Iterator
+from copy import deepcopy
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -30,6 +31,10 @@ _RUNNER = "runner-stopped"
 def family(
     db_uri: str, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[tuple[SqlAlchemyConversationStore, dict[str, str]]]:
+    # Keep the shared cache aliases and their policies, but isolate fake time and event loops.
+    for cache in (common._intentional_stop_sessions, common._intentional_runner_stop_locks):
+        monkeypatch.setattr(cache, "_backing", deepcopy(cache._backing))
+        cache.clear()
     monkeypatch.setattr(orchestration, "_RUNNER_STOP_STATUS_BATCH_SIZE", 2)
     store = SqlAlchemyConversationStore(db_uri)
     parent = store.create_conversation()

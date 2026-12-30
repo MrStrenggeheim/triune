@@ -39,7 +39,7 @@ from sqlalchemy import (
     update,
 )
 from sqlalchemy.orm import QueryableAttribute, Session, aliased, defer, load_only
-from sqlalchemy.sql.selectable import Subquery
+from sqlalchemy.sql.selectable import CTE, Subquery
 
 from triune._wrapper_labels import UI_MODE_LABEL_KEY, WRAPPER_LABEL_KEY
 from triune.db.account_authority import (
@@ -4793,13 +4793,19 @@ class SqlAlchemyConversationStore(ConversationStore):
             session_change_signal.notify(conversation_id)
 
     @staticmethod
-    def _sidebar_label(row: Any, key: str) -> ColumnElement[str]:
+    def _sidebar_label(
+        row: Any, key: str, *excluded: str | ColumnElement[str]
+    ) -> ColumnElement[str]:
+        # CockroachDB 23.2 cannot plan NULLIF around a correlated scalar subquery.
+        # Exclude sentinel values inside the same workspace-scoped label lookup.
+        value = SqlConversationLabel.value
         return (
-            select(SqlConversationLabel.value)
+            select(value)
             .where(
                 SqlConversationLabel.workspace_id == row.workspace_id,
                 SqlConversationLabel.conversation_id == row.id,
                 SqlConversationLabel.key == key,
+                *(value != sentinel for sentinel in excluded),
             )
             .correlate(row)
             .scalar_subquery()
@@ -4812,28 +4818,28 @@ class SqlAlchemyConversationStore(ConversationStore):
     def _sidebar_parent(self, row: Any, postgres: bool) -> ColumnElement[str]:
         """Mirror the sidebar's durable and legacy placement labels."""
 
-        def label(key: str) -> ColumnElement[str]:
-            return self._sidebar_label(row, key)
+        def label(key: str, *excluded: str | ColumnElement[str]) -> ColumnElement[str]:
+            return self._sidebar_label(row, key, *excluded)
 
         row_id = self._sidebar_id(row.id, postgres)
         native_side_source = func.nullif(
             self._sidebar_id(row.parent_conversation_id, postgres), ""
         )
         source = func.coalesce(
-            func.nullif(label(f"{BRANCH_LABEL_PREFIX}source_conversation_id"), ""),
+            label(f"{BRANCH_LABEL_PREFIX}source_conversation_id", ""),
             case(
                 (label("triune.codex_native.agent_nickname") == "Side chat", native_side_source),
                 else_=None,
             ),
-            func.nullif(label(SIDE_CHAT_SOURCE_LABEL_KEY), ""),
-            func.nullif(label(FORK_SOURCE_LABEL_KEY), ""),
+            label(SIDE_CHAT_SOURCE_LABEL_KEY, ""),
+            label(FORK_SOURCE_LABEL_KEY, ""),
         )
         return case(
             (
                 and_(
                     row.parent_conversation_id.is_(None), label(SIDEBAR_PARENT_LABEL).is_not(None)
                 ),
-                func.nullif(func.nullif(label(SIDEBAR_PARENT_LABEL), ""), row_id),
+                label(SIDEBAR_PARENT_LABEL, "", row_id),
             ),
             (
                 and_(
@@ -4842,14 +4848,19 @@ class SqlAlchemyConversationStore(ConversationStore):
                     or_(
                         label(SUBCHAT_POLICY_LABEL) == row_id,
                         label(SIDE_CHAT_LABEL_KEY) == "1",
-                        func.nullif(label(SIDE_CHAT_SOURCE_LABEL_KEY), "").is_not(None),
-                        func.nullif(label(QUOTE_SUBCHAT_HISTORY_LABEL), "")
+                        label(SIDE_CHAT_SOURCE_LABEL_KEY, "").is_not(None),
+                        label(QUOTE_SUBCHAT_HISTORY_LABEL, "")
                         == label(f"{BRANCH_LABEL_PREFIX}source_item_id"),
                         row.parent_conversation_id.is_not(None),
                     ),
                 ),
-                func.nullif(
-                    func.nullif(func.coalesce(label(SUBCHAT_PARENT_LABEL), source), ""), row_id
+                # An explicit empty or self parent suppresses the source fallback.
+                case(
+                    (
+                        label(SUBCHAT_PARENT_LABEL).is_not(None),
+                        label(SUBCHAT_PARENT_LABEL, "", row_id),
+                    ),
+                    else_=source,
                 ),
             ),
             else_=None,
@@ -4916,6 +4927,25 @@ class SqlAlchemyConversationStore(ConversationStore):
             return parent_id == func.unhex(func.replace(parent_text, "conv_", ""), "-")
         return func.lower(func.hex(parent_id)) == parent_text
 
+    def _cockroach_sidebar_placements(self) -> CTE:
+        # Resolve only possible children before CockroachDB runs the correlated
+        # parent ACL check. Otherwise it repeats that check for every root.
+        row = SqlConversation
+        workspace = current_workspace_id()
+        labelled = select(SqlConversationLabel.conversation_id).where(
+            SqlConversationLabel.workspace_id == workspace,
+            SqlConversationLabel.key.in_(_SIDEBAR_PARENT_KEYS),
+        )
+        delegated = select(row.id).where(
+            row.workspace_id == workspace, row.parent_conversation_id.is_not(None)
+        )
+        return (
+            select(row.id, self._sidebar_parent(row, postgres=True).label("parent_id"))
+            .where(row.workspace_id == workspace, row.id.in_(union_all(labelled, delegated)))
+            .cte("sidebar_placements")
+            .prefix_with("MATERIALIZED")
+        )
+
     def _sidebar_project_query(self, row: Any, column: Any) -> Select:
         return (
             select(column)
@@ -4930,7 +4960,7 @@ class SqlAlchemyConversationStore(ConversationStore):
         )
 
     def _sidebar_project(self, row: Any) -> ColumnElement[str]:
-        legacy = func.nullif(self._sidebar_label(row, PROJECT_LABEL_KEY), "")
+        legacy = self._sidebar_label(row, PROJECT_LABEL_KEY, "")
         if self._conv_engine is not self._engine:
             return legacy
         return func.coalesce(
@@ -5406,19 +5436,23 @@ class SqlAlchemyConversationStore(ConversationStore):
                 )
             elif sidebar_roots:
                 parent = aliased(SqlConversation)
+                placements = (
+                    self._cockroach_sidebar_placements() if dialect == "cockroachdb" else None
+                )
+                parent_text = (
+                    placements.c.parent_id
+                    if placements is not None
+                    else self._sidebar_parent(SqlConversation, is_postgres)
+                )
                 parents, _ = self._conversation_permission_scope(
                     select(parent.id)
                     .where(
                         parent.workspace_id == current_workspace_id(),
                         parent.agent_id.is_not(None),
-                        self._sidebar_parent_matches(
-                            parent.id,
-                            self._sidebar_parent(SqlConversation, is_postgres),
-                            dialect,
-                        ),
+                        self._sidebar_parent_matches(parent.id, parent_text, dialect),
                         self._sidebar_same_section(SqlConversation, parent, pinned_owner),
                     )
-                    .correlate(SqlConversation),
+                    .correlate_except(parent),
                     accessible_by=accessible_by,
                     owned_by=owned_by,
                     shared_only=shared_only,
@@ -5445,12 +5479,27 @@ class SqlAlchemyConversationStore(ConversationStore):
                             ),
                         )
                     )
+                if placements is not None:
+                    placement_match = placements.c.id == SqlConversation.id
+                    nested = (
+                        select(SqlConversation.id)
+                        .join(placements, placement_match)
+                        .where(
+                            SqlConversation.workspace_id == current_workspace_id(),
+                            parent_text.is_not(None),
+                            parents.exists(),
+                        )
+                    )
+                    stmt = stmt.outerjoin(placements, placement_match).where(
+                        SqlConversation.id.not_in(nested)
+                    )
+                else:
+                    stmt = stmt.where(~parents.exists())
                 stmt = stmt.where(
                     or_(
                         SqlConversation.parent_conversation_id.is_(None),
-                        self._sidebar_parent(SqlConversation, is_postgres).is_not(None),
-                    ),
-                    ~parents.exists(),
+                        parent_text.is_not(None),
+                    )
                 )
 
             if sidebar_rows:

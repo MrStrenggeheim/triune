@@ -36,6 +36,17 @@ Verify the installed paths and unit definitions independently before authorizing
 - In a disposable installation, exercise the preview, a successful activation and a failed start with rollback.
   Confirm the active release, database integrity and test conversation after each switch.
 
+## MySQL message storage upgrade
+
+Before upgrading to revision `mt1a2b3c4d5e`, verify a restorable backup, allow space for table copies and schedule downtime.
+MySQL may [rebuild tables and block writes](https://dev.mysql.com/doc/refman/8.0/en/innodb-online-ddl-operations.html) while widening message bodies, search text and saved queues to `LONGTEXT`.
+
+For split stores, back up both databases together.
+Alembic upgrades the metadata database, including the queue, and first startup upgrades the separate conversation database.
+Review custom columns with defaults or extra attributes separately, since automatic widening skips them.
+Retry an interrupted upgrade with the same release.
+Downgrading this revision keeps the wider columns to preserve large messages.
+
 ## Deployment retention
 
 ### Retention dry run

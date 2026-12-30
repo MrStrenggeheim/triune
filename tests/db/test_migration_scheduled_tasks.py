@@ -125,7 +125,11 @@ def test_execution_settings_upgrade_and_guarded_rollback(tmp_path: Path) -> None
     engine = sa.create_engine(f"sqlite:///{tmp_path / 'settings.db'}")
     config = _build_alembic_config(str(engine.url))
     before, after = "ab5b6c7d8e9f", "ab6b7c8d9e0f"
-    assert ScriptDirectory.from_config(config).get_heads() == [after]
+    scripts = ScriptDirectory.from_config(config)
+    (head,) = scripts.get_heads()
+    ancestry = [step.revision for step in scripts.iterate_revisions(head, before)]
+    assert ancestry[-1] == after
+    assert scripts.get_revision(after).down_revision == before
     command.upgrade(config, before)
     tasks = sa.Table("scheduled_tasks", sa.MetaData(), autoload_with=engine)
     with engine.begin() as conn:

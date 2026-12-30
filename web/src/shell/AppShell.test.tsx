@@ -4158,15 +4158,17 @@ describe("Right-rail tab switching — file viewer close", () => {
   });
 });
 
+function mockMobileViewport() {
+  const original = window.matchMedia;
+  const spy = vi.spyOn(window, "matchMedia").mockImplementation((query) => ({
+    ...original(query),
+    matches: query === "(max-width: 767.98px)",
+  }));
+  onTestFinished(() => spy.mockRestore());
+}
+
 describe("Mobile session menu", () => {
-  beforeEach(() => {
-    const original = window.matchMedia;
-    const spy = vi.spyOn(window, "matchMedia").mockImplementation((query) => ({
-      ...original(query),
-      matches: query === "(max-width: 767.98px)",
-    }));
-    onTestFinished(() => spy.mockRestore());
-  });
+  beforeEach(mockMobileViewport);
 
   function openWorkspace() {
     fireEvent.click(screen.getByRole("button", { name: "Open workspace" }));
@@ -5249,13 +5251,7 @@ describe("AppShell share action", () => {
 });
 
 describe("Mobile header actions menu", () => {
-  // On mobile (`< md`) the Share / Fork / Agent-info buttons collapse
-  // into a single three-dot "Session actions" menu, gated by the same
-  // permission booleans as the desktop buttons. jsdom doesn't apply the
-  // responsive CSS, so both the desktop buttons and the mobile trigger are in
-  // the DOM here — we assert on the menu's testid'd trigger and its menuitems
-  // (which carry distinct `mobile-*` testids so they never collide with the
-  // desktop buttons' `*-header` testids).
+  beforeEach(mockMobileViewport);
 
   /** An agent with one MCP server and one policy → agent-info affordance shown. */
   const agentWithInfo: Agent = {
@@ -5267,10 +5263,10 @@ describe("Mobile header actions menu", () => {
   };
 
   /** Open the three-dot menu (Radix opens on pointerdown, not click). */
-  function openActionsMenu() {
-    const trigger = screen.getByTestId("session-actions-menu");
+  function openActionsMenu(name = "Session actions") {
+    const trigger = screen.getByRole("button", { name });
     fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false });
-    return trigger;
+    expect(screen.getByRole("menu")).toBeVisible();
   }
 
   it("offers Share and Fork for an owner of a top-level session", () => {
@@ -5286,18 +5282,21 @@ describe("Mobile header actions menu", () => {
       ]);
 
       renderShell("/c/conv_host");
-      openActionsMenu();
+      openActionsMenu("Conversation actions");
 
       // Menu labels drop the redundant "session" suffix (most entries relate to
       // the session), so match the bare verbs.
       const shareItem = screen.getByRole("menuitem", { name: /^share$/i });
-      expect(shareItem).toBeInTheDocument();
+      expect(shareItem).toBeVisible();
       expect(shareItem).not.toHaveAttribute("data-disabled");
-      expect(screen.getByRole("menuitem", { name: /^fork$/i })).toBeInTheDocument();
+      expect(shareItem).not.toHaveAttribute("aria-disabled", "true");
+      expect(screen.getByRole("menuitem", { name: /^fork$/i })).toBeVisible();
       // Agent info is always available (policies section is shown for any session).
-      expect(screen.getByRole("menuitem", { name: /agent info/i })).toBeInTheDocument();
-      // Stop session is not a header action — it lives in the sidebar row's kebab.
+      expect(screen.getByRole("menuitem", { name: /agent info/i })).toBeVisible();
+      // Stopping the runner requires the explicit session action and confirmation.
       expect(screen.queryByRole("menuitem", { name: /^stop$/i })).toBeNull();
+      fireEvent.click(screen.getByRole("menuitem", { name: "Stop session" }));
+      expect(screen.getByRole("dialog", { name: "Stop session?" })).toBeVisible();
     });
   });
 
@@ -5307,21 +5306,34 @@ describe("Mobile header actions menu", () => {
       mockConversations([{ id: "conv_host", permission_level: 4, labels: {} }]);
 
       renderShell("/c/conv_host");
-      openActionsMenu();
+      openActionsMenu("Conversation actions");
 
       expect(screen.getByRole("menuitem", { name: /^share$/i })).toHaveAttribute("data-disabled");
     });
   });
 
-  it("offers no Share to a read-only collaborator", () => {
-    // level 1 = read: can fork, but not share (needs ≥3).
+  it("keeps sharing unavailable to a read-only collaborator as the session loads", () => {
     mockConversations([{ id: "conv_shared", permission_level: 1 }]);
-
-    renderShell("/c/conv_shared");
+    useSessionMock.mockReturnValue({ session: null, isLoading: true, error: null });
+    renderShell("/c/conv_shared", serverInfo(), { rerenderable: true });
     openActionsMenu();
 
     expect(screen.queryByRole("menuitem", { name: /^share$/i })).toBeNull();
-    expect(screen.getByRole("menuitem", { name: /^fork$/i })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: /^fork$/i })).toBeVisible();
+
+    // Once the top-level snapshot resolves, the menu explains the restriction.
+    useSessionMock.mockReturnValue({
+      session: sessionSnapshot({ id: "conv_shared", permissionLevel: 1 }),
+      isLoading: false,
+      error: null,
+    });
+    fireEvent.click(screen.getByTestId("rerender-shell"));
+    const share = screen.getByRole("menuitem", { name: "Share" });
+    expect(share).toHaveAttribute("aria-disabled", "true");
+    expect(share).toHaveAccessibleDescription("Only the session owner can share this session");
+    fireEvent.click(share);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("menuitem", { name: "Fork" })).toBeVisible();
   });
 
   // TRIUNE-FULL-AUDIT-73762e5353d7d1
@@ -5384,22 +5396,16 @@ describe("Mobile header actions menu", () => {
 
     // Child session: policy/tools info and Fork remain available, while
     // owner-only actions stay hidden.
-    expect(screen.getByRole("menuitem", { name: /agent info/i })).toBeInTheDocument();
-    expect(screen.getByRole("menuitem", { name: /^fork$/i })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: /agent info/i })).toBeVisible();
+    expect(screen.getByRole("menuitem", { name: /^fork$/i })).toBeVisible();
     expect(screen.queryByRole("menuitem", { name: /^share$/i })).toBeNull();
     expect(screen.queryByRole("menuitem", { name: /^resume$/i })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "Stop session" })).toBeNull();
   });
 });
 
 describe("Terminal-first shells — opening a shell from the mobile drawer", () => {
-  beforeEach(() => {
-    const original = window.matchMedia;
-    const spy = vi.spyOn(window, "matchMedia").mockImplementation((query) => ({
-      ...original(query),
-      matches: query === "(max-width: 767.98px)",
-    }));
-    onTestFinished(() => spy.mockRestore());
-  });
+  beforeEach(mockMobileViewport);
 
   function openWorkspace() {
     fireEvent.click(screen.getByRole("button", { name: "Open workspace" }));

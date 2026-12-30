@@ -602,6 +602,8 @@ it("splits a new workspace shell beside Agent CLI without replacing either termi
 });
 
 it("focuses a reordered chat in place from tab, agent and message links, while drops still move it", async () => {
+  // Keep the real sidebar, but avoid rendering 48 unrelated rows on each focus change.
+  seedSessionPage({ ...page, data: rows.slice(0, 2), last_id: "workspace-b" });
   const router = mountWorkbench();
   const source = await screen.findByRole("tab", { name: "Chat A" });
   const sourceViewId = "conversation:workspace-a";
