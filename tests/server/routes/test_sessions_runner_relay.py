@@ -18,7 +18,7 @@ import httpx
 import pytest
 
 from tests.debug_log_helpers import capture_debug_rows
-from tests.server.helpers import start_session_stream_collector
+from tests.server.helpers import SessionStreamCollector, start_session_stream_collector
 from triune.entities import Conversation
 from triune.stores.conversation_store.sqlalchemy_store import (
     SqlAlchemyConversationStore,
@@ -1486,6 +1486,21 @@ async def test_relay_same_turn_running_preserves_intentional_stop(
         session_stream.close(session_id)
 
 
+async def _close_and_drain_relay_stream(
+    session_id: str, collector: SessionStreamCollector
+) -> list[dict[str, Any]]:
+    """Collect every event from a finished relay in delivery order."""
+    from triune.runtime import session_stream
+
+    # The relay can finish before the collector receives its last broadcasts.
+    session_stream.close(session_id)
+    await asyncio.wait_for(collector.task, timeout=_TASK_TIMEOUT_S)
+    events = []
+    while not collector.queue.empty():
+        events.append(collector.queue.get_nowait())
+    return events
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("earlier_stop", "outcome"),
@@ -1581,20 +1596,20 @@ async def test_relay_terminal_observation_tracks_stop_attempt(
         collector = await start_session_stream_collector(session_id)
         gate.set()
         await asyncio.wait_for(handle.task, timeout=_TASK_TIMEOUT_S)
-        statuses = []
-        while not collector.queue.empty():
-            statuses.append(collector.queue.get_nowait())
+        statuses = await _close_and_drain_relay_stream(session_id, collector)
         persisted = store.get_conversation(session_id)
         assert persisted is not None
         error = sessions_module._last_task_error_from_labels(persisted.labels)
-        failed = [event for event in statuses if event.get("status") == "failed"]
+        # Acknowledgement can also publish idle before the scripted running edge.
+        edges = [event for event in statuses if event.get("type") == "session.status"]
+        expected = "failed" if outcome.startswith("rejected") else "idle"
+        assert [event["status"] for event in edges[-2:]] == ["running", expected], statuses
         if outcome.startswith("rejected"):
-            assert failed and failed[-1]["error"]["code"] == "runner_disconnected", statuses
+            assert edges[-1]["error"]["code"] == "runner_disconnected", statuses
             assert sessions_module._session_status_cache[session_id] == "failed"
             assert error is not None and error["code"] == "runner_disconnected"
         else:
-            assert not failed, statuses
-            assert any(event.get("status") == "idle" for event in statuses), statuses
+            assert not any(event.get("status") == "failed" for event in statuses), statuses
             assert sessions_module._session_status_cache[session_id] == "idle"
             assert error is None
     finally:
@@ -1671,9 +1686,7 @@ async def test_relay_running_edge_clears_stale_intentional_stop_marker(
 
         # The running edge cleared the marker, so the subsequent tunnel drop
         # is treated as a GENUINE disconnect: failed + runner_disconnected.
-        statuses = []
-        while not collector.queue.empty():
-            statuses.append(await collector.queue.get())
+        statuses = await _close_and_drain_relay_stream(session_id, collector)
         failed = [e for e in statuses if e.get("status") == "failed"]
         assert failed, f"expected a failed status, saw {statuses}"
         assert failed[-1]["error"]["code"] == "runner_disconnected"
@@ -1759,9 +1772,7 @@ async def test_relay_completion_idle_clears_only_a_disconnect_failure(
         gate.set()
         await asyncio.wait_for(handle.task, timeout=_TASK_TIMEOUT_S)
 
-        statuses = []
-        while not collector.queue.empty():
-            statuses.append(await collector.queue.get())
+        statuses = await _close_and_drain_relay_stream(session_id, collector)
         idle_edges = [e for e in statuses if e.get("status") == "idle"]
         persisted = sessions_module._last_task_error_from_labels(store.labels[session_id])
         if expect_cleared:
@@ -1929,9 +1940,7 @@ async def test_relay_survives_a_failed_recovery_read_and_keeps_delivering(
         gate.set()
         await asyncio.wait_for(handle.task, timeout=_TASK_TIMEOUT_S)
 
-        statuses = []
-        while not collector.queue.empty():
-            statuses.append(await collector.queue.get())
+        statuses = await _close_and_drain_relay_stream(session_id, collector)
         running = [e for e in statuses if e.get("status") == "running"]
         assert running, (
             "the running edge after the failed recovery read never reached the stream: "
