@@ -295,6 +295,56 @@ def test_truncated_event_really_fits_byte_limit(tmp_path):
     assert events(tmp_path)[0]["truncated"]
 
 
+@pytest.mark.parametrize("disappear", [False, True])
+def test_changed_files_distinguish_tracked_deletion_from_lost_input(
+    tmp_path, monkeypatch, disappear
+):
+    import hashlib
+    import subprocess
+
+    from dev.repro_env import execution
+
+    root = tmp_path / "repo"
+    root.mkdir()
+    monkeypatch.chdir(root)
+
+    def git(*args):
+        return subprocess.check_output(["git", *args], cwd=root)
+
+    git("init", "-q")
+    deleted = root / "removed file"
+    modified = root / "modified"
+    deleted.write_bytes(b"removed")
+    modified.write_bytes(b"before")
+    git("add", deleted.name, modified.name)
+    git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-m", "base")
+    deleted.unlink()
+    modified.write_bytes(b"after")
+    untracked = root / "new file"
+    untracked.write_bytes(b"new")
+    diff = git("diff", "--binary", "HEAD")
+    assert b"deleted file mode" in diff and b"removed file" in diff
+    (tmp_path / "execution-context.json").write_text("{}")
+    digest = execution.digest_file
+
+    def digest_after_listing(path):
+        if disappear and path == untracked:
+            path.unlink()
+        return digest(path)
+
+    monkeypatch.setattr(execution, "digest_file", digest_after_listing)
+    assert run(tmp_path, [sys.executable, "-c", "pass"]) == 0
+    record = json.loads(next((tmp_path / "execution").glob("*/attempt.json")).read_text())
+    assert record["tracked_diff_sha256"] == hashlib.sha256(diff).hexdigest()
+    expected = {modified.name: digest(modified)}
+    if not disappear:
+        expected[untracked.name] = digest(untracked)
+    assert {row["path"]: row["sha256"] for row in record["changed_files"]} == expected
+    assert record["capture_complete"] == (not disappear)
+    errors = [(e["operation"], e["error_type"]) for e in record["collection_errors"]]
+    assert errors == ([("file_fingerprint", "FileNotFoundError")] if disappear else [])
+
+
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-83da798c29d38e"
 )

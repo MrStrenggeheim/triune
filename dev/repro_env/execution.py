@@ -393,11 +393,20 @@ def run(
         )
         changed = journal.capture(
             "changed_files",
-            lambda: git("ls-files", "-z", "--modified", "--others", "--exclude-standard"),
+            lambda: git(
+                "ls-files", "-z", "-t", "--modified", "--deleted", "--others", "--exclude-standard"
+            ),
         )
         record["changed_files"] = []
         if changed is not None:
-            for name in changed.decode(errors="replace").split("\0"):
+            # Git lists deletions as both removed (R) and modified (C).
+            # The tracked diff covers them, while files lost after listing must still fail.
+            entries = changed.split(b"\0")
+            deleted = {entry[2:] for entry in entries if entry.startswith(b"R ")}
+            for entry in entries:
+                if entry[2:] in deleted:
+                    continue
+                name = entry[2:].decode(errors="replace")
                 if name and not (root / name).is_symlink():
                     row = fingerprint(name)
                     if row is not None:

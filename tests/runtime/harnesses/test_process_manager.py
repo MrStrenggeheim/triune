@@ -41,6 +41,7 @@ from pathlib import Path
 import httpx
 import pytest
 
+from triune.inner._proc import process_alive
 from triune.native.owner_claim import current_pid_namespace, read_owner_claim, write_owner_claim
 from triune.runtime.harnesses import _HARNESS_MODULES
 from triune.runtime.harnesses.paths import resolve_harness_tmp_parent
@@ -1871,6 +1872,9 @@ async def test_runner_subprocess_exits_when_spawning_parent_exits(
     import subprocess
     import textwrap
 
+    # The runner inherits the helper's output streams. Capturing pipes would
+    # wait for runner exit before starting the watchdog assertion.
+    pid_file = short_tmp_parent / "runner.pid"
     parent_script = textwrap.dedent(
         f"""
         import asyncio
@@ -1885,32 +1889,36 @@ async def test_runner_subprocess_exits_when_spawning_parent_exits(
             await mgr.start()
             client = await mgr.get_client('conv_parent_death', {_TEST_HARNESS_NAME!r})
             pid = (await client.get('/pid')).json()['pid']
-            print(pid, flush=True)
+            pathlib.Path({str(pid_file)!r}).write_text(str(pid), encoding="ascii")
             os._exit(0)
 
         asyncio.run(main())
         """
     )
-    proc = subprocess.run(
+    subprocess.run(
         [sys.executable, "-c", parent_script],
         check=True,
-        text=True,
-        capture_output=True,
         timeout=30,
         env={**os.environ, "PYTHONPATH": os.getcwd()},
     )
-    runner_pid = int(proc.stdout.strip().splitlines()[-1])
+    runner_pid = int(pid_file.read_text(encoding="ascii"))
 
+    # Only the adopting process can reap this orphan. Unlike _pid_alive,
+    # process_alive distinguishes an exited zombie from a running harness.
     try:
         for _ in range(60):
-            if not _pid_alive(runner_pid):
+            if not process_alive(runner_pid):
                 break
             await asyncio.sleep(0.1)
-        assert not _pid_alive(runner_pid)
+        assert not process_alive(runner_pid)
     finally:
-        if _pid_alive(runner_pid):
+        if process_alive(runner_pid):
             with contextlib.suppress(ProcessLookupError):
                 os.kill(runner_pid, signal.SIGKILL)
+        # A Linux pytest worker can itself be the adopting subreaper.
+        if sys.platform == "linux":
+            with contextlib.suppress(ChildProcessError):
+                os.waitpid(runner_pid, os.WNOHANG)
 
 
 async def test_runner_subprocess_hard_exits_when_sigterm_shutdown_wedges(
